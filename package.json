@@ -5,10 +5,10 @@
   "type": "module",
   "scripts": {
     "start": "node server.mjs",
-    "test": "node test/codex.mjs && node test/codex-integration.mjs && node test/runtimes.mjs && node test/integration.mjs && node test/simulation.mjs && node test/auto-compact.mjs && node test/compression-queue.mjs && node test/chat-storage.mjs && node test/resource-state.mjs && node test/lifecycle.mjs && node test/paths.mjs && node test/transcript-window.mjs && node test/proxy-config.mjs && node test/desktop-runtime.cjs",
+    "test": "node scripts/run-tests.mjs",
     "desktop": "electron .",
     "build:win": "node scripts/prepare-desktop.mjs && electron-builder --win nsis --x64",
-    "build:win:installer": "node scripts/prepare-desktop.mjs && electron-builder --win nsis --x64"
+    "build:win:installer": "npm run build:win"
   },
   "devDependencies": {
     "electron": "^45.0.0",
