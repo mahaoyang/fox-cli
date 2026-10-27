@@ -1,0 +1,10 @@
+import assert from 'node:assert/strict';
+import { normalizeDirectory } from '../shared/paths.mjs';
+assert.equal(normalizeDirectory('"C:\\Users\\ha\\project"'), '/mnt/c/Users/ha/project');
+assert.equal(normalizeDirectory('/tmp/project'), '/tmp/project');
+const distribution = process.env.WSL_DISTRO_NAME || 'Ubuntu';
+assert.equal(normalizeDirectory(`\\\\wsl.localhost\\${distribution}\\home\\ha`), '/home/ha');
+if (process.env.WSL_DISTRO_NAME) assert.throws(() => normalizeDirectory('\\\\wsl.localhost\\other-distribution\\home\\ha'));
+assert.throws(() => normalizeDirectory('/tmp/a\nrm'));
+assert.throws(() => normalizeDirectory('\\\\server\\share'));
+console.log('PASS: shared Windows/WSL directory normalization and guards');

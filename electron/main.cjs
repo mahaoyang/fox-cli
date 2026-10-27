@@ -1,0 +1,73 @@
+const { app, BrowserWindow, ipcMain, dialog, shell, Menu } = require('electron');
+const { spawn } = require('node:child_process');
+const path = require('node:path');
+const fs = require('node:fs');
+const { discoverWsl, chooseRuntime, wslLaunch } = require('./runtime.cjs');
+let backend, window, origin, quitting = false, runtimeInfo;
+const runtimeFile = () => path.join(app.getPath('userData'), 'runtime.json');
+async function startBackend() {
+  Menu.setApplicationMenu(null);
+  const root = app.isPackaged ? path.join(process.resourcesPath, 'backend') : path.resolve(__dirname, '..');
+  let launch = { command: process.execPath, args: [path.join(root, 'server.mjs')] };
+  if (process.platform === 'win32') {
+    const detected = await discoverWsl();
+    let saved; try { saved = JSON.parse(fs.readFileSync(runtimeFile(), 'utf8')); } catch {}
+    runtimeInfo = { ...chooseRuntime(saved, detected.distros), distros: detected.distros };
+    if (runtimeInfo.mode === 'wsl') {
+      try { launch = await wslLaunch(root, runtimeInfo, detected.executable); }
+      catch { runtimeInfo.mode = 'native'; runtimeInfo.notice = 'WSL 运行环境不可用，当前使用 Windows 原生模式。请检查发行版是否支持所附 Linux Node。'; }
+    }
+    if (!saved) { fs.mkdirSync(path.dirname(runtimeFile()), { recursive: true }); fs.writeFileSync(runtimeFile(), JSON.stringify({mode:runtimeInfo.mode,distro:runtimeInfo.distro})); }
+  } else runtimeInfo = { mode: 'native', distro: null, distros: [], notice: '' };
+  backend = spawn(launch.command, launch.args, {
+    windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'],
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', HOST: '127.0.0.1', PORT: '41877', FOX_DESKTOP: '1' }
+  });
+  let errors = '';
+  backend.stderr.on('data', data => { errors = (errors + data).slice(-8000); });
+  backend.on('exit', () => { if (!quitting) { dialog.showErrorBox('后端已退出', errors || '请重新打开 Fox CLI。'); app.quit(); } });
+  const port = await new Promise((resolve, reject) => {
+    let output = '';
+    const timer = setTimeout(() => reject(new Error('后端启动超时，请检查数据目录权限。')), 30000);
+    backend.once('error', error => { clearTimeout(timer); reject(error); });
+    backend.once('exit', () => { clearTimeout(timer); reject(new Error(errors || '后端启动失败')); });
+    backend.stdout.on('data', data => { output += data; const match = output.match(/FOX_READY:(\d+)/); if (match) { clearTimeout(timer); resolve(Number(match[1])); } });
+  });
+  origin = `http://127.0.0.1:${port}`;
+  // Stable origin preserves drafts, queues and preferences across restarts.
+  window = new BrowserWindow({ frame: true, autoHideMenuBar: true, width: 1280, height: 850, minWidth: 620, minHeight: 480, backgroundColor: '#eee7d9', icon: path.join(root, 'public', 'fox.png'), webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, partition: 'persist:fox-cli' } });
+  window.removeMenu();
+  window.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:\/\//i.test(url)) void shell.openExternal(url); return { action: 'deny' }; });
+  window.webContents.on('will-navigate', (event, url) => { if (new URL(url).origin !== origin) event.preventDefault(); });
+  await window.loadURL(origin);
+}
+if (!app.requestSingleInstanceLock()) app.quit();
+else {
+  app.on('second-instance', () => { window?.restore(); window?.focus(); });
+  ipcMain.handle('runtime:get', event => {
+    if (event.sender !== window?.webContents) throw new Error('无效请求');
+    return { ...runtimeInfo, supported: process.platform === 'win32' };
+  });
+  ipcMain.handle('runtime:set', (event, value) => {
+    if (event.sender !== window?.webContents || process.platform !== 'win32') throw new Error('无效请求');
+    if (!['wsl','native'].includes(value?.mode)) throw new Error('运行模式无效');
+    if (value.mode === 'wsl' && !runtimeInfo.distros.includes(value.distro)) throw new Error('请选择可用的 WSL 发行版');
+    fs.mkdirSync(path.dirname(runtimeFile()), { recursive: true });
+    fs.writeFileSync(runtimeFile(), JSON.stringify({mode:value.mode,distro:value.distro || null}));
+    app.relaunch(); app.quit(); return true;
+  });
+  ipcMain.handle('directory:choose', async event => {
+    if (event.sender !== window?.webContents) throw new Error('无效请求');
+    const result = await dialog.showOpenDialog(window, { properties: ['openDirectory'] });
+    return result.canceled ? null : result.filePaths[0];
+  });
+  app.whenReady().then(startBackend).catch(error => { dialog.showErrorBox('无法启动 Fox CLI', error.message); app.quit(); });
+  app.on('window-all-closed', () => app.quit());
+  app.on('before-quit', event => {
+    if (quitting || !backend || backend.exitCode !== null) return;
+    event.preventDefault(); quitting = true;
+    backend.stdin.end();
+    const timer = setTimeout(() => { backend.kill(); app.exit(); }, 6000);
+    backend.once('exit', () => { clearTimeout(timer); app.exit(); });
+  });
+}

@@ -1,0 +1,87 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { normalizeDirectory } from '../shared/paths.mjs';
+import { readJson, writeJson } from './storage.mjs';
+
+// All destructive workspace operations share this sandbox boundary.
+export function createProfileStore(DATA, importingProfiles) {
+  function instanceHome(id) { return path.join(DATA, 'profiles', id); }
+  function ensureProfile(id) {
+    const home = instanceHome(id); fs.mkdirSync(home, { recursive: true, mode: 0o700 });
+    const env = { ...process.env, HOME: home, USERPROFILE: home, APPDATA: path.join(home, 'AppData', 'Roaming'), LOCALAPPDATA: path.join(home, 'AppData', 'Local'), KIRO_HOME: path.join(home, '.kiro'), CODEX_HOME: path.join(home, '.codex'), XDG_CONFIG_HOME: path.join(home, '.config'), XDG_DATA_HOME: path.join(home, '.local', 'share') };
+    for (const dir of [env.APPDATA, env.LOCALAPPDATA, env.KIRO_HOME, env.CODEX_HOME, env.XDG_CONFIG_HOME, env.XDG_DATA_HOME, path.join(home, 'workspace')]) fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    return env;
+  }
+  async function importProfile(source, id, provider = 'kiro') {
+    importingProfiles.add(id);
+    try {
+    source = normalizeDirectory(source);
+    if (!fs.existsSync(source) || !fs.statSync(source).isDirectory()) throw new Error(`导入目录不存在：${source}`);
+    const home = instanceHome(id);
+    if (provider === 'codex') {
+      const root = fs.existsSync(path.join(source, 'config.toml')) || fs.existsSync(path.join(source, 'auth.json')) ? source : path.join(source, '.codex');
+      fs.mkdirSync(path.join(home, '.codex'), { recursive: true, mode: 0o700 });
+      const files = ['config.toml', 'auth.json', 'AGENTS.md', 'rules'];
+      if (!files.some(file => fs.existsSync(path.join(root, file)))) throw new Error('目录中没有 Codex 配置，请选择用户目录或 .codex');
+      for (const file of files) if (fs.existsSync(path.join(root, file))) {
+        const src = path.join(root, file);
+        if (fs.lstatSync(src).isSymbolicLink()) throw new Error('导入项不能是符号链接：' + file);
+        await fs.promises.cp(src, path.join(home, '.codex', file), { recursive: true, filter: file => !fs.lstatSync(file).isSymbolicLink() });
+      }
+      return;
+    }
+    const userRoot = path.basename(source) === '.kiro' ? path.dirname(source) : source;
+    const entries = path.basename(source) === 'kiro-cli' ? [[source, '.local/share/kiro-cli']] : [['.kiro', '.kiro'], ['.config/kiro', '.config/kiro'], ['.local/share/kiro-cli', '.local/share/kiro-cli'], ['AppData/Local/kiro-cli', 'AppData/Local/kiro-cli'], ['AppData/Roaming/kiro-cli', 'AppData/Roaming/kiro-cli']].map(([a,b]) => [path.join(userRoot,a),b]);
+    const found = entries.filter(([src]) => fs.existsSync(src));
+    if (!found.length) throw new Error('目录中没有找到 Kiro 配置，请选择用户目录、.kiro 或 kiro-cli 数据目录');
+    for (const [src, dest] of found) {
+      const target = path.join(home, dest);
+      await fs.promises.mkdir(path.dirname(target), { recursive: true, mode: 0o700 });
+      await fs.promises.cp(src, target, { recursive: true, filter: file => {
+        const relative = path.relative(src, file);
+        if (!relative) return true;
+        const parts = relative.split(path.sep);
+        if (parts.some(part => ['sessions', 'session-index', 'logs', 'memories', 'cache', 'run', 'run-receipts'].includes(part))) return false;
+        if (/(-shm|\.lock)$/.test(file)) return false;
+        // CLI data contains downloaded runtimes and bundles. Only its login/settings
+        // database belongs in a new profile; keep WAL alongside it if present.
+        if (dest.toLowerCase().endsWith('kiro-cli')) return parts.length === 1 && ['data.sqlite3', 'data.sqlite3-wal'].includes(parts[0]);
+        return true;
+      } });
+    }
+    } finally { importingProfiles.delete(id); }
+  }
+
+  function sessionRegistry(id) {
+    return readJson(path.join(instanceHome(id), 'session-workspaces.json'), {});
+  }
+  function saveSessionRegistry(id, registry) {
+    writeJson(path.join(instanceHome(id), 'session-workspaces.json'), registry);
+  }
+  // Each profile's workspace/sessions subtree is its deletable file area.
+  // Configuration, the workspace root, and all external paths are outside this area.
+  function managedWorkspace(id, cwd) {
+    if (typeof cwd !== 'string' || !path.isAbsolute(cwd)) return false;
+    const root = path.resolve(instanceHome(id), 'workspace', 'sessions');
+    const target = path.resolve(cwd), relative = path.relative(root, target);
+    if (!relative || relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) return false;
+    // Resolve the nearest existing ancestor too, so missing paths cannot bypass links.
+    try {
+      let ancestor = target;
+      while (!fs.existsSync(ancestor)) {
+        if (fs.lstatSync(ancestor, { throwIfNoEntry: false })?.isSymbolicLink()) return false;
+        ancestor = path.dirname(ancestor);
+      }
+      return path.relative(fs.realpathSync(ancestor), ancestor) === '';
+    } catch { return false; }
+  }
+  function cleanupWorkspace(id, sessionId, cwd) {
+    if (!managedWorkspace(id, cwd)) throw new Error('管理区域外的目录禁止删除');
+    fs.rmSync(cwd, { recursive: true, force: true });
+    const registry = sessionRegistry(id); delete registry[sessionId]; saveSessionRegistry(id, registry);
+    return true;
+  }
+
+
+  return { instanceHome, ensureProfile, importProfile, sessionRegistry, saveSessionRegistry, managedWorkspace, cleanupWorkspace };
+}

@@ -1,0 +1,41 @@
+import { createInterface } from 'node:readline';
+
+// App-server owns its own wire format. No ACP envelopes or headers on this transport.
+export function createJsonLines(child, onMessage) {
+  const pending = new Map(); let sequence = 0, closed;
+  const write = message => {
+    if (closed || child.stdin.destroyed) throw closed || new Error('CLI 输入通道已关闭');
+    child.stdin.write(JSON.stringify(message) + '\n');
+  };
+  const close = error => {
+    if (closed) return;
+    closed = error;
+    for (const p of pending.values()) { clearTimeout(p.timer); p.reject(error); }
+    pending.clear();
+  };
+  createInterface({ input: child.stdout }).on('line', line => {
+    let message; try { message = JSON.parse(line); } catch { return; }
+    const p = message.id != null && (message.result !== undefined || message.error) && pending.get(String(message.id));
+    if (p) {
+      pending.delete(String(message.id)); clearTimeout(p.timer);
+      message.error ? p.reject(new Error(message.error.message || 'Codex RPC 失败')) : p.resolve(message.result);
+    } else onMessage(message);
+  });
+  child.once('error', close);
+  child.once('exit', (code, signal) => close(new Error(`Codex 已断开 (${signal || code})`)));
+  child.stdin.on('error', close);
+  return {
+    request(method, params = {}, timeout = 30000) {
+      if (closed) return Promise.reject(closed);
+      const id = String(++sequence);
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => { pending.delete(id); reject(new Error(`Codex ${method} 超时`)); }, timeout);
+        pending.set(id, { resolve, reject, timer });
+        try { write({ id, method, params }); } catch (error) { pending.delete(id); clearTimeout(timer); reject(error); }
+      });
+    },
+    notify(method, params = {}) { write({ method, params }); },
+    respond(id, result) { write({ id, result }); },
+    reject(id, message) { write({ id, error: { code: -32601, message } }); },
+  };
+}

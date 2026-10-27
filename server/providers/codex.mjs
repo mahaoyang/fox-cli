@@ -1,0 +1,195 @@
+import { EventEmitter } from 'node:events';
+import { createJsonLines } from './json-lines.mjs';
+
+const textContent = text => ({ type: 'text', text: String(text || '') });
+const input = text => [{ type: 'text', text, text_elements: [] }];
+const textOf = values => (values || []).map(v => v.text || (v.type === 'image' ? `[图片] ${v.url || ''}` : '')).join('\n');
+const terminalStatus = s => ['completed', 'failed', 'interrupted'].includes(s);
+
+// Converts Codex items to the application's chat updates, not to the ACP wire protocol.
+export function createCodexAdapter(child, { emit, permission, trustSession = () => false, notification = () => {}, log = () => {}, initialSessions = [] }) {
+  const adapter = new EventEmitter();
+  const aliases = new Map(), reverseAliases = new Map();
+  for (const session of initialSessions) if (session.nativeSessionId && session.sessionId) { aliases.set(session.sessionId, session.nativeSessionId); reverseAliases.set(session.nativeSessionId, session.sessionId); }
+  const physical = id => aliases.get(id) || id;
+  const states = new Map(), turns = new Map(), approvals = new Map();
+  const itemText = new Map(), toolOutput = new Map(), completedItems = new Set();
+  let models = [], dead;
+  const update = (sessionId, value) => emit({ sessionId, update: value });
+  const info = (id, kind, values = {}) => update(id, { sessionUpdate: 'session_info_update', _meta: { fox: { kind, ...values } } });
+  const modelOptions = current => [{ id: 'model', name: '模型', type: 'select', currentValue: current || models.find(m => m.isDefault)?.model || models[0]?.model || '', options: models.filter(m => !m.hidden).map(m => ({ value: m.model, name: m.displayName || m.model, description: m.description || '' })) }];
+  function finish(id, turn) {
+    const task = turns.get(id);
+    if (!task || (task.turnId && turn.id !== task.turnId)) return;
+    turns.delete(id); clearTimeout(task.pollTimer);
+    info(id, 'turn_completion', { status: turn.status });
+    if (task.compact) {
+      const status = turn.status === 'completed' && task.compactionSeen ? 'summarization_completed' : turn.status === 'interrupted' ? 'summarization_cancelled' : 'summarization_failed';
+      info(id, status, { error: turn.error?.message || (task.compactionSeen ? undefined : '未收到压缩完成确认') });
+    }
+    if (turn.status === 'failed') task.reject(new Error(turn.error?.message || task.error || 'Codex 任务失败'));
+    else task.resolve({ stopReason: turn.status === 'interrupted' ? 'cancelled' : 'end_turn', status: turn.status });
+    for (const [key] of itemText) if (key.startsWith(id + ':')) itemText.delete(key);
+    for (const [key] of toolOutput) if (key.startsWith(id + ':')) toolOutput.delete(key);
+    for (const key of completedItems) if (key.startsWith(id + ':')) completedItems.delete(key);
+  }
+  // Poll only as a fallback for a missing terminal notification (observed in community reports).
+  function pollTask(id, task) {
+    task.pollTimer = setTimeout(async () => {
+      if (turns.get(id) !== task) return;
+      try {
+        const { thread } = await wire.request('thread/read', { threadId: physical(id), includeTurns: true });
+        const found = thread.turns?.find(t => t.id === task.turnId);
+        if (!task.turnId && Date.now() - task.startedAt > 120000) {
+          turns.delete(id); task.reject(new Error('Codex 未确认任务启动，请重试')); return;
+        }
+        if (found && terminalStatus(found.status)) { task.compactionSeen ||= found.items?.some(item => item.type === 'contextCompaction'); finish(id, found); return; }
+      } catch (error) { log(error.message); }
+      if (turns.get(id) === task) pollTask(id, task);
+    }, 30000);
+    task.pollTimer.unref?.();
+  }
+  function messageChunk(id, itemId, kind, text, complete = false, replay = false) {
+    const key = `${id}:${itemId}:${kind}`, previous = itemText.get(key) || '';
+    if (complete) {
+      // item/completed carries the full snapshot; avoid displaying the streamed prefix twice.
+      if (text.startsWith(previous)) { const suffix = text.slice(previous.length); if (suffix) update(id, { sessionUpdate: kind, content: textContent(suffix), messageId: itemId }); }
+      else update(id, { sessionUpdate: kind, content: textContent(text), messageId: itemId, replace: true });
+      itemText.set(key, text);
+      if (!replay) info(id, 'message_completed', { messageId: itemId });
+    } else {
+      itemText.set(key, previous + text);
+      update(id, { sessionUpdate: kind, content: textContent(text), messageId: itemId });
+    }
+  }
+  function itemEvent(id, item, complete, replay = false) {
+    if (!item?.id) return;
+    const key = `${id}:${item.id}`;
+    if (complete && completedItems.has(key)) return;
+    if (complete) completedItems.add(key);
+    if (item.type === 'agentMessage') return messageChunk(id, item.id, 'agent_message_chunk', item.text || '', true, replay);
+    if (item.type === 'userMessage') { if (replay) update(id, { sessionUpdate: 'user_message_chunk', content: textContent(textOf(item.content)) }); return; }
+    if (item.type === 'reasoning') { if (complete) messageChunk(id, item.id, 'agent_thought_chunk', [...(item.summary || []), ...(item.content || [])].join('\n'), true, replay); return; }
+    if (item.type === 'contextCompaction') { if (complete && turns.get(id)) turns.get(id).compactionSeen = true; return; }
+    if (['enteredReviewMode', 'exitedReviewMode', 'plan'].includes(item.type)) { if (complete) messageChunk(id, item.id, 'agent_message_chunk', item.text || '', true, replay); return; }
+    let title, output;
+    if (item.type === 'commandExecution') { title = item.command; output = item.aggregatedOutput ?? toolOutput.get(key) ?? ''; }
+    else if (item.type === 'fileChange') { title = '文件修改'; output = (item.changes || []).map(c => `${c.path}\n${c.diff || ''}`).join('\n\n'); }
+    else if (item.type === 'mcpToolCall') { title = `${item.server} · ${item.tool}`; output = JSON.stringify(item.result || item.error || item.arguments || {}, null, 2); }
+    else if (item.type === 'webSearch') { title = '搜索'; output = item.query || JSON.stringify(item.action || {}); }
+    else if (item.type === 'dynamicToolCall') { title = item.tool; output = JSON.stringify(item.contentItems || item.arguments || {}, null, 2); }
+    else { if (complete) { title = item.type; output = JSON.stringify(item, null, 2); } else return; }
+    update(id, { sessionUpdate: 'tool_call_update', toolCallId: item.id, title, status: ['failed','declined'].includes(item.status) ? 'failed' : complete ? 'completed' : 'in_progress', content: [textContent(output)] });
+  }
+  const wire = createJsonLines(child, msg => {
+    const p = msg.params || {}, id = reverseAliases.get(p.threadId) || p.threadId;
+    if (msg.id != null) {
+      if (['item/commandExecution/requestApproval', 'item/fileChange/requestApproval'].includes(msg.method)) {
+        approvals.set(String(msg.id), msg.id);
+        if (trustSession(id)) { wire.respond(msg.id, { decision: 'accept' }); approvals.delete(String(msg.id)); }
+        else permission({ id: msg.id, params: { sessionId: id, toolCall: { title: p.command || p.reason || '文件修改' }, options: [{ optionId: 'accept', name: '允许一次', kind: 'allow_once' }, { optionId: 'decline', name: '拒绝', kind: 'reject_once' }] } });
+      } else if (msg.method === 'item/tool/requestUserInput') {
+        approvals.set(String(msg.id), { id: msg.id, questions: p.questions });
+        permission({ id: msg.id, params: { sessionId: id, questions: p.questions } });
+      } else wire.reject(msg.id, `当前界面未支持 Codex 请求 ${msg.method}`);
+      return;
+    }
+    notification(msg.method, p);
+    if (msg.method === 'turn/started') { const task = turns.get(id); if (task) task.turnId = p.turn.id; return; }
+    if (msg.method === 'turn/completed') { finish(id, p.turn); return; }
+    if (msg.method === 'error') { if (turns.get(id)) turns.get(id).error = p.error?.message; log(p.error?.message || 'Codex 错误'); return; }
+    if (msg.method === 'item/agentMessage/delta') return messageChunk(id, p.itemId, 'agent_message_chunk', p.delta || '');
+    if (['item/reasoning/summaryTextDelta', 'item/reasoning/textDelta'].includes(msg.method)) return messageChunk(id, p.itemId, 'agent_thought_chunk', p.delta || '');
+    if (msg.method === 'item/commandExecution/outputDelta') {
+      const key = `${id}:${p.itemId}`, output = (toolOutput.get(key) || '') + (p.delta || ''); toolOutput.set(key, output);
+      update(id, { sessionUpdate: 'tool_call_update', toolCallId: p.itemId, content: [textContent(output)] }); return;
+    }
+    if (msg.method === 'item/started' || msg.method === 'item/completed') { if (msg.method === 'item/completed' || !['agentMessage','reasoning'].includes(p.item?.type)) itemEvent(id, p.item, msg.method === 'item/completed'); return; }
+    if (msg.method === 'thread/tokenUsage/updated') {
+      const usage = p.tokenUsage; if (states.has(id)) states.get(id).usage = usage;
+      const used = usage?.last?.totalTokens, limit = usage?.modelContextWindow;
+      if (Number.isFinite(used) && limit > 0) info(id, 'context_usage', { usagePercentage: Math.min(100, used / limit * 100) });
+    }
+  });
+  child.once('error', disconnect); child.once('exit', () => disconnect(new Error('Codex 连接已断开')));
+  function disconnect(error) {
+    if (dead) return;
+    dead = error;
+    for (const task of turns.values()) { clearTimeout(task.pollTimer); task.reject(error); }
+    turns.clear(); adapter.emit('exit');
+  }
+  adapter.kill = signal => child.kill(signal);
+  adapter.answerPermission = (requestId, outcome) => {
+    const raw = approvals.get(String(requestId)); if (raw === undefined) return;
+    approvals.delete(String(requestId));
+    if (typeof raw === 'object') { wire.respond(raw.id, { answers: Object.fromEntries(raw.questions.map(q => [q.id, { answers: Array.isArray(outcome.answers?.[q.id]?.answers) ? outcome.answers[q.id].answers.filter(a => typeof a === 'string') : [] }])) }); return; }
+    wire.respond(raw, { decision: outcome.outcome === 'selected' ? outcome.optionId : 'cancel' });
+  };
+  adapter.request = wire.request;
+  adapter.call = async (method, params = {}) => {
+    if (dead) throw dead;
+    const id = params.sessionId;
+    if (method === 'initialize') {
+      await wire.request('initialize', { clientInfo: { name: 'fox_cli_manager', title: 'Fox CLI', version: '0.1.0' }, capabilities: { experimentalApi: false } });
+      wire.notify('initialized');
+      let cursor; do { const r = await wire.request('model/list', { limit: 100, ...(cursor ? { cursor } : {}) }); models.push(...r.data); cursor = r.nextCursor; } while (cursor);
+      return { agentInfo: { name: 'Codex', protocol: 'App Server' }, agentCapabilities: { loadSession: true, sessionCapabilities: { list: {}, close: {}, delete: {} }, _meta: { fox: { extensionMethods: ['session/compact', 'session/context', 'account/usage', '_session/steer'] } } } };
+    }
+    if (method === 'session/new' || method === 'session/load') {
+      const trusted = params._meta?.kiro?.policyPreset?.includes('allow-all') || false;
+      let r; try { r = await wire.request(method === 'session/new' ? 'thread/start' : 'thread/resume', { ...(id ? { threadId: params.nativeSessionId || physical(id) } : {}), cwd: params.cwd, ...(params.model ? { model: params.model } : {}), approvalPolicy: trusted ? 'never' : 'on-request', sandbox: trusted ? 'danger-full-access' : 'workspace-write', ...(id ? { excludeTurns: false } : {}) });
+      } catch (error) {
+        if (method !== 'session/load' || !params.allowEmpty || !/no rollout found/i.test(error.message)) throw error;
+        r = await wire.request('thread/start', { cwd: params.cwd, ...(params.model ? { model: params.model } : {}), approvalPolicy: trusted ? 'never' : 'on-request', sandbox: trusted ? 'danger-full-access' : 'workspace-write' });
+      }
+      const sid = id || r.thread.id;
+      if (id) { aliases.set(id, r.thread.id); reverseAliases.set(r.thread.id, id); }
+      states.set(sid, { cwd: r.cwd || params.cwd, model: r.model, trusted });
+      if (id) for (const turn of r.thread.turns || []) for (const item of turn.items || []) itemEvent(sid, item, true, true);
+      return { sessionId: sid, nativeSessionId: r.thread.id, cwd: r.cwd || params.cwd, configOptions: modelOptions(r.model) };
+    }
+    if (method === 'session/list') {
+      const r = await wire.request('thread/list', { limit: 100, ...(params.cursor ? { cursor: params.cursor } : {}), sourceKinds: [], modelProviders: [] });
+      return { sessions: r.data.map(t => ({ sessionId: reverseAliases.get(t.id) || t.id, title: t.name || t.preview || 'Codex 会话', cwd: t.cwd, updatedAt: new Date(t.updatedAt * 1000).toISOString() })), nextCursor: r.nextCursor };
+    }
+    if (method === 'session/close') { await wire.request('thread/unsubscribe', { threadId: physical(id) }); states.delete(id); return {}; }
+    if (method === 'session/delete') { try { await wire.request('thread/delete', { threadId: physical(id) }); } catch (error) { if (!/no rollout found|thread.*not found/i.test(error.message)) throw error; } states.delete(id); return {}; }
+    if (method === 'session/set_config_option') {
+      const state = states.get(id); if (!state) throw new Error('会话未连接'); state.model = params.value;
+      return { configOptions: modelOptions(state.model) };
+    }
+    if (method === 'session/context') { const usage = states.get(id)?.usage; if (usage?.modelContextWindow > 0) info(id, 'context_usage', { usagePercentage: Math.min(100, usage.last.totalTokens / usage.modelContextWindow * 100) }); return { usage }; }
+    if (method === 'account/usage') return { success: true, data: { provider: 'codex', ...(await wire.request('account/rateLimits/read')) } };
+    if (method === '_session/steer') {
+      const task = turns.get(id); if (!task?.turnId || task.compact) throw new Error('当前没有可插话的运行任务');
+      await wire.request('turn/steer', { threadId: physical(id), expectedTurnId: task.turnId, input: input(params.message) });
+      update(id, { sessionUpdate: 'user_message_chunk', content: textContent(params.message) }); return { queued: true };
+    }
+    if (method === 'session/cancel') {
+      const task = turns.get(id); if (!task) return {};
+      task.cancelled = true;
+      if (task.turnId) await wire.request('turn/interrupt', { threadId: physical(id), turnId: task.turnId });
+      return {};
+    }
+    if (method === 'session/prompt' || method === 'session/compact') {
+      if (turns.has(id)) throw new Error('会话已有运行任务');
+      let resolve, reject;
+      const completion = new Promise((a,b) => { resolve=a; reject=b; });
+      // Attach a handler before awaiting the RPC to avoid an unhandled early failure.
+      completion.catch(() => {});
+      const task = { resolve, reject, startedAt: Date.now(), compact: method === 'session/compact' }; turns.set(id, task);
+      try {
+        const r = await wire.request(task.compact ? 'thread/compact/start' : 'turn/start', task.compact ? { threadId: physical(id) } : { threadId: physical(id), input: input(textOf(params.prompt)), model: states.get(id)?.model });
+        if (turns.get(id) === task) {
+          task.turnId ||= r.turn?.id;
+          if (task.cancelled && task.turnId) await wire.request('turn/interrupt', { threadId: physical(id), turnId: task.turnId });
+          pollTask(id, task);
+        }
+        const result = await completion;
+        return task.compact ? { compacted: result.status === 'completed' && task.compactionSeen === true } : result;
+      } catch (error) { if (turns.get(id) === task) turns.delete(id); clearTimeout(task.pollTimer); throw error; }
+    }
+    throw new Error(`Codex 不支持操作 ${method}`);
+  };
+  return adapter;
+}

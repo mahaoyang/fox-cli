@@ -1,0 +1,14 @@
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+const destination = path.resolve('.desktop/backend');
+await fs.rm(destination, { recursive: true, force: true });
+await fs.mkdir(destination, { recursive: true });
+for (const item of ['server.mjs', 'runtimes.mjs', 'simulation.mjs', 'proxy-tools.mjs', 'server', 'shared', 'public']) await fs.cp(item, path.join(destination, item), { recursive: true });
+await fs.writeFile(path.join(destination, 'package.json'), '{"type":"module"}');
+
+// WSL mode has its own Linux runtime and does not depend on the distro's Node install.
+if (process.platform !== 'linux' || process.arch !== 'x64') throw new Error('Windows 双模式包请在 Linux x64 中构建');
+await fs.copyFile(process.execPath, path.join(destination, 'node-linux'));
+await fs.chmod(path.join(destination, 'node-linux'), 0o755);
+execFileSync('strip', ['--strip-debug', path.join(destination, 'node-linux')]);

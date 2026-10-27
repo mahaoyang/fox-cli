@@ -1,0 +1,35 @@
+#!/usr/bin/env node
+import { createInterface } from 'node:readline';
+import fs from 'node:fs';
+import path from 'node:path';
+const home = process.env.CODEX_HOME;
+const file = path.join(home, 'fixture-threads.json');
+let threads = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
+const save = () => fs.writeFileSync(file, JSON.stringify(threads));
+const send = value => process.stdout.write(JSON.stringify(value) + '\n');
+const event = (method,params) => send({method,params});
+let active, timer;
+function finish(status='completed') { if (!active) return; clearTimeout(timer); const {threadId,turn}=active; turn.status=status; threads[threadId].turns.push(turn); save(); event('turn/completed',{threadId,turn}); active=null; }
+createInterface({input:process.stdin}).on('line',line=>{
+ const {id,method,params:p={}}=JSON.parse(line); if (id==null || !method) return;
+ const reply=result=>send({id,result});
+ if(method==='model/list') return reply({data:[{model:'model-a',displayName:'Model A',isDefault:true},{model:'model-b',displayName:'Model B'}],nextCursor:null});
+ if(method==='thread/start') { const thread={id:crypto.randomUUID(),cwd:p.cwd,turns:[],updatedAt:Math.floor(Date.now()/1000)}; threads[thread.id]=thread; save(); return reply({thread,cwd:p.cwd,model:p.model||'model-a'}); }
+ if(method==='thread/resume') return reply({thread:threads[p.threadId],cwd:p.cwd,model:p.model||'model-a'});
+ if(method==='thread/read') return reply({thread:threads[p.threadId]});
+ if(method==='thread/list') return reply({data:Object.values(threads),nextCursor:null});
+ if(method==='thread/delete') {delete threads[p.threadId];save();return reply({});}
+ if(method==='account/rateLimits/read') return reply({rateLimits:{primary:{usedPercent:25,windowDurationMins:300}}});
+ if(method==='account/login/start') { reply({type:'chatgptDeviceCode',loginId:'login-test',verificationUrl:'https://auth.openai.com/codex/device',userCode:'TEST-CODE'}); if(process.env.FOX_FIXTURE_LOGIN==='success') setTimeout(()=>{fs.writeFileSync(path.join(home,'auth.json'),JSON.stringify({testAccount:'new'}));event('account/login/completed',{loginId:'login-test',success:true});},20); return; }
+ if(method==='turn/interrupt') { reply({}); return finish('interrupted'); }
+ if(method==='turn/start'||method==='thread/compact/start') {
+  const turn={id:crypto.randomUUID(),status:'inProgress',items:[]},threadId=p.threadId;
+  active={threadId,turn};event('turn/started',{threadId,turn});reply(method==='turn/start'?{turn}:{});
+  if(method==='thread/compact/start') {event('item/completed',{threadId,item:{id:crypto.randomUUID(),type:'contextCompaction'}});return finish();}
+  const item={id:crypto.randomUUID(),type:'agentMessage',text:'# Codex\n\n**stream** reply'};turn.items.push(item);
+  event('item/agentMessage/delta',{threadId,itemId:item.id,delta:'# Codex\n\n'});
+  timer=setTimeout(()=>{event('item/agentMessage/delta',{threadId,itemId:item.id,delta:'**stream** reply'});event('item/completed',{threadId,item});finish();},300);
+  return;
+ }
+ reply({});
+});

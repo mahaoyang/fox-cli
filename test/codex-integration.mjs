@@ -1,0 +1,31 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+const root = await fs.mkdtemp(path.join(os.tmpdir(),'fox-codex-api-'));
+const imported=path.join(root,'import');await fs.mkdir(imported);await fs.writeFile(path.join(imported,'auth.json'),'{}');await fs.writeFile(path.join(imported,'config.toml'),'model = "model-a"');
+const server=spawn(process.execPath,['server.mjs'],{env:{...process.env,FOX_DATA_DIR:path.join(root,'data'),HOST:'127.0.0.1',PORT:'14189'},stdio:['ignore','pipe','pipe']});
+let error='';server.stderr.on('data',d=>error+=d);
+const api=async(route,data={},method='POST')=>{const r=await fetch('http://127.0.0.1:14189/api/'+route,{method,headers:{'content-type':'application/json'},body:method==='GET'?undefined:JSON.stringify(data)});const value=await r.json();assert.ok(r.ok,JSON.stringify(value)+error);return value;};
+try {
+ await once(server.stdout,'data');
+ const {instance}=await api('instances',{provider:'codex',name:'Codex',codexPath:path.resolve('test/fixtures/codex.mjs'),importPath:imported});
+ const route='instances/'+instance.id;
+ assert.equal(instance.provider,'codex');assert.equal(await fs.readFile(path.join(instance.home,'.codex','auth.json'),'utf8'),'{}');
+ assert.equal((await api(route+'/start')).init.agentInfo.name,'Codex');
+ const {sessionId}=await api(route+'/sessions');
+ assert.equal((await api(route+'/prompt',{text:'hello'})).result.stopReason,'end_turn');
+ const {events}=await api(route+'/select-session',{sessionId});assert.equal(events.filter(e=>e.update.sessionUpdate==='agent_message_chunk').map(e=>e.update.content.text).join(''),'# Codex\n\n**stream** reply');
+ await api(route+'/model',{value:'model-b'});
+ await api(route+'/stop');await api(route+'/start');
+ assert.equal((await api(route+'/select-session',{sessionId})).session.configOptions[0].currentValue,'model-b');
+ const running=api(route+'/prompt',{text:'stop me'});await new Promise(r=>setTimeout(r,80));await api(route+'/steer',{text:'new instruction'});await api(route+'/cancel');assert.equal((await running).result.stopReason,'cancelled');
+ assert.equal((await api(route+'/compact')).status,'completed');
+ await api(route+'/login');await api(route+'/login-cancel');assert.equal(await fs.readFile(path.join(instance.home,'.codex','auth.json'),'utf8'),'{}','cancelled login preserves old credentials');
+ assert.equal((await api(route+'/history',{},'GET')).sessions.length,1);
+ await api(route+'/delete-session',{sessionId,cleanWorkspace:true});
+ assert.equal((await api(route+'/history',{},'GET')).sessions.length,0);
+ console.log('PASS: Codex API import, streaming, persisted model, reconnect, steer, cancel, compact, device login cancellation and session deletion');
+} finally {server.kill();await once(server,'exit');await fs.rm(root,{recursive:true,force:true});}
