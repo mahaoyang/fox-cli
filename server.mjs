@@ -1,3 +1,4 @@
+import { readCliLogs } from './server/cli-logs.mjs';
 import { catalogModels } from './public/modules/config-options.js';
 import { continuationContext, transferContext, moveTransferFiles } from './server/session-transfer.mjs';
 import { addFile, searchFiles, promptBlocks, collectAttachments } from './server/prompt-files.mjs';
@@ -122,6 +123,7 @@ async function prepareKiro(item, env) {
 }
 const starts = new Map();
 async function startAcp(item) {
+  if (importingProfiles.has(item.id)) throw new Error('配置正在导入，请稍后连接');
   if (starts.has(item.id)) return starts.get(item.id);
   const task = startAcpOnce(item); starts.set(item.id, task);
   try { return await task; } finally { starts.delete(item.id); }
@@ -160,7 +162,7 @@ async function startAcpOnce(item) {
   let buffer = '';
   p.stdout.setEncoding('utf8');
   p.stdout.on('data', chunk => { buffer += chunk.toString(); let i; while ((i = buffer.indexOf('\n')) >= 0) { const line = buffer.slice(0, i); buffer = buffer.slice(i + 1); handleAcpLine(item.id, line); } });
-  p.stderr.on('data', chunk => { const text = chunk.toString().trim(); if (text) { diagnostics.set(item.id, text.slice(-4000)); publish(item.id, 'log', { text }); } });
+  readCliLogs(p.stderr, text => { diagnostics.set(item.id, text.slice(-4000)); publish(item.id, 'log', { text }); });
   p.on('exit', code => { if (acpProcesses.get(item.id) !== p) return; rejectPending(item.id, new Error(`Kiro ACP 已退出 (${code})：${diagnostics.get(item.id) || ''}`)); acpProcesses.delete(item.id); markDisconnected(item.id); publish(item.id, 'status', { status: 'stopped', code }); });
   acpProcesses.set(item.id, p);
   try {
@@ -202,7 +204,7 @@ async function refreshKiroModels(item, env, processRef) {
 }
 async function startCodex(item, env) {
   const child = spawn(await runtimes.resolve('codex', item.codexPath), ['app-server', '--listen', 'stdio://', '-c', 'cli_auth_credentials_store="file"'], { cwd: item.cwd, env, stdio: ['pipe','pipe','pipe'] });
-  child.stderr.on('data', chunk => { const text = chunk.toString().trim(); diagnostics.set(item.id, text.slice(-4000)); publish(item.id, 'log', { text }); });
+  readCliLogs(child.stderr, text => { diagnostics.set(item.id, text.slice(-4000)); publish(item.id, 'log', { text }); });
   const adapter = createCodexAdapter(child, {
     emit: packet => handleAcpLine(item.id, JSON.stringify({ method: 'session/update', params: packet })),
     initialSessions: [...(conversations.get(item.id)?.values() || [])].map(entry => entry.session),
@@ -267,6 +269,7 @@ async function reconnectSession(id, entry) {
 async function stopAcpAndWait(id, map = acpProcesses) {
   const child = map.get(id);
   if (!child) return;
+  if (child.exitCode != null || child.signalCode != null) { stopChild(map, id); return; }
   await new Promise(resolve => {
     const timer = setTimeout(() => child.kill('SIGKILL'), 3000);
     child.once('exit', () => { clearTimeout(timer); resolve(); });
@@ -429,12 +432,14 @@ const server = http.createServer(async (req, res) => {
       fs.mkdirSync(cwd, { recursive: true, mode: 0o700 });
       if (!fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) return sendJson(res, 400, { error: '工作目录不存在' });
       const item = { id, settings: copySettings(appSettings.tools[data.provider || 'kiro'], data.settings), provider: data.provider || 'kiro', codexPath: data.codexPath || 'codex', simulation: data.simulation === true, name: String(data.name || providerFor(data).name + ' 配置').slice(0, 48), cwd, kiroPath: data.kiroPath || 'kiro-cli', singboxPath: data.singboxPath || 'sing-box', proxyUri: '', proxyEnabled: true };
-      try { if (data.importPath && !item.simulation) await importProfile(String(data.importPath), id, item.provider); ensureProfile(id); } catch (error) { fs.rmSync(instanceHome(id), { recursive: true, force: true }); throw error; }
+      let importResult;
+      try { if (data.importPath && !item.simulation) importResult = await importProfile(String(data.importPath), id, item.provider); ensureProfile(id); } catch (error) { fs.rmSync(instanceHome(id), { recursive: true, force: true }); throw error; }
       item.name = uniqueProfileName(item.name, instances.values());
-      try { instances.set(item.id, item); save(); } catch (error) { instances.delete(item.id); fs.rmSync(instanceHome(id), { recursive: true, force: true }); throw error; } return sendJson(res, 201, { instance: sanitize(item) });
+      try { instances.set(item.id, item); save(); } catch (error) { instances.delete(item.id); fs.rmSync(instanceHome(id), { recursive: true, force: true }); throw error; } return sendJson(res, 201, { instance: sanitize(item), loginImported: importResult?.loginImported });
     }
     if (match) {
       const [, id, action] = match; const item = instances.get(id); if (lifecycle.isLocked(id) && (req.method === 'DELETE' || ['sessions', 'clear', 'model', 'compact', 'stop', 'login', 'release'].includes(action) || (req.method === 'PATCH' && !action))) return sendJson(res, 409, { error: '会话正在处理，请稍后重试' }); if (!item) return sendJson(res, 404, { error: '实例不存在' });
+      if (importingProfiles.has(id) && req.method !== 'GET') return sendJson(res, 409, { error: '配置正在导入，请稍后重试' });
       if (req.method === 'POST' && action === 'transfer') {
         const data = await body(req), target = instances.get(data.targetId);
         if (!target || target.archived || target.id === id) throw new Error('请选择另一份可用配置');
@@ -567,17 +572,24 @@ const server = http.createServer(async (req, res) => {
         if (item.proxyUri && item.proxyEnabled !== false) { proxy = await startProxy(item); await waitForPort(Number(new URL(proxy).port)); }
         return sendJson(res, 200, await exitInfo(proxy));
       }
-      if (req.method === 'PATCH' && !action) { const data = await body(req); const nextSettings = data.settings ? copySettings(item.settings, data.settings) : item.settings; if (data.importPath) {
-        if (acpProcesses.has(id) || loginProcesses.has(id) || proxyProcesses.has(id)) return sendJson(res, 409, { error: '请先断开，再导入' });
+      if (req.method === 'PATCH' && !action) { const data = await body(req); const nextSettings = data.settings ? copySettings(item.settings, data.settings) : item.settings; let importResult; if (data.importPath) {
+        if (activePrompts.has(id) || [...compactWaiters.keys()].some(key => key.startsWith(`${id}:`))) return sendJson(res, 409, { error: '请等待回复或压缩完成后再导入' });
+        importingProfiles.add(id);
         const stagingId = `import-${randomUUID()}`;
         try {
-          await importProfile(String(data.importPath), stagingId, item.provider);
+          importResult = await importProfile(String(data.importPath), stagingId, item.provider);
+          if (starts.has(id)) await starts.get(id).catch(() => {});
+          if (item.provider === 'codex') await codexLogin.cancel(id);
+          await stopAcpAndWait(id);
+          await Promise.all([stopAcpAndWait(id, loginProcesses), stopAcpAndWait(id, proxyProcesses)]);
+          markDisconnected(id);
+          publish(id, 'status', { status: 'stopped', loginPending: false });
           for (const entry of (item.provider === 'codex' ? ['.codex'] : ['.kiro', '.config/kiro', '.local/share/kiro-cli', 'AppData/Local/kiro-cli', 'AppData/Roaming/kiro-cli'])) {
             const src = path.join(instanceHome(stagingId), entry);
             if (fs.existsSync(src)) { fs.mkdirSync(path.dirname(path.join(instanceHome(id), entry)), { recursive: true }); await fs.promises.cp(src, path.join(instanceHome(id), entry), { recursive: true }); }
           }
-        } finally { fs.rmSync(instanceHome(stagingId), { recursive: true, force: true }); }
-      } if (data.proxyUri) { const outbound = parseProxy(data.proxyUri); await checkProxyConfig(item, outbound); data.proxyUri = JSON.stringify(outbound); } if (data.cwd !== undefined) return sendJson(res, 400, { error: '请在新建会话时指定工作目录' }); item.settings = nextSettings; item.name = uniqueProfileName(data.name || item.name, instances.values(), id); item.codexPath = data.codexPath || item.codexPath; item.kiroPath = data.kiroPath || item.kiroPath; item.singboxPath = data.singboxPath || item.singboxPath; if (data.proxyUri !== undefined) item.proxyUri = data.proxyUri; if (data.proxyEnabled !== undefined) item.proxyEnabled = Boolean(data.proxyEnabled); save(); return sendJson(res, 200, { instance: sanitize(item) }); }
+        } finally { importingProfiles.delete(id); fs.rmSync(instanceHome(stagingId), { recursive: true, force: true }); }
+      } if (data.proxyUri) { const outbound = parseProxy(data.proxyUri); await checkProxyConfig(item, outbound); data.proxyUri = JSON.stringify(outbound); } if (data.cwd !== undefined) return sendJson(res, 400, { error: '请在新建会话时指定工作目录' }); item.settings = nextSettings; item.name = uniqueProfileName(data.name || item.name, instances.values(), id); item.codexPath = data.codexPath || item.codexPath; item.kiroPath = data.kiroPath || item.kiroPath; item.singboxPath = data.singboxPath || item.singboxPath; if (data.proxyUri !== undefined) item.proxyUri = data.proxyUri; if (data.proxyEnabled !== undefined) item.proxyEnabled = Boolean(data.proxyEnabled); save(); return sendJson(res, 200, { instance: sanitize(item), loginImported: importResult?.loginImported }); }
       if (req.method === 'POST' && action === 'login') { if (item.simulation) return sendJson(res, 400, { error: '模拟配置无需登录，直接连接即可' }); await startLogin(item, await body(req)); return sendJson(res, 200, { ok: true }); }
       if (req.method === 'POST' && action === 'login-cancel') { if (item.provider === 'codex') await codexLogin.cancel(id); stopChild(loginProcesses, id); if (!acpProcesses.has(id)) stopChild(proxyProcesses, id); publish(id, 'login-exit', { cancelled: true }); publish(id, 'status', { status: acpProcesses.has(id) ? 'running' : 'stopped', sessionId: sessions.get(id) || null }); return sendJson(res, 200, { ok: true }); }
       if (req.method === 'POST' && action === 'login-input') { const data = await body(req); const proc = loginProcesses.get(id); if (!proc) return sendJson(res, 409, { error: '登录流程未运行' }); proc.stdin.write(`${String(data.text || '').slice(0, 120)}\n`); return sendJson(res, 200, { ok: true }); }

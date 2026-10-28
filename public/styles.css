@@ -30,10 +30,6 @@ button{color:inherit;cursor:pointer}
 .breadcrumb i{font-style:normal;color:#484c44}
 .breadcrumb b{color:#dce0d5;font-weight:500}
 .top-actions{display:flex;align-items:center;gap:18px}
-.welcome-view{max-width:810px;margin:0 auto;padding:13vh 40px 50px}
-.welcome-view h1{font:700 clamp(38px,5vw,62px)/1.1 var(--display);letter-spacing:-3px;margin:25px 0 15px}
-.welcome-view h1 em{font-style:normal;color:var(--green)}
-.welcome-view>p{color:#8e938a;font-size:14px;line-height:1.8;margin:0 0 26px}
 .primary-button{border:0;border-radius:8px;background:var(--green);color:#171b12;padding:11px 17px;font-weight:700;font-size:12px;transition:filter .2s,transform .2s}
 .primary-button:hover{filter:brightness(1.08);transform:translateY(-1px)}
 .primary-button span{font-size:15px;margin-left:12px}
@@ -163,8 +159,6 @@ button{color:inherit;cursor:pointer}
 .proxy-bar .text-button{margin:0}
 .chat-panel{min-height:calc(100vh - 300px)}
 .messages{padding:16px 10px;max-height:calc(100vh - 465px)}
-.welcome-view{padding:10vh 24px}
-.welcome-view h1{letter-spacing:-2px}
 .workspace-head{flex-direction:column}
 .head-actions{align-self:flex-end;margin-top:-5px}
 .chat-tools{gap:4px}
@@ -253,7 +247,6 @@ body{font-size:14px}
 .composer-hint{font-size:10px}
 button:disabled{opacity:.4;cursor:not-allowed}
 button:focus-visible,summary:focus-visible{outline:2px solid var(--green);outline-offset:3px}
-.welcome-view{overflow:auto}
 .modal-content label{font-size:12px}
 .modal-content input,.modal-content textarea{font-size:12px}
 .field-help{font-size:11px;line-height:1.7}
@@ -309,7 +302,6 @@ button:focus-visible,summary:focus-visible{outline:2px solid var(--green);outlin
 .proxy-kind{display:none}
 .chat-tools{gap:4px}
 .tool-button{font-size:10px;padding:6px}
-.welcome-view{padding:50px 24px}
 }
 
 
@@ -555,14 +547,13 @@ button:focus-visible,summary:focus-visible{outline:2px solid var(--green);outlin
 /* Shared creation defaults: two aligned fields, followed by compact options. */
 .creation-template{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:end;gap:12px 16px;padding-block:8px}
 .creation-template>label:not(.checkbox-label):not(.retention-field){display:flex;flex-direction:column;gap:6px;min-width:0;margin:0;font-size:12px}
-#profile-template{grid-template-columns:repeat(6,minmax(0,1fr))}
-#profile-template>label:nth-child(-n+2){grid-column:span 3}
-#profile-template>.checkbox-label,#profile-template>.retention-field{grid-column:span 2}
 .creation-template>.checkbox-label,.creation-template>.retention-field,.template-options>.checkbox-label,.template-options>.retention-field{display:flex;align-items:center;gap:7px;min-height:30px;margin:0;white-space:nowrap;font-size:12px}
 .template-provider{display:flex;align-items:center;gap:7px;min-height:24px;font-size:13px}
 .template-provider .provider-icon{width:16px;height:16px;flex:none}
 #cli-templates>.creation-template{padding:16px 0;border-bottom:1px solid var(--line)}
 #cli-templates>.creation-template:last-child{border-bottom:0;padding-bottom:0}
 #cli-templates .template-provider{grid-column:1 / -1}
-#cli-templates .template-options{grid-column:1 / -1;display:flex;align-items:center;flex-wrap:wrap;gap:10px 20px}
-@media(max-width:480px){#profile-template>.checkbox-label,#profile-template>.retention-field{grid-column:span 3}}
+.creation-template .template-options{grid-column:1 / -1;display:flex;align-items:center;flex-wrap:wrap;gap:12px 24px;padding-top:4px}
+.template-options>.retention-field{margin-left:auto}
+#profile-template{padding:18px 0 4px;border-top:1px solid var(--line);margin-top:4px}
+@media(max-width:480px){.creation-template{gap:12px}.creation-template .template-options{gap:12px 18px}.template-options>.retention-field{margin-left:0}}

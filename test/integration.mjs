@@ -366,7 +366,9 @@ await assert.rejects(call('instances','POST',{importPath:'/missing-kiro-source'}
 check((await call('state')).instances.length===beforeInvalid);
 const fromKiro = (await call('instances','POST',{name:'From .kiro',importPath:path.join(source,'.kiro'),kiroPath:mock})).instance;
 check(await fs.readFile(path.join(fromKiro.home,'.local/share/kiro-cli/data.sqlite3'),'utf8')==='test-auth-placeholder');
+await call(`instances/${b.id}/start`, 'POST', {});
 await call(`instances/${b.id}`, 'PATCH', {importPath:path.join(source,'.kiro')});
+check((await call('state')).instances.find(x => x.id === b.id).status === 'stopped');
 check(await fs.readFile(path.join(b.home,'.local/share/kiro-cli/data.sqlite3'),'utf8')==='test-auth-placeholder');
 await assert.rejects(call(`instances/${b.id}`, 'PATCH', {importPath:'/missing-again'}));checks++;
 check(await fs.readFile(path.join(b.home,'.local/share/kiro-cli/data.sqlite3'),'utf8')==='test-auth-placeholder');

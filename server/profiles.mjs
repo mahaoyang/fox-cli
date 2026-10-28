@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { DatabaseSync } from 'node:sqlite';
 import { normalizeDirectory } from '../shared/paths.mjs';
 import { readJson, writeJson } from './storage.mjs';
 
@@ -36,7 +37,7 @@ export function createProfileStore(DATA, importingProfiles) {
           return stat.isDirectory() || (stat.isFile() && entry.endsWith('.rules'));
         } });
       }
-      return;
+      return { loginImported: fs.existsSync(path.join(home, '.codex', 'auth.json')) };
     }
     const userRoot = path.basename(source) === '.kiro' ? path.dirname(source) : source;
     const entries = path.basename(source) === 'kiro-cli' ? [[source, '.local/share/kiro-cli']] : [['.kiro', '.kiro'], ['.config/kiro', '.config/kiro'], ['.local/share/kiro-cli', '.local/share/kiro-cli'], ['AppData/Local/kiro-cli', 'AppData/Local/kiro-cli'], ['AppData/Roaming/kiro-cli', 'AppData/Roaming/kiro-cli']].map(([a,b]) => [path.join(userRoot,a),b]);
@@ -57,6 +58,7 @@ export function createProfileStore(DATA, importingProfiles) {
         return true;
       } });
     }
+    return { loginImported: hasKiroLogin(home) };
     } finally { importingProfiles.delete(id); }
   }
 
@@ -98,22 +100,56 @@ export function createProfileStore(DATA, importingProfiles) {
   return { instanceHome, ensureProfile, importProfile, sessionRegistry, saveSessionRegistry, managedWorkspace, cleanupWorkspace };
 }
 
+// The Kiro IDE's ~/.kiro folder is not the Kiro CLI account database. Only
+// report an imported login when the copied CLI database actually has a token.
+function hasKiroLogin(home) {
+  for (const relative of ['.local/share/kiro-cli/data.sqlite3', 'AppData/Local/kiro-cli/data.sqlite3', 'AppData/Roaming/kiro-cli/data.sqlite3']) {
+    const file = path.join(home, relative);
+    if (!fs.existsSync(file)) continue;
+    let db;
+    try {
+      db = new DatabaseSync(file, { readOnly: true });
+      if (db.prepare("SELECT 1 FROM auth_kv WHERE lower(key) LIKE '%token%' AND value <> '' LIMIT 1").get()) return true;
+    } catch { /* Old, incomplete, or platform-specific database; don't claim login was imported. */ }
+    finally { db?.close(); }
+  }
+  return false;
+}
+
 // WSL can expose Windows drives after startup (removable and secondary drives).
 // Mount only the requested drive, never interpolate a user path into a shell.
-async function ensureImportDrive(source) {
+const mountingDrives = new Map();
+export async function ensureImportDrive(source) {
   if (process.platform !== 'linux' || !process.env.WSL_DISTRO_NAME) return;
   const drive = source.match(/^\/mnt\/([a-z])(?:\/|$)/i)?.[1]?.toLowerCase();
   if (!drive || fs.existsSync(source)) return;
   const mountpoint = `/mnt/${drive}`;
   const mounts = await fs.promises.readFile('/proc/mounts', 'utf8');
-  if (mounts.split('\n').some(line => line.split(' ')[1] === mountpoint)) return;
+  const mounted = mounts.split('\n').some(line => line.split(' ')[1] === mountpoint);
+  let stale = false;
+  if (mounted) {
+    try { await fs.promises.stat(mountpoint); return; }
+    catch (error) {
+      if (!['ENODEV', 'EIO', 'ENOTCONN', 'ESTALE'].includes(error.code)) throw error;
+      stale = true;
+    }
+  }
+  if (mountingDrives.has(drive)) return mountingDrives.get(drive);
+  const task = (async () => {
   try {
     const run = promisify(execFile);
     const wsl = '/mnt/c/Windows/System32/wsl.exe';
     const args = ['--distribution', process.env.WSL_DISTRO_NAME, '--user', 'root', '--exec'];
+    if (stale) await run(wsl, [...args, 'umount', mountpoint], { timeout: 15000 });
     await run(wsl, [...args, 'mkdir', '-p', mountpoint], { timeout: 15000 });
     await run(wsl, [...args, 'mount', '-t', 'drvfs', `${drive.toUpperCase()}:`, mountpoint], { timeout: 15000 });
   } catch {
-    throw new Error(`无法访问 Windows ${drive.toUpperCase()} 盘，请确认磁盘已连接且 WSL 可以访问`);
+    // Another request or WSL may have mounted the drive in the meantime.
+    const current = await fs.promises.readFile('/proc/mounts', 'utf8');
+    if (current.split('\n').some(line => line.split(' ')[1] === mountpoint)) return;
+    throw new Error(`无法挂载 Windows ${drive.toUpperCase()} 盘，请先在 Windows 中确认 U 盘可访问，再重试导入`);
   }
+  })();
+  mountingDrives.set(drive, task);
+  try { await task; } finally { mountingDrives.delete(drive); }
 }

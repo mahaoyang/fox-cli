@@ -43,6 +43,8 @@
     },
     "nsis": {
       "oneClick": false,
+      "include": "build/installer.nsh",
+      "deleteAppDataOnUninstall": false,
       "allowToChangeInstallationDirectory": true,
       "installerIcon": "build/fox.ico",
       "uninstallerIcon": "build/fox.ico",

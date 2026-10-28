@@ -1,3 +1,4 @@
+import { logNotification } from './modules/cli-logs.js';
 import { chooseTransferTarget } from './modules/session-transfer.js';
 import { modelChoices as configModelChoices } from './modules/config-options.js';
 import { templateModels } from './modules/template-models.js';
@@ -207,7 +208,7 @@ function connectEvents(item) {
   src.addEventListener('acp-update', e => handleUpdate(JSON.parse(e.data)));
   src.addEventListener('permission', e => showPermission(JSON.parse(e.data), item.id));
   src.addEventListener('external-url', e => showExternalUrl(JSON.parse(e.data)));
-  src.addEventListener('log', e => { const d = JSON.parse(e.data); const text = d.text.split('\n').filter(line => !/ExperimentalWarning: SQLite is an experimental feature/i.test(line) && !/Use .?node --trace-warnings/i.test(line)).join('\n').trim(); if (d.notify !== false && /error|failed|not found/i.test(text)) toast(text.slice(-180)); });
+  src.addEventListener('log', e => { const d = JSON.parse(e.data); const text = logNotification(d.text); if (d.notify !== false && text) toast(text.slice(-180)); });
 }
 function rebuildCommands() {
   const commands = [{ name: '/help', description: '查看命令' }, { name: '/clear', description: '归档当前对话并新建会话' }, { name: '/model', description: '切换模型' }];
@@ -559,10 +560,16 @@ function openCreate(item, importOnly = false) {
   $('#config-account-methods').classList.toggle('hidden', !item || importOnly);
   $('#modal').classList.remove('hidden'); $('#modal-error').classList.add('hidden'); $('#modal-title').textContent = item ? '编辑配置' : '添加配置';
   if (importOnly) $('#modal-title').textContent = '导入账号';
-  $('#field-import').value = ''; $('#import-path-label').classList.remove('hidden'); $('#import-help').classList.remove('hidden'); $('#field-import').placeholder = item?.provider === 'codex' ? '用户目录或 .codex' : state.defaultImportPath || '用户目录或 .kiro';
+  $('#field-import').value = ''; $('#import-path-label').classList.remove('hidden'); $('#import-help').classList.remove('hidden'); $('#field-import').placeholder = item?.provider === 'codex' ? '用户目录或 .codex' : state.defaultImportPath || '用户目录、.kiro 或 kiro-cli 登录数据目录';
+  updateImportHelp(item?.provider || $('#field-provider').value);
   if (item && !importOnly) { $('#import-path-label').classList.add('hidden'); $('#import-help').classList.add('hidden'); }
   if (!item && $('#field-simulation').checked) { $('#import-path-label').classList.add('hidden'); $('#import-help').classList.add('hidden'); }
   $('#field-name').value = item?.name || uniqueProfileName(providerFor(item).name + ' 配置', state.instances); $('#modal-save').innerHTML = item ? `保存 ${icon('save')}` : `添加 ${icon('arrow-up-right')}`; $('#modal-save').dataset.id = item?.id || '';
+}
+function updateImportHelp(provider) {
+  $('#import-help').textContent = provider === 'codex'
+    ? 'Codex 登录信息位于用户目录的 .codex/auth.json；可选用户目录或 .codex。'
+    : 'Kiro CLI 登录库在 Windows %LOCALAPPDATA%\\kiro-cli 或 Linux ~/.local/share/kiro-cli；选择 .kiro 只导入 IDE 设置。代理需单独配置，账号限制出口 IP 时登录和使用保持同一代理。';
 }
 let templateRequest = 0;
 async function loadProfileTemplate(item) {
@@ -582,7 +589,7 @@ async function loadProfileTemplate(item) {
   } catch (error) { toast(error.message); return; }
   if (request === templateRequest) $('#modal-save').disabled = false;
 }
-$('#field-provider').onchange = () => { void loadProfileTemplate(); $('#field-name').value = uniqueProfileName(providerFor({ provider: $('#field-provider').value }).name + ' 配置', state.instances); $('#field-import').placeholder = $('#field-provider').value === 'codex' ? '用户目录或 .codex' : state.defaultImportPath || '用户目录或 .kiro'; };
+$('#field-provider').onchange = () => { void loadProfileTemplate(); $('#field-name').value = uniqueProfileName(providerFor({ provider: $('#field-provider').value }).name + ' 配置', state.instances); $('#field-import').placeholder = $('#field-provider').value === 'codex' ? '用户目录或 .codex' : state.defaultImportPath || '用户目录、.kiro 或 kiro-cli 登录数据目录'; updateImportHelp($('#field-provider').value); };
 $('#field-simulation').onchange = () => { const simulated = $('#field-simulation').checked; rememberSwitch('simulation', simulated); $('#import-path-label').classList.toggle('hidden', simulated); $('#import-help').classList.toggle('hidden', simulated); if (simulated) $('#field-import').value = ''; };
 // Session creation options belong to the new session, not global form preferences.
 $('#cleanup-workspace').onchange = () => { rememberSwitch('cleanup-workspace', $('#cleanup-workspace').checked); renderDeleteSessionScope(); };
@@ -604,7 +611,9 @@ async function saveInstance() {
       resetLogin(); connectEvents(result.instance);
       rememberActiveTab();
     }
-    closeCreate(); render(); toast(result.instance.name !== data.name ? `重名，已命名为「${result.instance.name}」` : (id ? '配置已保存' : '配置已创建'));
+    closeCreate(); render();
+    if (data.importPath && result.loginImported === false && providerFor(result.instance).id === 'kiro') toast('设置已导入，但未找到 Kiro CLI 登录凭据；请用此配置的代理登录');
+    else toast(result.instance.name !== data.name ? `重名，已命名为「${result.instance.name}」` : (id ? '配置已保存' : '配置已创建'));
   } catch (e) { $('#modal-error').textContent = e.message; $('#modal-error').classList.remove('hidden'); }
   finally { button.disabled = false; button.innerHTML = label; }
 

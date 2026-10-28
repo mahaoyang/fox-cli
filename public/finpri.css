@@ -140,9 +140,6 @@ body::before{content:'';position:fixed;inset:0;pointer-events:none;z-index:30;op
 .toast{background:#555d3e;color:#fff;border-radius:3px;box-shadow:0 8px 24px #554a3229}
 .history-row small{color:var(--muted)}
 
-.welcome-view{align-self:center;width:100%;max-width:760px;padding:12vh 40px}
-.welcome-view h1{font:400 64px var(--paper-serif);letter-spacing:-1px;margin:20px 0 12px}
-.welcome-view>p{color:var(--muted);font-size:13px}
 
 .lucide{stroke-width:1.5}
 button:focus-visible,summary:focus-visible{outline-color:var(--green)}
@@ -159,8 +156,6 @@ button:focus-visible,summary:focus-visible{outline-color:var(--green)}
 .session-sidebar{padding:6px 8px}
 .chat-toolbar{height:40px}
 .composer-wrap{padding:6px 8px 8px}
-.welcome-view{padding:8vh 24px}
-.welcome-view h1{font-size:48px}
 .modal-head,.modal-content{padding-left:18px;padding-right:18px}
 }
 

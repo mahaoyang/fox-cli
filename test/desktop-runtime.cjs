@@ -1,30 +1,39 @@
 const assert = require('node:assert/strict');
+const { execFileSync } = require('node:child_process');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 const { decode, discoverWsl, chooseRuntime, wslLaunch } = require('../electron/runtime.cjs');
 (async () => {
  assert.equal(decode(Buffer.from('Ubuntu\r\n','utf16le')),'Ubuntu');
  const calls=[];
- const run=async(command,args)=>{calls.push(args);if(args[0]==='--list')return{stdout:Buffer.from('docker-desktop\r\nDebian\r\nUbuntu\r\n','utf16le')};if(args[0]==='--exec')return{stdout:Buffer.from('Ubuntu')};return{stdout:Buffer.from('x86_64\n')};};
+ const run=async(command,args)=>{calls.push(args);return{stdout:Buffer.from('docker-desktop\r\nUbuntu\r\nDebian\r\n','utf16le')};};
  const detected=await discoverWsl(run,'wsl.exe');
  assert.deepEqual(detected.distros,['Ubuntu','Debian']);
- assert.ok(!calls.some(args=>args.includes('docker-desktop')));
+ assert.deepEqual(calls,[['--list','--quiet']], 'discovery must not boot distributions');
  assert.equal(chooseRuntime(null,[]).mode,'native');
  assert.equal(chooseRuntime(null,detected.distros).mode,'wsl');
  assert.equal(chooseRuntime({mode:'native'},detected.distros).mode,'native');
  assert.equal(chooseRuntime({mode:'wsl',distro:'gone'},['Debian']).distro,'Debian');
  assert.equal(chooseRuntime({mode:'wsl'},[]).mode,'native');
  assert.deepEqual((await discoverWsl(async()=>{throw Error('missing')},'wsl.exe')).distros,[]);
- const launch=await wslLaunch('C:\\Program Files\\Fox CLI',{distro:'Debian'},'wsl.exe',async(command,args)=>({stdout:Buffer.from(args.includes('wslpath') ? '/mnt/c/Program Files/Fox CLI' : 'v24.11.1')}));
- assert.equal(launch.args[1],'Debian');
- assert.ok(launch.args.at(-1).includes("'/mnt/c/Program Files/Fox CLI/node-linux'"));
- const legacy = await wslLaunch('C:\\Fox CLI',{distro:'Debian'},'wsl.exe',async(command,args)=>{
-   if(args.includes('wslpath')) return {stdout:Buffer.from('/mnt/c/Fox CLI')};
-   if(args.includes('/mnt/c/Fox CLI/node-linux')) throw new Error('missing');
-   return {stdout:Buffer.from('v24.11.1')};
- });
- assert.ok(legacy.args.at(-1).includes("'/mnt/c/Fox CLI/backend/server.mjs'"));
- await assert.rejects(wslLaunch('C:\\Fox CLI',{distro:'Debian'},'wsl.exe',async(command,args)=>{
-   if(args.includes('wslpath')) return {stdout:Buffer.from('/mnt/c/Fox CLI')};
-   throw new Error('not executable');
- }),/WSL 后端 Node/);
- console.log('PASS: WSL discovery, UTF-16 output, default distro, exclusions, native fallback and quoted launch');
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),"fox launch ' "));
+ try {
+  fs.writeFileSync(path.join(root,'wslpath'), '#!/bin/sh\nprintf \'%s\' "$2"\n', {mode:0o755});
+  const launch=await wslLaunch(root,{distro:'Debian'},'wsl.exe');
+  assert.equal(launch.args[1],'Debian');
+  assert.equal(launch.command,'wsl.exe');
+  const execute=()=>execFileSync('sh',['-c',launch.args.at(-1)],{encoding:'utf8',stdio:['ignore','pipe','pipe'],env:{...process.env,PATH:`${root}:${process.env.PATH}`}});
+  assert.throws(execute,/WSL 后端 Node/);
+  const install=directory=>{
+   fs.mkdirSync(directory,{recursive:true});
+   fs.writeFileSync(path.join(directory,'node-linux'),'#!/bin/sh\nprintf "%s|%s" "$1" "$PORT"\n',{mode:0o755});
+   fs.writeFileSync(path.join(directory,'server.mjs'),'');
+  };
+  install(path.join(root,'backend'));
+  assert.equal(execute(),`${root}/backend/server.mjs|41877`);
+  install(root);
+  assert.equal(execute(),`${root}/server.mjs|41877`);
+ } finally {fs.rmSync(root,{recursive:true,force:true});}
+ console.log('PASS: WSL discovery without boot probes, quoted direct exec, legacy layout and missing runtime');
 })().catch(e=>{console.error(e);process.exitCode=1});

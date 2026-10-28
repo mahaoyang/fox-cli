@@ -4,18 +4,28 @@ const path = require('node:path');
 const fs = require('node:fs');
 const { discoverWsl, chooseRuntime, wslLaunch } = require('./runtime.cjs');
 let backend, window, origin, quitting = false, runtimeInfo;
+const startedAt = performance.now();
 const logStartup = message => {
   const file = path.join(app.getPath('userData'), 'startup.log');
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.appendFileSync(file, `${new Date().toISOString()} ${message}\n`);
+  fs.appendFileSync(file, `${new Date().toISOString()} +${Math.round(performance.now() - startedAt)}ms ${message}\n`);
 };
 const runtimeFile = () => path.join(app.getPath('userData'), 'runtime.json');
 async function startBackend() {
   Menu.setApplicationMenu(null);
   const root = app.isPackaged ? path.join(process.resourcesPath, 'backend') : path.resolve(__dirname, '..');
+  // Show a local startup surface while the backend and WSL initialize.
+  window = new BrowserWindow({ frame: true, autoHideMenuBar: true, width: 1280, height: 850, minWidth: 620, minHeight: 480, backgroundColor: '#eee7d9', icon: path.join(root, 'public', 'fox.png'), webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, partition: 'persist:fox-cli' } });
+  window.removeMenu();
+  window.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:\/\//i.test(url)) void shell.openExternal(url); return { action: 'deny' }; });
+  window.webContents.on('will-navigate', (event, url) => { if (origin && new URL(url).origin !== origin) event.preventDefault(); });
+  const startupSurface = window.loadFile(path.join(__dirname, 'startup.html'));
+  startupSurface.then(() => logStartup('window shown'), () => {});
+  logStartup('runtime detection started');
   let launch = { command: process.execPath, args: [path.join(root, 'server.mjs')] };
   if (process.platform === 'win32') {
     const detected = await discoverWsl();
+    logStartup('runtime detection finished');
     let saved; try { saved = JSON.parse(fs.readFileSync(runtimeFile(), 'utf8')); } catch {}
     runtimeInfo = { ...chooseRuntime(saved, detected.distros), distros: detected.distros };
     if (runtimeInfo.mode === 'wsl') {
@@ -24,6 +34,7 @@ async function startBackend() {
     }
     if (!saved) { fs.mkdirSync(path.dirname(runtimeFile()), { recursive: true }); fs.writeFileSync(runtimeFile(), JSON.stringify({mode:runtimeInfo.mode,distro:runtimeInfo.distro})); }
   } else runtimeInfo = { mode: 'native', distro: null, distros: [], notice: '' };
+  if (quitting || window.isDestroyed()) return;
   logStartup(`runtime=${runtimeInfo.mode} distro=${runtimeInfo.distro || '-'} command=${launch.command} args=${JSON.stringify(launch.args)}`);
   backend = spawn(launch.command, launch.args, {
     windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'],
@@ -43,12 +54,11 @@ async function startBackend() {
   ready = true;
   logStartup(`ready port=${port}`);
   origin = `http://127.0.0.1:${port}`;
-  // Stable origin preserves drafts, queues and preferences across restarts.
-  window = new BrowserWindow({ frame: true, autoHideMenuBar: true, width: 1280, height: 850, minWidth: 620, minHeight: 480, backgroundColor: '#eee7d9', icon: path.join(root, 'public', 'fox.png'), webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, partition: 'persist:fox-cli' } });
-  window.removeMenu();
-  window.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:\/\//i.test(url)) void shell.openExternal(url); return { action: 'deny' }; });
-  window.webContents.on('will-navigate', (event, url) => { if (new URL(url).origin !== origin) event.preventDefault(); });
+  if (quitting || window.isDestroyed()) return;
+  // Complete the local navigation before replacing it with the application.
+  await startupSurface;
   await window.loadURL(origin);
+  logStartup('interface loaded');
 }
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
@@ -73,7 +83,8 @@ else {
   app.whenReady().then(startBackend).catch(error => { logStartup(`failed ${error.stack || error.message}`); dialog.showErrorBox('无法启动 Fox CLI', error.message); app.quit(); });
   app.on('window-all-closed', () => app.quit());
   app.on('before-quit', event => {
-    if (quitting || !backend || backend.exitCode !== null) return;
+    if (quitting) return;
+    if (!backend || backend.exitCode !== null) { quitting = true; return; }
     event.preventDefault(); quitting = true;
     backend.stdin.end();
     const timer = setTimeout(() => { backend.kill(); app.exit(); }, 6000);
