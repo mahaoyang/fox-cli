@@ -6,3 +6,11 @@ export const providers = Object.freeze({
 export const providerFor = item => providers[item?.provider || 'kiro'] || providers.kiro;
 export const extensions = init => init?.agentCapabilities?._meta?.fox?.extensionMethods || init?.agentCapabilities?._meta?.kiro?.extensionMethods || [];
 export const updateMetadata = update => update?._meta?.fox || update?._meta?.kiro || {};
+
+// Kiro reports actual per-turn billing separately from account quota.
+export function turnCredits(update) {
+  const summaries = update?._meta?.kiro?.promptTurnSummaries;
+  if (!Array.isArray(summaries)) return undefined;
+  const credits = summaries.filter(s => s.unit === 'credit' && typeof s.usage === 'number' && Number.isFinite(s.usage) && s.usage >= 0);
+  return credits.length ? credits.reduce((sum, s) => sum + s.usage, 0) : undefined;
+}

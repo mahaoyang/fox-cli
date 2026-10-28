@@ -8,7 +8,7 @@ import { initHistoryPreview, initSessionRename } from './modules/session-ui.js';
 import { codexModelRate, codexModelPrice, formatDollarPrice } from './modules/model-pricing.js';
 import { loadingRegion } from './modules/loading.js';
 import { createResourceState, migrateLegacyWork } from './modules/resource-state.js';
-import { providerFor, extensions, updateMetadata } from './modules/providers.js';
+import { providerFor, extensions, updateMetadata, turnCredits } from './modules/providers.js';
 import { previousAfterDeletion } from './modules/selection.js';
 import { resetCountdown, billingResetCountdown } from './modules/usage.js';
 import { createTranscriptWindow } from './modules/transcript-window.js';
@@ -24,7 +24,7 @@ import { initSettings } from './modules/settings.js';
 import { initProxy } from './modules/proxy.js';
 import { switchPreference, rememberSwitch, loadFormDefaults, browserPreference, rememberBrowserPreference } from './modules/preferences.js';
 import { contentText } from './output.js';
-import { renderTranscriptMessage, enhanceTranscript } from './modules/transcript.js';
+import { createTranscriptRenderer } from './modules/transcript-renderer.js';
 const state = { instances: [], selected: null, source: null, messages: [], commands: [], busy: false, replyPending: false, cancelRequested: false, initialized: null, configOptions: [], advertisedCommands: [], modes: [], contextUsage: null };
 const resources = createResourceState({ instances: () => state.instances, report: toast });
 const ACTIVE_TAB_KEY = 'active-tab';
@@ -378,23 +378,24 @@ function handleUpdate(packet) {
     const role = kind === 'agent_thought_chunk' ? 'thought' : 'assistant', text = contentText(u.content);
     let last = u.messageId ? state.messages.find(m => m.role === role && m.messageId === u.messageId) : state.messages.at(-1);
     if (!last || last.role !== role || (!u.messageId && last.final)) { last = { role, text: '', ...(u.messageId ? { messageId: u.messageId } : {}) }; state.messages.push(last); }
-    last.text = u.replace ? text : last.text + text; renderMessages(true);
+    last.text = u.replace ? text : last.text + text; scheduleMessageRender();
   }
   if (kind === 'session_info_update' && updateMetadata(u).kind === 'message_completed') {
     const message = state.messages.find(m => m.messageId === updateMetadata(u).messageId); if (message) message.final = true;
   }
-  if (kind === 'user_message_chunk') { const text = contentText(u.content); if (text && !(state.messages.at(-1)?.role === 'user' && state.messages.at(-1)?.text === text)) { state.messages.push({ role: 'user', text }); renderMessages(true); } }
+  if (kind === 'user_message_chunk') { const text = contentText(u.content); if (text && !(state.messages.at(-1)?.role === 'user' && state.messages.at(-1)?.text === text)) { state.messages.push({ role: 'user', text }); scheduleMessageRender(); } }
   if (kind === 'tool_call' || kind === 'tool_call_update') {
     let card = state.messages.find(m => m.role === 'tool' && m.toolCallId === u.toolCallId);
     if (!card) { card = { role: 'tool', title: '工具调用', status: 'pending', toolCallId: u.toolCallId }; state.messages.push(card); }
     if (u.title || u.kind) card.title = u.title || u.kind;
     if (u.status) card.status = u.status;
-    if (u.content !== undefined) card.output = contentText(u.content);
+    if (u.outputDelta !== undefined) card.output = (card.output || '') + u.outputDelta;
+    else if (u.content !== undefined) card.output = contentText(u.content);
     else if (u.rawOutput !== undefined) card.output = contentText(u.rawOutput);
     if (u.rawInput !== undefined) card.input = contentText(u.rawInput);
-    renderMessages(true);
+    scheduleMessageRender();
   }
-  if (kind === 'session_info_update' && updateMetadata(u).kind === 'turn_completion') { const last = [...state.messages].reverse().find(m => m.role === 'assistant'); if (last) last.final = true; renderMessages(true); }
+  if (kind === 'session_info_update' && updateMetadata(u).kind === 'turn_completion') { const last = [...state.messages].reverse().find(m => m.role === 'assistant'); if (last) { last.final = true; const credits = turnCredits(u); if (credits !== undefined) last.credits = credits; } scheduleMessageRender(); }
 }
 function renderUsage() {
   const hasSession = !!selected()?.sessionId;
@@ -512,9 +513,24 @@ $('#messages').addEventListener('scroll', () => {
     }
   }, 0));
 }, { passive: true });
+const updateTranscript = createTranscriptRenderer();
+let messageRenderFrame;
+function scheduleMessageRender() {
+  if (replayingHistory || messageRenderFrame) return;
+  messageRenderFrame = requestAnimationFrame(() => { messageRenderFrame = null; renderMessages(true); });
+}
 function renderMessages(scroll = false) {
   if (replayingHistory) return;
+  if (messageRenderFrame) { cancelAnimationFrame(messageRenderFrame); messageRenderFrame = null; }
   renderQueue();
+  const sessionCredits = $('#session-credits');
+  const showCredits = providerFor(selected()).id === 'kiro' && !!selected()?.sessionId;
+  sessionCredits.classList.toggle('hidden', !showCredits);
+  if (showCredits) {
+    const total = state.messages.reduce((sum, message) => sum + (message.role === 'assistant' && Number.isFinite(message.credits) ? message.credits : 0), 0);
+    sessionCredits.textContent = `已用 ${total.toFixed(2)} 积分`;
+    sessionCredits.title = '当前会话累计积分，以 CLI 已上报的用量为准';
+  }
   const box = $('#messages');
   if (!state.messages.length) { box.innerHTML = `<div class="empty-chat"><div class="empty-spark">${icon('sparkles')}</div><b>${selected()?.status === 'running' ? '输入消息开始对话' : '输入消息开始对话'}</b></div>`; return; }
   const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 90;
@@ -522,9 +538,10 @@ function renderMessages(scroll = false) {
   box.dataset.historyStart = historyStart;
   const last = state.messages.at(-1);
   const pending = state.busy && (last?.role !== 'assistant' || last.final);
-  const openDetails = new Set([...box.querySelectorAll('details[data-detail][open]')].map(el => el.dataset.detail));
-  box.innerHTML = state.messages.slice(historyStart).map((m, visibleIndex) => renderTranscriptMessage(m, historyStart + visibleIndex, { openDetails, streaming: state.busy && m === last })).join('') + (pending ? `<div class="message assistant">${aiMarker('waiting')}<div class="message-bubble thinking-label">${compacting ? `<span class="compact-progress">Compacting <span id="compact-elapsed">${compactElapsed()}</span></span>` : '思考中'}</div></div>` : '');
-  enhanceTranscript(box, historyStart, openDetails);
+  const receiving = state.busy && !last?.final && ['assistant', 'thought'].includes(last?.role);
+  const latestLine = receiving ? (last.text || '').trimEnd().split('\n').at(-1)?.trim() : '';
+  const preview = latestLine ? `<div class="message assistant receiving-preview">${aiMarker('streaming')}<div class="receiving-text">${esc(latestLine.length > 180 ? latestLine.slice(0, 180) + '…' : latestLine)}</div></div>` : '';
+  updateTranscript(box, state.messages, historyStart, { busy: state.busy, pending: preview || (pending ? `<div class="message assistant">${aiMarker('waiting')}<div class="message-bubble thinking-label">${compacting ? `<span class="compact-progress">Compacting <span id="compact-elapsed">${compactElapsed()}</span></span>` : '思考中'}</div></div>` : '') });
   if (scroll && (atBottom || replayScrollToBottom)) box.scrollTop = box.scrollHeight;
 }
 function renderCommands() { $('#command-options').innerHTML = state.commands.map(c => `<button class="command-option" data-command="${esc(c.name)}"><b class="command-name">${esc(c.name)}</b><span class="command-description" title="${esc(c.description || '')}">${esc(c.description || '')}</span></button>`).join(''); document.querySelectorAll('.command-option').forEach(b => b.onclick = () => { if (b.dataset.command === '/model') { $('#command-menu').classList.add('hidden'); openModels(); return; } $('#prompt-input').value = b.dataset.command + ' '; $('#prompt-input').focus(); $('#command-menu').classList.add('hidden'); }); }
@@ -1282,7 +1299,7 @@ $('#config-login').onclick = () => { closeCreate(); $('#resource-settings').open
 
 // Initialize listeners before loading state; async rendering uses the same controllers.
 const { refreshProxyExit } = initProxy({ selected, render });
-initSettings();
+initSettings({ onProfilesImported: refresh });
 initLayout();
 refresh().catch(e => toast(e.message));
 

@@ -1,4 +1,5 @@
 import { readCliLogs } from './server/cli-logs.mjs';
+import { exportProfile, validateProfileBundle, restoreProfile } from './server/profile-transfer.mjs';
 import { catalogModels } from './public/modules/config-options.js';
 import { continuationContext, transferContext, moveTransferFiles } from './server/session-transfer.mjs';
 import { addFile, searchFiles, promptBlocks, collectAttachments } from './server/prompt-files.mjs';
@@ -8,7 +9,7 @@ import { createCodexLogin } from './server/providers/codex-login.mjs';
 import { providerFor, providers, extensions } from './public/modules/providers.js';
 import { lockStore } from './server/lock.mjs';
 import { normalizeDirectory } from './shared/paths.mjs';
-import { readJson, writeJson } from './server/storage.mjs';
+import { readJson, writeJson, createCheckpointWriter } from './server/storage.mjs';
 import { uniqueProfileName } from './public/modules/names.js';
 import { createLoginManager } from './server/login.mjs';
 import { sendJson, body, mime } from './server/http.mjs';
@@ -63,6 +64,7 @@ const diagnostics = new Map();
 const initializations = new Map();
 const proxyDefaults = new Map();
 const kiroModels = new Map();
+const kiroModelRefreshes = new Map();
 const importingProfiles = new Set();
 const { instanceHome, ensureProfile, importProfile, sessionRegistry, saveSessionRegistry, managedWorkspace, cleanupWorkspace } = createProfileStore(DATA, importingProfiles);
 const { rpc, notify, answerPermission, handleAcpLine, rejectPending } = createAcpTransport({ acpProcesses, pending, permissionRequests, cancellingPrompts, compactWaiters, conversations, publish });
@@ -91,9 +93,11 @@ try {
     if (active && conversations.get(id).has(active) && !conversations.get(id).get(active).archivedAt) sessions.set(id, active);
   }
 } catch {}
-function saveConversations() {
-  writeJson(CHAT_STORE, [...conversations].filter(([id]) => instances.has(id)).map(([id, entries]) => [id, [...entries.values()].map(({ restoring, ...entry }) => entry), sessions.get(id)]));
+const chatWriter = createCheckpointWriter(CHAT_STORE);
+function conversationSnapshot() {
+  return [...conversations].filter(([id]) => instances.has(id)).map(([id, entries]) => [id, [...entries.values()].map(({ restoring, ...entry }) => entry), sessions.get(id)]);
 }
+function saveConversations() { chatWriter.save(conversationSnapshot()); }
 migrateCreationSettings(appSettings, instances, conversations, legacyDefaults);
 const formDefaults = appSettings.creationDefaults;
 writeJson(SETTINGS_STORE, appSettings); save(); saveConversations();
@@ -103,9 +107,14 @@ let chatSaveTimer;
 
 function save() { writeJson(STORE, [...instances.values()]); }
 function publish(id, event, data) {
-  if (['acp-update', 'conversations', 'status'].includes(event) && !chatSaveTimer) { chatSaveTimer = setTimeout(() => { chatSaveTimer = null; saveConversations(); }, 200); chatSaveTimer.unref(); }
+  if (['acp-update', 'conversations', 'status'].includes(event) && !chatSaveTimer) { chatSaveTimer = setTimeout(() => { chatSaveTimer = null; void chatWriter.checkpoint(conversationSnapshot()); }, 200); chatSaveTimer.unref(); }
+  const listeners = streams.get(id);
+  if (!listeners?.size) return;
   const packet = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
-  for (const response of streams.get(id) || []) response.write(packet);
+  for (const response of listeners) {
+    if (response.destroyed) continue;
+    response.write(packet);
+  }
 }
 function sanitize(item) {
   return { ...item, provider: providerFor(item).id, resolvedCliPath: item.provider === 'codex' ? (item.codexPath !== 'codex' ? item.codexPath : runtimes.records.codex?.current ? runtimes.binary('codex') : null) : null, platform: process.platform, resolvedKiroPath: item.kiroPath && item.kiroPath !== 'kiro-cli' ? item.kiroPath : (runtimes.records['kiro-cli']?.current ? runtimes.binary('kiro-cli') : null), home: instanceHome(item.id), proxyUri: '', proxyConfigured: Boolean(item.proxyUri), proxyType: item.proxyUri?.includes('"hysteria2"') || item.proxyUri?.startsWith('hy2:') || item.proxyUri?.startsWith('hysteria2:') ? 'Hysteria2' : item.proxyUri ? 'Shadowsocks' : '',
@@ -153,6 +162,7 @@ async function startAcpOnce(item) {
   const env = ensureProfile(item.id);
   diagnostics.delete(item.id);
   kiroModels.delete(item.id);
+  kiroModelRefreshes.delete(item.id);
   if (item.provider !== 'codex') await prepareKiro(item, env);
   await applyProxy(item, env);
   if (item.provider === 'codex') return startCodex(item, env);
@@ -173,7 +183,9 @@ async function startAcpOnce(item) {
     initializations.set(item.id, init);
     publish(item.id, 'initialized', init);
     publish(item.id, 'status', { status: 'running', init });
-    void refreshKiroModels(item, env, p);
+    const refresh = refreshKiroModels(item, env, p);
+    kiroModelRefreshes.set(item.id, refresh);
+    void refresh.finally(() => { if (kiroModelRefreshes.get(item.id) === refresh) kiroModelRefreshes.delete(item.id); });
     return { init };
   } catch (error) { stopChild(acpProcesses, item.id); throw error; }
 }
@@ -367,11 +379,37 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'GET' && url.pathname === '/api/state') return sendJson(res, 200, { instances: [...instances.values()].filter(item => !item.archived).map(sanitize), formDefaults, dataDir: DATA, defaultImportPath: os.homedir() });
   if (req.method === 'GET' && url.pathname.startsWith('/api/events/')) {
     const id = url.pathname.split('/').pop(); if (!instances.has(id)) return sendJson(res, 404, { error: '实例不存在' });
-    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' }); res.write(`event: ready\ndata: ${JSON.stringify({ status: acpProcesses.has(id) ? 'running' : 'stopped', sessionId: sessions.get(id) })}\n\n`);
+    req.socket.setNoDelay(true);
+    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache, no-transform', 'x-accel-buffering': 'no', connection: 'keep-alive' });
+    res.flushHeaders(); res.write(`event: ready\ndata: ${JSON.stringify({ status: acpProcesses.has(id) ? 'running' : 'stopped', sessionId: sessions.get(id) })}\n\n`);
     if (!streams.has(id)) streams.set(id, new Set()); streams.get(id).add(res); leases.delete(id); switchedAway.delete(id); req.on('close', () => { streams.get(id)?.delete(res); if (!streams.get(id)?.size) leases.set(id, Date.now() + (switchedAway.has(id) ? IDLE_MS : GRACE_MS)); }); return;
   }
   const match = url.pathname.match(/^\/api\/instances\/([^/]+)(?:\/(.*))?$/);
   try {
+    if (url.pathname === '/api/profile-transfer' && req.method === 'GET') {
+      const profiles = [...instances.values()].filter(item => !item.archived);
+      if (profiles.some(item => importingProfiles.has(item.id) || loginProcesses.has(item.id))) throw new Error('账号正在登录或导入，请完成后再导出');
+      return sendJson(res, 200, { format: 'fox-cli-profiles', version: 1, profiles: profiles.map(item => exportProfile(item, instanceHome(item.id))) });
+    }
+    if (url.pathname === '/api/profile-transfer' && req.method === 'POST') {
+      const profiles = validateProfileBundle(await body(req, 20_000_000));
+      for (const profile of profiles) if (profile.proxyUri) profile.proxyUri = JSON.stringify(parseProxy(profile.proxyUri));
+      const created = [];
+      try {
+        for (const profile of profiles) {
+          const id = randomUUID().slice(0, 8);
+          const item = { id, name: uniqueProfileName(profile.name, [...instances.values(), ...created]), provider: profile.provider, settings: profile.settings, proxyUri: profile.proxyUri, proxyEnabled: profile.proxyEnabled, codexPath: 'codex', kiroPath: 'kiro-cli', singboxPath: 'sing-box', simulation: false, cwd: path.join(instanceHome(id), 'workspace') };
+          created.push(item);
+          ensureProfile(id); restoreProfile(profile, instanceHome(id));
+        }
+        for (const item of created) instances.set(item.id, item);
+        save();
+      } catch (error) {
+        for (const item of created) { instances.delete(item.id); fs.rmSync(instanceHome(item.id), { recursive: true, force: true }); }
+        throw error;
+      }
+      return sendJson(res, 201, { imported: created.length });
+    }
     if (url.pathname === '/api/settings') {
       if (req.method === 'GET') return sendJson(res, 200, { settings: appSettings });
       if (req.method === 'PATCH') {
@@ -479,6 +517,7 @@ const server = http.createServer(async (req, res) => {
           const original = conversations.get(id)?.get(data.sessionId);
           if (!original || original.archivedAt) throw new Error('当前会话不可迁移');
           await startAcp(target);
+          if (target.provider !== 'codex' && !target.simulation) await kiroModelRefreshes.get(target.id);
           const settings = copySettings(target.settings, { autoCompact: original.settings?.autoCompact ?? target.settings.autoCompact, threshold: original.settings?.threshold ?? target.settings.threshold, ...(item.provider === target.provider ? original.settings : {}) });
           const cwd = path.join(instanceHome(target.id), 'workspace', 'projects', randomUUID());
           let created, entry, transfer, committed = false;
@@ -628,7 +667,9 @@ const server = http.createServer(async (req, res) => {
       if (req.method === 'POST' && action === 'stop') { await stopAcpAndWait(id); stopChild(proxyProcesses, id); stopChild(loginProcesses, id); markDisconnected(id); publish(id, 'status', { status: 'stopped' }); return sendJson(res, 200, { ok: true }); }
       if (req.method === 'GET' && action === 'model-options') {
         if (item.simulation || !acpProcesses.has(id)) return sendJson(res, 200, { configOptions: [] });
-        return sendJson(res, 200, item.provider === 'codex' ? await rpc(id, 'fox/modelOptions', {}) : (kiroModels.get(id) || { configOptions: [] }));
+        if (item.provider === 'codex') return sendJson(res, 200, await rpc(id, 'fox/modelOptions', {}));
+        await kiroModelRefreshes.get(id);
+        return sendJson(res, 200, kiroModels.get(id) || { configOptions: [] });
       }
       if (req.method === 'POST' && action === 'context') {
         const data = await body(req); const sessionId = data.sessionId || sessions.get(id);
@@ -684,8 +725,17 @@ const server = http.createServer(async (req, res) => {
       }
       if (req.method === 'POST' && (action === 'clear' || action === 'sessions')) { const data = await body(req); return await lifecycle.exclusive(id, async () => {
         await startAcp(item);
+        if (item.provider !== 'codex' && !item.simulation) await kiroModelRefreshes.get(id);
         const previous = conversations.get(id)?.get(sessions.get(id));
-        const sessionSettings = copySettings(item.settings, { ...data.settings, ...(typeof data.trustAllTools === 'boolean' ? { trustAllTools: data.trustAllTools } : {}) });
+        // Clearing starts a continuation in the same workspace with the session's
+        // settings; the profile template applies only to independently new sessions.
+        const inheritedSettings = action === 'clear' && previous ? copySettings(item.settings, {
+          ...previous.settings,
+          ...(typeof previous.trustAllTools === 'boolean' ? { trustAllTools: previous.trustAllTools } : {}),
+          ...(typeof previous.workState?.autoCompact === 'boolean' ? { autoCompact: previous.workState.autoCompact } : {}),
+          ...(Number.isInteger(previous.workState?.threshold) ? { threshold: previous.workState.threshold } : {}),
+        }) : item.settings;
+        const sessionSettings = copySettings(inheritedSettings, { ...data.settings, ...(typeof data.trustAllTools === 'boolean' ? { trustAllTools: data.trustAllTools } : {}) });
         const requestedCwd = action === 'clear' ? previous?.cwd || item.cwd : data.cwd;
         const automatic = !String(requestedCwd || '').trim();
         const cwd = automatic ? path.join(instanceHome(id), 'workspace', 'projects', randomUUID()) : normalizeDirectory(requestedCwd);
@@ -744,6 +794,7 @@ const server = http.createServer(async (req, res) => {
           return sendJson(res, 200, { session: result });
         }
         if (!entry && action === 'model' && item.provider !== 'codex' && !item.simulation && acpProcesses.has(id)) {
+          await kiroModelRefreshes.get(id);
           const options = kiroModels.get(id)?.configOptions?.[0];
           if (!options?.options.some(option => option.value === data.value)) return sendJson(res, 400, { error: '模型不在当前可用列表中' });
           item.settings.model = data.value; item.defaultModel = data.value; save(); options.currentValue = data.value;
@@ -773,6 +824,24 @@ const server = http.createServer(async (req, res) => {
         }
         const configId = data.configId || 'model';
         if (lifecycle.isLocked(id) || activePrompts.has(id) || compactWaiters.has(`${id}:${sessionId}`)) return sendJson(res, 409, { error: '当前任务进行中，请在任务结束后切换模型或思考深度' });
+        // Codex model discovery runs in the background at startup. The UI can
+        // still show its cached list while a new session has an empty snapshot;
+        // refresh authoritative options before validating that selection.
+        if (configId === 'model' && item.provider === 'codex') {
+          const fresh = await rpc(id, 'fox/modelOptions', { sessionId });
+          if (fresh.configOptions) entry.session.configOptions = fresh.configOptions;
+        } else if (configId === 'model' && item.provider !== 'codex' && !item.simulation) {
+          await kiroModelRefreshes.get(id);
+          const catalog = kiroModels.get(id)?.configOptions?.find(o => o.id === 'model');
+          if (catalog?.options?.some(o => o.value === data.value)) {
+            const previous = entry.session.configOptions || [];
+            const current = previous.find(o => o.id === 'model');
+            entry.session.configOptions = [
+              ...previous.filter(o => o.id !== 'model'),
+              { ...catalog, currentValue: current?.currentValue || catalog.currentValue },
+            ];
+          }
+        }
         const option = entry.session.configOptions?.find(o => o.id === configId);
         const choices = (option?.options || []).flatMap(o => o.options || [o]);
         if (!choices.some(o => o.value === data.value)) return sendJson(res, 400, { error: '模型不在当前可用列表中' });

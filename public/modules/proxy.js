@@ -3,15 +3,21 @@ import { $, api, esc, toast } from './ui.js';
 
 export function initProxy({ selected, render }) {
   const proxyExitCache = new Map();
+  function renderProxyExit(entry) {
+    const element = $('#proxy-exit');
+    element.textContent = entry.text;
+    element.dataset.status = entry.status;
+    element.title = entry.status === 'available' ? '出口可用，点击重新检测' : entry.status === 'unavailable' ? '出口不可用，点击重试' : '正在检测出口';
+  }
   async function refreshProxyExit(item, force = false) {
     const key = `${item.id}:${item.proxyConfigured}:${item.proxyEnabled}`;
     let entry = proxyExitCache.get(key);
-    if (!force && entry && Date.now() - entry.at < 60000) { $('#proxy-exit').textContent = entry.text; return; }
-    entry = { at: Date.now(), text: '检测出口中…' }; proxyExitCache.set(key, entry);
-    $('#proxy-exit').textContent = entry.text;
-    try { const result = await api(`/api/instances/${item.id}/proxy-exit`); entry.text = `${result.ip} · ${result.location || '归属地未知'}`; }
-    catch (e) { entry.text = `${e.message} · 点击重试`; }
-    if (selected()?.id === item.id && proxyExitCache.get(key) === entry) $('#proxy-exit').textContent = entry.text;
+    if (!force && entry && Date.now() - entry.at < 60000) { renderProxyExit(entry); return; }
+    entry = { at: Date.now(), text: '检测出口中…', status: 'checking' }; proxyExitCache.set(key, entry);
+    renderProxyExit(entry);
+    try { const result = await api(`/api/instances/${item.id}/proxy-exit`); entry.text = `${result.ip} · ${result.location || '归属地未知'}`; entry.status = 'available'; }
+    catch (e) { entry.text = `${e.message} · 点击重试`; entry.status = 'unavailable'; }
+    if (selected()?.id === item.id && proxyExitCache.get(key) === entry) renderProxyExit(entry);
   }
   $('#proxy-exit').onclick = () => { if (selected()) refreshProxyExit(selected(), true); };
   async function importProxyJson(content) {

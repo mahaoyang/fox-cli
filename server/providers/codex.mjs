@@ -15,7 +15,7 @@ export function createCodexAdapter(child, { emit, permission, trustSession = () 
   const physical = id => aliases.get(id) || id;
   const states = new Map(), turns = new Map(), approvals = new Map();
   const itemText = new Map(), toolOutput = new Map(), completedItems = new Set();
-  let models = [], defaultModel, dead;
+  let models = [], defaultModel, dead, modelDiscovery;
   const update = (sessionId, value) => emit({ sessionId, update: value });
   const info = (id, kind, values = {}) => update(id, { sessionUpdate: 'session_info_update', _meta: { fox: { kind, ...values } } });
   const modelOptions = (current, effort) => {
@@ -110,7 +110,7 @@ export function createCodexAdapter(child, { emit, permission, trustSession = () 
     if (['item/reasoning/summaryTextDelta', 'item/reasoning/textDelta'].includes(msg.method)) return messageChunk(id, p.itemId, 'agent_thought_chunk', p.delta || '');
     if (msg.method === 'item/commandExecution/outputDelta') {
       const key = `${id}:${p.itemId}`, output = (toolOutput.get(key) || '') + (p.delta || ''); toolOutput.set(key, output);
-      update(id, { sessionUpdate: 'tool_call_update', toolCallId: p.itemId, content: [textContent(output)] }); return;
+      update(id, { sessionUpdate: 'tool_call_update', toolCallId: p.itemId, outputDelta: p.delta || '' }); return;
     }
     if (msg.method === 'item/started' || msg.method === 'item/completed') { if (msg.method === 'item/completed' || !['agentMessage','reasoning'].includes(p.item?.type)) itemEvent(id, p.item, msg.method === 'item/completed'); return; }
     if (msg.method === 'thread/tokenUsage/updated') {
@@ -141,18 +141,26 @@ export function createCodexAdapter(child, { emit, permission, trustSession = () 
       await wire.request('initialize', { clientInfo: { name: 'fox_cli_manager', title: 'Fox CLI', version: '0.1.0' }, capabilities: { experimentalApi: false } });
       wire.notify('initialized');
       // Model discovery may involve a network refresh; it must not hold the connection open.
-      void (async () => {
+      modelDiscovery = (async () => {
         const found = []; let cursor;
         do { const r = await wire.request('model/list', { limit: 100, ...(cursor ? { cursor } : {}) }); found.push(...r.data); cursor = r.nextCursor; } while (cursor);
         models = found;
         try { const result = await wire.request('config/read', { includeLayers: false }); defaultModel ||= result.config?.model || undefined; } catch (error) { log(`模型配置读取失败：${error.message}`); }
         notification('fox/modelOptions', { configOptions: modelOptions(defaultModel) });
         for (const [sessionId, state] of states) update(sessionId, { sessionUpdate: 'config_option_update', configOptions: modelOptions(state.model, state.effort) });
-      })().catch(error => log(`模型列表加载失败：${error.message}`));
+      })().catch(error => { log(`模型列表加载失败：${error.message}`); throw error; });
+      // Keep initialization non-blocking, but model operations must not validate
+      // against the empty placeholder list while discovery is still in flight.
+      modelDiscovery.catch(() => {});
       return { agentInfo: { name: 'Codex', protocol: 'App Server' }, agentCapabilities: { promptCapabilities: { image: true }, loadSession: true, sessionCapabilities: { list: {}, close: {}, delete: {} }, _meta: { fox: { extensionMethods: ['session/compact', 'session/context', 'account/usage', '_session/steer'] } } } };
     }
-    if (method === 'fox/modelOptions') return { configOptions: modelOptions(defaultModel) };
+    if (method === 'fox/modelOptions') {
+      await modelDiscovery;
+      const state = params.sessionId && states.get(params.sessionId);
+      return { configOptions: modelOptions(state?.model || defaultModel, state?.effort) };
+    }
     if (method === 'fox/setDefaultModel') {
+      await modelDiscovery;
       if (!models.some(m => !m.hidden && m.model === params.value)) throw new Error('模型不在当前可用列表中');
       defaultModel = params.value; return { configOptions: modelOptions(defaultModel) };
     }
@@ -177,6 +185,7 @@ export function createCodexAdapter(child, { emit, permission, trustSession = () 
     if (method === 'session/close') { await wire.request('thread/unsubscribe', { threadId: physical(id) }); states.delete(id); return {}; }
     if (method === 'session/delete') { try { await wire.request('thread/delete', { threadId: physical(id) }); } catch (error) { if (!/no rollout found|thread.*not found/i.test(error.message)) throw error; } states.delete(id); return {}; }
     if (method === 'session/set_config_option') {
+      if (params.configId === 'model') await modelDiscovery;
       const state = states.get(id); if (!state) throw new Error('会话未连接');
       const option = modelOptions(state.model, state.effort).find(o => o.id === params.configId);
       if (!option?.options.some(o => o.value === params.value)) throw new Error('当前模型不支持此选项');

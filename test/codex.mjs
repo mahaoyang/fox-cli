@@ -71,6 +71,8 @@ send('item/completed', { threadId: 'thread-1', item: { id: 'msg-b', type: 'agent
 assert.equal(updates.filter(p => p.update.sessionUpdate === 'agent_message_chunk').map(p => p.update.content.text).join(''), '# Hello\n**stream**second message', 'full snapshots and duplicate completed events do not duplicate text');
 send('item/started', { threadId: 'thread-1', item: { id: 'cmd', type: 'commandExecution', command: 'git status', status: 'inProgress' } });
 send('item/commandExecution/outputDelta', { threadId: 'thread-1', itemId: 'cmd', delta: 'first\n' });
+assert.equal(updates.at(-1).update.outputDelta, 'first\n');
+assert.equal(updates.at(-1).update.content, undefined, 'streamed command output transmits only the delta');
 send('item/completed', { threadId: 'thread-1', item: { id: 'cmd', type: 'commandExecution', command: 'git status', status: 'completed', aggregatedOutput: 'first\nlast', exitCode: 0 } });
 assert.equal(updates.at(-1).update.content[0].text, 'first\nlast');
 send('thread/tokenUsage/updated', { threadId: 'thread-1', tokenUsage: { total: { totalTokens: 99999 }, last: { totalTokens: 1200 }, modelContextWindow: 10000 } });

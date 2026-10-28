@@ -19,9 +19,22 @@ try {
  const png=await addFile(entry,home,{name:'image.png',data:'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII='});
  const text=`before ${local.token} middle ${png.token} after ${upload.token} end`;
  const blocks=await promptBlocks(text,entry,{image:true,embeddedContext:true});
- assert.deepEqual(blocks.map(b=>b.type),['text','resource','text','image','text','resource','text']);
- assert.equal(blocks[1].resource.text,'本地文件内容');
- const codex=codexInput(blocks); assert.equal(codex[3].type,'image');assert.ok(codex[3].url.startsWith('data:image/png;base64,'));
+ assert.deepEqual(blocks.map(b=>b.type),['text','resource','text','text','image','text','resource','text']);
+ assert.match(blocks[1].resource.text,/本地文件内容/);
+ for (const [index, token] of [[1, local.token], [6, upload.token]]) {
+   const ref = entry.files[token];
+   assert.ok(blocks[index].resource.text.includes(`name=${JSON.stringify(ref.name)}`));
+   assert.ok(blocks[index].resource.text.includes(`path=${JSON.stringify(ref.path)}`));
+ }
+ assert.ok(blocks[3].text.includes(JSON.stringify(entry.files[png.token].path)));
+ await fs.access(entry.files[png.token].path);
+ assert.equal(blocks[4].data, await fs.readFile(entry.files[png.token].path, 'base64'));
+ const codex=codexInput(blocks); assert.equal(codex[4].type,'image');assert.ok(codex[4].url.startsWith('data:image/png;base64,'));
+ for (const index of [1, 6]) assert.equal(codex[index].text, blocks[index].resource.text);
+ assert.ok(codex[3].text.includes(JSON.stringify(entry.files[png.token].path)));
+ const fallback = await promptBlocks(upload.token, entry, {});
+ assert.ok(fallback[0].text.includes(`path=${JSON.stringify(entry.files[upload.token].path)}`));
+ assert.match(fallback[0].text, /# attachment/);
  assert.equal(codex[0].text,'before '); assert.equal(codex.at(-1).text,' end');
  assert.match((await promptBlocks(local.token,entry,{}))[0].text, /本地文件内容/);
  await assert.rejects(promptBlocks(png.token,entry,{image:false}),/未声明支持图片/);

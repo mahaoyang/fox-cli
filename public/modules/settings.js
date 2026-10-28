@@ -21,7 +21,37 @@ function runtimeOptions(runtime, selected) {
     }).join('');
 }
 
-export function initSettings() {
+export function initSettings({ onProfilesImported = () => {} } = {}) {
+  const transferButtons = ['#profiles-import', '#profiles-export'];
+  const transferBusy = busy => transferButtons.forEach(id => $(id).disabled = busy);
+  $('#profiles-export').onclick = async () => {
+    transferBusy(true);
+    try {
+      const bundle = await api('/api/profile-transfer');
+      if (!bundle.profiles.length) return toast('没有可导出的配置');
+      const url = URL.createObjectURL(new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' }));
+      const link = document.createElement('a');
+      link.href = url; link.download = `Fox-CLI-config-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.append(link); link.click(); link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch (error) { toast(error.message); }
+    finally { transferBusy(false); }
+  };
+  $('#profiles-import').onclick = () => $('#profiles-import-file').click();
+  $('#profiles-import-file').onchange = async event => {
+    const file = event.target.files[0]; event.target.value = '';
+    if (!file) return;
+    transferBusy(true);
+    try {
+      if (file.size > 20000000) throw new Error('配置文件不能超过 20 MB');
+      const bundle = JSON.parse(await file.text());
+      const result = await api('/api/profile-transfer', 'POST', bundle);
+      await onProfilesImported();
+      toast(`已导入 ${result.imported} 个配置`);
+    } catch (error) { toast(error.message); }
+    finally { transferBusy(false); }
+  };
+
   async function desktopRuntime() {
     if (window.foxDesktop?.platform !== 'win32' || !window.foxDesktop?.runtime) return;
     try {

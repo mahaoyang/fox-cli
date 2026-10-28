@@ -62,7 +62,9 @@ async function fileBlock(file, name, caps) {
   let text; try { text = new TextDecoder('utf-8',{fatal:true}).decode(bytes); } catch { throw new Error('仅支持 UTF-8 文本及 PNG/JPEG/WebP/GIF 图片'); }
   if (text.includes('\0')) throw new Error('不支持此二进制文件');
   const uri = pathToFileURL(file).href;
-  return caps.embeddedContext ? {type:'resource',resource:{uri,mimeType:'text/plain',text}} : {type:'text',text:`\n<file name=${JSON.stringify(name)} uri=${JSON.stringify(uri)}>\n${text}\n</file>\n`};
+  // Keep identity inside the content too: providers may flatten resource blocks to text.
+  const content = `\n<file name=${JSON.stringify(name)} path=${JSON.stringify(file)} uri=${JSON.stringify(uri)}>\n${text}\n</file>\n`;
+  return caps.embeddedContext ? {type:'resource',resource:{uri,mimeType:'text/plain',text:content}} : {type:'text',text:content};
 }
 export async function promptBlocks(text, entry, caps = {}) {
   const blocks = []; let offset = 0, count = 0, total = 0;
@@ -85,6 +87,8 @@ export async function promptBlocks(text, entry, caps = {}) {
     if (block.type === 'image' && caps.image === false) throw new Error('当前 CLI 未声明支持图片');
     total += JSON.stringify(block).length;
     if (total > 30 * 1024 * 1024) throw new Error('单条消息附件总量过大，请分开发送');
+    // Vision receives the bytes; file tools also need the real attachment location.
+    if (block.type === 'image') blocks.push({ type: 'text', text: `\n[图片附件：${JSON.stringify(ref.name)}；磁盘路径：${JSON.stringify(ref.path)}；图片内容随附于下一图片块。]\n` });
     blocks.push(block); offset = match.index + match[0].length;
   }
   if (offset < text.length) blocks.push({type:'text',text:text.slice(offset)});
