@@ -19,6 +19,7 @@ import { statusCircle, statusTone, aiMarker } from './modules/indicators.js';
 import { createChatStorage } from './modules/chat-storage.js';
 import { $, icon, esc, api, toast, confirmAction } from './modules/ui.js';
 import { initLayout } from './modules/layout.js';
+import { bindSortable } from './modules/sortable.js';
 import { initSettings } from './modules/settings.js';
 import { initProxy } from './modules/proxy.js';
 import { switchPreference, rememberSwitch, loadFormDefaults, browserPreference, rememberBrowserPreference } from './modules/preferences.js';
@@ -97,7 +98,7 @@ async function ensureConnected(item) {
 }
 function setStatus(status) { updateConnectionGate(); $('#cancel-login').classList.toggle('hidden', !(selected()?.loginPending || status === 'login')); $('#login-button').classList.toggle('hidden', !!(selected()?.loginPending || status === 'login')); const chip = $('#status-chip'); chip.dataset.state = statusTone(status); updateSessionDot(); chip.classList.toggle('running', status === 'running'); chip.innerHTML = `<i></i>${status === 'running' ? '已连接' : status === 'connecting' ? '连接中…' : status === 'error' ? '连接失败' : status === 'login' ? '等待授权' : '未连接'}`; const connectButton = $('#connect-button'); connectButton.classList.toggle('hidden', status === 'running' || status === 'login'); connectButton.disabled = status === 'connecting'; connectButton.textContent = status === 'connecting' ? '连接中…' : status === 'error' ? '重试' : '连接'; $('#stop-button').classList.toggle('hidden', status !== 'running'); }
 function renderList() {
-  $('#instance-list').innerHTML = state.instances.map(i => `<button class="instance-item ${i.id === state.selected ? 'active' : ''}" data-id="${i.id}" title="${esc(i.name)}"><span class="instance-icon"><img class="provider-icon ${providerFor(i).id}-icon" src="${providerFor(i).icon}" alt=""></span><span class="instance-item-copy"><b>${esc(i.name)}</b><small>${i.status === 'running' ? '已连接' : i.status === 'login' ? '等待授权' : i.status === 'error' ? '连接异常' : '未连接'} <span class="meta-separator">·</span> ${i.simulation ? '模拟测试' : i.proxyConfigured ? esc(i.proxyType) : '直连'}</small></span><i data-state="${statusTone(i.status)}" title="${i.status === 'running' ? '已连接' : i.status === 'login' ? '等待授权' : i.status === 'error' ? '连接异常' : '未连接'}" class="mini-status">${statusCircle}</i></button>`).join('');
+  $('#instance-list').innerHTML = state.instances.map(i => `<button class="instance-item ${i.id === state.selected ? 'active' : ''}" data-id="${i.id}" title="${esc(i.name)}"><span class="instance-icon"><img class="provider-icon ${providerFor(i).id}-icon" src="${providerFor(i).icon}" alt=""></span><span class="instance-item-copy"><b>${esc(i.name)}</b><small>${i.status === 'running' ? '已连接' : i.status === 'login' ? '等待授权' : i.status === 'error' ? '连接异常' : '未连接'} <span class="meta-separator">·</span> ${i.simulation ? '模拟测试' : i.proxyConfigured ? esc(i.proxyType) : '直连'}</small></span><i data-state="${statusTone(i.status)}" title="${i.status === 'running' ? '已连接' : i.status === 'login' ? '等待授权' : i.status === 'error' ? '连接异常' : '未连接'}" class="mini-status">${statusCircle}</i><span class="sort-handle" title="拖动排序" aria-hidden="true"><svg viewBox="0 0 12 16"><circle cx="4" cy="3" r="1"/><circle cx="8" cy="3" r="1"/><circle cx="4" cy="8" r="1"/><circle cx="8" cy="8" r="1"/><circle cx="4" cy="13" r="1"/><circle cx="8" cy="13" r="1"/></svg></span></button>`).join('');
   document.querySelectorAll('.instance-item').forEach(b => b.onclick = () => selectInstance(b.dataset.id));
 }
 function render() {
@@ -112,6 +113,37 @@ function render() {
   refreshProxyExit(item);
   renderSessions(); renderMessages(); renderUsage(); renderCancelReply();
 }
+function beginInstanceRename() {
+  const item = selected(), heading = $('#instance-title');
+  if (!item || heading.querySelector('input')) return;
+  heading.classList.add('is-renaming');
+  const input = document.createElement('input');
+  input.className = 'instance-title-input'; input.type = 'text'; input.maxLength = 48;
+  input.value = item.name; input.setAttribute('aria-label', '配置名称');
+  heading.replaceChildren(input); input.focus(); input.select();
+  let finished = false;
+  const finish = async save => {
+    if (finished) return;
+    finished = true;
+    heading.classList.remove('is-renaming');
+    const name = input.value.trim();
+    if (!save || !name || name === item.name) { render(); return; }
+    input.disabled = true;
+    try {
+      const result = await api(`/api/instances/${item.id}`, 'PATCH', { name });
+      const index = state.instances.findIndex(row => row.id === item.id);
+      if (index >= 0) state.instances[index] = result.instance;
+      render();
+    } catch (error) { render(); toast(error.message); }
+  };
+  input.addEventListener('keydown', event => {
+    if (event.key === 'Enter') { event.preventDefault(); void finish(true); }
+    if (event.key === 'Escape') { event.preventDefault(); void finish(false); }
+  });
+  input.addEventListener('blur', () => void finish(true));
+}
+$('#instance-title').title = '双击改名';
+$('#instance-title').addEventListener('dblclick', beginInstanceRename);
 function renderSessions() {
   syncDraft();
   syncCompressionSettings();
@@ -120,7 +152,7 @@ function renderSessions() {
   const entries = item?.conversations || [];
   if (item) $('#cwd-label').textContent = entries.find(c => c.sessionId === item.sessionId)?.cwd || item.cwd;
   if ($('#active-session-title input')?.dataset.sessionId !== item?.sessionId || !$('#active-session-title input')) $('#active-session-title').textContent = entries.find(c => c.sessionId === item?.sessionId)?.title || '未选择会话';
-  $('#session-list').innerHTML = entries.length ? entries.map(c => `<button class="session-item ${c.sessionId === item.sessionId ? 'active' : ''}" data-session="${esc(c.sessionId)}" title="${esc(c.title)}"><span class="session-icon">${icon('message-square')}</span><span class="session-copy"><b>${esc(c.title)}</b><small>${new Date(c.createdAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}</small></span><span class="session-status" data-state="${c.sessionId === item.sessionId && item.status === 'running' ? 'connected' : 'idle'}" title="${c.sessionId === item.sessionId && item.status === 'running' ? '当前会话 · 已连接' : '未激活会话'}">${statusCircle}</span></button>`).join('') : '<div class="no-sessions">暂无会话</div>';
+  $('#session-list').innerHTML = entries.length ? entries.map(c => `<button class="session-item ${c.sessionId === item.sessionId ? 'active' : ''}" data-session="${esc(c.sessionId)}" title="${esc(c.title)}"><span class="session-icon">${icon('message-square')}</span><span class="session-copy"><b>${esc(c.title)}</b><small>${new Date(c.createdAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}</small></span><span class="session-status" data-state="${c.sessionId === item.sessionId && item.status === 'running' ? 'connected' : 'idle'}" title="${c.sessionId === item.sessionId && item.status === 'running' ? '当前会话 · 已连接' : '未激活会话'}">${statusCircle}</span><span class="sort-handle" title="拖动排序" aria-hidden="true"><svg viewBox="0 0 12 16"><circle cx="4" cy="3" r="1"/><circle cx="8" cy="3" r="1"/><circle cx="4" cy="8" r="1"/><circle cx="8" cy="8" r="1"/><circle cx="4" cy="13" r="1"/><circle cx="8" cy="13" r="1"/></svg></span></button>`).join('') : '<div class="no-sessions">暂无会话</div>';
   document.querySelectorAll('[data-session]').forEach(button => button.onclick = () => loadSession(button.dataset.session).catch(e => toast(e.message)));
   $('#new-chat').disabled = !item;
 
@@ -548,13 +580,16 @@ async function refresh() {
   if (state.selected && !state.source) { connectEvents(selected()); await loadSession(selected().sessionId); }
 }
 function openCreate(item, importOnly = false) {
-  $('#field-provider').value = providerFor(item).id; $('#field-provider').disabled = !!item; $('#provider-label').classList.toggle('hidden', importOnly);
+  $('#modal-delete').classList.toggle('hidden', !item || importOnly);
+  const rememberedProvider = browserPreference('creation-provider', 'kiro');
+  const providerId = item ? providerFor(item).id : (rememberedProvider === 'codex' ? 'codex' : 'kiro');
+  $('#field-provider').value = providerId; $('#field-provider').disabled = !!item; $('#provider-label').classList.toggle('hidden', importOnly);
   $('#field-simulation').checked = item ? !!item.simulation : switchPreference('simulation', false);
   $('#field-simulation').disabled = !!item;
   $('#simulation-label').classList.toggle('hidden', importOnly);
   $('#simulation-label').classList.toggle('is-disabled', !!item);
   $('#simulation-label').title = item ? '测试模式在创建后不可更改' : '';
-  $('#field-name').parentElement.classList.toggle('hidden', importOnly);
+  $('#name-field-row').classList.toggle('hidden', importOnly);
   $('#profile-template').classList.toggle('hidden', importOnly);
   void loadProfileTemplate(item);
   $('#config-account-methods').classList.toggle('hidden', !item || importOnly);
@@ -564,7 +599,7 @@ function openCreate(item, importOnly = false) {
   updateImportHelp(item?.provider || $('#field-provider').value);
   if (item && !importOnly) { $('#import-path-label').classList.add('hidden'); $('#import-help').classList.add('hidden'); }
   if (!item && $('#field-simulation').checked) { $('#import-path-label').classList.add('hidden'); $('#import-help').classList.add('hidden'); }
-  $('#field-name').value = item?.name || uniqueProfileName(providerFor(item).name + ' 配置', state.instances); $('#modal-save').innerHTML = item ? `保存 ${icon('save')}` : `添加 ${icon('arrow-up-right')}`; $('#modal-save').dataset.id = item?.id || '';
+  $('#field-name').value = item?.name || uniqueProfileName(providerFor({ provider: providerId }).name + ' 配置', state.instances); $('#modal-save').innerHTML = item ? `保存 ${icon('save')}` : `添加 ${icon('arrow-up-right')}`; $('#modal-save').dataset.id = item?.id || '';
 }
 function updateImportHelp(provider) {
   $('#import-help').textContent = provider === 'codex'
@@ -589,7 +624,7 @@ async function loadProfileTemplate(item) {
   } catch (error) { toast(error.message); return; }
   if (request === templateRequest) $('#modal-save').disabled = false;
 }
-$('#field-provider').onchange = () => { void loadProfileTemplate(); $('#field-name').value = uniqueProfileName(providerFor({ provider: $('#field-provider').value }).name + ' 配置', state.instances); $('#field-import').placeholder = $('#field-provider').value === 'codex' ? '用户目录或 .codex' : state.defaultImportPath || '用户目录、.kiro 或 kiro-cli 登录数据目录'; updateImportHelp($('#field-provider').value); };
+$('#field-provider').onchange = () => { const providerId = $('#field-provider').value; rememberBrowserPreference('creation-provider', providerId); void loadProfileTemplate(); $('#field-name').value = uniqueProfileName(providerFor({ provider: providerId }).name + ' 配置', state.instances); $('#field-import').placeholder = providerId === 'codex' ? '用户目录或 .codex' : state.defaultImportPath || '用户目录、.kiro 或 kiro-cli 登录数据目录'; updateImportHelp(providerId); };
 $('#field-simulation').onchange = () => { const simulated = $('#field-simulation').checked; rememberSwitch('simulation', simulated); $('#import-path-label').classList.toggle('hidden', simulated); $('#import-help').classList.toggle('hidden', simulated); if (simulated) $('#field-import').value = ''; };
 // Session creation options belong to the new session, not global form preferences.
 $('#cleanup-workspace').onchange = () => { rememberSwitch('cleanup-workspace', $('#cleanup-workspace').checked); renderDeleteSessionScope(); };
@@ -1225,6 +1260,21 @@ bindDirectoryDrop('#import-path-label', '#field-import', '#modal-error');
 bindDirectoryDrop('#session-path-label', '#session-cwd', '#session-error');
 
 $('#import-account').onclick = () => openCreate(selected(), true);
+
+bindSortable('#instance-list', '.instance-item', async ids => {
+  const byId = new Map(state.instances.map(item => [item.id, item]));
+  state.instances = ids.map(id => byId.get(id)).filter(Boolean);
+  try { await api('/api/order/instances', 'PUT', { ids }); }
+  catch (error) { toast(`配置排序保存失败：${error.message}`); await refresh().catch(e => toast(e.message)); }
+});
+bindSortable('#session-list', '.session-item', async ids => {
+  const item = selected();
+  if (!item) return;
+  const byId = new Map((item.conversations || []).map(entry => [entry.sessionId, entry]));
+  item.conversations = ids.map(id => byId.get(id)).filter(Boolean);
+  try { await api(`/api/instances/${item.id}/session-order`, 'PUT', { ids }); }
+  catch (error) { toast(`会话排序保存失败：${error.message}`); await refresh().catch(e => toast(e.message)); }
+});
 
 $('#config-import').onclick = () => { $('#import-path-label').classList.remove('hidden'); $('#import-help').classList.remove('hidden'); $('#field-import').focus(); };
 $('#config-login').onclick = () => { closeCreate(); $('#resource-settings').open = true; $('#login-button').click(); };

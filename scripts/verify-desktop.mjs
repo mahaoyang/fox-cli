@@ -4,6 +4,32 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { listPackage } = require('@electron/asar');
+const { NtExecutable, NtExecutableResource } = require('pe-library');
+const project = JSON.parse(await fs.readFile(path.resolve('package.json'), 'utf8'));
+
+function verifyWindowsIcons(file) {
+  const executable = NtExecutable.from(require('node:fs').readFileSync(file));
+  const resources = NtExecutableResource.from(executable);
+  const iconImages = resources.entries.filter(entry => entry.type === 3);
+  const iconGroups = resources.entries.filter(entry => entry.type === 14);
+  assert.ok(iconGroups.length, `${path.basename(file)} 缺少 Windows 图标组资源`);
+  for (const group of iconGroups) {
+    const data = Buffer.from(group.bin);
+    assert.ok(data.length >= 6 && data.readUInt16LE(0) === 0 && data.readUInt16LE(2) === 1, `${path.basename(file)} 的图标组格式无效`);
+    const count = data.readUInt16LE(4);
+    assert.ok(count > 0 && data.length >= 6 + count * 14, `${path.basename(file)} 的图标组条目无效`);
+    for (let i = 0; i < count; i++) {
+      const at = 6 + i * 14;
+      const imageId = data.readUInt16LE(at + 12);
+      const image = iconImages.find(entry => entry.id === imageId);
+      assert.ok(image, `${path.basename(file)} 的图标帧 ${imageId} 丢失`);
+      const dib = Buffer.from(image.bin);
+      assert.ok(dib.length >= 40 && dib.readUInt32LE(0) >= 40, `${path.basename(file)} 的图标帧 ${imageId} 不是标准 DIB`);
+      assert.notEqual(dib.subarray(0, 8).toString('hex'), '89504e470d0a1a0a', `${path.basename(file)} 仍包含 PNG 压缩图标帧`);
+    }
+  }
+}
+
 const root = path.resolve('dist/win-unpacked/resources');
 const backend = path.join(root, 'backend');
 for (const file of ['server.mjs', 'node-linux', 'package.json', 'server', 'shared', 'public']) {
@@ -20,4 +46,6 @@ const files = listPackage(path.join(root, 'app.asar'));
 assert.ok(files.includes('/electron/main.cjs'));
 assert.ok(files.includes('/electron/runtime.cjs'));
 assert.ok(!files.some(file => /\/(node_modules|test|\.desktop)\//.test(file)), '应用归档包含开发文件');
-console.log('Windows 资源校验通过：Electron 启动器、单层后端、Linux Node，无开发依赖。');
+verifyWindowsIcons(path.resolve('dist/win-unpacked/Fox CLI.exe'));
+verifyWindowsIcons(path.resolve(`dist/Fox CLI Setup ${project.version}.exe`));
+console.log('Windows 资源校验通过：应用与安装器含标准 DIB 图标，Electron 启动器、单层后端、Linux Node，无开发依赖。');

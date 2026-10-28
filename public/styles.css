@@ -36,6 +36,8 @@ button{color:inherit;cursor:pointer}
 .workspace{max-width:1100px;margin:0 auto;padding:38px 38px 25px}
 .workspace-head{display:flex;justify-content:space-between;align-items:flex-end;margin-bottom:24px}
 .workspace-head h1{font:700 30px var(--display);letter-spacing:-1px;margin:9px 0 6px}
+.instance-title-input{box-sizing:border-box;width:100%;min-width:0;padding:3px 7px;border:1px solid var(--line);border-radius:5px;background:var(--panel);color:var(--text);font:inherit;letter-spacing:inherit;outline:none}
+.instance-title-input:focus{border-color:var(--green)}
 .text-button{background:transparent;border:0;color:#a7b28f;font-size:11px;padding:5px}
 .text-button:hover{color:var(--green)}
 .head-actions{display:flex;align-items:center;gap:9px}
@@ -482,7 +484,13 @@ button:focus-visible,summary:focus-visible{outline:2px solid var(--green);outlin
 .settings-section .runtime-row:last-child{border-bottom:0}
 
 
-#modal .modal-footer #simulation-label{margin-right:auto;font-size:12px;color:var(--text);flex-shrink:0}
+#modal .modal-footer #modal-delete{margin-right:auto}
+#modal .name-field-row{display:grid;grid-template-columns:minmax(0,1fr);gap:6px}
+.name-field-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.name-field-heading>label:first-child{margin:0}
+#modal .name-field-row #simulation-label{display:flex;align-items:center;min-height:24px;margin:0;padding:0 2px;white-space:nowrap;font-size:12px;color:var(--text);flex:none}
+#modal .name-field-row #simulation-label input{flex:none}
+@media(max-width:480px){#modal .modal-footer{flex-wrap:wrap;padding:12px 16px;gap:8px}#modal .name-field-row{gap:5px}#modal .name-field-row #simulation-label{font-size:11px}}
 
 
 .app-confirm{z-index:30}

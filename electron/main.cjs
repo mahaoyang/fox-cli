@@ -75,6 +75,12 @@ else {
     fs.writeFileSync(runtimeFile(), JSON.stringify({mode:value.mode,distro:value.distro || null}));
     app.relaunch(); app.quit(); return true;
   });
+  ipcMain.on('window:set-tone', (event, tone) => {
+    if (event.sender !== window?.webContents || !['light', 'dark'].includes(tone)) return;
+    // Windows can briefly expose the native BrowserWindow surface while restoring
+    // from minimize. Keep that surface in sync with the renderer theme.
+    window.setBackgroundColor(tone === 'dark' ? '#0d0e0a' : '#eee7d9');
+  });
   ipcMain.handle('directory:choose', async event => {
     if (event.sender !== window?.webContents) throw new Error('无效请求');
     const result = await dialog.showOpenDialog(window, { properties: ['openDirectory'] });

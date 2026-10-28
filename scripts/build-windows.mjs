@@ -9,6 +9,7 @@ if (!probe.includes('FOX_WINE_READY')) throw new Error('Wine 不可用，请安�
 const probe32 = execFileSync('wine', ['C:\\windows\\syswow64\\cmd.exe', '/c', 'echo FOX_WINE32_READY'], {encoding:'utf8', timeout:60000, env:{...process.env, WINEDEBUG:'-all'}});
 if (!probe32.includes('FOX_WINE32_READY')) throw new Error('Wine 缺少 NSIS 所需的 32 位组件');
 await import('./prepare-desktop.mjs');
+const {default: windowsIcon} = await import('./prepare-windows-icon.mjs');
 const version = require('electron/package.json').version;
 // Fetch the official checksum with a bounded timeout; the downloader otherwise
 // fetches it again even for a cached Electron zip and can stall indefinitely.
@@ -19,5 +20,12 @@ const checksums = Object.fromEntries(manifest.trim().split(/\r?\n/).map(line => 
   return [match[2], match[1]];
 }));
 if (!checksums[`electron-v${version}-win32-x64.zip`]) throw new Error('官方清单缺少 Windows x64 校验值');
-await build({targets:Platform.WINDOWS.createTarget(['nsis'], Arch.x64), config:{electronDownload:{checksums}}});
+await build({
+  targets:Platform.WINDOWS.createTarget(['nsis'], Arch.x64),
+  config:{
+    electronDownload:{checksums},
+    win:{icon:windowsIcon},
+    nsis:{installerIcon:windowsIcon, uninstallerIcon:windowsIcon, installerHeaderIcon:windowsIcon}
+  }
+});
 await import('./verify-desktop.mjs');

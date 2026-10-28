@@ -345,6 +345,22 @@ const reaper = setInterval(() => {
 reaper.unref();
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+  if (req.method === 'PUT' && url.pathname === '/api/order/instances') {
+    try {
+      const { ids } = await body(req);
+      const visible = [...instances.values()].filter(item => !item.archived);
+      if (!Array.isArray(ids) || ids.length !== visible.length || new Set(ids).size !== ids.length || ids.some(id => !visible.some(item => item.id === id))) return sendJson(res, 400, { error: '配置排序数据无效' });
+      const order = new Map(ids.map((id, index) => [id, index]));
+      const sorted = [...instances.values()].sort((a, b) => {
+        if (Boolean(a.archived) !== Boolean(b.archived)) return a.archived ? 1 : -1;
+        return (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0);
+      });
+      instances.clear();
+      for (const item of sorted) instances.set(item.id, item);
+      save(); // instances.json is an atomic, ID-stable ordered array.
+      return sendJson(res, 200, { ok: true });
+    } catch (error) { return sendJson(res, 400, { error: error.message || String(error) }); }
+  }
   if (req.method === 'GET' && url.pathname === '/api/state') return sendJson(res, 200, { instances: [...instances.values()].filter(item => !item.archived).map(sanitize), formDefaults, dataDir: DATA, defaultImportPath: os.homedir() });
   if (req.method === 'GET' && url.pathname.startsWith('/api/events/')) {
     const id = url.pathname.split('/').pop(); if (!instances.has(id)) return sendJson(res, 404, { error: '实例不存在' });
@@ -440,6 +456,16 @@ const server = http.createServer(async (req, res) => {
     if (match) {
       const [, id, action] = match; const item = instances.get(id); if (lifecycle.isLocked(id) && (req.method === 'DELETE' || ['sessions', 'clear', 'model', 'compact', 'stop', 'login', 'release'].includes(action) || (req.method === 'PATCH' && !action))) return sendJson(res, 409, { error: '会话正在处理，请稍后重试' }); if (!item) return sendJson(res, 404, { error: '实例不存在' });
       if (importingProfiles.has(id) && req.method !== 'GET') return sendJson(res, 409, { error: '配置正在导入，请稍后重试' });
+      if (req.method === 'PUT' && action === 'session-order') {
+        const { ids } = await body(req);
+        const entries = conversations.get(id) || new Map();
+        const visible = [...entries.values()].filter(entry => !entry.archivedAt);
+        if (!Array.isArray(ids) || ids.length !== visible.length || new Set(ids).size !== ids.length || ids.some(sessionId => !visible.some(entry => entry.sessionId === sessionId))) return sendJson(res, 400, { error: '会话排序数据无效' });
+        const ordered = [...ids.map(sessionId => entries.get(sessionId)), ...[...entries.values()].filter(entry => entry.archivedAt)];
+        conversations.set(id, new Map(ordered.map(entry => [entry.sessionId, entry])));
+        saveConversations(); // chat-store.json entry order is the durable per-profile session order.
+        return sendJson(res, 200, { ok: true });
+      }
       if (req.method === 'POST' && action === 'transfer') {
         const data = await body(req), target = instances.get(data.targetId);
         if (!target || target.archived || target.id === id) throw new Error('请选择另一份可用配置');

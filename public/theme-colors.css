@@ -95,8 +95,9 @@
 
 /* Provider marks have no added plate or outline. */
 .provider-icon{display:block;width:20px;height:20px;flex:none;object-fit:contain}
-.codex-icon{border:0;border-radius:0;background:transparent;filter:saturate(.25);opacity:.88}
+.codex-icon{border:0;border-radius:0;background:transparent;filter:none;opacity:1}
 [data-tone=dark] .codex-icon{filter:saturate(.2) brightness(1.8);opacity:.88}
+:root:not([data-tone=dark]) .instance-item.active .codex-icon{filter:brightness(0) invert(1)}
 
 /* Compact directory actions beside non-interactive titles. */
 .directory-shortcut{display:inline-flex;align-items:center;justify-content:center;flex:0 0 24px;width:24px;height:24px;padding:4px;border:0;border-radius:4px;background:transparent;color:var(--muted);cursor:pointer;transition:background-color .18s ease,color .18s ease,box-shadow .18s ease,transform .18s ease}

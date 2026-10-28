@@ -5,6 +5,7 @@
   function apply() {
     root.dataset.tone = tone;
     document.querySelector('meta[name="theme-color"]').content = tone === 'dark' ? '#0d0e0a' : '#eee7d9';
+    window.foxDesktop?.setWindowTone?.(tone);
     const button = document.getElementById('theme-toggle');
     if (!button) return;
     const label = tone === 'dark' ? '切换浅色' : '切换深色';

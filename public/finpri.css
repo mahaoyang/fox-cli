@@ -58,6 +58,7 @@ body::before{content:'';position:fixed;inset:0;pointer-events:none;z-index:30;op
 
 .workspace{padding:12px 24px 20px;gap:10px}
 .workspace-head h1{font:400 20px var(--paper-serif);max-width:220px}
+.workspace-head h1.is-renaming{width:min(360px,42vw);max-width:min(360px,42vw);overflow:visible;flex:none}
 
 .icon-button{background:transparent;border-color:var(--line);border-radius:3px;color:var(--muted);width:29px;height:29px}
 .icon-button:hover{background:#e2dccd;border-color:#b3b49a;color:var(--text)}
@@ -618,3 +619,17 @@ input[role=switch]:disabled,.modal-content input[role=switch]:disabled{cursor:no
 .danger-button:focus-visible{outline:2px solid var(--danger-text);outline-offset:3px}
 .danger-button:disabled{opacity:.65;cursor:not-allowed}
 #modal-delete{flex-shrink:0}
+
+/* Sorting is a secondary action: reveal a dedicated handle without changing row clicks. */
+.instance-list>.instance-item,.session-list>.session-item{position:relative}
+.sort-handle{position:absolute;z-index:1;right:4px;top:50%;display:grid;place-items:center;width:24px;height:30px;padding:0;border-radius:3px;color:var(--muted);opacity:0;pointer-events:none;transform:translateY(-50%);transition:opacity .12s ease,color .12s ease,background-color .12s ease;cursor:grab}
+.sort-handle svg{display:block;width:12px;height:16px;fill:currentColor}
+.instance-item:hover .sort-handle,.instance-item:focus-visible .sort-handle,.session-item:hover .sort-handle,.session-item:focus-visible .sort-handle{opacity:.8;pointer-events:auto}
+.sort-handle:hover{color:var(--text);background:color-mix(in srgb,var(--text) 8%,transparent);opacity:1!important}
+.sort-handle:active{cursor:grabbing}
+.instance-item:hover .mini-status,.instance-item:focus-visible .mini-status,.session-item:hover .session-status,.session-item:focus-visible .session-status{opacity:0}
+.sortable-ghost{opacity:.72!important;background:color-mix(in srgb,var(--green) 14%,var(--panel))!important;border:1px dashed color-mix(in srgb,var(--green) 60%,var(--line))!important}
+.sortable-chosen{cursor:grabbing!important}
+.sortable-fallback{z-index:1000!important;opacity:.96!important;box-shadow:0 10px 28px color-mix(in srgb,#000 30%,transparent)!important;cursor:grabbing!important}
+.sortable-drag{opacity:.9!important}
+@media(prefers-reduced-motion:reduce){.sort-handle{transition:none!important}}

@@ -1,6 +1,7 @@
 # Dependencies and generated desktop artifacts
 node_modules/
 .desktop/
+build/fox-win.ico
 dist/
 coverage/
 
