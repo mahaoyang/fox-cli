@@ -33,6 +33,29 @@ try {
  await page.locator('#current-effort').click();
  await page.locator('[data-depth="low"]').click();
  await page.waitForFunction(()=>document.querySelector('#current-effort').textContent.includes('低') && !document.querySelector('#current-effort').disabled);
+ // Changes during a running reply take effect only after it completes.
+ await page.locator('#prompt-input').fill('测试回复期间切换');
+ await page.locator('#prompt-input').press('Enter');
+ await page.locator('#cancel-reply').waitFor({state:'visible'});
+ await page.locator('#current-effort').click();
+ await page.locator('[data-depth="high"]').click();
+ await page.waitForFunction(()=>document.querySelector('#current-effort').classList.contains('setting-pending'));
+ assert.equal(await page.locator('#current-model').evaluate(el=>el.classList.contains('setting-pending')),false);
+ assert.doesNotMatch(await page.locator('#current-model').innerText(),/待生效/);
+ let during=await api('state');
+ assert.equal(during.instances.find(i=>i.id===instance.id).conversations.find(c=>c.sessionId===session.sessionId).session.configOptions[1].currentValue,'low');
+ await page.waitForFunction(()=>!document.querySelector('#current-effort').classList.contains('setting-pending') && document.querySelector('#current-effort').textContent.includes('高'),null,{timeout:60000});
+ // Compaction follows the same rule and persists the new session setting.
+ await page.locator('#compact-button').click();
+ await page.locator('#compact-elapsed').waitFor({state:'visible'});
+ await page.locator('#current-effort').click();
+ await page.locator('[data-depth="low"]').click();
+ await page.waitForFunction(()=>document.querySelector('#current-effort').classList.contains('setting-pending'));
+ assert.equal(await page.locator('#current-model').evaluate(el=>el.classList.contains('setting-pending')),false);
+ assert.doesNotMatch(await page.locator('#current-model').innerText(),/待生效/);
+ during=await api('state');
+ assert.equal(during.instances.find(i=>i.id===instance.id).conversations.find(c=>c.sessionId===session.sessionId).session.configOptions[1].currentValue,'high');
+ await page.waitForFunction(()=>!document.querySelector('#current-effort').classList.contains('setting-pending') && document.querySelector('#current-effort').textContent.includes('低'),null,{timeout:30000});
  await page.reload();
  await page.waitForFunction(()=>document.querySelector('#current-effort').textContent.includes('低'));
  await api(route+'/stop',{});

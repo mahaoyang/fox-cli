@@ -10,7 +10,7 @@ const context = vm.createContext({
   crypto: { randomUUID: () => 'compression' }, promptQueues: queues,
   state: { busy: true }, compacting: false, queueDraining: false, queueMayContinue: true,
   queueKey: () => 'session', activeQueue: () => queues.get('session'), renderQueue() {},
-  selected: () => ({ status: 'running' }), maybeAutoCompact: async () => {},
+  selected: () => ({ status: 'running' }), maybeAutoCompact: async () => {}, applyPendingModelOptions: async () => true,
   compactSession: async (clear, auto) => { operations.push(auto ? 'auto-compact' : 'compact'); context.queueMayContinue = true; },
   executePrompt: async text => { operations.push(text); context.queueMayContinue = true; return 'completed'; }
 });

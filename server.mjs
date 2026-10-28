@@ -544,6 +544,15 @@ const server = http.createServer(async (req, res) => {
         if (typeof value.autoCompact === 'boolean') clean.autoCompact = value.autoCompact;
         if (Number.isFinite(value.threshold)) clean.threshold = Math.min(100, Math.max(1, Math.round(value.threshold)));
         if (typeof value.compactionBlocked === 'boolean') clean.compactionBlocked = value.compactionBlocked;
+        if (value.pendingModelOptions === null) clean.pendingModelOptions = null;
+        else if (value.pendingModelOptions && typeof value.pendingModelOptions === 'object' && !Array.isArray(value.pendingModelOptions)) {
+          const pending = value.pendingModelOptions;
+          clean.pendingModelOptions = {};
+          if (typeof pending.model === 'string' && pending.model.length <= 256) clean.pendingModelOptions.model = pending.model;
+          if (typeof pending.effortId === 'string' && pending.effortId.length <= 256 && typeof pending.effort === 'string' && pending.effort.length <= 256) {
+            clean.pendingModelOptions.effortId = pending.effortId; clean.pendingModelOptions.effort = pending.effort;
+          }
+        }
         target.workState = { ...target.workState, ...clean };
         if (sessionId !== '@new') target.settings = copySettings(target.settings, {
           ...(clean.autoCompact !== undefined ? { autoCompact: clean.autoCompact } : {}),
@@ -720,6 +729,7 @@ const server = http.createServer(async (req, res) => {
           } finally { clearTimeout(timer); compactWaiters.delete(key); }
         }
         const configId = data.configId || 'model';
+        if (lifecycle.isLocked(id) || activePrompts.has(id) || compactWaiters.has(`${id}:${sessionId}`)) return sendJson(res, 409, { error: '当前任务进行中，请在任务结束后切换模型或思考深度' });
         const option = entry.session.configOptions?.find(o => o.id === configId);
         const choices = (option?.options || []).flatMap(o => o.options || [o]);
         if (!choices.some(o => o.value === data.value)) return sendJson(res, 400, { error: '模型不在当前可用列表中' });

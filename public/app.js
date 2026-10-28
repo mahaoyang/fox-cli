@@ -165,6 +165,7 @@ async function restoreSession(sessionId) {
   if (state.selected !== profileId || item.sessionId !== sessionId) return;
   if (connected.init) acceptInit(connected.init);
   state.messages = []; acceptSession(connected.session); replayHistory(connected.events); renderMessages();
+  await applyPendingModelOptions();
   } finally { if (!loadingEarlier) historyLoading.classList.add('hidden'); }
 }
 function selectInstance(id) {
@@ -244,38 +245,86 @@ function modelRate(model, compact = true) {
   const rate = model?._meta?.kiro?.rateMultiplier;
   return typeof rate === 'number' && Number.isFinite(rate) && rate >= 0 ? `${rate}×` : '倍率未知';
 }
+let applyingModelOptions = false;
+function pendingModelOptions() { const key = queueKey(); return key ? resources.get(key).pendingModelOptions || null : null; }
+async function applyPendingModelOptions() {
+  const item = selected(), key = queueKey(), pending = pendingModelOptions();
+  if (!pending || !item || item.status !== 'running') return !pending;
+  if (state.busy || applyingModelOptions) return false;
+  applyingModelOptions = true; state.busy = true; renderUsage();
+  try {
+    // Save the requested choice before attempting it, so refresh or disconnect can retry.
+    if (!await resources.flush()) throw new Error('无法保存待切换的设置');
+    for (const [configId, value] of [['model', pending.model], [pending.effortId, pending.effort]]) {
+      if (!configId || !value) continue;
+      const option = state.configOptions.find(o => o.id === configId);
+      if (option?.currentValue === value) continue;
+      const data = await api(`/api/instances/${item.id}/model`, 'POST', { value, configId });
+      state.configOptions = data.session.configOptions || [];
+      const entry = item.conversations?.find(c => c.sessionId === item.sessionId);
+      if (entry) entry.session = data.session;
+    }
+    resources.set(key, { pendingModelOptions: null });
+    if (!await resources.flush()) { resources.set(key, { pendingModelOptions: pending }); throw new Error('无法保存切换结果'); }
+    rebuildCommands();
+    return true;
+  } catch (error) {
+    queueMayContinue = false;
+    toast(`切换失败：${error.message}，请重新选择`);
+    return false;
+  } finally { applyingModelOptions = false; state.busy = false; renderUsage(); }
+}
 function openModels() {
-  if (state.busy) return toast('请等待当前回复完成');
+  if (state.busy && !state.replyPending && !compacting) return toast('请等待当前操作完成');
   const option = state.configOptions.find(o => o.id === 'model');
+  const pending = pendingModelOptions();
   const codex = selected()?.provider === 'codex';
   $('#model-price-note').classList.toggle('hidden', !codex);
   $('#model-options').classList.add('model-grid');
   $('#model-options').classList.toggle('model-price-grid', codex);
   const header = codex ? '<div class="model-grid-row model-grid-head"><span>模型</span><span>倍率</span><span>输入</span><span>输出</span><span>缓存输入</span></div>' : '<div class="model-grid-row model-grid-head"><span>模型</span><span>倍率</span></div>';
   const rows = modelChoices().map(o => {
-    const current = o.value === option?.currentValue;
+    const current = o.value === (pending?.model || option?.currentValue);
     const name = `${current ? '<svg class="model-current-dot" viewBox="0 0 8 8" aria-hidden="true"><circle cx="4" cy="4" r="3"/></svg>' : ''}${esc(o.name || o.value)}`;
     const cells = codex ? `<span class="model-name">${name}</span><span>${esc(modelRate(o, false))}</span>${[0, 1, 2].map(i => `<span>${formatDollarPrice(codexModelPrice(o)?.[i])}</span>`).join('')}` : `<span class="model-name">${name}</span><span>${esc(modelRate(o, false))}</span>`;
     return `<button class="command-option model-grid-row" data-model="${esc(o.value)}" aria-pressed="${current}">${cells}</button>`;
   }).join('');
   $('#model-options').innerHTML = rows ? `${codex ? '<div class="model-price-unit" title="标准速度、短上下文 API 单价；不代表套餐额度消耗，不含长上下文及加速加价。">$/M token · 标准档</div>' : ''}${header}${rows}` : '<p>当前 CLI 未提供模型列表</p>';
-  const depthOptions = state.configOptions.filter(o => o.id !== 'model' && o.type === 'select' && (o.category === 'thought_level' || /effort|thinking|reasoning|思考|深度/i.test(o.id + ' ' + o.name)));
+  const depthOptions = pending?.model && pending.model !== option?.currentValue ? [] : state.configOptions.filter(o => o.id !== 'model' && o.type === 'select' && (o.category === 'thought_level' || /effort|thinking|reasoning|思考|深度/i.test(o.id + ' ' + o.name)));
   $('#model-options').insertAdjacentHTML('beforeend', depthOptions.map(o => `<div class="effort-options"><span>${esc(o.name || '思考深度')}</span><div>${effortChoices(o).map(v => `<button class="secondary-button" data-effort-config="${esc(o.id)}" data-effort="${esc(v.value)}" aria-pressed="${v.value === o.currentValue}" title="${esc(v.description || '')}">${esc(effortNames[v.value] || v.name || v.value)}</button>`).join('')}</div></div>`).join(''));
   document.querySelectorAll('[data-effort]').forEach(b => b.onclick = () => changeModel(b.dataset.effort, b.dataset.effortConfig));
   $('#model-error').classList.add('hidden'); $('#model-modal').classList.remove('hidden');
   document.querySelectorAll('[data-model]').forEach(b => b.onclick = () => changeModel(b.dataset.model));
 }
 async function changeModel(value, configId = 'model') {
+  if (state.busy && (state.replyPending || compacting) && !applyingModelOptions) {
+    const key = queueKey(); if (!key) return;
+    const pending = { ...pendingModelOptions() };
+    if (configId === 'model') { pending.model = value; delete pending.effort; delete pending.effortId; }
+    else { pending.effortId = configId; pending.effort = value; }
+    resources.set(key, { pendingModelOptions: pending });
+    $('#model-modal').classList.add('hidden'); renderUsage();
+    return;
+  }
   if (state.busy) return;
+  if (pendingModelOptions()) {
+    const pending = { ...pendingModelOptions() };
+    if (configId === 'model') { pending.model = value; delete pending.effort; delete pending.effortId; }
+    else { pending.effortId = configId; pending.effort = value; }
+    resources.set(queueKey(), { pendingModelOptions: pending });
+    $('#model-modal').classList.add('hidden');
+    await applyPendingModelOptions();
+    return;
+  }
   if (!await ensureSession(selected())) return;
   state.busy = true; renderUsage();
-  try { const data = await api(`/api/instances/${selected().id}/model`, 'POST', { value, configId }); state.configOptions = data.session.configOptions || []; const entry = selected()?.conversations?.find(c => c.sessionId === selected()?.sessionId); if (entry) entry.session = data.session; rebuildCommands(); $('#model-modal').classList.add('hidden'); toast(configId === 'model' ? '模型已切换' : '思考深度已更新'); }
+  try { const data = await api(`/api/instances/${selected().id}/model`, 'POST', { value, configId }); state.configOptions = data.session.configOptions || []; const entry = selected()?.conversations?.find(c => c.sessionId === selected()?.sessionId); if (entry) entry.session = data.session; rebuildCommands(); $('#model-modal').classList.add('hidden'); }
   catch (e) { if ($('#model-modal').classList.contains('hidden')) toast(e.message); $('#model-error').textContent = e.message; $('#model-error').classList.remove('hidden'); }
   finally { state.busy = false; renderUsage(); }
 }
 $('#current-model').onclick = openModels;
 $('#current-effort').onclick = () => {
-  if (state.busy) return;
+  if (state.busy && !state.replyPending && !compacting) return;
   const option = effortOption(state.configOptions);
   $('#effort-menu').innerHTML = effortChoices(option).map(o => `<button type="button" class="command-option" data-depth="${esc(o.value)}" aria-pressed="${o.value === option.currentValue}" title="${esc(o.description || '')}">${esc(effortNames[o.value] || o.name || o.value)}</button>`).join('');
   $('#effort-menu').classList.toggle('hidden');
@@ -317,16 +366,21 @@ function handleUpdate(packet) {
 function renderUsage() {
   const hasSession = !!selected()?.sessionId;
   const option = state.configOptions.find(o => o.id === 'model');
-  const value = option?.currentValue;
+  const pending = pendingModelOptions();
+  const value = pending?.model || option?.currentValue;
   const model = modelChoices().find(o => o.value === value);
   const modelName = model?.name || value || '—';
   const modelLabel = selected()?.provider === 'codex' ? modelName.replace(/^gpt-/i, '') : modelName;
   $('#current-model').textContent = `${modelLabel}${value ? ` · ${modelRate(model)}` : ''}`;
-  $('#current-model').title = value ? `${value}${selected()?.provider === 'codex' ? ` · 价格估算 ${modelRate(model)}` : ` · 积分倍率 ${modelRate(model)}`} · 点击切换模型` : '切换模型';
+  $('#current-model').title = value ? `${value}${selected()?.provider === 'codex' ? ` · 价格估算 ${modelRate(model)}` : ` · 积分倍率 ${modelRate(model)}`} · ${pending?.model ? '待当前任务结束后生效' : '点击切换模型'}` : '切换模型';
   const depth = effortOption(state.configOptions);
-  $('#current-effort').classList.toggle('hidden', !effortChoices(depth).length);
-  $('#current-effort').textContent = `· ${effortNames[depth?.currentValue] || (depth?.currentValue === 'default' ? '默认' : depth?.currentValue) || '默认'}`;
-  $('#current-effort').disabled = state.busy || (!hasSession && selected()?.status !== 'running');
+  $('#current-effort').classList.toggle('hidden', !effortChoices(depth).length || !!(pending?.model && pending.model !== option?.currentValue));
+  $('#current-model').classList.toggle('setting-pending', !!pending?.model && pending.model !== option?.currentValue);
+  $('#current-effort').classList.toggle('setting-pending', !!pending?.effort && pending.effort !== depth?.currentValue);
+  const depthValue = pending?.effort || depth?.currentValue;
+  $('#current-effort').textContent = `· ${effortNames[depthValue] || (depthValue === 'default' ? '默认' : depthValue) || '默认'}`;
+  $('#current-effort').title = pending?.effort ? '待当前任务结束后生效' : '选择思维深度';
+  $('#current-effort').disabled = (state.busy && !state.replyPending && !compacting) || (!hasSession && selected()?.status !== 'running');
   $('#current-model').disabled = !hasSession && !(selected()?.status === 'running' && modelChoices().length);
   $('#compact-button').disabled = compacting || !hasSession || selected()?.status !== 'running' || !supports('compact');
   const percentage = hasSession ? state.contextUsage : null;
@@ -698,6 +752,7 @@ async function compactSession(clearInput = false, automatic = false) {
   finally {
     clearInterval(compactTimer);
     state.busy = false; compacting = false;
+    await applyPendingModelOptions();
     refreshContext();
     $('#compact-button').textContent = '压缩'; renderUsage(); renderMessages(true);
   }
@@ -705,6 +760,7 @@ async function compactSession(clearInput = false, automatic = false) {
 async function requestCompression(automatic = false) {
   const key = queueKey();
   if (!key || compacting) return;
+  if (!state.busy && !await applyPendingModelOptions()) return;
   const entries = activeQueue();
   if (entries.some(entry => entry.kind === 'compact')) return;
   if (state.busy || queueDraining || entries.length) {
@@ -725,6 +781,7 @@ async function promptRequest(item, text, queued) {
 async function executePrompt(text, queued = false) {
   if (!text || state.busy) return; const item = selected(); if (!item || item.status !== 'running') return toast('请先连接');
   if (!item.sessionId) return toast('请先新建会话');
+  if (!await applyPendingModelOptions()) return;
   await maybeAutoCompact();
   if (state.busy) return;
   if (text === '/compact') { if (!queued) $('#prompt-input').value = ''; saveDraft(); await requestCompression(); return; }
@@ -748,11 +805,11 @@ async function executePrompt(text, queued = false) {
   if (text === '/help') { queueMayContinue = true; state.messages.push({ role: 'assistant', text: `快捷命令\n${state.commands.map(c => `${c.name}  ${c.description}`).join('\n')}\n\n其他 / 命令作为文本发送，具体支持由当前 CLI 决定。` }); state.busy = false; renderMessages(true); renderQueue(); return 'completed'; }
 
   const mode = text.match(/^\/mode\s+(\S+)(?:\s+([\s\S]+))?$/);
-  if (mode) { try { await api(`/api/instances/${item.id}/mode`, 'POST', { modeId: mode[1] }); if (mode[2]) { const response = await promptRequest(item, mode[2], queued); if (response.result?.stopReason === 'cancelled') state.cancelRequested = true; queueMayContinue = !state.cancelRequested && response.result?.stopReason === 'end_turn'; } else { queueMayContinue = true; state.messages.push({ role: 'assistant', text: `已切换模式：${mode[1]}` }); } } catch (e) { if (!state.cancelRequested) toast(e.message); } const cancelled = state.cancelRequested; state.busy = false; state.cancelRequested = false; renderCancelReply(); renderMessages(true); renderQueue(); return cancelled ? 'cancelled' : 'completed'; }
+  if (mode) { try { await api(`/api/instances/${item.id}/mode`, 'POST', { modeId: mode[1] }); if (mode[2]) { const response = await promptRequest(item, mode[2], queued); if (response.result?.stopReason === 'cancelled') state.cancelRequested = true; queueMayContinue = !state.cancelRequested && response.result?.stopReason === 'end_turn'; } else { queueMayContinue = true; state.messages.push({ role: 'assistant', text: `已切换模式：${mode[1]}` }); } } catch (e) { if (!state.cancelRequested) toast(e.message); } const cancelled = state.cancelRequested; state.busy = false; state.cancelRequested = false; await applyPendingModelOptions(); renderCancelReply(); renderMessages(true); renderQueue(); return cancelled ? 'cancelled' : 'completed'; }
   try { const response = await promptRequest(item, text, queued); if (response.result?.stopReason === 'cancelled') state.cancelRequested = true; queueMayContinue = !state.cancelRequested && response.result?.stopReason === 'end_turn'; } catch (e) { if (!state.cancelRequested) { state.messages.push({ role: 'assistant', text: `请求失败：${e.message}`, error: true }); renderMessages(true); } }
   const last = [...state.messages].reverse().find(m => m.role === 'assistant'); if (last) last.final = true;
   const cancelled = state.cancelRequested;
-  state.busy = false; state.cancelRequested = false; renderCancelReply(); renderMessages(true); renderQueue(); refreshCredits(); await maybeAutoCompact();
+  state.busy = false; state.cancelRequested = false; const switched = await applyPendingModelOptions(); renderCancelReply(); renderMessages(true); renderQueue(); refreshCredits(); if (switched) await maybeAutoCompact();
   return cancelled ? 'cancelled' : 'completed';
 }
 const { promptQueues, saveDraft, syncDraft, persistChatWork, clearChatWork, migrateNewDraft } = createChatStorage({
@@ -933,6 +990,7 @@ async function drainQueue() {
   queueDraining = true;
   try {
     while (queueMayContinue && !state.busy && queueKey() === key && selected()?.status === 'running') {
+      if (!await applyPendingModelOptions()) break;
       await maybeAutoCompact();
       const entries = activeQueue(), entry = entries[0];
       if (!entry || entry.editing) break;

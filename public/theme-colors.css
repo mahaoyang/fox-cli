@@ -143,3 +143,6 @@
 :root[data-tone=dark] #model-options .command-option[aria-pressed=true]:hover{background:oklch(35% .045 130)}
 
 #model-options.model-price-grid .model-grid-row{grid-template-columns:minmax(160px,1fr) 80px repeat(3,85px);min-width:560px}
+
+/* Pending session choices pulse only in the control that changed. */
+.model-controls .setting-pending{animation:history-breathe 1.6s ease-in-out infinite}
