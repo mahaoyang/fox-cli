@@ -26,7 +26,12 @@ export function createProfileStore(DATA, importingProfiles) {
       for (const file of files) if (fs.existsSync(path.join(root, file))) {
         const src = path.join(root, file);
         if (fs.lstatSync(src).isSymbolicLink()) throw new Error('导入项不能是符号链接：' + file);
-        await fs.promises.cp(src, path.join(home, '.codex', file), { recursive: true, filter: file => !fs.lstatSync(file).isSymbolicLink() });
+        await fs.promises.cp(src, path.join(home, '.codex', file), { recursive: true, filter: entry => {
+          const stat = fs.lstatSync(entry);
+          if (stat.isSymbolicLink()) return false;
+          if (file !== 'rules' || entry === src) return true;
+          return stat.isDirectory() || (stat.isFile() && entry.endsWith('.rules'));
+        } });
       }
       return;
     }
@@ -58,13 +63,17 @@ export function createProfileStore(DATA, importingProfiles) {
   function saveSessionRegistry(id, registry) {
     writeJson(path.join(instanceHome(id), 'session-workspaces.json'), registry);
   }
-  // Each profile's workspace/sessions subtree is its deletable file area.
+  // Projects own directories; multiple conversations may share one project.
+  // Keep the old sessions subtree supported without moving existing user files.
   // Configuration, the workspace root, and all external paths are outside this area.
   function managedWorkspace(id, cwd) {
     if (typeof cwd !== 'string' || !path.isAbsolute(cwd)) return false;
-    const root = path.resolve(instanceHome(id), 'workspace', 'sessions');
-    const target = path.resolve(cwd), relative = path.relative(root, target);
-    if (!relative || relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) return false;
+    const target = path.resolve(cwd);
+    const inside = ['projects', 'sessions'].some(area => {
+      const relative = path.relative(path.resolve(instanceHome(id), 'workspace', area), target);
+      return relative && relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative);
+    });
+    if (!inside) return false;
     // Resolve the nearest existing ancestor too, so missing paths cannot bypass links.
     try {
       let ancestor = target;

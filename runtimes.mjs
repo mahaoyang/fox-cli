@@ -1,3 +1,4 @@
+import { probeRuntime } from './server/runtime-probe.mjs';
 import { writeJson } from './server/storage.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -51,12 +52,13 @@ export async function extractBinaries(archive, destination, wanted) {
 }
 
 export class RuntimeManager {
-  constructor(data, { fetcher = fetch, platform = process.platform, arch = process.arch } = {}) {
+  constructor(data, { fetcher = fetch, platform = process.platform, arch = process.arch, runtimeProbe = probeRuntime } = {}) {
+    this.probe = runtimeProbe;
     this.root = path.join(data, 'runtimes'); this.fetch = fetcher; this.platform = platform; this.arch = arch;
     fs.mkdirSync(this.root, { recursive: true, mode: 0o700 });
     this.file = path.join(this.root, 'versions.json');
     try { this.records = JSON.parse(fs.readFileSync(this.file, 'utf8')); } catch { this.records = {}; }
-    this.jobs = new Map(); this.activity = {};
+    this.jobs = new Map(); this.repairs = new Map(); this.activity = {}; this.latest = {};
   }
   check(name) { if (!names.includes(name)) throw new Error('未知组件'); }
   save() { writeJson(this.file, this.records); }
@@ -64,9 +66,96 @@ export class RuntimeManager {
     this.check(name); if (!validVersion(version || '')) throw new Error(`${name} 尚未安装`);
     return path.join(this.root, name, version, name + (this.platform === 'win32' ? '.exe' : ''));
   }
-  status() { return names.map(name => ({ name, current: this.records[name]?.current || null, versions: this.records[name]?.versions || [], ...this.activity[name], busy: this.jobs.has(name) })); }
+  versionGroups(record = {}) {
+    const available = new Set((record.versions || []).map(v => v.version));
+    const unique = values => [...new Set(values.filter(v => available.has(v)))];
+    const groups = {
+      validated: unique(record.validatedVersions || [record.validatedVersion, ...(!record.userVersion ? (record.versions || []).map(v => v.version).reverse() : [])]).slice(0, 2),
+      user: unique(record.userVersions || [record.userVersion]).slice(0, 2)
+    };
+    if (available.has(record.current) && ![...groups.validated, ...groups.user].includes(record.current)) {
+      groups.user = [record.current, ...groups.user].slice(0, 2);
+    }
+    return groups;
+  }
+  installedRecord(previous, version, user) {
+    const groups = this.versionGroups(previous);
+    const key = user ? 'user' : 'validated';
+    if (!groups[key].includes(version)) groups[key] = [version, ...groups[key]].slice(0, 2);
+    return { ...previous, current: version, validatedVersions: groups.validated, userVersions: groups.user,
+      validatedVersion: groups.validated[0] || null, userVersion: groups.user[0] || null };
+  }
+  status() { return names.map(name => ({ name, ...this.versionGroups(this.records[name]), currentValidated: this.versionGroups(this.records[name]).validated.includes(this.records[name]?.current), current: this.records[name]?.current || null, versions: this.records[name]?.versions || [], validatedVersion: this.records[name]?.validatedVersion || null, userVersion: this.records[name]?.userVersion || null, latest: this.latest[name] || null, ...this.activity[name], busy: this.jobs.has(name) })); }
+  async checkUpdates() {
+    return Promise.all(names.map(async name => {
+      try { const release = await this.release(name); this.latest[name] = { version: release.version }; }
+      catch (error) { this.latest[name] = { error: error.message }; }
+      return { name, ...this.latest[name] };
+    }));
+  }
+  // Only direct managed children are removable; never traverse replaced roots.
+  safeParent(name) {
+    this.check(name);
+    const parent = path.join(this.root, name);
+    for (const directory of [this.root, parent]) {
+      if (fs.existsSync(directory) && (fs.lstatSync(directory).isSymbolicLink() || fs.realpathSync(directory) !== path.resolve(directory))) throw new Error('运行时目录路径已改变，未清理');
+    }
+    return parent;
+  }
+  prune(name, history = 2) {
+    const parent = this.safeParent(name), record = this.records[name];
+    if (!record || this.inUse?.(name)) return 0;
+    const old = record.versions || [];
+    const groups = this.versionGroups(record);
+    const keep = history === 0 ? new Set([record.current]) : new Set([...groups.validated, ...groups.user]);
+    // An active selection must survive migration from older retention records.
+    if (record.current) keep.add(record.current);
+    record.validatedVersions = groups.validated.filter(v => keep.has(v));
+    record.userVersions = groups.user.filter(v => keep.has(v));
+    record.validatedVersion = record.validatedVersions[0] || null;
+    record.userVersion = record.userVersions[0] || null;
+    let cleaned = 0;
+    for (const entry of fs.existsSync(parent) ? fs.readdirSync(parent) : []) {
+      if (!validVersion(entry) || keep.has(entry)) continue;
+      fs.rmSync(path.join(parent, entry), { recursive: true, force: true }); cleaned++;
+    }
+    record.versions = old.filter(v => keep.has(v.version));
+    try { this.save(); } catch (error) { record.versions = old.filter(v => fs.existsSync(path.join(parent, v.version))); throw error; }
+    return cleaned;
+  }
+  uninstall(name) {
+    this.check(name);
+    if (this.jobs.has(name) || this.repairs.has(name) || this.inUse?.(name)) throw new Error('组件正在使用，请先断开并等待安装结束');
+    const parent = this.safeParent(name);
+    fs.rmSync(parent, { recursive: true, force: true });
+    delete this.records[name]; delete this.activity[name]; this.save();
+  }
+  cleanup(kind) {
+    if (!['versions', 'packages'].includes(kind)) throw new Error('未知缓存类型');
+    let cleaned = 0, skipped = 0;
+    for (const name of names) {
+      if (this.jobs.has(name) || this.repairs.has(name) || this.inUse?.(name)) { skipped++; continue; }
+      const parent = this.safeParent(name);
+      if (kind === 'versions') { cleaned += this.prune(name, 0); continue; }
+      // Successful and failed downloads normally remove these automatically.
+      // This also recovers leftovers from a forcibly interrupted download.
+      for (const entry of fs.existsSync(parent) ? fs.readdirSync(parent) : []) {
+        if (!entry.startsWith('.download-')) continue;
+        fs.rmSync(path.join(parent, entry), { recursive: true, force: true }); cleaned++;
+      }
+      for (const version of fs.existsSync(parent) ? fs.readdirSync(parent) : []) {
+        if (!validVersion(version)) continue;
+        const directory = path.join(parent, version);
+        if (fs.lstatSync(directory).isSymbolicLink() || !fs.statSync(directory).isDirectory()) continue;
+        for (const entry of fs.readdirSync(directory)) if (entry.startsWith('.companions-')) {
+          fs.rmSync(path.join(directory, entry), { recursive: true, force: true }); cleaned++;
+        }
+      }
+    }
+    return { cleaned, skipped };
+  }
   async json(url) { const r = await this.fetch(url, { signal: AbortSignal.timeout(30000), headers: { 'user-agent': 'fox-cli-manager', accept: 'application/json' } }); if (!r.ok) throw new Error(`版本查询失败 HTTP ${r.status}`); return r.json(); }
-  async release(name) {
+  async release(name, versionOverride) {
     this.check(name);
     if (!['linux', 'win32'].includes(this.platform) || !['x64', 'arm64'].includes(this.arch)) throw new Error('当前平台暂不支持自动下载');
     if (name === 'kiro-cli') {
@@ -78,12 +167,17 @@ export class RuntimeManager {
       return { version: m.version, url: base + p.download, sha256: p.sha256 };
     }
     if (name === 'codex') {
-      const r = await this.json('https://api.github.com/repos/openai/codex/releases/latest');
+      const r = await this.json('https://api.github.com/repos/openai/codex/releases/' + (versionOverride ? 'tags/rust-v' + versionOverride : 'latest'));
       const version = r.tag_name?.replace(/^rust-v/, '');
+      if (!validVersion(version || '') || (versionOverride && version !== versionOverride)) throw new Error('Codex 配套程序版本不匹配');
       const triple = `${this.arch === 'x64' ? 'x86_64' : 'aarch64'}-${this.platform === 'win32' ? 'pc-windows-msvc.exe.zip' : 'unknown-linux-musl.tar.gz'}`;
       const a = r.assets?.find(a => a.name === `codex-${triple}`);
       if (r.prerelease || r.draft || !a?.browser_download_url.startsWith('https://github.com/openai/codex/releases/download/')) throw new Error('未找到 Codex 官方稳定版');
-      return { version, url: a.browser_download_url, sha256: a.digest?.replace(/^sha256:/, ''), executable: `codex-${this.arch === 'x64' ? 'x86_64' : 'aarch64'}-unknown-linux-musl` };
+      return { version, companions: ['codex-code-mode-host', ...(this.platform === 'linux' ? ['bwrap'] : [])].flatMap(name => {
+        const asset = r.assets.find(a => a.name === `${name}-${triple}`);
+        if (!asset) { if (name === 'codex-code-mode-host' && (Number(version.split('.')[0]) > 0 || Number(version.split('.')[1]) >= 165)) throw new Error('官方发布缺少 Code Mode Host'); return []; }
+        return [{ name, url: asset.browser_download_url, sha256: asset.digest?.replace(/^sha256:/, ''), executable: `${name}-${triple.replace(/\.(tar\.gz|zip)$/, '')}` }];
+      }), url: a.browser_download_url, sha256: a.digest?.replace(/^sha256:/, ''), executable: `codex-${this.arch === 'x64' ? 'x86_64' : 'aarch64'}-unknown-linux-musl` };
     }
     const r = await this.json('https://api.github.com/repos/SagerNet/sing-box/releases/latest');
     const version = r.tag_name?.replace(/^v/, ''), arch = this.arch === 'x64' ? 'amd64' : 'arm64';
@@ -99,6 +193,42 @@ export class RuntimeManager {
     }
     return { version, url: a.browser_download_url, sha256 };
   }
+  async ensureCompanions(name, directory, version, release) {
+    if (name !== 'codex') return;
+    const marker = path.join(directory, '.companions.json');
+    try {
+      const files = JSON.parse(await fs.promises.readFile(marker, 'utf8'));
+      if (Array.isArray(files) && files.every(file => /^[\w.-]+$/.test(file))) {
+        for (const file of files) await fs.promises.access(path.join(directory, file), this.platform === 'win32' ? fs.constants.F_OK : fs.constants.X_OK);
+        return;
+      }
+    } catch {}
+    release ||= await this.release(name, version);
+    const stage = await fs.promises.mkdtemp(path.join(directory, '.companions-'));
+    const files = [];
+    try {
+      for (const asset of release.companions || []) {
+        if (!/^[a-f0-9]{64}$/i.test(asset.sha256 || '') || !asset.url.startsWith('https://github.com/openai/codex/releases/download/')) throw new Error('配套程序校验信息无效');
+        const response = await this.fetch(asset.url, { signal: AbortSignal.timeout(600000) });
+        if (!response.ok || !response.body) throw new Error(`配套程序下载失败 HTTP ${response.status}`);
+        const archive = path.join(stage, 'archive'), hash = createHash('sha256');
+        let received = 0;
+        await pipeline(Readable.from((async function* () {
+          for await (const chunk of response.body) { received += chunk.length; if (received > 1024 ** 3) throw new Error('配套程序过大'); hash.update(chunk); yield chunk; }
+        })()), fs.createWriteStream(archive, { mode: 0o600 }));
+        if (hash.digest('hex') !== asset.sha256.toLowerCase()) throw new Error('配套程序 SHA256 校验失败');
+        if (this.platform === 'win32') {
+          const zip = archive + '.zip'; await fs.promises.rename(archive, zip);
+          await execute('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', 'Expand-Archive -LiteralPath $env:FOX_ARCHIVE -DestinationPath $env:FOX_EXTRACT'], { env: { ...process.env, FOX_ARCHIVE: zip, FOX_EXTRACT: stage }, windowsHide: true, timeout: 180000 });
+        } else await extractBinaries(archive, stage, [asset.executable]);
+        const file = asset.name + (this.platform === 'win32' ? '.exe' : '');
+        await fs.promises.rename(path.join(stage, asset.executable), path.join(directory, file));
+        files.push(file);
+        await fs.promises.rm(archive, { force: true });
+      }
+      writeJson(marker, files);
+    } finally { await fs.promises.rm(stage, { recursive: true, force: true }); }
+  }
   async verify(name, directory, version) {
     const { stdout } = await execute(path.join(directory, name + (this.platform === 'win32' ? '.exe' : '')), [name === 'sing-box' ? 'version' : '--version'], { windowsHide: true, timeout: 15000, maxBuffer: 65536, env: { ...process.env, PATH: directory + path.delimiter + (process.env.PATH || ''), HOME: directory, USERPROFILE: directory, LOCALAPPDATA: path.join(directory, 'AppData', 'Local'), APPDATA: path.join(directory, 'AppData', 'Roaming'), KIRO_HOME: path.join(directory, '.kiro'), XDG_CONFIG_HOME: directory, XDG_DATA_HOME: directory } });
     if (!stdout.includes(version)) throw new Error('程序版本检查失败');
@@ -107,26 +237,30 @@ export class RuntimeManager {
       if (!help.includes('stdio://')) throw new Error('此 Codex 版本不支持 App Server');
     }
     if (name === 'kiro-cli') {
+      if (this.platform !== 'win32') for (const file of ['kiro-cli-chat', 'kiro-cli-term']) await fs.promises.access(path.join(directory, file), fs.constants.X_OK);
       const { stdout: help } = await execute(path.join(directory, this.platform === 'win32' ? 'kiro-cli.exe' : 'kiro-cli-chat'), ['acp', '--agent-engine=v3', '--help'], { windowsHide: true, timeout: 15000, maxBuffer: 65536, env: { ...process.env, PATH: directory + path.delimiter + (process.env.PATH || ''), HOME: directory, USERPROFILE: directory, LOCALAPPDATA: path.join(directory, 'AppData', 'Local'), APPDATA: path.join(directory, 'AppData', 'Roaming'), KIRO_HOME: path.join(directory, '.kiro'), XDG_CONFIG_HOME: directory, XDG_DATA_HOME: directory } });
       if (!help.includes('agent-engine')) throw new Error('此 Kiro 版本不支持所需 ACP');
     }
+    if (name === 'codex' || name === 'kiro-cli') await this.probe(name, path.join(directory, name + (this.platform === 'win32' ? '.exe' : '')));
   }
-  start(name) {
+  start(name, { user = false } = {}) {
     this.check(name);
     if (this.jobs.has(name)) return this.jobs.get(name);
     this.activity[name] = { phase: '查询版本', error: null, downloaded: 0 };
-    const job = this.install(name).catch(error => { this.activity[name] = { phase: '失败', error: error.message }; throw error; }).finally(() => this.jobs.delete(name));
+    const job = this.install(name, { user }).catch(error => { this.activity[name] = { phase: '失败', error: error.message }; throw error; }).finally(() => this.jobs.delete(name));
     this.jobs.set(name, job); return job;
   }
-  async install(name) {
+  async install(name, { user = false } = {}) {
     const release = await this.release(name);
     if (!validVersion(release.version) || !/^[a-f0-9]{64}$/i.test(release.sha256 || '')) throw new Error('官方版本或 SHA256 校验信息无效');
     const previous = this.records[name] || { versions: [] };
     const parent = path.join(this.root, name), destination = path.join(parent, release.version);
     if (previous.versions.some(v => v.version === release.version) && fs.existsSync(this.binary(name, release.version))) {
+      await this.ensureCompanions(name, destination, release.version, release);
       await this.verify(name, destination, release.version);
-      this.records[name] = { ...previous, current: release.version };
+      this.records[name] = this.installedRecord(previous, release.version, user);
       try { this.save(); } catch (e) { this.records[name] = previous; throw e; }
+      this.prune(name);
       this.activity[name] = { phase: '已是最新稳定版', error: null }; return;
     }
     await fs.promises.mkdir(parent, { recursive: true, mode: 0o700 });
@@ -159,31 +293,41 @@ export class RuntimeManager {
         if (name === 'codex') await fs.promises.rename(path.join(unpacked, release.executable), path.join(unpacked, 'codex'));
         if (name === 'kiro-cli' && !fs.existsSync(path.join(unpacked, 'kiro-cli-chat'))) throw new Error('缺少 Kiro chat 程序');
       }
+      await this.ensureCompanions(name, unpacked, release.version, release);
       await this.verify(name, unpacked, release.version);
       // Recover an uncommitted directory left by an interrupted install.
       if (!previous.versions.some(v => v.version === release.version)) await fs.promises.rm(destination, { recursive: true, force: true });
       await fs.promises.rename(unpacked, destination);
-      this.records[name] = { current: release.version, versions: [...previous.versions, { version: release.version, installedAt: new Date().toISOString(), sha256: release.sha256 }] };
+      this.records[name] = { ...this.installedRecord(previous, release.version, user), versions: [...previous.versions, { version: release.version, installedAt: new Date().toISOString(), sha256: release.sha256 }] };
       try { this.save(); } catch (error) { this.records[name] = previous; await fs.promises.rm(destination, { recursive: true, force: true }); throw error; }
+      this.prune(name);
       this.activity[name] = { phase: '就绪', error: null };
     } finally { await fs.promises.rm(stage, { recursive: true, force: true }); }
   }
   async resolve(name, override) {
     if (override && override !== name) return override;
     if (!this.records[name]?.current || !fs.existsSync(this.binary(name))) await this.start(name);
+    if (name === 'codex') {
+      if (!this.repairs.has(name)) this.repairs.set(name, this.ensureCompanions(name, path.dirname(this.binary(name)), this.records[name].current).finally(() => this.repairs.delete(name)));
+      await this.repairs.get(name);
+    }
     return this.binary(name);
   }
   async rollback(name, version) {
     this.check(name);
     if (this.jobs.has(name)) throw new Error('请等待下载完成');
-    if (!validVersion(version || '') || !this.records[name]?.versions.some(v => v.version === version)) throw new Error('请选择本地已校验版本');
+    if (!validVersion(version || '') || !this.records[name]?.versions.some(v => v.version === version)) throw new Error('请选择本地已安装版本');
     // Lock rollback against upgrades and first-use downloads too.
     const job = (async () => {
+      await this.ensureCompanions(name, path.dirname(this.binary(name, version)), version);
       await this.verify(name, path.dirname(this.binary(name, version)), version);
       const old = this.records[name].current;
       this.records[name].current = version;
       try { this.save(); } catch (e) { this.records[name].current = old; throw e; }
-      this.activity[name] = { phase: '已切换，下次启动生效', error: null };
+      this.prune(name);
+      const order = version.localeCompare(old, undefined, { numeric: true });
+      const action = order === 0 ? '重装' : order < 0 ? '回退' : '升级';
+      this.activity[name] = { phase: `已${action}，下次启动生效`, error: null };
     })().finally(() => this.jobs.delete(name));
     this.jobs.set(name, job); return job;
   }

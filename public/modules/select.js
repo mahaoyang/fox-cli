@@ -1,4 +1,21 @@
 import { icon } from './ui.js';
+import { providers } from './providers.js';
+
+function optionContent(select, option) {
+  const content = document.createElement('span');
+  content.className = 'theme-select-label';
+  const provider = select.id === 'field-provider' && providers[option?.value];
+  if (provider) {
+    const image = document.createElement('img');
+    image.className = `provider-icon ${provider.id}-icon`;
+    image.src = provider.icon; image.alt = '';
+    content.append(image);
+  }
+  const text = document.createElement('span');
+  text.textContent = option?.textContent || '请选择';
+  content.append(text);
+  return content;
+}
 
 // Keep native values/change events as the data API; render every menu ourselves.
 export function initSelects() {
@@ -39,8 +56,7 @@ export function initSelects() {
       row.setAttribute('role', 'option');
       row.setAttribute('aria-selected', String(index === select.selectedIndex));
       row.disabled = option.disabled || !!option.closest('optgroup')?.disabled;
-      const text = document.createElement('span'); text.textContent = option.textContent;
-      row.append(text); row.insertAdjacentHTML('beforeend', icon('check'));
+      row.append(optionContent(select, option)); row.insertAdjacentHTML('beforeend', icon('check'));
       row.onclick = () => {
         select.selectedIndex = index;
         select.dispatchEvent(new Event('input', { bubbles: true }));
@@ -69,7 +85,14 @@ export function initSelects() {
     button.classList.toggle('hidden', select.hidden || select.classList.contains('hidden'));
     button.disabled = select.disabled;
     button.setAttribute('aria-label', select.getAttribute('aria-label') || select.options[select.selectedIndex]?.textContent || '选择');
-    button.querySelector('span').textContent = select.options[select.selectedIndex]?.textContent || '请选择';
+    const option = select.options[select.selectedIndex];
+    const label = button.querySelector(':scope > span');
+    const providerId = select.id === 'field-provider' ? option?.value : '';
+    if (label.dataset.value !== providerId || label.textContent !== (option?.textContent || '请选择')) {
+      const replacement = optionContent(select, option);
+      replacement.dataset.value = providerId || '';
+      label.replaceWith(replacement);
+    }
   }
   const observer = new MutationObserver(records => {
     for (const [select, button] of controls) {

@@ -7,13 +7,16 @@ export function createChatStorage({ selected, getQueueEditor, clearQueueEditor, 
   const snapshots = new Map();
   const snapshot = (draft, queue) => JSON.stringify({ draft: draft || '', queue: queue || [] });
   function hydrate() {
+    const changed = new Set();
     for (const [key, value] of resources.records) {
       const next = snapshot(value.draft, value.queue);
       if (snapshots.get(key) === next) continue;
       if (value.draft) drafts.set(key, value.draft); else drafts.delete(key);
       promptQueues.set(key, (value.queue || []).map(entry => ({ ...entry, editing: false })));
       snapshots.set(key, next);
+      changed.add(key);
     }
+    return changed;
   }
   let draftKey = null;
   function currentDraftKey() { const item = selected(); return item ? `${item.id}:${item.sessionId || '@new'}` : null; }
@@ -47,9 +50,15 @@ export function createChatStorage({ selected, getQueueEditor, clearQueueEditor, 
     persistChatWork();
   }
   function syncDraft() {
-    hydrate();
+    const changed = hydrate();
     const key = currentDraftKey();
-    if (key === draftKey) return;
+    if (key === draftKey) {
+      if (changed.has(key)) {
+        const input = $('#prompt-input'); input.value = drafts.get(key) || '';
+        input.style.height = 'auto'; input.style.height = `${Math.min(input.scrollHeight, 140)}px`;
+      }
+      return;
+    }
     saveDraft(); draftKey = key;
     const input = $('#prompt-input'); input.value = drafts.get(key) || '';
     input.style.height = 'auto'; input.style.height = `${Math.min(input.scrollHeight, 140)}px`;

@@ -56,5 +56,12 @@ store.syncDraft();
 assert.equal(input.value, 'other profile', 'deletion preserves another profile');
 store.clearChatWork('two');
 assert.equal(input.value, '');
+// SSE may select a restored session before its full work-state response arrives.
+profile = { id: 'restored', sessionId: 'same-key' };
+store.syncDraft();
+options.resources.accept('restored:same-key', { draft: 'late restored draft', queue: [{ id: 'saved', text: 'saved task' }] });
+store.syncDraft();
+assert.equal(input.value, 'late restored draft', 'hydrate active composer even when selection key is unchanged');
+assert.equal(store.promptQueues.get('restored:same-key')[0].text, 'saved task');
 await options.resources.flush();
 console.log('PASS: drafts, queue edits, reload, new-session migration, deletion and profile isolation');

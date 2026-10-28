@@ -1,0 +1,46 @@
+const { chromium } = await import(process.env.FOX_PLAYWRIGHT_PATH || 'playwright');
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+const dir=await fs.mkdtemp(path.join(os.tmpdir(),'fox-file-ui-'));
+const port=14210, base=`http://127.0.0.1:${port}`;
+const server=spawn(process.execPath,['server.mjs'],{env:{...process.env,FOX_DATA_DIR:dir,PORT:String(port),HOST:'127.0.0.1'},stdio:['ignore','pipe','pipe']});
+let browser;
+async function api(url,data,method=data?'POST':'GET') {const r=await fetch(base+'/api/'+url,{method,headers:{'content-type':'application/json'},body:data?JSON.stringify(data):undefined});const v=await r.json();assert.ok(r.ok,JSON.stringify(v));return v;}
+try {
+ await once(server.stdout,'data');
+ await api('settings',{tools:{kiro:{reasoningEffort:'high'}}},'PATCH');
+ const {instance}=await api('instances',{provider:'kiro',name:'Depth Test',simulation:true});
+ const route='instances/'+instance.id, session=await api(route+'/sessions',{});
+ assert.equal(session.session.configOptions[1].currentValue,'high');
+ await api('settings',{tools:{kiro:{reasoningEffort:'low'}}},'PATCH');
+ await api(route,{settings:{reasoningEffort:'low'}},'PATCH');
+ browser=await chromium.launch({...(process.env.FOX_CHROMIUM_PATH?{executablePath:process.env.FOX_CHROMIUM_PATH}:{}),headless:true,args:['--no-sandbox']});
+ const page=await browser.newPage({viewport:{width:1200,height:900}}), errors=[];page.on('pageerror',e=>errors.push(e.message));
+ await page.goto(base);await page.locator('.instance-item').click();
+ await page.locator('#current-effort').waitFor({state:'visible'});
+ assert.match(await page.locator('#current-effort').innerText(),/高/);
+ await page.locator('#current-effort').click();
+ await page.locator('[data-depth="low"]').click();
+ await page.waitForFunction(()=>document.querySelector('#current-effort').textContent.includes('低'));
+ // Modal updates must release the inline control without a reload.
+ await page.locator('#current-model').click();
+ await page.locator('[data-effort="high"]').click();
+ await page.waitForFunction(()=>document.querySelector('#current-effort').textContent.includes('高') && !document.querySelector('#current-effort').disabled);
+ await page.locator('#current-effort').click();
+ await page.locator('[data-depth="low"]').click();
+ await page.waitForFunction(()=>document.querySelector('#current-effort').textContent.includes('低') && !document.querySelector('#current-effort').disabled);
+ await page.reload();
+ await page.waitForFunction(()=>document.querySelector('#current-effort').textContent.includes('低'));
+ await api(route+'/stop',{});
+ await api(route+'/select-session',{sessionId:session.sessionId,connect:true});
+ const state=await api('state');
+ const saved=state.instances.find(i=>i.id===instance.id).conversations.find(c=>c.sessionId===session.sessionId);
+ assert.equal(saved.session.configOptions[1].currentValue,'low');
+ assert.deepEqual(errors,[]);
+ console.log('PASS browser: CLI/profile/session depth snapshots, inline selection, reload and reconnect');
+
+} finally {if(browser)await browser.close();server.kill();if(server.exitCode===null)await once(server,'exit');await fs.rm(dir,{recursive:true,force:true});}

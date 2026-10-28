@@ -1,11 +1,11 @@
 import { createInterface } from 'node:readline';
 
 // App-server owns its own wire format. No ACP envelopes or headers on this transport.
-export function createJsonLines(child, onMessage) {
+export function createJsonLines(child, onMessage, { jsonrpc = false } = {}) {
   const pending = new Map(); let sequence = 0, closed;
   const write = message => {
     if (closed || child.stdin.destroyed) throw closed || new Error('CLI 输入通道已关闭');
-    child.stdin.write(JSON.stringify(message) + '\n');
+    child.stdin.write(JSON.stringify(jsonrpc ? { jsonrpc: '2.0', ...message } : message) + '\n');
   };
   const close = error => {
     if (closed) return;

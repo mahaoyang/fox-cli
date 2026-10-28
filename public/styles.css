@@ -95,7 +95,6 @@ button{color:inherit;cursor:pointer}
 .composer:focus-within{border-color:#59674a}
 .composer textarea{width:100%;resize:none;outline:none;background:transparent;border:0;color:#e1e6dc;font-size:12px;min-height:27px;max-height:140px;line-height:1.6}
 .composer textarea::placeholder{color:#73796e}
-.composer-bottom{display:flex;justify-content:space-between;align-items:center}
 .composer-hint{color:#72796e;font-size:9px}
 .composer-hint kbd{font:9px var(--mono);border:1px solid #41463d;border-radius:3px;padding:2px 4px;color:#9da394}
 .composer-hint span{margin:0 4px;color:#464b42}
@@ -327,16 +326,23 @@ button:focus-visible,summary:focus-visible{outline:2px solid var(--green);outlin
 .settings-toggle i{display:inline-flex}
 
 
-.usage-status{display:flex;align-items:center;gap:14px;font-size:12px;color:var(--muted,#888);flex-wrap:wrap}
+.usage-status{font-size:12px}
 .usage-status .text-button{font-size:12px;padding:0}
 .usage-high{color:#e6a45b}
-.composer-bottom{flex-wrap:wrap;gap:8px}
-.usage-status{margin-right:auto}
 
 
 .history-row{display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}
-.history-row>div{flex:1;min-width:0}
-.history-row small{display:block;overflow-wrap:anywhere;color:#888;margin-top:4px}
+.history-row>.history-info{flex:1;min-width:0}
+.history-row small{display:block;color:var(--muted);margin-top:4px}
+.history-path{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.history-info>b{display:block;overflow-wrap:anywhere;font-size:13px;font-weight:600}
+.history-actions{display:flex;align-items:center;gap:14px;flex:none;flex-wrap:wrap}
+.modal-content .history-actions>.checkbox-label{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.history-empty{padding:28px 0;text-align:center;color:var(--muted)}
+#history-modal .modal-card{width:min(720px,100%);max-height:calc(100dvh - 40px);display:flex;flex-direction:column}
+#history-modal .modal-content{min-height:0;overflow:auto}
+#history-modal .settings-action{flex-wrap:wrap}
+#history-list{min-width:0}
 #history-list{max-height:55vh;overflow:auto}
 .session-sidebar-head #history-open{margin-left:auto}
 
@@ -435,8 +441,7 @@ button:focus-visible,summary:focus-visible{outline:2px solid var(--green);outlin
 .messages{min-height:0;max-height:none;padding:16px 12px}
 .empty-chat{min-height:120px}
 .composer-wrap{padding:6px 8px 8px}
-.composer-hint{display:none}
-.usage-status{gap:10px;font-size:11px}
+.usage-status{font-size:11px}
 .usage-status .text-button{font-size:11px}
 .composer textarea{min-height:34px}
 }
@@ -497,3 +502,71 @@ button:focus-visible,summary:focus-visible{outline:2px solid var(--green);outlin
 .delete-scope p{margin:5px 0 0}
 .delete-warning{margin:0;font-size:12px}
 .app-confirm .modal-card{max-height:calc(100dvh - 40px);overflow:auto}
+
+.runtime-section-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px}
+.settings-section .runtime-section-heading h3{margin:0}
+
+/* History actions keep their labels and switches intact at narrow widths. */
+.history-row > button,.history-row > label{flex-shrink:0}
+.history-retention-controls{flex-wrap:wrap;gap:12px 16px}
+.history-retention-controls>.checkbox-label,.history-retention-controls>.retention-field{flex:none;white-space:nowrap}
+.modal-content .retention-field{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.modal-content input.retention-days{width:64px;min-width:64px;height:32px;padding:5px 8px;flex:none;font:inherit}
+.history-retention-controls>button{height:32px;white-space:nowrap}
+#toast .text-button{margin-left:12px;color:inherit;text-decoration:underline}
+@media(max-width:600px){.history-row{flex-wrap:wrap}.history-row>.history-info{flex-basis:100%}.history-actions{margin-left:auto}}
+
+.creation-template{display:flex;align-items:center;flex-wrap:wrap;gap:12px 16px;padding-block:8px}
+.creation-template>.checkbox-label,.creation-template>.retention-field{flex:none;white-space:nowrap}
+
+/* Read-only history uses its own scroll container and never replaces active chat state. */
+#history-preview-modal{z-index:11}
+#history-preview-modal .modal-card{width:min(900px,94vw);height:min(760px,88dvh);display:flex;flex-direction:column;min-height:0}
+.history-preview-status{flex:none;min-height:24px;padding:4px 24px;font-size:11px;color:var(--muted)}
+.history-preview-status.is-loading{animation:cli-pulse 1.2s ease-in-out infinite}
+#history-preview-messages{overflow:auto;min-height:0;max-height:none;min-width:0;flex:1;padding:12px 24px 24px;scrollbar-gutter:stable}
+.history-preview-messages>.message{margin-bottom:26px}
+.session-title-input{appearance:none;font:inherit;line-height:20px;color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:3px;width:clamp(90px,20vw,260px);max-width:100%;padding:2px 6px;min-height:0;height:28px;outline:none}
+.session-title-input:focus{border-color:var(--green);box-shadow:0 0 0 2px color-mix(in srgb,var(--green) 15%,transparent)}
+
+.composer-input{position:relative}.file-search{position:absolute;bottom:100%;left:20px;right:20px;max-height:240px;overflow:auto;padding:6px;background:var(--panel, #25271e);border:1px solid var(--line, #626551);border-radius:4px;z-index:20;box-shadow:0 6px 20px #0003}.file-search button{display:block;width:100%;text-align:left;padding:6px 8px;border:0;border-radius:3px;background:transparent;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:inherit}.file-search button[aria-selected=true]{background:var(--selected, #79875055)}.file-search>span{display:block;padding:8px;color:var(--muted)}
+
+.model-controls{position:relative;display:inline-flex;align-items:center;gap:4px;flex:none;white-space:nowrap}
+.effort-menu{position:absolute;bottom:calc(100% + 8px);left:0;z-index:25;min-width:120px;max-height:240px;overflow:auto;padding:5px;background:var(--panel);border:1px solid var(--line);border-radius:5px;box-shadow:0 6px 20px #0003}
+.effort-menu .command-option{display:block;width:100%;text-align:left;padding:7px 12px}
+.effort-menu [aria-pressed=true],.effort-options [aria-pressed=true]{background:var(--selection-bg, var(--panel2));color:var(--green)}
+.effort-options{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+.effort-options>div{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+
+.effort-options .secondary-button{min-height:28px;padding:3px 10px;font-size:12px;line-height:20px;transition:background .15s,border-color .15s}
+.effort-options .secondary-button[aria-pressed=true]{border-color:var(--green);background:color-mix(in srgb,var(--green) 14%,var(--panel));color:var(--text)}
+
+/* Share configuration-list rows; retain native radio keyboard behavior. */
+.transfer-targets{display:grid;gap:6px;margin-top:12px;max-height: min(50vh,360px);overflow:auto}
+.transfer-targets .instance-item{position:relative;display:flex;align-items:center;gap:10px;width:100%;max-width:none;margin:0;padding:10px 12px;border:1px solid var(--line);border-radius:4px;cursor:pointer;color:var(--text)}
+.transfer-targets input{position:absolute;width:1px;height:1px;opacity:0}
+.transfer-targets .instance-icon,.transfer-targets .mini-status{display:flex;flex:none}
+.transfer-targets .provider-icon{width:20px;height:20px}
+.transfer-targets .instance-item-copy small{display:block}
+.transfer-targets label:has(input:checked){background:var(--panel2);border-color:var(--green)}
+.transfer-targets label:has(input:focus-visible){outline:2px solid var(--green);outline-offset:2px}
+
+
+/* Creation templates: compact controls with aligned labels and stable icon sizing. */
+.creation-template{align-items:flex-end;gap:14px 18px}
+.creation-template>label:not(.checkbox-label):not(.retention-field){display:flex;flex-direction:column;gap:6px;flex:0 1 180px;min-width:130px;margin:0}
+.creation-template select{width:100%;min-width:0;height:34px;padding:5px 10px;font-size:13px}
+:root .creation-template .theme-select{width:100%;height:34px;min-height:34px;padding:5px 10px;font-size:13px}
+.creation-template>.checkbox-label,.creation-template>.retention-field{display:flex;align-items:center;align-self:flex-end;min-height:34px;margin:0;gap:8px}
+.creation-template input.retention-days{width:52px;min-width:52px;height:34px;padding:4px 7px;font-size:13px}
+.template-provider{display:flex;align-items:center;gap:7px;min-height:34px;align-self:flex-end;width:76px;flex:none}
+.template-provider .provider-icon{width:16px;height:16px}
+#cli-templates>.creation-template{padding:14px 0;border-bottom:1px solid var(--line)}
+
+#cli-templates>.creation-template{display:grid;grid-template-columns:76px minmax(0,1fr) minmax(0,1fr);gap:12px 16px}
+#cli-templates .template-provider{grid-row:1 / 3;align-self:start;padding-top:24px}
+#cli-templates .creation-template>label{min-width:0}
+#cli-templates .template-options{grid-column:2 / 4;display:flex;align-items:center;flex-wrap:wrap;gap:12px 18px}
+.template-options>.checkbox-label,.template-options>.retention-field{display:flex;align-items:center;gap:8px;min-height:32px;margin:0;white-space:nowrap}
+:root .creation-template input.retention-days{height:32px;min-height:32px;width:48px;min-width:48px;padding:4px 6px}
+@media(max-width:480px){#cli-templates>.creation-template{grid-template-columns: minmax(0,1fr) minmax(0,1fr)}#cli-templates .template-provider{grid-column:1 / 3;grid-row:auto;padding-top:0;min-height:24px}#cli-templates .template-options{grid-column:1 / 3}}

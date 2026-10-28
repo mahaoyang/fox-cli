@@ -5,7 +5,16 @@ export async function api(url, method = 'GET', data) {
   const res = await fetch(url, { method, headers: data ? { 'content-type': 'application/json' } : {}, body: data ? JSON.stringify(data) : undefined });
   const value = await res.json(); if (!res.ok) throw new Error(value.error || `HTTP ${res.status}`); return value;
 }
-export function toast(text) { const el = $('#toast'); el.textContent = text; el.classList.remove('hidden'); clearTimeout(toast.timer); toast.timer = setTimeout(() => el.classList.add('hidden'), 2400); }
+export function toast(text, action) {
+  const el = $('#toast'); el.textContent = text;
+  if (action) {
+    const button = document.createElement('button'); button.className = 'text-button'; button.textContent = action.label;
+    button.onclick = async () => { button.disabled = true; try { await action.run(); } catch (error) { toast(error.message); } };
+    el.append(button);
+  }
+  el.classList.remove('hidden'); clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => el.classList.add('hidden'), action ? 7000 : 2400);
+}
 
 // Serialize confirmations so simultaneous ACP requests never overwrite each other.
 let confirmationChain = Promise.resolve();

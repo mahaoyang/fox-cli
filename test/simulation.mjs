@@ -44,9 +44,10 @@ try {
   const result = await prompt; assert.equal(result.result.stopReason, 'end_turn');
   const selected = await call(route + '/select-session', { sessionId });
   assert.match(selected.events.filter(e => e.update.sessionUpdate === 'agent_message_chunk').map(e => e.update.content.text).join(''), /模拟/);
-  assert.equal((await call(route + '/history', undefined, 'GET')).sessions.length, 1);
+  assert.equal((await call(route + '/history', undefined, 'GET')).sessions.length, 0);
   await call(route + '/end-session');
   await call(route + '/resume-session', { sessionId });
+  await call(route + '/select-session', { sessionId });
   const compactStarted = Date.now();
   const compactResult = await call(route + '/compact');
   assert.equal(compactResult.status, 'completed');
@@ -79,6 +80,7 @@ try {
   const reconnected = await call(route + '/select-session', { sessionId });
   assert.ok(reconnected.events.length > 0);
   assert.equal(reconnected.disconnected, undefined);
+  await call(route + '/archive-session', { sessionId });
   await call(route + '/delete-session', { sessionId, cleanWorkspace: true });
   assert.equal((await call(route + '/history', undefined, 'GET')).sessions.length, 0);
   await call(route + '/stop');

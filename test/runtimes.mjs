@@ -20,6 +20,7 @@ const check = v => { assert.ok(v); checks++; };
 const archive = () => tar([
   ['kirocli/bin/kiro-cli', `#!/bin/sh\nif [ "$1" = "acp" ]; then echo agent-engine; else echo kiro-cli ${version}; fi\n`],
   ['kirocli/bin/kiro-cli-chat', '#!/bin/sh\necho agent-engine\n'],
+  ['kirocli/bin/kiro-cli-term', '#!/bin/sh\necho terminal\n'],
   ['../../escape', 'bad'], ['kirocli/bin/symlink', '/tmp/escape', '2'],
 ]);
 const fetcher = async url => {
@@ -29,7 +30,7 @@ const fetcher = async url => {
   downloads++; return new Response(data);
 };
 try {
-  const manager = new RuntimeManager(root, { fetcher, platform: 'linux', arch: 'x64' });
+  const manager = new RuntimeManager(root, { runtimeProbe: async () => {}, fetcher, platform: 'linux', arch: 'x64' });
   check(manager.status()[0].current === null);
   check(await manager.resolve('kiro-cli', '/external/kiro') === '/external/kiro');
   check(downloads === 0);
@@ -40,7 +41,7 @@ try {
   version = '1.1.0'; await manager.start('kiro-cli');
   check(manager.status()[0].versions.length === 2); check(manager.status()[0].current === version);
   await manager.rollback('kiro-cli', '1.0.0'); check(manager.status()[0].current === '1.0.0');
-  const restored = new RuntimeManager(root, { fetcher }); check(restored.status()[0].current === '1.0.0');
+  const restored = new RuntimeManager(root, { runtimeProbe: async () => {}, fetcher }); check(restored.status()[0].current === '1.0.0');
   await assert.rejects(manager.rollback('kiro-cli', '../../external')); checks++;
   version = '1.2.0'; corrupt = true;
   await assert.rejects(manager.start('kiro-cli'), /SHA256/); checks++;
@@ -55,5 +56,89 @@ try {
   await assert.rejects(extractBinaries(malicious, out, ['kiro-cli']), /缺少程序/); checks++;
   await fs.writeFile(malicious, tar([['kiro-cli', 'one'], ['nested/kiro-cli', 'two']]));
   await assert.rejects(extractBinaries(malicious, out, ['kiro-cli']), /重复/); checks++;
+  // A working --version is insufficient: tool hosts are separate release assets.
+  const codexDir = path.join(root, 'runtimes/codex/0.165.0'); await fs.mkdir(codexDir, { recursive: true });
+  await fs.writeFile(path.join(codexDir, 'codex'), 'main');
+  let companionDownloads = 0;
+  const companion = tar([['codex-code-mode-host-x86_64-unknown-linux-musl', '#!/bin/sh\necho host-ready\n']]);
+  const codexManager = new RuntimeManager(root, { runtimeProbe: async () => {}, platform: 'linux', arch: 'x64', fetcher: async url => {
+    if (url.includes('api.github.com')) return Response.json({ tag_name: 'rust-v0.165.0', assets: [
+      { name: 'codex-x86_64-unknown-linux-musl.tar.gz', browser_download_url: 'https://github.com/openai/codex/releases/download/rust-v0.165.0/main', digest: 'sha256:' + '0'.repeat(64) },
+      { name: 'codex-code-mode-host-x86_64-unknown-linux-musl.tar.gz', browser_download_url: 'https://github.com/openai/codex/releases/download/rust-v0.165.0/host', digest: 'sha256:' + createHash('sha256').update(companion).digest('hex') }
+    ] });
+    companionDownloads++; return new Response(companion);
+  } });
+  codexManager.records.codex = { current: '0.165.0', versions: [{ version: '0.165.0' }] };
+  await Promise.all([codexManager.resolve('codex'), codexManager.resolve('codex')]);
+  check(companionDownloads === 1);
+  check((await fs.stat(path.join(codexDir, 'codex-code-mode-host'))).mode & 0o100);
+  await codexManager.resolve('codex'); check(companionDownloads === 1);
+  await fs.unlink(path.join(codexDir, 'codex-code-mode-host'));
+  await codexManager.resolve('codex'); check(companionDownloads === 2);
+  fail = false; corrupt = false; version = '1.3.0';
+  manager.probe = async () => { throw new Error('protocol incompatible'); };
+  await assert.rejects(manager.start('kiro-cli'), /protocol incompatible/); checks++;
+  check(manager.records['kiro-cli'].current === '1.0.0');
+  check(!manager.records['kiro-cli'].versions.some(v => v.version === '1.3.0'));
+  manager.probe = async () => {};
+  for (const next of ['1.2.0', '1.3.0', '1.4.0']) { version = next; await manager.start('kiro-cli'); }
+  check(manager.records['kiro-cli'].versions.length === 2);
+  check(manager.records['kiro-cli'].current === '1.4.0');
+  check(!manager.records['kiro-cli'].versions.some(v => v.version === '1.0.0'));
+  await assert.rejects(fs.stat(path.join(root, 'runtimes/kiro-cli/1.0.0'))); checks++;
+  const four = new RuntimeManager(path.join(root, 'four'), { fetcher: async () => { throw new Error('no download'); } });
+  four.records.codex = { current: '6.0.0', validatedVersions: ['3.0.0', '2.0.0'], userVersions: ['6.0.0', '5.0.0'], versions: ['1.0.0', '2.0.0', '3.0.0', '4.0.0', '5.0.0', '6.0.0'].map(version => ({ version })) };
+  four.prune('codex');
+  assert.deepEqual(four.records.codex.versions.map(v => v.version), ['2.0.0', '3.0.0', '5.0.0', '6.0.0']); checks++;
+  four.records.codex.current = '2.0.0'; four.prune('codex');
+  check(four.records.codex.versions.length === 4);
+  check(four.status().find(r => r.name === 'codex').currentValidated);
+  const nextUser = four.installedRecord(four.records.codex, '7.0.0', true);
+  assert.deepEqual(nextUser.userVersions, ['7.0.0', '6.0.0']); checks++;
+  assert.deepEqual(four.installedRecord({ ...nextUser, versions: [...nextUser.versions, { version: '7.0.0' }] }, '6.0.0', true).userVersions, ['7.0.0', '6.0.0']); checks++;
+  assert.deepEqual(nextUser.validatedVersions, ['3.0.0', '2.0.0']); checks++;
+  four.records.codex.current = '6.0.0';
+  check(!four.status().find(r => r.name === 'codex').currentValidated);
+  four.records.codex.current = '2.0.0';
+  let updateQueries = 0; four.release = async () => { updateQueries++; return { version: '7.0.0' }; };
+  await four.checkUpdates(); check(updateQueries === 3); check(four.status().every(r => r.latest.version === '7.0.0'));
+  check(four.records.codex.current === '2.0.0');
+  await manager.rollback('kiro-cli', '1.3.0');
+  manager.inUse = name => name === 'kiro-cli';
+  check(manager.cleanup('versions').skipped === 1);
+  check(manager.records['kiro-cli'].versions.length === 2);
+  manager.inUse = () => false;
+  check(manager.cleanup('versions').cleaned === 1);
+  check(manager.records['kiro-cli'].versions.length === 1);
+  check(manager.records['kiro-cli'].current === '1.3.0');
+  const parent = path.join(root, 'runtimes/kiro-cli');
+  await fs.mkdir(path.join(parent, '.download-interrupted'));
+  await fs.writeFile(path.join(parent, '.download-interrupted/package.zip'), 'partial');
+  await fs.mkdir(path.join(parent, '1.3.0/.companions-interrupted'));
+  manager.jobs.set('kiro-cli', Promise.resolve());
+  check(manager.cleanup('packages').skipped === 1);
+  manager.jobs.delete('kiro-cli');
+  check(manager.cleanup('packages').cleaned === 2);
+  check(manager.cleanup('packages').cleaned === 0);
+  check(await manager.resolve('kiro-cli') === manager.binary('kiro-cli'));
+  manager.inUse = () => true;
+  assert.throws(() => manager.uninstall('kiro-cli'), /正在使用/); checks++;
+  manager.inUse = () => false;
+  const downloadsBeforeUninstall = downloads;
+  manager.uninstall('kiro-cli');
+  check(!manager.records['kiro-cli']);
+  await assert.rejects(fs.stat(parent)); checks++;
+  check(downloads === downloadsBeforeUninstall);
+  const untouched = path.join(root, 'unused');
+  let queried = false;
+  const lazy = new RuntimeManager(untouched, { fetcher: async () => { queried = true; throw new Error('unexpected download'); } });
+  lazy.status(); lazy.cleanup('versions'); lazy.cleanup('packages');
+  check(!queried);
+  check(!(await fs.readdir(path.join(untouched, 'runtimes'))).includes('codex'));
+  const outside = path.join(root, 'external'); await fs.mkdir(outside);
+  await fs.writeFile(path.join(outside, 'keep'), 'safe');
+  await fs.symlink(outside, path.join(untouched, 'runtimes/codex'));
+  assert.throws(() => lazy.cleanup('packages'), /路径已改变/); checks++;
+  check(await fs.readFile(path.join(outside, 'keep'), 'utf8') === 'safe');
   console.log(`PASS: ${checks} runtime assertions; isolation, checksum, atomic activation, rollback, offline reuse, archive safety`);
 } finally { await fs.rm(root, { recursive: true, force: true }); }

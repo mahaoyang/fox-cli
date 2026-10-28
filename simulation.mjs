@@ -6,8 +6,8 @@ export function createSimulation(emit, savedSessions = []) {
   let stopped = false, prompting = false, cancelPrompt = null;
   const history = new Map(savedSessions.map(session => [session.sessionId, session]));
   const steering = [];
-  const configOptions = [{ id: 'model', name: '模型', type: 'select', currentValue: 'simulation', options: [{ value: 'simulation', name: '模拟测试', _meta: { kiro: { rateMultiplier: 0 } } }] }];
-  const init = { agentInfo: { name: '模拟测试' }, agentCapabilities: { loadSession: true, sessionCapabilities: { list: {}, close: {}, delete: {} }, _meta: { kiro: { extensionMethods: ['_kiro/session/compact', '_kiro/session/context', '_session/steer'] } } } };
+  const configOptions = [{ id: 'model', name: '模型', type: 'select', currentValue: 'simulation', options: [{ value: 'simulation', name: '模拟测试', _meta: { kiro: { rateMultiplier: 0 } } }] }, { id: 'reasoning_effort', category: 'thought_level', name: '思维深度', type: 'select', currentValue: 'medium', options: ['low','medium','high'].map(value => ({value, name:value})) }];
+  const init = { agentInfo: { name: '模拟测试' }, agentCapabilities: { promptCapabilities: { image: true, embeddedContext: true }, loadSession: true, sessionCapabilities: { list: {}, close: {}, delete: {} }, _meta: { kiro: { extensionMethods: ['_kiro/session/compact', '_kiro/session/context', '_session/steer'] } } } };
   child.kill = () => { stopped = true; queueMicrotask(() => child.emit('exit', 0)); };
   child.call = async (method, params) => {
     if (stopped) throw new Error('模拟配置已断开');
@@ -30,7 +30,13 @@ export function createSimulation(emit, savedSessions = []) {
     if (method === '_kiro/account/getUsage') return { success: true, data: { planName: '模拟测试 · 不消耗积分', usageBreakdowns: [{ resourceType: 'CREDIT', hasLimit: false }] } };
     if (method === '_kiro/session/compact') { await new Promise(resolve => setTimeout(resolve, 3000 + Math.random() * 2000)); if (stopped) throw new Error('模拟配置已断开'); emit({ sessionId: params.sessionId, update: { sessionUpdate: 'session_info_update', _meta: { kiro: { kind: 'summarization_completed' } } } }); return { compacted: true }; }
     if (method === '_kiro/session/context') return {};
-    if (method === 'session/set_config_option') return { configOptions };
+    if (method === 'session/set_config_option') {
+      const session = history.get(params.sessionId); if (!session) throw new Error('模拟会话不存在');
+      const option = session.configOptions.find(o => o.id === params.configId);
+      if (!option?.options.some(o => o.value === params.value)) throw new Error('当前模型不支持此选项');
+      option.currentValue = params.value;
+      return { configOptions: structuredClone(session.configOptions) };
+    }
     if (method !== 'session/prompt') throw new Error(`模拟配置不支持 ${method}`);
     if (prompting) throw new Error('模拟任务正在执行');
     prompting = true;

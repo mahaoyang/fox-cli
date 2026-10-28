@@ -5,14 +5,15 @@ import { createInterface } from 'node:readline';
 import { createCodexAdapter } from '../server/providers/codex.mjs';
 
 const child = new EventEmitter(); child.stdin = new PassThrough(); child.stdout = new PassThrough(); child.kill = () => child.emit('exit', 0);
-const requests = [], updates = [], permissions = [];
+const requests = [], updates = [], permissions = [], notifications = [];
 const send = (method, params) => child.stdout.write(JSON.stringify({ method, params }) + '\n');
-let fail = false, autoComplete = false, noCompaction = false, number = 0;
+let fail = false, autoComplete = false, noCompaction = false, number = 0, missingRollout = false, releaseModels;
 createInterface({ input: child.stdin }).on('line', line => {
   const m = JSON.parse(line); requests.push(m);
   if (m.id == null || !m.method) return;
   const reply = result => child.stdout.write(JSON.stringify({ id: m.id, result }) + '\n');
-  if (m.method === 'model/list') return reply({ data: [{ model: 'dynamic-model', displayName: 'Dynamic', isDefault: true }], nextCursor: null });
+  if (m.method === 'model/list') { releaseModels = () => reply({ data: [{ model: 'dynamic-model', displayName: 'Dynamic', isDefault: true, defaultReasoningEffort: 'medium', supportedReasoningEfforts: [{reasoningEffort:'low'},{reasoningEffort:'medium'},{reasoningEffort:'high'}] }, {model:'fast-model', displayName:'Fast', defaultReasoningEffort:'low', supportedReasoningEfforts:[{reasoningEffort:'low'}]}], nextCursor: null }); return; }
+  if (m.method === 'thread/resume' && missingRollout) { child.stdout.write(JSON.stringify({id:m.id,error:{message:'no rollout found for thread id thread-1'}}) + '\n'); return; }
   if (m.method === 'thread/start' || m.method === 'thread/resume') return reply({ thread: { id: 'thread-1', turns: [] }, model: 'dynamic-model', cwd: '/work' });
   if (m.method === 'turn/start') {
     const id = 'turn-' + ++number; send('turn/started', { threadId: 'thread-1', turn: { id } }); reply({ turn: { id } });
@@ -30,13 +31,38 @@ createInterface({ input: child.stdin }).on('line', line => {
   if (m.method === 'account/rateLimits/read') return reply({ rateLimits: { primary: { usedPercent: 30, windowDurationMins: 300 } } });
   reply({});
 });
-const adapter = createCodexAdapter(child, { emit: p => updates.push(p), permission: p => permissions.push(p) });
+const adapter = createCodexAdapter(child, { emit: p => updates.push(p), permission: p => permissions.push(p), notification: (method, params) => notifications.push({ method, params }) });
 const init = await adapter.call('initialize'); assert.equal(init.agentInfo.name, 'Codex'); assert.equal(requests[0].jsonrpc, undefined); assert.ok(requests.some(r => r.method === 'initialized'));
 const session = await adapter.call('session/new', { cwd: '/work', _meta: { kiro: { policyPreset: ['allow-all'] } } });
-assert.equal(session.configOptions[0].options[0].value, 'dynamic-model'); assert.equal(requests.find(r => r.method === 'thread/start').params.approvalPolicy, 'never');
+assert.equal(session.configOptions[0].options.length, 0, 'slow model discovery does not block session creation');
+releaseModels(); await new Promise(r => setImmediate(r));
+assert.equal(notifications.find(n => n.method === 'fox/modelOptions').params.configOptions[0].currentValue, 'dynamic-model');
+assert.equal((await adapter.call('fox/modelOptions')).configOptions[0].options[0].value, 'dynamic-model');
+await adapter.call('fox/setDefaultModel', { value: 'dynamic-model' });
+assert.equal(updates.find(p => p.update.sessionUpdate === 'config_option_update').update.configOptions[0].options[0].value, 'dynamic-model');
+assert.equal(requests.find(r => r.method === 'thread/start').params.approvalPolicy, 'never');
+assert.equal(requests.find(r => r.method === 'thread/start').params.sandbox, 'danger-full-access');
+await adapter.call('session/load', { sessionId: session.sessionId, nativeSessionId: 'thread-1', cwd: '/work', _meta: { kiro: { policyPreset: ['allow-all'] } } });
+assert.equal(requests.find(r => r.method === 'thread/resume').params.approvalPolicy, 'never', 'trusted sessions retain approval policy on resume');
+assert.equal(requests.find(r => r.method === 'thread/resume').params.sandbox, 'danger-full-access', 'trusted sessions retain full access on resume');
+const fallbackSession = await adapter.call('session/new', { cwd: '/work', model: 'removed-model' });
+assert.equal(requests.filter(r => r.method === 'thread/start').at(-1).params.model, 'dynamic-model');
+assert.equal(fallbackSession.configOptions[0].currentValue, 'dynamic-model');
+assert.equal(requests.filter(r => r.method === 'thread/start').at(-1).params.approvalPolicy, 'on-request');
+assert.equal(requests.filter(r => r.method === 'thread/start').at(-1).params.sandbox, 'workspace-write');
+const switched = await adapter.call('session/set_config_option', {sessionId:session.sessionId,configId:'model',value:'fast-model'});
+assert.deepEqual(switched.configOptions[1].options.map(o=>o.value),['low']);
+await assert.rejects(adapter.call('session/set_config_option', {sessionId:session.sessionId,configId:'reasoning_effort',value:'high'}));
+await adapter.call('session/set_config_option', {sessionId:session.sessionId,configId:'model',value:'dynamic-model'});
+const depthChanged = await adapter.call('session/set_config_option', {sessionId:session.sessionId,configId:'reasoning_effort',value:'high'});
+assert.equal(depthChanged.configOptions[1].currentValue,'high');
+await assert.rejects(adapter.call('session/set_config_option', {sessionId:session.sessionId,configId:'reasoning_effort',value:'max'}));
 let settled = false;
-const running = adapter.call('session/prompt', { sessionId: session.sessionId, prompt: [{ text: 'hello' }] }).then(v => { settled = true; return v; });
+const running = adapter.call('session/prompt', { sessionId: session.sessionId, prompt: [{ type:'text', text:'hello' },{type:'image',mimeType:'image/png',data:'aGVsbG8='},{type:'text',text:'after image'}] }).then(v => { settled = true; return v; });
 await new Promise(r => setImmediate(r)); assert.equal(settled, false, 'turn/start response is not task completion');
+assert.equal(requests.filter(r=>r.method==='turn/start').at(-1).params.effort,'high');
+assert.deepEqual(requests.filter(r=>r.method==='turn/start').at(-1).params.input.map(b=>b.type),['text','image','text']);
+assert.equal(requests.filter(r=>r.method==='turn/start').at(-1).params.input[1].url,'data:image/png;base64,aGVsbG8=');
 send('item/agentMessage/delta', { threadId: 'thread-1', itemId: 'msg-a', delta: '# Hello\n' });
 send('item/agentMessage/delta', { threadId: 'thread-1', itemId: 'msg-a', delta: '**stream**' });
 send('item/completed', { threadId: 'thread-1', item: { id: 'msg-a', type: 'agentMessage', text: '# Hello\n**stream**' } });
@@ -63,6 +89,11 @@ await assert.rejects(adapter.call('session/prompt', { sessionId: 'thread-1', pro
 fail = false; assert.equal((await adapter.call('session/prompt', { sessionId: 'thread-1', prompt: [{ text: 'next' }] })).stopReason, 'end_turn');
 assert.equal((await adapter.call('session/compact', { sessionId: 'thread-1' })).compacted, true);
 noCompaction = true; assert.equal((await adapter.call('session/compact', { sessionId: 'thread-1' })).compacted, false, 'completed turn without compaction item is not successful compaction');
+// A transferred, unprompted thread may not have a durable rollout yet.
+missingRollout = true;
+await adapter.call('session/load', {sessionId:'transferred',cwd:'/work',allowEmpty:true});
+await assert.rejects(adapter.call('session/load', {sessionId:'existing',cwd:'/work',allowEmpty:false}), /no rollout/);
+
 autoComplete = false; const lost = adapter.call('session/prompt', { sessionId: 'thread-1', prompt: [{ text: 'disconnect' }] });
 await new Promise(r => setImmediate(r)); child.emit('exit', 1); await assert.rejects(lost, /断开/);
 child.stdin.end(); child.stdout.end();

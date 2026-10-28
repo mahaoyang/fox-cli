@@ -104,7 +104,6 @@ body::before{content:'';position:fixed;inset:0;pointer-events:none;z-index:30;op
 .composer textarea::placeholder{color:#8a8573}
 .composer-hint{color:#8a8573}
 .composer-hint kbd{border-color:var(--line);color:var(--muted)}
-.usage-status{color:var(--muted);gap:14px}
 .context-percentage{color:#555d3e}
 .usage-high .context-percentage{color:#a06421}
 
@@ -160,7 +159,6 @@ button:focus-visible,summary:focus-visible{outline-color:var(--green)}
 .session-sidebar{padding:6px 8px}
 .chat-toolbar{height:40px}
 .composer-wrap{padding:6px 8px 8px}
-.usage-status{gap:10px}
 .welcome-view{padding:8vh 24px}
 .welcome-view h1{font-size:48px}
 .modal-head,.modal-content{padding-left:18px;padding-right:18px}
@@ -271,6 +269,8 @@ button:focus-visible,summary:focus-visible{outline-color:var(--green)}
 .session-item{display:grid;grid-template-columns:14px minmax(0,1fr) 14px;padding:10px;gap:8px}
 
 .session-item .session-status{justify-self:center}
+.session-item .session-icon{display:flex;align-items:center;justify-content:center;color:inherit}
+.session-item .session-icon .lucide{width:14px;height:14px}
 
 .session-item>i{display:flex;align-items:center;flex:none}
 
@@ -340,7 +340,7 @@ button:focus-visible,summary:focus-visible{outline-color:var(--green)}
 .session-layout.sessions-collapsed>.session-sidebar{display:flex;flex-direction:column;padding:8px 4px;overflow:hidden}
 .sessions-collapsed .session-sidebar-head{padding:0 0 8px;justify-content:center;flex:none}
 .sessions-collapsed #toggle-sessions{flex:0 0 29px}
-.sessions-collapsed #toggle-sessions span,.sessions-collapsed #history-open,.sessions-collapsed #new-chat,.sessions-collapsed .session-item>span:nth-child(2),.sessions-collapsed .session-item>i,.sessions-collapsed .no-sessions{display:none}
+.sessions-collapsed #toggle-sessions span,.sessions-collapsed #history-open,.sessions-collapsed #new-chat,.sessions-collapsed .session-copy,.sessions-collapsed .session-status,.sessions-collapsed .no-sessions{display:none}
 .sessions-collapsed .session-list{display:flex;flex-direction:column;gap:4px;overflow:auto}
 .sessions-collapsed .session-item{display:flex;justify-content:center;padding:12px 0;width:100%;min-width:0;min-height:34px;flex:none;margin:0}
 @media(max-width:700px){.app-shell.profiles-collapsed{display:grid}.profiles-collapsed>.sidebar{height:100%;border-right:1px solid var(--line)}.profiles-collapsed .sidebar-label{display:flex}.session-layout.sessions-collapsed{display:grid}.sessions-collapsed .session-list{align-items:stretch}}
@@ -400,7 +400,6 @@ button:focus-visible,summary:focus-visible{outline-color:var(--green)}
 
 [data-tone=dark] .chat-body .composer{background:#292c23;border-color:var(--line)}
 
-.chat-body .composer{container:composer / inline-size}
 
 .composer-input{position:static;display:grid;grid-template-columns:14px minmax(0,1fr);gap:8px;align-items:start}
 
@@ -452,12 +451,12 @@ button:focus-visible,summary:focus-visible{outline-color:var(--green)}
 
 .queue-row textarea{flex:1;width:0;min-width:0;max-height:65vh;resize:none;overflow-x:hidden;background:var(--panel);color:var(--text);border:1px solid var(--line);font:12px/1.7 var(--sans);padding:4px;box-sizing:border-box}
 
-.composer-hint{display:block;white-space:nowrap}
-
-@container composer (max-width: 620px){.composer-hint{display:none}
-}
-
-
+/* The status owns the full row. Shortcut hints only occupy unused space. */
+.composer-bottom{display:grid;grid-template-columns:minmax(0,1fr);align-items:center;min-width:0;gap:0}
+.usage-status{grid-area:1 / 1;display:flex;align-items:center;flex-wrap:wrap;gap:8px 10px;min-width:0;margin:0;color:var(--muted)}
+.usage-status>*{flex:0 0 auto;white-space:nowrap}
+.composer-hint{grid-area:1 / 1;justify-self:end;align-self:end;display:block;max-width:100%;min-width:0;white-space:nowrap;visibility:hidden;pointer-events:none}
+.composer-hint.is-visible{visibility:visible}
 
 /* Theme-owned controls, including account proxy and simulation. */
 .checkbox-label{align-items:center;cursor:pointer}
@@ -472,11 +471,12 @@ button:focus-visible,summary:focus-visible{outline-color:var(--green)}
 .checkbox-label input:disabled{cursor:not-allowed}
 
 
+.auto-compact-controls{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
 .auto-compact,.compact-threshold{display:inline-flex;align-items:center;gap:4px;white-space:nowrap;font-size:inherit;color:var(--muted)}
 
 .auto-compact{cursor:pointer;gap:5px}
 
-.compact-threshold{margin-left:-8px}
+.compact-threshold{margin-left:0}
 
 .compact-threshold .text-button{padding:0;min-width:0;font:inherit;color:var(--muted)}
 
@@ -485,9 +485,7 @@ button:focus-visible,summary:focus-visible{outline-color:var(--green)}
 .compact-threshold input::-webkit-inner-spin-button{appearance:none}
 
 
-#compact-button.is-compacting{display:inline-flex;align-items:center;gap:5px;opacity:1;color:var(--green);white-space:nowrap;font-variant-numeric:tabular-nums}
-
-.compact-dot{width:8px;height:8px;flex:none;animation:cli-pulse 1s ease-in-out infinite}
+.compact-progress{color:var(--green);white-space:nowrap;font-variant-numeric:tabular-nums}
 
 /* Markdown keeps the transcript's compact CLI typography. */
 .messages .markdown-output{white-space:normal}
@@ -547,15 +545,16 @@ button:focus-visible,summary:focus-visible{outline-color:var(--green)}
 
 .output-fold-body { margin: 7px 0 0 15px; }
 
+/* Closed disclosures must not lay out their bodies, including inside shared transcripts. */
+:is(.output-fold, .output-detail):not([open]) > :not(summary) { display: none; }
+
 .queue-edit:disabled { opacity: 1; color: var(--accent, #b9c487); cursor: default; }
 
-.tool-card > summary { flex-wrap: wrap; }
+/* Tool summaries contain only the title and status; content belongs to the disclosure body. */
+.tool-card > summary { flex-wrap: nowrap; min-width: 0; }
+.tool-card > summary .tool-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-left: 0; }
+.tool-card > summary .tool-status { flex: none; margin-left: auto; }
 
-.tool-card > summary .tool-preview { flex-basis: 100%; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-wrap; color: var(--muted); font-weight: 400; margin-left: 17px; }
-
-.tool-card > summary .tool-preview-hint { flex-basis: 100%; color: var(--muted); margin-left: 17px; font-size: 11px; }
-
-.tool-card[open] > summary .tool-preview, .tool-card[open] > summary .tool-preview-hint { display: none; }
 
 
 /* Keep ACP command descriptions compact; retain full text on hover. */

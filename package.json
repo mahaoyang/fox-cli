@@ -1,11 +1,13 @@
 {
   "name": "fox-cli-manager",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "scripts": {
     "start": "node server.mjs",
     "test": "node scripts/run-tests.mjs",
+    "test:cli": "node scripts/check-cli-upgrade.mjs",
+    "test:cli:latest": "node scripts/check-cli-upgrade.mjs --latest",
     "desktop": "electron .",
     "build:win": "node scripts/prepare-desktop.mjs && electron-builder --win nsis --x64",
     "build:win:installer": "npm run build:win"

@@ -44,11 +44,16 @@ export function createAcpTransport({ acpProcesses, pending, permissionRequests, 
         }
       }
       const entry = conversations.get(id)?.get(packet.sessionId);
-      entry?.events.push(packet);
+      if (!entry || entry.archivedAt) return;
+      entry.events.push(packet);
+      if (!meta?.replay && meta?.kind === 'summarization_completed' && typeof meta.conversationSummary === 'string' && meta.conversationSummary.trim()) {
+        entry.transferCheckpoint = { summary: meta.conversationSummary, eventIndex: entry.events.length };
+      }
+
       if (entry && update?.sessionUpdate === 'config_option_update') {
         entry.session.configOptions = update.configOptions;
       }
-      publish(id, 'acp-update', packet);
+      if (!entry.restoring) publish(id, 'acp-update', packet);
       return;
     }
     if (msg.method === 'session/request_permission') {

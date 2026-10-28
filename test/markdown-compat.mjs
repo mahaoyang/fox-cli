@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+const context = vm.createContext({});
+vm.runInContext(fs.readFileSync(new URL('../public/vendor/marked.js', import.meta.url), 'utf8'), context);
+const parse = text => context.marked.parse(text, {gfm:true,breaks:true});
+const text = '# 格式检查\n\n**加粗** 中文 🦊\n\n```js\nconst x = "<tag>";\n```\n\n| A | B |\n|---|---|\n|甲|乙|\n\n- [x] 完成\n\n> 引用\n\n[链接](https://example.com)\n';
+const html = parse(text);
+for (const tag of ['h1','strong','pre','code','table','blockquote','a','input']) assert.ok(html.includes('<'+tag), tag);
+assert.ok(html.includes('&lt;tag&gt;'));
+for (let end=1; end<=text.length; end++) assert.equal(typeof parse(text.slice(0,end)), 'string', 'incomplete streaming Markdown');
+assert.equal(typeof parse(text.repeat(100)), 'string');
+console.log('PASS: bundled Markdown headings, code escaping, tables, tasks, quotes, links, every partial prefix and long output');

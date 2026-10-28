@@ -2,8 +2,9 @@ import { EventEmitter } from 'node:events';
 import { createJsonLines } from './json-lines.mjs';
 
 const textContent = text => ({ type: 'text', text: String(text || '') });
-const input = text => [{ type: 'text', text, text_elements: [] }];
-const textOf = values => (values || []).map(v => v.text || (v.type === 'image' ? `[图片] ${v.url || ''}` : '')).join('\n');
+export const codexInput = blocks => blocks.map(b => b.type === 'image' ? {type:'image',url:`data:${b.mimeType};base64,${b.data}`} : {type:'text',text:b.type === 'resource' ? b.resource.text : b.text, text_elements:[]});
+const input = text => codexInput([{type:'text',text}]);
+const textOf = values => (values || []).map(v => v.text || (['image','localImage'].includes(v.type) ? '[图片]' : '')).join('\n');
 const terminalStatus = s => ['completed', 'failed', 'interrupted'].includes(s);
 
 // Converts Codex items to the application's chat updates, not to the ACP wire protocol.
@@ -14,10 +15,17 @@ export function createCodexAdapter(child, { emit, permission, trustSession = () 
   const physical = id => aliases.get(id) || id;
   const states = new Map(), turns = new Map(), approvals = new Map();
   const itemText = new Map(), toolOutput = new Map(), completedItems = new Set();
-  let models = [], dead;
+  let models = [], defaultModel, dead;
   const update = (sessionId, value) => emit({ sessionId, update: value });
   const info = (id, kind, values = {}) => update(id, { sessionUpdate: 'session_info_update', _meta: { fox: { kind, ...values } } });
-  const modelOptions = current => [{ id: 'model', name: '模型', type: 'select', currentValue: current || models.find(m => m.isDefault)?.model || models[0]?.model || '', options: models.filter(m => !m.hidden).map(m => ({ value: m.model, name: m.displayName || m.model, description: m.description || '' })) }];
+  const modelOptions = (current, effort) => {
+    const available = models.filter(m => !m.hidden);
+    const value = available.some(m => m.model === current) ? current : available.find(m => m.isDefault)?.model || available[0]?.model || current || defaultModel || '';
+    const model = models.find(m => m.model === value);
+    const levels = (model?.supportedReasoningEfforts || []).map(e => ({ value: e.reasoningEffort, name: e.reasoningEffort, description: e.description || '' }));
+    return [{ id: 'model', name: '模型', type: 'select', currentValue: value, options: models.filter(m => !m.hidden).map(m => ({ value: m.model, name: m.displayName || m.model, description: m.description || '' })) },
+      ...(levels.length ? [{ id: 'reasoning_effort', category: 'thought_level', name: '思考深度', type: 'select', currentValue: levels.some(e => e.value === effort) ? effort : model.defaultReasoningEffort || levels[0].value, options: levels }] : [])];
+  };
   function finish(id, turn) {
     const task = turns.get(id);
     if (!task || (task.turnId && turn.id !== task.turnId)) return;
@@ -132,21 +140,35 @@ export function createCodexAdapter(child, { emit, permission, trustSession = () 
     if (method === 'initialize') {
       await wire.request('initialize', { clientInfo: { name: 'fox_cli_manager', title: 'Fox CLI', version: '0.1.0' }, capabilities: { experimentalApi: false } });
       wire.notify('initialized');
-      let cursor; do { const r = await wire.request('model/list', { limit: 100, ...(cursor ? { cursor } : {}) }); models.push(...r.data); cursor = r.nextCursor; } while (cursor);
-      return { agentInfo: { name: 'Codex', protocol: 'App Server' }, agentCapabilities: { loadSession: true, sessionCapabilities: { list: {}, close: {}, delete: {} }, _meta: { fox: { extensionMethods: ['session/compact', 'session/context', 'account/usage', '_session/steer'] } } } };
+      // Model discovery may involve a network refresh; it must not hold the connection open.
+      void (async () => {
+        const found = []; let cursor;
+        do { const r = await wire.request('model/list', { limit: 100, ...(cursor ? { cursor } : {}) }); found.push(...r.data); cursor = r.nextCursor; } while (cursor);
+        models = found;
+        try { const result = await wire.request('config/read', { includeLayers: false }); defaultModel ||= result.config?.model || undefined; } catch (error) { log(`模型配置读取失败：${error.message}`); }
+        notification('fox/modelOptions', { configOptions: modelOptions(defaultModel) });
+        for (const [sessionId, state] of states) update(sessionId, { sessionUpdate: 'config_option_update', configOptions: modelOptions(state.model, state.effort) });
+      })().catch(error => log(`模型列表加载失败：${error.message}`));
+      return { agentInfo: { name: 'Codex', protocol: 'App Server' }, agentCapabilities: { promptCapabilities: { image: true }, loadSession: true, sessionCapabilities: { list: {}, close: {}, delete: {} }, _meta: { fox: { extensionMethods: ['session/compact', 'session/context', 'account/usage', '_session/steer'] } } } };
+    }
+    if (method === 'fox/modelOptions') return { configOptions: modelOptions(defaultModel) };
+    if (method === 'fox/setDefaultModel') {
+      if (!models.some(m => !m.hidden && m.model === params.value)) throw new Error('模型不在当前可用列表中');
+      defaultModel = params.value; return { configOptions: modelOptions(defaultModel) };
     }
     if (method === 'session/new' || method === 'session/load') {
       const trusted = params._meta?.kiro?.policyPreset?.includes('allow-all') || false;
-      let r; try { r = await wire.request(method === 'session/new' ? 'thread/start' : 'thread/resume', { ...(id ? { threadId: params.nativeSessionId || physical(id) } : {}), cwd: params.cwd, ...(params.model ? { model: params.model } : {}), approvalPolicy: trusted ? 'never' : 'on-request', sandbox: trusted ? 'danger-full-access' : 'workspace-write', ...(id ? { excludeTurns: false } : {}) });
+      params = { ...params, model: modelOptions(params.model || defaultModel)[0].currentValue || undefined };
+      let r; try { r = await wire.request(method === 'session/new' ? 'thread/start' : 'thread/resume', { ...(id ? { threadId: params.nativeSessionId || physical(id) } : {}), cwd: params.cwd, ...((params.model || (method === 'session/new' && defaultModel)) ? { model: params.model || defaultModel } : {}), approvalPolicy: trusted ? 'never' : 'on-request', sandbox: trusted ? 'danger-full-access' : 'workspace-write', ...(id ? { excludeTurns: false } : {}) });
       } catch (error) {
         if (method !== 'session/load' || !params.allowEmpty || !/no rollout found/i.test(error.message)) throw error;
         r = await wire.request('thread/start', { cwd: params.cwd, ...(params.model ? { model: params.model } : {}), approvalPolicy: trusted ? 'never' : 'on-request', sandbox: trusted ? 'danger-full-access' : 'workspace-write' });
       }
       const sid = id || r.thread.id;
       if (id) { aliases.set(id, r.thread.id); reverseAliases.set(r.thread.id, id); }
-      states.set(sid, { cwd: r.cwd || params.cwd, model: r.model, trusted });
+      states.set(sid, { cwd: r.cwd || params.cwd, model: r.model, effort: params.reasoningEffort || r.reasoningEffort, trusted });
       if (id) for (const turn of r.thread.turns || []) for (const item of turn.items || []) itemEvent(sid, item, true, true);
-      return { sessionId: sid, nativeSessionId: r.thread.id, cwd: r.cwd || params.cwd, configOptions: modelOptions(r.model) };
+      return { sessionId: sid, nativeSessionId: r.thread.id, cwd: r.cwd || params.cwd, configOptions: modelOptions(r.model, states.get(sid).effort) };
     }
     if (method === 'session/list') {
       const r = await wire.request('thread/list', { limit: 100, ...(params.cursor ? { cursor: params.cursor } : {}), sourceKinds: [], modelProviders: [] });
@@ -155,14 +177,18 @@ export function createCodexAdapter(child, { emit, permission, trustSession = () 
     if (method === 'session/close') { await wire.request('thread/unsubscribe', { threadId: physical(id) }); states.delete(id); return {}; }
     if (method === 'session/delete') { try { await wire.request('thread/delete', { threadId: physical(id) }); } catch (error) { if (!/no rollout found|thread.*not found/i.test(error.message)) throw error; } states.delete(id); return {}; }
     if (method === 'session/set_config_option') {
-      const state = states.get(id); if (!state) throw new Error('会话未连接'); state.model = params.value;
-      return { configOptions: modelOptions(state.model) };
+      const state = states.get(id); if (!state) throw new Error('会话未连接');
+      const option = modelOptions(state.model, state.effort).find(o => o.id === params.configId);
+      if (!option?.options.some(o => o.value === params.value)) throw new Error('当前模型不支持此选项');
+      if (params.configId === 'model') { state.model = params.value; state.effort = modelOptions(state.model).find(o => o.id === 'reasoning_effort')?.currentValue; }
+      else state.effort = params.value;
+      return { configOptions: modelOptions(state.model, state.effort) };
     }
     if (method === 'session/context') { const usage = states.get(id)?.usage; if (usage?.modelContextWindow > 0) info(id, 'context_usage', { usagePercentage: Math.min(100, usage.last.totalTokens / usage.modelContextWindow * 100) }); return { usage }; }
     if (method === 'account/usage') return { success: true, data: { provider: 'codex', ...(await wire.request('account/rateLimits/read')) } };
     if (method === '_session/steer') {
       const task = turns.get(id); if (!task?.turnId || task.compact) throw new Error('当前没有可插话的运行任务');
-      await wire.request('turn/steer', { threadId: physical(id), expectedTurnId: task.turnId, input: input(params.message) });
+      await wire.request('turn/steer', { threadId: physical(id), expectedTurnId: task.turnId, input: params.prompt ? codexInput(params.prompt) : input(params.message) });
       update(id, { sessionUpdate: 'user_message_chunk', content: textContent(params.message) }); return { queued: true };
     }
     if (method === 'session/cancel') {
@@ -179,7 +205,7 @@ export function createCodexAdapter(child, { emit, permission, trustSession = () 
       completion.catch(() => {});
       const task = { resolve, reject, startedAt: Date.now(), compact: method === 'session/compact' }; turns.set(id, task);
       try {
-        const r = await wire.request(task.compact ? 'thread/compact/start' : 'turn/start', task.compact ? { threadId: physical(id) } : { threadId: physical(id), input: input(textOf(params.prompt)), model: states.get(id)?.model });
+        const r = await wire.request(task.compact ? 'thread/compact/start' : 'turn/start', task.compact ? { threadId: physical(id) } : { threadId: physical(id), input: codexInput(params.prompt), model: states.get(id)?.model, effort: modelOptions(states.get(id)?.model, states.get(id)?.effort).find(o => o.id === 'reasoning_effort')?.currentValue });
         if (turns.get(id) === task) {
           task.turnId ||= r.turn?.id;
           if (task.cancelled && task.turnId) await wire.request('turn/interrupt', { threadId: physical(id), turnId: task.turnId });

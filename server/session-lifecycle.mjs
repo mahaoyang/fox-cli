@@ -1,0 +1,229 @@
+import { copySettings } from './creation-settings.mjs';
+import path from 'node:path';
+import fs from 'node:fs';
+import { readJson, writeJson } from './storage.mjs';
+
+export function validateRetention(value = {}) {
+  const enabled = value.enabled ?? false, days = value.days ?? 30;
+  if (typeof enabled !== 'boolean' || !Number.isInteger(days) || days < 1 || days > 36500) throw new Error('保留天数须为 1–36500 的整数');
+  return { enabled, days };
+}
+
+// All archive, restore, import and destructive operations serialize per profile.
+// Local records remain authoritative even if a CLI cannot list/load its history.
+export function createSessionLifecycle(deps) {
+  const { DATA, instances, conversations, sessions, busy,
+    startAcp, reconnectSession, listSavedSessions, saveConversations, publish,
+    acpProcesses, initializations, rpc,
+    managedWorkspace, cleanupWorkspace, sessionRegistry, saveSessionRegistry, retention } = deps;
+  const file = path.join(DATA, 'session-tombstones.json');
+  const tombstones = readJson(file, {}), locks = new Map();
+  const now = () => new Date().toISOString();
+  const rows = id => [...(conversations.get(id)?.values() || [])];
+  function get(id, sid) {
+    const entry = conversations.get(id)?.get(sid);
+    if (!entry) throw new Error('会话不存在或已删除');
+    return entry;
+  }
+  function idle(id) { if (busy(id)) throw new Error('请先停止当前任务'); }
+  async function locked(id, fn) {
+    const previous = locks.get(id) || Promise.resolve();
+    const task = previous.catch(() => {}).then(() => { if (!instances.has(id)) throw new Error('配置已删除'); idle(id); return fn(); });
+    locks.set(id, task);
+    try { return await task; } finally { if (locks.get(id) === task) locks.delete(id); }
+  }
+  function save(id) { saveConversations(); publish(id); }
+  function history(id) {
+    return rows(id).filter(e => e.archivedAt).sort((a, b) => b.archivedAt.localeCompare(a.archivedAt)).map(({ events, ...e }) => ({
+      ...e, ownsNative: ownsNative(id, e), canCleanWorkspace: e.source !== 'imported' && managedWorkspace(id, e.cwd),
+    }));
+  }
+  async function select(id, sid, connect = false) {
+    const current = get(id, sid);
+    if (busy(id) && sessions.get(id) === sid && !current.archivedAt && !current.disconnected) return current;
+    return locked(id, async () => {
+      const e = get(id, sid);
+      if (e.archivedAt) throw new Error('请先从历史恢复会话');
+      if (connect) { await startAcp(instances.get(id)); await reconnectSession(id, e); }
+      sessions.set(id, sid); save(id);
+      setTimeout(() => { void cleanup().catch(() => {}); }, 1000).unref();
+      return e;
+    });
+  }
+  // Explicit imports never acquire ownership through restore or subsequent use.
+  // The workspace registry is evidence for sessions created before source tracking.
+  function ownsNative(id, e) {
+    return e.source === 'project' || (!e.source && Object.hasOwn(sessionRegistry(id), e.sessionId));
+  }
+  function supports(id, method) {
+    return !!initializations?.get(id)?.agentCapabilities?.sessionCapabilities?.[method];
+  }
+  async function closeRuntime(id, e) {
+    if (!e || e.disconnected || !acpProcesses?.has(id) || !supports(id, 'close')) return;
+    await rpc(id, 'session/close', { sessionId: e.sessionId });
+    e.disconnected = true;
+  }
+  async function collectNative(id, sid, row) {
+    if (!row.nativePending) return;
+    try {
+      await startAcp(instances.get(id));
+      if (!supports(id, 'delete')) throw new Error('当前 CLI 不支持原生会话删除，待后续回收');
+      await rpc(id, 'session/delete', { sessionId: row.nativeSessionId || sid });
+      row.nativePending = false;
+      delete row.nativeError;
+    } catch (error) { row.nativeError = error.message; }
+    writeJson(file, tombstones);
+  }
+  async function archive(id, sid) {
+    return locked(id, async () => {
+      const e = get(id, sid);
+      if (!e.archivedAt) {
+        await closeRuntime(id, e);
+        e.archivedAt = now(); e.disconnected = true;
+        if (sessions.get(id) === sid) {
+          const active = rows(id).filter(row => !row.archivedAt), all = rows(id), index = all.indexOf(e);
+          const next = all.slice(0, index).reverse().find(row => !row.archivedAt) || active[0];
+          if (next) sessions.set(id, next.sessionId); else sessions.delete(id);
+        }
+        save(id);
+      }
+      return { ok: true, sessionId: sessions.get(id) || null, archived: e.sessionId };
+    });
+  }
+  async function restore(id, sid) {
+    return locked(id, () => {
+      const e = get(id, sid);
+      delete e.archivedAt;
+      sessions.set(id, sid); save(id);
+      return e;
+    });
+  }
+  async function keep(id, sid, keep) {
+    if (typeof keep !== 'boolean') throw new Error('保留状态无效');
+    return locked(id, () => { const e = get(id, sid); if (!e.archivedAt) throw new Error('仅历史会话可设置保留'); e.keep = keep; save(id); return { ok: true }; });
+  }
+  async function sync(id) {
+    return locked(id, async () => {
+      const saved = await listSavedSessions(id); let count = 0;
+      if (!conversations.has(id)) conversations.set(id, new Map());
+      for (const e of saved) {
+        if (!e.sessionId || tombstones[id]?.[e.sessionId] || rows(id).some(row => row.sessionId === e.sessionId || row.session?.nativeSessionId === e.sessionId)) continue;
+        conversations.get(id).set(e.sessionId, {
+          sessionId: e.sessionId, source: 'imported', title: e.title || '历史会话', cwd: e.cwd,
+          createdAt: e.updatedAt || now(), lastActivityAt: e.updatedAt || now(), archivedAt: now(),
+          settings: copySettings(instances.get(id).settings), trustAllTools: copySettings(instances.get(id).settings).trustAllTools,
+          disconnected: true, events: [], session: { sessionId: e.sessionId, cwd: e.cwd }, workState: { autoCompact: copySettings(instances.get(id).settings).autoCompact, threshold: copySettings(instances.get(id).settings).threshold },
+        }); count++;
+      }
+      save(id); return count;
+    });
+  }
+  function workspaceReferenced(cwd) {
+    return [...conversations.values()].flatMap(entries => [...entries.values()]).concat(...[...instances.keys()].map(profileId => Object.values(sessionRegistry(profileId)).map(cwd => ({ cwd })))).some(row => {
+          if (!row.cwd) return false;
+          let other = path.resolve(row.cwd);
+          try { other = fs.realpathSync(other); } catch {}
+          const overlaps = (parent, child) => { const rel = path.relative(parent, child); return !rel || (rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel)); };
+          return overlaps(path.resolve(cwd), other) || overlaps(other, path.resolve(cwd));
+        });
+  }
+  // Only explicit deletion tombstones qualify. Archived and unknown directories
+  // are never inferred to be garbage merely because they are not active.
+  async function cleanupDeletedWorkspaces() {
+    const result = { cleaned: 0, skipped: 0, errors: [] };
+    for (const id of instances.keys()) {
+      const candidates = Object.entries(tombstones[id] || {}).filter(([, row]) => (row.nativePending || (row.cwd && !row.workspaceCleaned)));
+      if (!candidates.length) continue;
+      if (busy(id) || locks.has(id)) { result.skipped += candidates.length; continue; }
+      try {
+        await locked(id, async () => {
+          for (const [sid, row] of candidates) {
+            const pendingNative = row.nativePending;
+            await collectNative(id, sid, row);
+            if (pendingNative && !row.nativePending) result.cleaned++;
+            if (row.nativePending) result.errors.push(`${sid}：${row.nativeError}`);
+            if (!row.cwd || row.workspaceCleaned) continue;
+            if (!managedWorkspace(id, row.cwd) || workspaceReferenced(row.cwd)) { result.skipped++; continue; }
+            try {
+              cleanupWorkspace(id, sid, row.cwd);
+              row.workspaceCleaned = true;
+              writeJson(file, tombstones);
+              result.cleaned++;
+            } catch (error) { result.errors.push(`${sid}：${error.message}`); }
+          }
+        });
+      } catch (error) { result.errors.push(`${id}：${error.message}`); }
+    }
+    return result;
+  }
+  async function remove(id, sid, options = {}) {
+    return locked(id, async () => {
+      const e = get(id, sid);
+      if (!e.archivedAt) throw new Error('请先归档，再永久删除');
+      if (options.automatic && !eligible(e)) return { skipped: true };
+      if (options.cleanWorkspace && (e.source === 'imported' || !managedWorkspace(id, e.cwd))) throw new Error('外部目录禁止删除；管理区域外或路径已改变的目录禁止删除');
+      let warning;
+      // Commit suppression before removing local data. Late events cannot recreate entries.
+      tombstones[id] ||= {};
+      tombstones[id][sid] = { deletedAt: now(), cwd: e.source === 'imported' ? undefined : e.cwd, nativeSessionId: e.session?.nativeSessionId, nativePending: ownsNative(id, e) };
+      await collectNative(id, sid, tombstones[id][sid]);
+      if (tombstones[id][sid].nativePending) warning = `会话已删除，CLI 资源待回收：${tombstones[id][sid].nativeError}`;
+      if (e.session?.nativeSessionId && e.session.nativeSessionId !== sid) tombstones[id][e.session.nativeSessionId] = { deletedAt: now() };
+      writeJson(file, tombstones);
+      fs.rmSync(path.join(DATA, 'profiles', id, 'attachments', encodeURIComponent(sid).replace(/\./g,'%2E')), { recursive: true, force: true });
+      conversations.get(id).delete(sid);
+      if (sessions.get(id) === sid) sessions.delete(id);
+      const registry = sessionRegistry(id); delete registry[sid]; saveSessionRegistry(id, registry);
+      save(id);
+      let workspaceCleaned = false;
+      if (options.cleanWorkspace) {
+        const referenced = workspaceReferenced(e.cwd);
+        if (referenced) warning = '会话已删除，目录仍被其他会话使用，已保留文件';
+        else {
+          try { workspaceCleaned = cleanupWorkspace(id, sid, e.cwd); }
+          catch (error) { warning = `会话已删除，目录清理失败：${error.message}`; }
+        }
+      }
+      if (workspaceCleaned) { tombstones[id][sid].workspaceCleaned = true; writeJson(file, tombstones); }
+      return { ok: true, workspaceCleaned, warning };
+    });
+  }
+  function eligible(e, timestamp = Date.now(), policy = validateRetention(retention())) {
+    return policy.enabled && e.archivedAt && !e.keep && Number.isFinite(Date.parse(e.archivedAt)) && timestamp - Date.parse(e.archivedAt) >= policy.days * 86400000;
+  }
+  function expirationPreview(policy = validateRetention(retention())) {
+    let expired = 0;
+    for (const id of instances.keys()) expired += rows(id).filter(e => eligible(e, Date.now(), policy)).length;
+    return { expired };
+  }
+  let cleaning;
+  function cleanup() {
+    if (cleaning) return cleaning;
+    cleaning = (async () => {
+      const result = { deleted: 0, skipped: 0, failed: 0 };
+      for (const id of instances.keys()) for (const e of rows(id)) {
+        if (!eligible(e)) continue;
+        if (busy(id) || locks.has(id)) { result.skipped++; continue; }
+        try {
+          const outcome = await remove(id, e.sessionId, { automatic: true });
+          result[outcome.skipped ? 'skipped' : 'deleted']++;
+        } catch { result.failed++; }
+      }
+      return result;
+    })().finally(() => { cleaning = null; });
+    return cleaning;
+  }
+  // Called under both profile locks, only after the target has been durably saved.
+  function retireTransferred(id, e) {
+    tombstones[id] ||= {};
+    tombstones[id][e.sessionId] = { deletedAt: now(), cwd: e.source === 'imported' ? undefined : e.cwd, nativeSessionId: e.session?.nativeSessionId, nativePending: ownsNative(id, e) };
+    writeJson(file, tombstones);
+    conversations.get(id).delete(e.sessionId);
+    if (sessions.get(id) === e.sessionId) sessions.delete(id);
+    const registry = sessionRegistry(id); delete registry[e.sessionId]; saveSessionRegistry(id, registry);
+    save(id);
+    fs.rmSync(path.join(DATA, 'profiles', id, 'attachments', encodeURIComponent(e.sessionId).replace(/\./g, '%2E')), { recursive: true, force: true });
+  }
+  function forgetProfile(id) { if (tombstones[id]) { delete tombstones[id]; writeJson(file, tombstones); } }
+  return { retireTransferred, closeRuntime, cleanupDeletedWorkspaces, history, select, archive, restore, keep, sync, remove, cleanup, expirationPreview, forgetProfile, exclusive: locked, isLocked: id => locks.has(id) };
+}

@@ -2,6 +2,8 @@ import { browserPreference, rememberBrowserPreference } from './preferences.js';
 import { $ } from './ui.js';
 
 export function initLayout() {
+  initComposerFooter();
+
   // Management menus dismiss without taking space from the conversation.
   const managementMenus = [...document.querySelectorAll('.directory-menu, #resource-settings')];
   document.addEventListener('click', event => {
@@ -82,4 +84,23 @@ export function initLayout() {
     transcript.style.setProperty('--composer-height', `${entries[0].target.getBoundingClientRect().height}px`);
   }).observe($('.composer-wrap'));
 
+}
+
+// Hints never reserve width or force the functional controls to wrap.
+function initComposerFooter() {
+  const footer = $('.composer-bottom');
+  const status = footer.querySelector('.usage-status');
+  const hint = footer.querySelector('.composer-hint');
+  const update = () => {
+    const hintRect = hint.getBoundingClientRect();
+    const footerRect = footer.getBoundingClientRect();
+    const items = [...status.children].map(item => item.getBoundingClientRect()).filter(rect => rect.width > 0);
+    const singleRow = items.every(rect => Math.abs(rect.top - items[0].top) < 12);
+    const fits = hintRect.width <= footerRect.width && items.every(rect => rect.right + 8 <= hintRect.left);
+    hint.classList.toggle('is-visible', singleRow && fits);
+  };
+  const observer = new ResizeObserver(update);
+  for (const element of [footer, status, hint, ...status.children]) observer.observe(element);
+  document.fonts?.ready.then(update);
+  update();
 }
