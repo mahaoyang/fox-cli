@@ -16,5 +16,15 @@ const { decode, discoverWsl, chooseRuntime, wslLaunch } = require('../electron/r
  const launch=await wslLaunch('C:\\Program Files\\Fox CLI',{distro:'Debian'},'wsl.exe',async(command,args)=>({stdout:Buffer.from(args.includes('wslpath') ? '/mnt/c/Program Files/Fox CLI' : 'v24.11.1')}));
  assert.equal(launch.args[1],'Debian');
  assert.ok(launch.args.at(-1).includes("'/mnt/c/Program Files/Fox CLI/node-linux'"));
+ const legacy = await wslLaunch('C:\\Fox CLI',{distro:'Debian'},'wsl.exe',async(command,args)=>{
+   if(args.includes('wslpath')) return {stdout:Buffer.from('/mnt/c/Fox CLI')};
+   if(args.includes('/mnt/c/Fox CLI/node-linux')) throw new Error('missing');
+   return {stdout:Buffer.from('v24.11.1')};
+ });
+ assert.ok(legacy.args.at(-1).includes("'/mnt/c/Fox CLI/backend/server.mjs'"));
+ await assert.rejects(wslLaunch('C:\\Fox CLI',{distro:'Debian'},'wsl.exe',async(command,args)=>{
+   if(args.includes('wslpath')) return {stdout:Buffer.from('/mnt/c/Fox CLI')};
+   throw new Error('not executable');
+ }),/WSL 后端 Node/);
  console.log('PASS: WSL discovery, UTF-16 output, default distro, exclusions, native fallback and quoted launch');
 })().catch(e=>{console.error(e);process.exitCode=1});

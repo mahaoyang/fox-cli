@@ -9,7 +9,10 @@ export function bindDirectoryDrop(zone, input, error) {
     button.type = 'button'; button.className = 'directory-choose'; button.innerHTML = icon('folder');
     button.title = '选择目录'; button.setAttribute('aria-label', '选择目录');
     button.onclick = async () => { try { const value = await window.foxDesktop.chooseDirectory(); if (value) { field.value = value; field.dispatchEvent(new Event('input', { bubbles: true })); } } catch (e) { fail(e.message); } };
-    field.insertAdjacentElement('afterend', button);
+    const control = document.createElement('div');
+    control.className = 'directory-control';
+    field.before(control);
+    control.append(field, button);
   }
   container.addEventListener('dragover', event => { event.preventDefault(); event.stopPropagation(); event.dataTransfer.dropEffect = 'copy'; container.classList.add('drag-active'); });
   container.addEventListener('dragleave', () => container.classList.remove('drag-active'));

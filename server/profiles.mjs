@@ -1,5 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { normalizeDirectory } from '../shared/paths.mjs';
 import { readJson, writeJson } from './storage.mjs';
 
@@ -16,6 +18,7 @@ export function createProfileStore(DATA, importingProfiles) {
     importingProfiles.add(id);
     try {
     source = normalizeDirectory(source);
+    await ensureImportDrive(source);
     if (!fs.existsSync(source) || !fs.statSync(source).isDirectory()) throw new Error(`导入目录不存在：${source}`);
     const home = instanceHome(id);
     if (provider === 'codex') {
@@ -93,4 +96,24 @@ export function createProfileStore(DATA, importingProfiles) {
 
 
   return { instanceHome, ensureProfile, importProfile, sessionRegistry, saveSessionRegistry, managedWorkspace, cleanupWorkspace };
+}
+
+// WSL can expose Windows drives after startup (removable and secondary drives).
+// Mount only the requested drive, never interpolate a user path into a shell.
+async function ensureImportDrive(source) {
+  if (process.platform !== 'linux' || !process.env.WSL_DISTRO_NAME) return;
+  const drive = source.match(/^\/mnt\/([a-z])(?:\/|$)/i)?.[1]?.toLowerCase();
+  if (!drive || fs.existsSync(source)) return;
+  const mountpoint = `/mnt/${drive}`;
+  const mounts = await fs.promises.readFile('/proc/mounts', 'utf8');
+  if (mounts.split('\n').some(line => line.split(' ')[1] === mountpoint)) return;
+  try {
+    const run = promisify(execFile);
+    const wsl = '/mnt/c/Windows/System32/wsl.exe';
+    const args = ['--distribution', process.env.WSL_DISTRO_NAME, '--user', 'root', '--exec'];
+    await run(wsl, [...args, 'mkdir', '-p', mountpoint], { timeout: 15000 });
+    await run(wsl, [...args, 'mount', '-t', 'drvfs', `${drive.toUpperCase()}:`, mountpoint], { timeout: 15000 });
+  } catch {
+    throw new Error(`无法访问 Windows ${drive.toUpperCase()} 盘，请确认磁盘已连接且 WSL 可以访问`);
+  }
 }

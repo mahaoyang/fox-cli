@@ -129,7 +129,10 @@ Linux/WSL 下 Kiro、登录和 sing-box 都使用独立进程组，停止时清�
 
 ## Windows 桌面版
 
-运行 `npm ci`、`npm run build:win`，产物为 `dist/Fox CLI Setup 版本.exe`。
+当前仅构建 Windows x64 NSIS 安装包，Linux 暂不打包。
+在 Linux x64/WSL 中运行 `npm ci`、`npm run build:win`，产物为 `dist/Fox CLI Setup 版本.exe`。
+构建依次清空并生成 `.desktop/backend` → electron-builder 生成 Windows 应用及 NSIS 安装包 → 校验最终资源。仅分发 Setup exe，不分发 win-unpacked 或历史 zip。
+安装资源固定为 `resources/app.asar`（Electron 启动器）和 `resources/backend/`（应用代码及 node-linux），后端不得再嵌套一层 backend。Windows 原生后端使用 Electron 自带 Node；WSL 后端使用包内 Linux Node。
 安装后从开始菜单或桌面打开。默认 WSL；未检测到可用发行版时自动选择 Windows 原生。设置 → 运行环境可切换并重启，无需另装 Node。
 WSL 探测使用系统 wsl.exe、UTF-16 发行版列表及独立可执行性检查；优先默认发行版，过滤 Docker/Rancher 内部环境。不写死发行版名、用户或安装路径。当前 x64 包需要 x86_64 且支持内置 Linux Node 的发行版（建议 Ubuntu 22.04/24.04 或 Debian 12）。
 安装包仅包含 Electron、WSL 专用 Linux Node 和应用代码，不包含开发依赖、测试及 npm 缓存。
@@ -139,7 +142,8 @@ Windows 原生数据保存于 Windows 用户目录 `.fox-cli-manager`；WSL 模�
 外部目录可读写，会话删除不能删除管理区域以外的目录。
 关闭窗口保存会话并回收 ACP、代理及工具子进程。
 草稿、队列和自动压缩设置跟随配置/会话保存在后端，网页与桌面使用同一后端数据时共享；主题、布局及导航位置由各自浏览器保存。
-开发桌面窗口使用 `npm run desktop`；Linux 交叉打包需要 Wine。
+开发桌面窗口使用 `npm run desktop`；Linux 交叉打包需要完整 Wine（含 32 位 DLL 和 libz-mingw-w64）及 curl、strip。构建入口先检查 Wine，再限时获取官方 Electron 校验清单、校验缓存并生成 NSIS，避免生成到最后才发现工具链缺失。
+Web 调试使用 `npm run dev`，端口 4177、数据目录 `~/.fox-cli-manager-dev`；安装版固定使用 41877 和正式数据目录。两个服务不能共用同一数据目录；`npm start` 保留原有正式 Web 启动方式。WSL 已选中但资源无法执行时明确报错，不静默切换运行环境。启动诊断保存在 Windows `%APPDATA%/fox-cli-manager/startup.log`。
 
 代码职责：`electron/` 负责 Windows 窗口、原生目录桥接和后端生命周期；
 `server/` 负责 ACP、配置沙箱、进程、登录、HTTP 及原子存储；

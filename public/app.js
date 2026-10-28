@@ -207,7 +207,7 @@ function connectEvents(item) {
   src.addEventListener('acp-update', e => handleUpdate(JSON.parse(e.data)));
   src.addEventListener('permission', e => showPermission(JSON.parse(e.data), item.id));
   src.addEventListener('external-url', e => showExternalUrl(JSON.parse(e.data)));
-  src.addEventListener('log', e => { const d = JSON.parse(e.data); const text = d.text.split('\n').filter(line => !/ExperimentalWarning: SQLite is an experimental feature/i.test(line) && !/Use .?node --trace-warnings/i.test(line)).join('\n').trim(); if (/error|failed|not found/i.test(text)) toast(text.slice(-180)); });
+  src.addEventListener('log', e => { const d = JSON.parse(e.data); const text = d.text.split('\n').filter(line => !/ExperimentalWarning: SQLite is an experimental feature/i.test(line) && !/Use .?node --trace-warnings/i.test(line)).join('\n').trim(); if (d.notify !== false && /error|failed|not found/i.test(text)) toast(text.slice(-180)); });
 }
 function rebuildCommands() {
   const commands = [{ name: '/help', description: '查看命令' }, { name: '/clear', description: '归档当前对话并新建会话' }, { name: '/model', description: '切换模型' }];

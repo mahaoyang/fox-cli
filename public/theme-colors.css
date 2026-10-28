@@ -70,7 +70,14 @@
 :root .theme-select-option[aria-selected=true]{background:var(--panel2);font-weight:600}
 :root .theme-select-option:hover:not(:disabled),:root .theme-select-option:focus-visible{outline:none;background:var(--panel2);box-shadow:inset 2px 0 var(--green)}
 :root .theme-select-option:disabled{opacity:.45;cursor:not-allowed}
-.directory-choose{margin-top:4px;align-self:flex-end;min-height:30px;padding:4px 8px}
+.directory-control{display:flex;align-items:stretch;gap:6px;min-width:0}
+.modal-content .directory-control>input{flex:1;min-width:0;width:0}
+:root .directory-choose{display:inline-flex;align-items:center;justify-content:center;flex:0 0 36px;width:36px;min-height:36px;padding:0;border:1px solid var(--line);border-radius:3px;background:transparent;color:var(--muted);cursor:pointer;transition:background .15s,border-color .15s,color .15s}
+:root .directory-choose:hover{background:var(--panel2);border-color:var(--green);color:var(--text)}
+.directory-choose .lucide{width:16px;height:16px}
+:root .creation-template .theme-select,:root .creation-template select{box-sizing:border-box;width:100%;height:32px;min-height:32px;padding:5px 9px;font-size:12px}
+:root .creation-template input.retention-days{box-sizing:border-box;width:48px;min-width:48px;height:30px;min-height:30px;padding:4px 6px;font-size:12px}
+.creation-template input.retention-days::-webkit-inner-spin-button{appearance:none}
 /* Destructive actions: quiet toolbar outline, borderless text action,
    and the stronger .danger-button reserved for confirmation dialogs. */
 :root .tool-button.danger{border:1px solid color-mix(in srgb,var(--line) 75%,var(--danger-border));background:transparent;box-shadow:none;color:var(--danger-text)}

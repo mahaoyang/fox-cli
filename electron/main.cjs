@@ -4,6 +4,11 @@ const path = require('node:path');
 const fs = require('node:fs');
 const { discoverWsl, chooseRuntime, wslLaunch } = require('./runtime.cjs');
 let backend, window, origin, quitting = false, runtimeInfo;
+const logStartup = message => {
+  const file = path.join(app.getPath('userData'), 'startup.log');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.appendFileSync(file, `${new Date().toISOString()} ${message}\n`);
+};
 const runtimeFile = () => path.join(app.getPath('userData'), 'runtime.json');
 async function startBackend() {
   Menu.setApplicationMenu(null);
@@ -15,17 +20,19 @@ async function startBackend() {
     runtimeInfo = { ...chooseRuntime(saved, detected.distros), distros: detected.distros };
     if (runtimeInfo.mode === 'wsl') {
       try { launch = await wslLaunch(root, runtimeInfo, detected.executable); }
-      catch { runtimeInfo.mode = 'native'; runtimeInfo.notice = 'WSL 运行环境不可用，当前使用 Windows 原生模式。请检查发行版是否支持所附 Linux Node。'; }
+      catch (error) { throw new Error(`WSL 后端启动失败：${error.message}`); }
     }
     if (!saved) { fs.mkdirSync(path.dirname(runtimeFile()), { recursive: true }); fs.writeFileSync(runtimeFile(), JSON.stringify({mode:runtimeInfo.mode,distro:runtimeInfo.distro})); }
   } else runtimeInfo = { mode: 'native', distro: null, distros: [], notice: '' };
+  logStartup(`runtime=${runtimeInfo.mode} distro=${runtimeInfo.distro || '-'} command=${launch.command} args=${JSON.stringify(launch.args)}`);
   backend = spawn(launch.command, launch.args, {
     windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'],
     env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', HOST: '127.0.0.1', PORT: '41877', FOX_DESKTOP: '1' }
   });
   let errors = '';
   backend.stderr.on('data', data => { errors = (errors + data).slice(-8000); });
-  backend.on('exit', () => { if (!quitting) { dialog.showErrorBox('后端已退出', errors || '请重新打开 Fox CLI。'); app.quit(); } });
+  let ready = false;
+  backend.on('exit', () => { if (ready && !quitting) { dialog.showErrorBox('后端已退出', errors || '请重新打开 Fox CLI。'); app.quit(); } });
   const port = await new Promise((resolve, reject) => {
     let output = '';
     const timer = setTimeout(() => reject(new Error('后端启动超时，请检查数据目录权限。')), 30000);
@@ -33,6 +40,8 @@ async function startBackend() {
     backend.once('exit', () => { clearTimeout(timer); reject(new Error(errors || '后端启动失败')); });
     backend.stdout.on('data', data => { output += data; const match = output.match(/FOX_READY:(\d+)/); if (match) { clearTimeout(timer); resolve(Number(match[1])); } });
   });
+  ready = true;
+  logStartup(`ready port=${port}`);
   origin = `http://127.0.0.1:${port}`;
   // Stable origin preserves drafts, queues and preferences across restarts.
   window = new BrowserWindow({ frame: true, autoHideMenuBar: true, width: 1280, height: 850, minWidth: 620, minHeight: 480, backgroundColor: '#eee7d9', icon: path.join(root, 'public', 'fox.png'), webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, partition: 'persist:fox-cli' } });
@@ -61,7 +70,7 @@ else {
     const result = await dialog.showOpenDialog(window, { properties: ['openDirectory'] });
     return result.canceled ? null : result.filePaths[0];
   });
-  app.whenReady().then(startBackend).catch(error => { dialog.showErrorBox('无法启动 Fox CLI', error.message); app.quit(); });
+  app.whenReady().then(startBackend).catch(error => { logStartup(`failed ${error.stack || error.message}`); dialog.showErrorBox('无法启动 Fox CLI', error.message); app.quit(); });
   app.on('window-all-closed', () => app.quit());
   app.on('before-quit', event => {
     if (quitting || !backend || backend.exitCode !== null) return;

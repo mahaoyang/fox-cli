@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { stripVTControlCharacters } from 'node:util';
 import { parseProxy, waitForPort } from './proxy.mjs';
 
 // Own proxy validation, process startup and environment injection in one place.
@@ -25,14 +26,28 @@ export function createProxyManager({ dataDirectory: DATA, runtimes, spawn, ensur
     if (proxyProcesses.has(item.id)) return proxyDefaults.get(item.id);
     const outbound = parseProxy(item.proxyUri);
     const listen_port = 20000 + (parseInt(item.id.slice(-4), 16) % 10000);
-    const config = { log: { level: 'warn' }, inbounds: [{ type: 'mixed', tag: 'local-in', listen: '127.0.0.1', listen_port }],
+    const config = { log: { level: 'warn', disabled: false, timestamp: false }, inbounds: [{ type: 'mixed', tag: 'local-in', listen: '127.0.0.1', listen_port }],
       outbounds: [outbound, { type: 'direct', tag: 'direct' }], route: { final: 'proxy-out' } };
     const configPath = path.join(DATA, 'profiles', item.id, 'sing-box.json');
     fs.mkdirSync(path.dirname(configPath), { recursive: true, mode: 0o700 });
     fs.writeFileSync(configPath, JSON.stringify(config), { mode: 0o600 });
     const p = spawn(await runtimes.resolve('sing-box', item.singboxPath), ['run', '-c', configPath], { stdio: ['ignore', 'ignore', 'pipe'], env: ensureProfile(item.id) });
     p.on('error', error => publish(item.id, 'log', { text: `无法启动 sing-box：${error.message}` }));
-    p.stderr.on('data', chunk => { const note = chunk.toString().trim(); if (note) publish(item.id, 'log', { text: `sing-box: ${note}` }); });
+    let pendingLog = '';
+    const emitLog = line => {
+      const note = stripVTControlCharacters(line).trim();
+      if (!note) return;
+      // A remote stream cancellation alone does not establish proxy failure.
+      const notify = !/connection upload closed: stream \d+ canceled by remote with error code 0\b/.test(note);
+      publish(item.id, 'log', { text: `sing-box: ${note}`, notify });
+    };
+    p.stderr.on('data', chunk => {
+      pendingLog += chunk.toString();
+      const lines = pendingLog.split('\n');
+      pendingLog = lines.pop();
+      lines.forEach(emitLog);
+    });
+    p.stderr.on('end', () => { emitLog(pendingLog); pendingLog = ''; });
     p.on('exit', code => { if (proxyProcesses.get(item.id) !== p) return; proxyProcesses.delete(item.id); proxyDefaults.delete(item.id); publish(item.id, 'proxy', { running: false, code }); });
     p.once('error', () => { if (proxyProcesses.get(item.id) === p) { proxyProcesses.delete(item.id); proxyDefaults.delete(item.id); } });
     p.proxyUri = item.proxyUri;

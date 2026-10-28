@@ -38,8 +38,18 @@ async function wslLaunch(root, runtime, executable, run = execute) {
   const args = ['--distribution',runtime.distro,'--exec'];
   const result = await run(executable, [...args,'wslpath','-u',root], {windowsHide:true,timeout:15000,encoding:'buffer'});
   const linux = decode(result.stdout);
-  const binary = `${linux}/node-linux`;
-  await run(executable, [...args,binary,'--version'], {windowsHide:true,timeout:15000,encoding:'buffer'});
-  return { command: executable, args: [...args,'sh','-c',`export HOST=127.0.0.1 PORT=41877 FOX_DESKTOP=1; exec ${quote(binary)} ${quote(linux + '/server.mjs')}`] };
+  const layouts = [linux, `${linux}/backend`];
+  let selected;
+  const failures = [];
+  for (const directory of layouts) {
+    const binary = `${directory}/node-linux`;
+    try {
+      await run(executable, [...args,binary,'--version'], {windowsHide:true,timeout:15000,encoding:'buffer'});
+      selected = { binary, server: `${directory}/server.mjs` };
+      break;
+    } catch (error) { failures.push(error.message); }
+  }
+  if (!selected) throw new Error(`未找到安装包内可运行的 WSL 后端 Node：${failures.join('；')}`);
+  return { command: executable, args: [...args,'sh','-c',`export HOST=127.0.0.1 PORT=41877 FOX_DESKTOP=1; exec ${quote(selected.binary)} ${quote(selected.server)}`] };
 }
 module.exports = { decode, discoverWsl, chooseRuntime, wslLaunch };
