@@ -394,6 +394,8 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === 'GET' && url.pathname === '/api/history-cleanup') return sendJson(res, 200, lifecycle.expirationPreview(url.searchParams.has('days') ? validateRetention({ enabled: true, days: Number(url.searchParams.get('days')) }) : undefined));
     if (req.method === 'POST' && url.pathname === '/api/history-cleanup') return sendJson(res, 200, await lifecycle.cleanup());
+    if (req.method === 'GET' && url.pathname === '/api/history-clear') return sendJson(res, 200, lifecycle.archivedPreview());
+    if (req.method === 'POST' && url.pathname === '/api/history-clear') return sendJson(res, 200, await lifecycle.clearArchived());
     if (req.method === 'PATCH' && url.pathname === '/api/defaults') {
       const data = await body(req);
       for (const key of ['simulation', 'trust-tools', 'cleanup-workspace']) if (typeof data[key] === 'boolean') formDefaults[key] = data[key];

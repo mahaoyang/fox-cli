@@ -151,6 +151,19 @@ export function initSettings() {
       toast(`已删除 ${result.deleted} · 跳过 ${result.skipped} · 失败 ${result.failed}`);
     } catch (error) { toast(error.message); } finally { renderRetention(); }
   };
+  $('#history-clear-all').onclick = async () => {
+    const button = $('#history-clear-all'); button.disabled = true;
+    try {
+      const preview = await api('/api/history-clear');
+      if (!preview.archived) return toast('没有归档历史');
+      const scope = `<div class="delete-scope"><p>将永久删除 <b>${preview.archived} 条归档会话</b>，包括标记保留项。</p><div><b>会话与附件副本</b><p>全部删除。</p></div><div><b>本项目会话目录</b><p>没有其他会话引用时删除；共享目录保留。</p></div><div><b>导入及外部目录</b><p>保留，不删除。</p></div></div>`;
+      if (!await confirmAction({ title: '清空归档历史', danger: true, confirmLabel: '永久删除', body: scope })) return;
+      const result = await api('/api/history-clear', 'POST', {});
+      const pending = result.pendingNative ? ` · CLI 资源待回收 ${result.pendingNative}` : '';
+      const retained = result.workspaceRetained ? ` · 共享目录保留 ${result.workspaceRetained}` : '';
+      toast(`已删除 ${result.deleted} · 跳过 ${result.skipped} · 失败 ${result.failed}${retained}${pending}`);
+    } catch (error) { toast(error.message); } finally { button.disabled = false; }
+  };
 
   const cleanupItems = [
     { kind: 'attachments', name: '未使用附件', detail: '清理超过 24 小时且未被对话、草稿、队列引用的上传副本；保留本地源文件', enabled: true },

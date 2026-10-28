@@ -196,6 +196,35 @@ export function createSessionLifecycle(deps) {
     for (const id of instances.keys()) expired += rows(id).filter(e => eligible(e, Date.now(), policy)).length;
     return { expired };
   }
+  function archivedPreview() {
+    let archived = 0;
+    for (const id of instances.keys()) archived += rows(id).filter(e => e.archivedAt).length;
+    return { archived };
+  }
+  async function clearArchived() {
+    const result = { ...archivedPreview(), deleted: 0, skipped: 0, failed: 0, pendingNative: 0, workspaceRetained: 0 };
+    for (const id of instances.keys()) {
+      const ids = rows(id).filter(e => e.archivedAt).map(e => e.sessionId);
+      if (busy(id) || locks.has(id)) { result.skipped += ids.length; continue; }
+      for (let index = 0; index < ids.length; index++) {
+        if (busy(id) || locks.has(id)) { result.skipped += ids.length - index; break; }
+        try {
+          const entry = conversations.get(id)?.get(ids[index]);
+          const cleanWorkspace = entry?.source !== 'imported' && managedWorkspace(id, entry?.cwd);
+          const outcome = await remove(id, ids[index], { cleanWorkspace });
+          if (outcome.skipped) result.skipped++;
+          else {
+            result.deleted++;
+            if (tombstones[id]?.[ids[index]]?.nativePending) result.pendingNative++;
+            if (outcome.warning?.includes('目录仍被其他会话使用')) result.workspaceRetained++;
+          }
+        } catch {
+          result.failed++;
+        }
+      }
+    }
+    return result;
+  }
   let cleaning;
   function cleanup() {
     if (cleaning) return cleaning;
@@ -225,5 +254,5 @@ export function createSessionLifecycle(deps) {
     fs.rmSync(path.join(DATA, 'profiles', id, 'attachments', encodeURIComponent(e.sessionId).replace(/\./g, '%2E')), { recursive: true, force: true });
   }
   function forgetProfile(id) { if (tombstones[id]) { delete tombstones[id]; writeJson(file, tombstones); } }
-  return { retireTransferred, closeRuntime, cleanupDeletedWorkspaces, history, select, archive, restore, keep, sync, remove, cleanup, expirationPreview, forgetProfile, exclusive: locked, isLocked: id => locks.has(id) };
+  return { retireTransferred, closeRuntime, cleanupDeletedWorkspaces, history, select, archive, restore, keep, sync, remove, cleanup, expirationPreview, archivedPreview, clearArchived, forgetProfile, exclusive: locked, isLocked: id => locks.has(id) };
 }
