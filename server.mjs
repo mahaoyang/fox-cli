@@ -32,7 +32,10 @@ import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
-const DATA = process.env.FOX_DATA_DIR || path.join(os.homedir(), '.fox-cli-manager');
+// Desktop retains the established store path so upgrades keep existing user data.
+// Browser/Web runs get their own store by default and can never contend with it.
+const defaultDataDirectory = process.env.FOX_DESKTOP === '1' ? '.fox-cli-manager' : '.fox-cli-manager-web';
+const DATA = process.env.FOX_DATA_DIR || path.join(os.homedir(), defaultDataDirectory);
 lockStore(DATA);
 const processes = createProcessManager(DATA);
 const spawn = processes.spawn;

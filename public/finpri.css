@@ -622,10 +622,12 @@ input[role=switch]:disabled,.modal-content input[role=switch]:disabled{cursor:no
 
 /* Sorting is a secondary action: reveal a dedicated handle without changing row clicks. */
 .instance-list>.instance-item,.session-list>.session-item{position:relative}
-.sort-handle{position:absolute;z-index:1;right:4px;top:50%;display:grid;place-items:center;width:24px;height:30px;padding:0;border-radius:3px;color:var(--muted);opacity:0;pointer-events:none;transform:translateY(-50%);transition:opacity .12s ease,color .12s ease,background-color .12s ease;cursor:grab}
+.sort-handle{position:absolute;z-index:1;right:4px;top:50%;display:grid;place-items:center;width:24px;height:30px;padding:0;box-sizing:border-box;border:1px solid transparent;border-radius:3px;color:var(--muted);opacity:0;pointer-events:none;transform:translateY(-50%);transition:opacity .12s ease,color .12s ease,background-color .12s ease,border-color .12s ease;cursor:grab}
 .sort-handle svg{display:block;width:12px;height:16px;fill:currentColor}
-.instance-item:hover .sort-handle,.instance-item:focus-visible .sort-handle,.session-item:hover .sort-handle,.session-item:focus-visible .sort-handle{opacity:.8;pointer-events:auto}
-.sort-handle:hover{color:var(--text);background:color-mix(in srgb,var(--text) 8%,transparent);opacity:1!important}
+.instance-item:hover .sort-handle,.instance-item:focus-visible .sort-handle,.session-item:hover .sort-handle,.session-item:focus-visible .sort-handle{color:var(--text);background:color-mix(in srgb,var(--text) 10%,transparent);border-color:color-mix(in srgb,var(--text) 28%,transparent);opacity:1;pointer-events:auto}
+.instance-item.active:hover .sort-handle,.instance-item.active:focus-visible .sort-handle,.session-item.active:hover .sort-handle,.session-item.active:focus-visible .sort-handle{color:#fff;background:rgba(255,255,255,.16);border-color:rgba(255,255,255,.4)}
+.sort-handle:hover{color:var(--text);background:color-mix(in srgb,var(--text) 16%,transparent);border-color:color-mix(in srgb,var(--text) 38%,transparent)}
+.instance-item.active .sort-handle:hover,.session-item.active .sort-handle:hover{color:#fff;background:rgba(255,255,255,.22);border-color:rgba(255,255,255,.55)}
 .sort-handle:active{cursor:grabbing}
 .instance-item:hover .mini-status,.instance-item:focus-visible .mini-status,.session-item:hover .session-status,.session-item:focus-visible .session-status{opacity:0}
 .sortable-ghost{opacity:.72!important;background:color-mix(in srgb,var(--green) 14%,var(--panel))!important;border:1px dashed color-mix(in srgb,var(--green) 60%,var(--line))!important}

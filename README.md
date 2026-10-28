@@ -34,7 +34,7 @@ kiro-cli acp --agent-engine=v3
 
 ACP 由本地 Node 服务经 stdin/stdout 驱动。连接进程在配置工作根目录启动；每个会话的实际工作目录通过 ACP 的 `session/new.cwd` 传入。
 
-默认目录结构（全部位于当前用户的 `~/.fox-cli-manager` 下）：
+默认目录结构（Web 版位于 `~/.fox-cli-manager-web`；安装版 WSL 运行环境位于 `~/.fox-cli-manager`）：
 
 ```text
 profiles/<配置ID>/             # 独立用户目录及登录状态
@@ -46,7 +46,7 @@ profiles/<配置ID>/             # 独立用户目录及登录状态
 
 ## 代理
 
-在配置代理设置中粘贴 sing-box 支持的 `hy2://` / `hysteria2://` 或 `ss://` 分享链接。启动时，管理器会为这个配置生成本地 mixed 入站并启动 sing-box，然后仅向该配置的 Kiro 进程注入 `HTTP_PROXY`、`HTTPS_PROXY` 和 `ALL_PROXY`。配置文件和配置登录数据位于 `~/.fox-cli-manager/`，权限限制为当前用户。
+在配置代理设置中粘贴 sing-box 支持的 `hy2://` / `hysteria2://` 或 `ss://` 分享链接。启动时，管理器会为这个配置生成本地 mixed 入站并启动 sing-box，然后仅向该配置的 Kiro 进程注入 `HTTP_PROXY`、`HTTPS_PROXY` 和 `ALL_PROXY`。配置文件和登录数据位于对应版本的数据目录下，权限限制为当前用户。
 
 ## 当前边界
 
@@ -144,7 +144,7 @@ Windows 原生数据保存于 Windows 用户目录 `.fox-cli-manager`；WSL 模�
 关闭窗口保存会话并回收 ACP、代理及工具子进程。
 草稿、队列和自动压缩设置跟随配置/会话保存在后端，网页与桌面使用同一后端数据时共享；主题、布局及导航位置由各自浏览器保存。
 开发桌面窗口使用 `npm run desktop`；Linux 交叉打包需要完整 Wine（含 32 位 DLL 和 libz-mingw-w64）及 curl、strip。构建入口先检查 Wine，再限时获取官方 Electron 校验清单、校验缓存并生成 NSIS，避免生成到最后才发现工具链缺失。
-Web 调试使用 `npm run dev`，端口 4177、数据目录 `~/.fox-cli-manager-dev`；安装版固定使用 41877 和正式数据目录。两个服务不能共用同一数据目录；`npm start` 保留原有正式 Web 启动方式。WSL 已选中但资源无法执行时明确报错，不静默切换运行环境。启动诊断保存在 Windows `%APPDATA%/fox-cli-manager/startup.log`。
+Web 调试使用 `npm run dev`，端口 4177、数据目录 `~/.fox-cli-manager-dev`；`npm start` 的 Web 版默认使用 `~/.fox-cli-manager-web`。安装版固定使用 41877，并保留 `~/.fox-cli-manager` 作为 WSL 数据目录，覆盖安装不会更换原有配置。两者默认完全隔离；如需指定其他目录，可设置 `FOX_DATA_DIR`。WSL 已选中但资源无法执行时明确报错，不静默切换运行环境。启动诊断保存在 Windows `%APPDATA%/fox-cli-manager/startup.log`。
 
 代码职责：`electron/` 负责 Windows 窗口、原生目录桥接和后端生命周期；
 `server/` 负责 ACP、配置沙箱、进程、登录、HTTP 及原子存储；
