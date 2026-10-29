@@ -1,3 +1,4 @@
+import appInfo from '../shared/app-info.cjs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -35,8 +36,8 @@ export async function probeRuntime(name, binary, { profileHome } = {}) {
     }, { jsonrpc: !codex });
     let result;
     try { result = await wire.request('initialize', codex
-      ? { clientInfo: { name: 'fox_upgrade_probe', version: '0.1.0' }, capabilities: { experimentalApi: false } }
-      : { protocolVersion: 1, clientInfo: { name: 'fox_upgrade_probe', version: '0.1.0' }, clientCapabilities: {} }, 20000).catch(error => { throw new Error(`${name} handshake: ${error.message}\n${stderr}`); });
+      ? { clientInfo: { name: 'fox_upgrade_probe', version: appInfo.version }, capabilities: { experimentalApi: false } }
+      : { protocolVersion: 1, clientInfo: { name: 'fox_upgrade_probe', version: appInfo.version }, clientCapabilities: {} }, 20000).catch(error => { throw new Error(`${name} handshake: ${error.message}\n${stderr}`); });
     } catch (error) {
       if (profileHome || codex || !/not logged in|please log in/i.test(error.message)) throw error;
       const { stdout } = await promisify(execFile)(binary, ['acp', '--agent-engine=v3', '--help'], { env, cwd: home, timeout: 15000 });

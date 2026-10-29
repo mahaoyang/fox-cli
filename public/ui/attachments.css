@@ -1,0 +1,19 @@
+/* Attachments: shared structure, paper skin, then semantic states. */
+@layer paper {
+.composer-input .prompt-editor { grid-area: 1 / 2; min-width: 0px; width: 100%; min-height: 34px; max-height: 140px; overflow: auto; outline: none; border: 0px; background: transparent; color: var(--text); font: var(--font-size-12)/1.85 var(--sans); white-space: pre-wrap; overflow-wrap: anywhere; cursor: text; padding: 0px; }
+.composer-input .prompt-editor.is-empty + .prompt-placeholder { display: block; }
+.prompt-editor[aria-disabled="true"] { opacity: 0.6; cursor: default; }
+.prompt-file { display: inline-flex; align-items: center; gap: 5px; max-width: min(220px, 85%); height: 20px; box-sizing: border-box; margin: 0px var(--space-4); padding: 0px var(--space-6); border: 0px; border-radius: var(--radius-4); background: color-mix(in srgb,var(--attachment-link) 4%,transparent); color: var(--attachment-link); text-decoration: none; vertical-align: -2px; white-space: nowrap; user-select: all; cursor: default; font: var(--font-size-12)/var(--font-size-16) var(--sans); }
+.prompt-file svg { width: var(--icon-size-sm); height: var(--icon-size-sm); display: block; flex: 0 0 auto; color: currentcolor; }
+.prompt-file-name { display: flex; align-items: center; min-width: 0px; overflow: hidden; font-size: var(--font-size-12); line-height: 16px; }
+.prompt-file-stem { min-width: 0px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.prompt-file-suffix { flex: 0 0 auto; }
+.prompt-file:hover { background: color-mix(in srgb,var(--attachment-link) 9%,transparent); }
+.file-preview { position: fixed; z-index: var(--layer-drag); width: var(--preview-width); max-width: calc(-16px + 100vw); box-sizing: border-box; padding: var(--space-8); border: 1px solid var(--line); border-radius: var(--radius-6); background: var(--panel); color: var(--text); pointer-events: none; font: var(--font-size-11)/1.5 var(--sans); }
+.file-preview-header { display: flex; align-items: center; gap: var(--space-8); margin-bottom: var(--space-6); }
+.file-preview-header b { flex: 1 1 0%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.file-preview-header span { flex: 0 0 auto; color: var(--muted); font-size: var(--font-size-10); }
+.file-preview img { display: block; width: 100%; height: var(--preview-image-height); object-fit: contain; border-radius: var(--radius-3); background: color-mix(in srgb,var(--text) 4%,transparent); }
+.file-preview pre { margin: 0px; max-height: 120px; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; font: var(--font-size-10)/1.5 var(--mono); }
+.file-preview small { display: block; margin-top: 5px; color: var(--muted); font-size: var(--font-size-10); }
+}

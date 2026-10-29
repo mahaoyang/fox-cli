@@ -1,10 +1,6 @@
 export const icon = name => `<svg class="lucide" aria-hidden="true"><use href="/icons.svg#${name}"></use></svg>`;
 export const $ = s => document.querySelector(s);
 export const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-export async function api(url, method = 'GET', data) {
-  const res = await fetch(url, { method, headers: data ? { 'content-type': 'application/json' } : {}, body: data ? JSON.stringify(data) : undefined });
-  const value = await res.json(); if (!res.ok) throw new Error(value.error || `HTTP ${res.status}`); return value;
-}
 export function toast(text, action) {
   const el = $('#toast'); el.textContent = text;
   if (action) {

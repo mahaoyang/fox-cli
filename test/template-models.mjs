@@ -16,7 +16,7 @@ globalThis.__templateModelApi = async path => {
   throw new Error('Unexpected API request: ' + path);
 };
 try {
-  const isolated = source.replace("'./config-options.js'", JSON.stringify(new URL('../public/modules/config-options.js', import.meta.url).href)).replace("import { api, esc } from './ui.js';", 'const api = globalThis.__templateModelApi; const esc = s => String(s);');
+  const isolated = source.replace("'./config-options.js'", JSON.stringify(new URL('../public/modules/config-options.js', import.meta.url).href)).replace("import { esc } from './ui.js';", 'const esc = s => String(s);').replace("import { api } from './api.js';", 'const api = globalThis.__templateModelApi;');
   const { templateModels } = await import('data:text/javascript;base64,' + Buffer.from(isolated).toString('base64'));
   const options = await templateModels('kiro', 'simulation');
   assert.match(options, /real-model/);

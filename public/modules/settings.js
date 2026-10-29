@@ -1,7 +1,10 @@
+import { initAppUpdate } from './app-update.js';
+import { settingSwitches } from './setting-schema.js';
 import { templateModels } from './template-models.js';
 import { providerFor } from './providers.js';
 import { loadingRegion, reconcileRows } from './loading.js';
-import { $, api, esc, toast, confirmAction } from './ui.js';
+import { $, esc, toast, confirmAction } from './ui.js';
+import { api } from './api.js';
 
 function versionAction(current, target) {
   const order = target.localeCompare(current || '', undefined, { numeric: true });
@@ -22,6 +25,7 @@ function runtimeOptions(runtime, selected) {
 }
 
 export function initSettings({ onProfilesImported = () => {} } = {}) {
+  initAppUpdate();
   const transferButtons = ['#profiles-import', '#profiles-export'];
   const transferBusy = busy => transferButtons.forEach(id => $(id).disabled = busy);
   $('#profiles-export').onclick = async () => {
@@ -129,7 +133,7 @@ export function initSettings({ onProfilesImported = () => {} } = {}) {
       const catalogs = Object.fromEntries(await Promise.all(['kiro', 'codex'].map(async provider => [provider, await templateModels(provider, settings.tools[provider].model)])));
       $('#cli-templates').innerHTML = ['kiro', 'codex'].map(provider => {
         const value = settings.tools[provider];
-        return `<div class="creation-template" data-provider="${provider}"><b class="template-provider"><img class="provider-icon ${provider}-icon" src="${providerFor({provider}).icon}" alt="">${providerFor({provider}).name}</b><label>默认模型<select data-setting="model">${catalogs[provider]}</select></label><label>默认思维深度<select data-setting="reasoningEffort">${[['','CLI 默认'],['none','关闭'],['minimal','极低'],['low','低'],['medium','中'],['high','高'],['xhigh','极高'],['max','最高'],['ultra','超高']].map(([key,label]) => `<option value="${key}" ${key === (value.reasoningEffort || '') ? 'selected' : ''}>${label}</option>`).join('')}</select></label><div class="template-options"><label class="checkbox-label"><input data-setting="trustAllTools" type="checkbox" role="switch" ${value.trustAllTools ? 'checked' : ''}>跳过审核</label><label class="checkbox-label"><input data-setting="autoCompact" type="checkbox" role="switch" ${value.autoCompact ? 'checked' : ''}>自动压缩</label><label class="retention-field"><span>阈值</span><input data-setting="threshold" class="retention-days" type="number" min="1" max="100" value="${value.threshold}"><span>%</span></label></div></div>`;
+        return `<div class="creation-template" data-provider="${provider}"><b class="template-provider"><img class="provider-icon ${provider}-icon" src="${providerFor({provider}).icon}" alt="">${providerFor({provider}).name}</b><label>默认模型<select data-setting="model">${catalogs[provider]}</select></label><label>默认思维深度<select data-setting="reasoningEffort">${[['','CLI 默认'],['none','关闭'],['minimal','极低'],['low','低'],['medium','中'],['high','高'],['xhigh','极高'],['max','最高'],['ultra','超高']].map(([key,label]) => `<option value="${key}" ${key === (value.reasoningEffort || '') ? 'selected' : ''}>${label}</option>`).join('')}</select></label><div class="template-options">${settingSwitches(value, {level:'cli', dataSetting:true})}<label class="retention-field"><span>阈值</span><input data-setting="threshold" class="retention-days" type="number" min="1" max="100" value="${value.threshold}"><span>%</span></label></div></div>`;
       }).join('');
       $('#cli-templates').querySelectorAll('input, select').forEach(input => input.onchange = async () => {
         const provider = input.closest('[data-provider]').dataset.provider;

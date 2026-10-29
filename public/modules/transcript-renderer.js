@@ -29,11 +29,24 @@ export function createTranscriptRenderer() {
     if (!pending) { pendingNode?.node.remove(); pendingNode = null; }
     else {
       if (!pendingNode || pendingNode.html !== pending) {
-        pendingNode?.node.remove();
         const template = document.createElement('template'); template.innerHTML = pending;
-        pendingNode = { node: template.content.firstElementChild, html: pending };
+        const next = template.content.firstElementChild;
+        if (pendingNode?.node.hasAttribute('data-live-status') && next.hasAttribute('data-live-status')) {
+          const node = pendingNode.node;
+          node.dataset.liveStatus = next.dataset.liveStatus;
+          node.setAttribute('aria-label', next.getAttribute('aria-label'));
+          node.querySelector('.reply-activity-label').textContent = next.querySelector('.reply-activity-label').textContent;
+          const text = node.querySelector('.reply-tail') || node.querySelector('.receiving-text'), nextText = next.querySelector('.reply-tail') || next.querySelector('.receiving-text');
+          if (text.querySelector('#compact-elapsed') && nextText.querySelector('#compact-elapsed')) text.firstElementChild.textContent = nextText.firstElementChild.textContent;
+          else if (nextText.childElementCount) text.replaceChildren(...nextText.childNodes);
+          else text.textContent = nextText.textContent;
+          pendingNode.html = pending;
+        } else {
+          pendingNode?.node.remove();
+          pendingNode = { node: next, html: pending };
+        }
       }
-      box.append(pendingNode.node);
+      if (box.lastChild !== pendingNode.node) box.append(pendingNode.node);
     }
   };
 }

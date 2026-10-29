@@ -18,20 +18,109 @@ try {
  browser=await chromium.launch({...(process.env.FOX_CHROMIUM_PATH?{executablePath:process.env.FOX_CHROMIUM_PATH}:{}),headless:true,args:['--no-sandbox']});
  const page=await browser.newPage({viewport:{width:1200,height:900}}), errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto(base);await page.locator('.instance-item').click();
+ // Current-session switches persist and ignore later parent-template edits.
+ await page.locator('#auto-resize').uncheck();
+ await page.waitForTimeout(350);
+ await api('settings',{tools:{codex:{autoResize:true}}},'PATCH');
+ await api(route,{settings:{autoResize:true}},'PATCH');
+ await page.reload();await page.locator('.instance-item').click();
+ assert.equal(await page.locator('#auto-resize').isChecked(),false);
+ const snapshot=await api('state'); const owned=snapshot.instances.find(item=>item.id===instance.id).conversations;
+ const current=owned.find(entry=>entry.sessionId===session.sessionId);
+ assert.equal(current.settings.autoResize,false);assert.equal(current.workState.autoResize,false);
  const input=page.locator('#prompt-input');await input.fill('before  after');await input.evaluate(el=>el.setSelectionRange(7,7));
  assert.equal(await page.locator('.prompt-attach').count(),0);
  await input.evaluate(el=>{const data=new DataTransfer();data.items.add(new File(['file contents'],'note.md',{type:'text/markdown'}));el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));});
  await page.waitForFunction(()=>document.querySelector('#prompt-input').value==='before ⟦note.md⟧ after');
- for(const text of ['@exam','mail@example.com','line\n@exam']) {await input.fill(text);await page.waitForTimeout(200);assert.equal(await page.locator('.file-search').evaluate(el=>el.classList.contains('hidden')),true);assert.equal(await input.inputValue(),text);}
+ for(const text of ['@exam','mail@example.com','line\n@exam']) {await input.evaluate((el,text)=>{el.value='';el.focus();el.setSelectionRange(0,0);const data=new DataTransfer();data.setData('text/plain',text);el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));},text);await page.waitForTimeout(200);assert.equal(await page.locator('.file-search').evaluate(el=>el.classList.contains('hidden')),true);assert.equal(await input.evaluate(el=>el.value),text);}
  await input.fill('read @exam');await page.locator('.file-search button').waitFor();await input.press('Enter');
  await page.waitForFunction(()=>document.querySelector('#prompt-input').value==='read ⟦example.txt⟧');
  assert.equal(await page.locator('.file-search').evaluate(el=>el.classList.contains('hidden')),true);
  await input.fill('drop ');
  await input.evaluate(el=>{const data=new DataTransfer();data.items.add(new File(['dropped body'],'drop.txt',{type:'text/plain'}));el.dispatchEvent(new DragEvent('drop',{dataTransfer:data,bubbles:true,cancelable:true}));});
  await page.waitForFunction(()=>document.querySelector('#prompt-input').value==='drop ⟦drop.txt⟧');
+ // Directories are path-only chips and never call the upload endpoint.
+ const directoryRequests=[];const track=request=>{if(request.method()==='POST' && request.url().includes('/files?'))directoryRequests.push(request.url());};page.on('request',track);
+ await input.fill('目录 ');
+ await input.evaluate(el=>{
+   window.foxDesktop={pathForFile:()=> 'C:\\Projects\\very-long-project-directory-name'};
+   const data=new DataTransfer();data.items.add(new File([], 'very-long-project-directory-name'));
+   const original=DataTransferItem.prototype.webkitGetAsEntry;DataTransferItem.prototype.webkitGetAsEntry=()=>({isDirectory:true});
+   el.dispatchEvent(new DragEvent('drop',{dataTransfer:data,bubbles:true,cancelable:true}));
+   DataTransferItem.prototype.webkitGetAsEntry=original;
+ });
+ assert.equal(await page.locator('.prompt-file').getAttribute('data-kind'),'folder');
+ assert.equal(await page.locator('.prompt-file').getAttribute('title'),'C:\\Projects\\very-long-project-directory-name');
+ await page.locator('.prompt-file').hover();await page.waitForTimeout(350);
+ assert.equal(await page.locator('.file-preview').evaluate(el=>el.classList.contains('hidden')),true);
+ assert.deepEqual(directoryRequests,[]);page.off('request',track);
+ await input.press('Backspace');assert.equal(await input.evaluate(el=>el.value),'目录 ');
+ // Native large/video files retain the original path, without uploads or copies.
+ const nativeRequests=[];const nativeTrack=request=>{if(request.method()==='POST' && request.url().includes('/files?'))nativeRequests.push(request.url());};page.on('request',nativeTrack);
+ for(const name of ['large.txt','clip.mp4']) {
+   await input.fill('');
+   await input.evaluate((el,name)=>{
+     window.foxDesktop={pathForFile:()=> '/original/'+name};
+     const data=new DataTransfer();data.items.add(new File([new Uint8Array(name.endsWith('.txt') ? 100000 : 1)],name));
+     el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));
+   },name);
+   await page.waitForFunction(()=>document.querySelector('#prompt-input').value.startsWith('⟦路径:'));
+   assert.equal(await page.locator('.prompt-file').getAttribute('title'),'/original/'+name);
+ }
+ assert.deepEqual(nativeRequests,[]);page.off('request',nativeTrack);
+ await page.evaluate(()=>delete window.foxDesktop);
+ await input.fill('drop ⟦drop.txt⟧');
+ const alignment=await page.locator('.prompt-file').evaluate(el=>{const icon=el.querySelector('svg').getBoundingClientRect(),text=el.querySelector('.prompt-file-name').getBoundingClientRect();return {icon:icon.height,text:text.height,offset:Math.abs(icon.y+icon.height/2-text.y-text.height/2)};});
+ assert.ok(alignment.icon<=12 && alignment.offset<1,JSON.stringify(alignment));
+ // Inline chips remain atomic, mixed with text, including after reload and undo.
+ assert.equal(await page.locator('.prompt-file').count(),1);
+ await page.locator('.prompt-file svg').hover();await page.locator('.file-preview:not(.hidden)').waitFor();
+ assert.match(await page.locator('.file-preview pre').textContent(),/dropped body/);
+ const previewBox=await page.locator('.file-preview').boundingBox();assert.ok(previewBox.width<=240 && previewBox.height<210);
+ await input.evaluate(el=>el.setSelectionRange(el.value.length,el.value.length));await input.press('Backspace');
+ assert.equal(await input.evaluate(el=>el.value),'drop ');assert.equal(await page.locator('.prompt-file').count(),0);
+ await input.press('Control+z');assert.equal(await input.evaluate(el=>el.value),'drop ⟦drop.txt⟧');
+ await input.evaluate(el=>el.setSelectionRange(5,5));await input.press('Delete');assert.equal(await input.evaluate(el=>el.value),'drop ');
+ await input.fill('left ⟦note.md⟧ right');await input.evaluate(el=>el.setSelectionRange(7,9));await input.press('Backspace');
+ assert.equal(await input.evaluate(el=>el.value),'left  right');
+ await input.fill('/mod');await page.locator('.slash-search:not(.hidden)').waitFor();await input.press('Tab');
+ assert.equal(await input.evaluate(el=>el.value),'/model ');
+ await input.fill('line one');await input.press('Shift+Enter');await input.press('a');assert.equal(await input.evaluate(el=>el.value),'line one\na');
+ const image=await api(route+'/files?sessionId='+encodeURIComponent(session.sessionId),{name:'preview.png',data:'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII='});
+ await input.fill(image.token);await page.locator('.prompt-file svg').hover();await page.locator('.file-preview img').waitFor();
+ assert.equal(await page.locator('.file-preview img').evaluate(el=>el.complete && el.naturalWidth>0),true);
+ // Native path previews use the same mini-window without uploading or copying.
+ const nativeImage=path.join(session.session.cwd,'native-preview.png');
+ await fs.writeFile(nativeImage,Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=','base64'));
+ const previewUploads=[];const previewTrack=request=>{if(request.method()==='POST' && request.url().includes('/files?'))previewUploads.push(request.url());};page.on('request',previewTrack);
+ await page.mouse.move(0,0);await input.fill(`⟦路径:${encodeURIComponent(nativeImage)}⟧`);
+ await page.locator('.prompt-file svg').hover();await page.locator('.file-preview:not(.hidden) img').waitFor();
+ await page.waitForFunction(()=>document.querySelector('.file-preview img')?.naturalWidth>0);
+ const nativeText=path.join(session.session.cwd,'native-large.txt');await fs.writeFile(nativeText,('native text preview\n').repeat(5000));
+ await page.mouse.move(0,0);await input.fill(`⟦路径:${encodeURIComponent(nativeText)}⟧`);
+ await page.locator('.prompt-file svg').hover();await page.locator('.file-preview:not(.hidden) pre').waitFor();
+ assert.match(await page.locator('.file-preview pre').textContent(),/native text preview/);
+ assert.ok((await page.locator('.file-preview pre').textContent()).length<=1000);
+ assert.deepEqual(previewUploads,[]);page.off('request',previewTrack);
+ await input.fill(`⟦路径:${encodeURIComponent(path.join(session.session.cwd,'missing.png'))}⟧`);
+ await page.locator('.prompt-file svg').hover();await page.waitForTimeout(500);
+ assert.equal(await page.locator('.file-preview').evaluate(el=>el.classList.contains('hidden')),true);
+ const unknown=await api(route+'/files?sessionId='+encodeURIComponent(session.sessionId),{name:'special.xyz',data:btoa('fallback')});
+ await input.fill(unknown.token);assert.equal(await page.locator('.prompt-file').getAttribute('data-kind'),'file');
+ await page.locator('.prompt-file').hover();await page.waitForTimeout(500);assert.equal(await page.locator('.file-preview').evaluate(el=>el.classList.contains('hidden')),true);
+ await input.fill('请查看 ⟦note.md⟧ 和 ⟦preview.png⟧，还有 ⟦very-long-file-name-for-overflow-verification.ts⟧ 的变更。');
+ await page.screenshot({path:'/tmp/fox-file-chips.png'});
+ await page.locator('.prompt-file').first().hover();await page.locator('.file-preview:not(.hidden)').waitFor();
+ await page.screenshot({path:'/tmp/fox-file-preview.png'});
+ await page.mouse.move(0,0);
+ await page.evaluate(()=>document.documentElement.dataset.tone='dark');await page.screenshot({path:'/tmp/fox-file-chips-dark.png'});
+ await page.setViewportSize({width:520,height:800});
+ assert.ok(await input.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+ await page.setViewportSize({width:1200,height:900});
+
  await input.fill('persist ⟦example.txt⟧');await page.waitForTimeout(650);await page.reload();
  await page.waitForFunction(()=>document.querySelector('#prompt-input').value==='persist ⟦example.txt⟧');
- await input.press('Enter');await page.waitForFunction(()=>[...document.querySelectorAll('.message.user')].some(e=>e.textContent.includes('persist ⟦example.txt⟧')));
+ await input.press('Enter');await page.waitForFunction(()=>[...document.querySelectorAll('.message.user')].some(e=>e.textContent.includes('persist') && e.querySelector('.prompt-file[data-token="⟦example.txt⟧"]')));
  assert.deepEqual(errors,[]);
  await page.waitForFunction(()=>document.querySelector('#cancel-reply').classList.contains('hidden'));
  await api(route+'/archive-session',{sessionId:session.sessionId});

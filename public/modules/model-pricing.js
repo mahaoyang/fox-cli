@@ -1,7 +1,7 @@
 // Standard speed, short-context USD / 1M tokens: [input, output, cached input].
 // Source: https://developers.openai.com/api/docs/pricing and model detail pages.
 // Checked 2026-10-27. Update this table when validating CLI upgrades.
-export const CODEX_PRICES = Object.freeze({
+const CODEX_PRICES = Object.freeze({
   'gpt-6-astra': [10, 50, 1],
   'gpt-6.1-sol': [2, 10, .1],
   'gpt-6.1-terra': [1, 5, .05],
@@ -21,19 +21,19 @@ export function codexModelPrice(model) {
 export function formatDollarPrice(value) {
   return Number.isFinite(value) && value >= 0 ? `$${value}` : '—';
 }
-export function formatRelativePrice(ratio, compact = true) {
+export function formatRelativePrice(ratio) {
   if (!Number.isFinite(ratio) || ratio <= 0) return '价格未知';
-  if (ratio < .001) return compact ? '<.001×' : '<0.001×';
+  if (ratio < .001) return '<0.001×';
   const digits = ratio >= .1 ? 1 : ratio >= .01 ? 2 : 3;
   const value = String(Number(ratio.toFixed(digits)));
-  return `${compact ? value.replace(/^0\./, '.') : value}×`;
+  return `${value}×`;
 }
 function price(model) {
   const row = codexModelPrice(model);
   return row ? row[0] + row[1] : null;
 }
-export function codexModelRate(model, choices, compact = true) {
+export function codexModelRate(model, choices) {
   const cost = price(model);
   const baseline = Math.max(0, ...choices.map(price).filter(Number.isFinite));
-  return cost && baseline ? formatRelativePrice(cost / baseline, compact) : '价格未知';
+  return cost && baseline ? formatRelativePrice(cost / baseline) : '价格未知';
 }

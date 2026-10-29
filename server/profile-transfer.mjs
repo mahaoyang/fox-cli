@@ -1,10 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { kiroDatabases, restoreKiroCredentials } from './kiro-credentials.mjs';
 import { copySettings } from './creation-settings.mjs';
 
 const codexFiles = ['auth.json', 'config.toml'];
-const kiroDatabases = ['.local/share/kiro-cli/data.sqlite3', 'AppData/Local/kiro-cli/data.sqlite3', 'AppData/Roaming/kiro-cli/data.sqlite3'];
 
 export function exportProfile(item, home) {
   const result = { name: item.name, provider: item.provider || 'kiro', settings: copySettings(item.settings), proxyUri: item.proxyUri || '', proxyEnabled: item.proxyEnabled !== false };
@@ -53,21 +53,12 @@ export function validateProfileBundle(bundle) {
   });
 }
 
-export function restoreProfile(profile, home) {
+export async function restoreProfile(profile, home, initializeKiro) {
   if (profile.provider === 'codex') {
     const dir = path.join(home, '.codex');
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     for (const [name, content] of Object.entries(profile.files)) fs.writeFileSync(path.join(dir, name), content, { mode: 0o600 });
-  } else if (profile.credentials.length) {
-    const file = path.join(home, kiroDatabases[0]);
-    fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-    const db = new DatabaseSync(file);
-    try {
-      db.exec('BEGIN; CREATE TABLE auth_kv (key TEXT PRIMARY KEY, value TEXT);');
-      const insert = db.prepare('INSERT INTO auth_kv (key, value) VALUES (?, ?)');
-      for (const row of profile.credentials) insert.run(row.key, row.value);
-      db.exec('COMMIT');
-    } finally { db.close(); }
-    fs.chmodSync(file, 0o600);
+  } else {
+    await restoreKiroCredentials(home, profile.credentials, initializeKiro);
   }
 }

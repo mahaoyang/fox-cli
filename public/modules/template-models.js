@@ -1,10 +1,11 @@
 import { catalogModels } from './config-options.js';
-import { api, esc } from './ui.js';
+import { esc } from './ui.js';
+import { api } from './api.js';
 // Reuse live CLI catalogs without connecting accounts or downloading runtimes.
 export async function templateModels(provider, saved = '', profileId) {
-  const [{ instances }, settings] = await Promise.all([api('/api/state'), api('/api/settings')]);
+  const [{ instances }, settings] = await Promise.all([api('/api/state', 'GET', undefined, { timeout: 5000 }), api('/api/settings', 'GET', undefined, { timeout: 5000 })]);
   const profiles = instances.filter(i => i.provider === provider && !i.simulation && (!profileId || i.id === profileId));
-  const results = await Promise.allSettled(profiles.map(i => api(`/api/instances/${i.id}/model-options`)));
+  const results = await Promise.allSettled(profiles.map(i => api(`/api/instances/${i.id}/model-options`, 'GET', undefined, { timeout: 1500 })));
   const models = new Map((settings.settings.modelCatalogs?.[provider] || []).filter(m => m.value !== 'simulation').map(m => [m.value, m.name]));
   const addModels = configOptions => {
     for (const model of catalogModels(configOptions)) models.set(model.value, model.name);

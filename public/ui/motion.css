@@ -1,0 +1,18 @@
+/* Motion: shared structure, paper skin, then semantic states. */
+@layer paper {
+@keyframes cli-pulse { 
+  50% { opacity: 0.3; }
+}
+@keyframes proxy-alive { 
+  50% { opacity: 0.4; }
+}
+@keyframes reply-breathe { 
+  0%, 100% { opacity: 0.35; }
+  50% { opacity: 0.85; }
+}
+}
+@layer semantics {
+  0%, 100% { opacity: 0.35; }
+  50% { opacity: 1; }
+}
+}

@@ -1,5 +1,6 @@
 // Shared transcript presentation for live conversations and saved previews.
 import { esc, icon } from './ui.js';
+import { renderUserText } from './attachment-view.js';
 import { aiMarker } from './indicators.js';
 import { renderMarkdown, foldOutput } from '../output.js';
 
@@ -12,7 +13,7 @@ export function renderTranscriptMessage(m, index, { openDetails = new Set(), str
   const status = m.error ? 'error' : streaming && !m.final ? 'streaming' : 'done';
   const marker = m.role === 'user' ? '<span class="user-marker" aria-label="用户">&gt;</span>' : aiMarker(status);
   const credits = m.role === 'assistant' && m.final && Number.isFinite(m.credits) ? `<div class="turn-credits">已用 ${m.credits.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} 积分</div>` : '';
-  return `<div class="message ${m.role}">${marker}<div data-output-index="${index}" class="message-bubble ${m.role === 'assistant' ? 'markdown-output' : ''}">${m.role === 'assistant' ? renderMarkdown(m.text) : esc(m.text)}${credits}</div></div>`;
+  return `<div class="message ${m.role}">${marker}<div data-output-index="${index}" class="message-bubble ${m.role === 'assistant' ? 'markdown-output' : ''}">${m.role === 'assistant' ? renderMarkdown(m.text) : m.role === 'user' ? renderUserText(m.text) : esc(m.text)}${credits}</div></div>`;
 }
 
 export function enhanceTranscript(box, offset = 0, openDetails = new Set()) {

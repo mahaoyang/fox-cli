@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
-import { addFile, promptBlocks, searchFiles, localFile, collectAttachments } from '../server/prompt-files.mjs';
+import { addFile, referencePath, previewFile, promptBlocks, searchFiles, localFile, collectAttachments } from '../server/prompt-files.mjs';
+import { attachmentAdapter, attachmentMode } from '../public/modules/attachment-adapters/index.js';
+import commonAttachmentPolicy from '../public/modules/attachment-adapters/common.js';
 import { codexInput } from '../server/providers/codex.mjs';
 const home=await fs.mkdtemp(path.join(os.tmpdir(),'fox-files-'));
 try {
@@ -16,7 +19,84 @@ try {
  await assert.rejects(localFile(cwd,'../outside'),/ENOENT|会话目录/);
  const local=await addFile(entry,home,{path:'hello world.txt'});
  const upload=await addFile(entry,home,{name:'note.md',data:Buffer.from('# attachment').toString('base64')});
+ const uploadHash=createHash('sha256').update('# attachment').digest('hex');
+ const beforeUploads=await fs.readdir(path.dirname(entry.files[upload.token].path));
+ assert.equal((await addFile(entry,home,{name:'renamed.md',hash:uploadHash})).token,upload.token);
+ assert.equal((await addFile(entry,home,{name:'renamed.md',data:Buffer.from('# attachment').toString('base64')})).token,upload.token);
+ assert.deepEqual(await fs.readdir(path.dirname(entry.files[upload.token].path)),beforeUploads);
+ delete entry.files[upload.token].hash;
+ assert.equal((await addFile(entry,home,{name:'legacy.md',hash:uploadHash})).token,upload.token);
+ assert.equal((await addFile(entry,home,{name:'different.txt',hash:uploadHash})).missing,true);
+ assert.equal((await addFile({sessionId:'other',cwd},home,{name:'note.md',hash:uploadHash})).missing,true);
+ await assert.rejects(addFile(entry,home,{name:'note.md',hash:'0'.repeat(64),data:Buffer.from('mismatch').toString('base64')}),/哈希校验/);
+ const deleted=await addFile(entry,home,{name:'deleted.md',data:Buffer.from('deleted upload').toString('base64')});
+ await fs.rm(entry.files[deleted.token].path);
+ assert.equal((await addFile(entry,home,{name:'deleted.md',hash:entry.files[deleted.token].hash})).missing,true);
+ delete entry.files[deleted.token];
  const png=await addFile(entry,home,{name:'image.png',data:'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII='});
+ assert.equal((await previewFile(entry,png.token)).kind,'image');
+ assert.equal((await previewFile(entry,upload.token)).text,'# attachment');
+ const pathToken=file=>`⟦路径:${encodeURIComponent(file)}⟧`;
+ assert.equal((await previewFile(entry,pathToken(entry.files[png.token].path))).kind,'image');
+ assert.equal((await previewFile(entry,pathToken(entry.files[upload.token].path))).text,'# attachment');
+ assert.equal((await previewFile(entry,pathToken(cwd))).kind,'none');
+ assert.equal((await previewFile(entry,pathToken(path.join(cwd,'missing.png')))).kind,'none');
+ assert.equal((await previewFile(entry,'⟦路径:%ZZ⟧')).kind,'none');
+ assert.equal((await previewFile(entry,pathToken('relative.txt'))).kind,'none');
+
+ assert.equal((await previewFile(entry,'⟦missing⟧')).kind,'none');
+ const generic=await addFile(entry,home,{name:'opaque.xyz',data:Buffer.from('unknown format').toString('base64')});
+ assert.equal((await previewFile(entry,generic.token)).kind,'none');
+ const long=await addFile(entry,home,{name:'long.txt',data:Buffer.from(('x'.repeat(300)+'\n').repeat(100)).toString('base64')});
+ const preview=await previewFile(entry,long.token); assert.equal(preview.truncated,true);assert.ok(preview.text.length<=1000);assert.ok(preview.text.split('\n').length<=8);
+ const html=await addFile(entry,home,{name:'unsafe.html',data:Buffer.from('<script>alert(1)</script>').toString('base64')});
+ assert.equal((await previewFile(entry,html.token)).kind,'text');
+ assert.equal(attachmentMode('kiro',{name:'note.txt',size:250000}),'text');
+ assert.equal(attachmentAdapter('unknown'),commonAttachmentPolicy);
+ assert.equal(attachmentAdapter('codex').inlineTextBytes,commonAttachmentPolicy.inlineTextBytes);
+ assert.equal(attachmentAdapter('codex').inlineImageBytes,commonAttachmentPolicy.inlineImageBytes);
+ assert.equal(attachmentAdapter('codex').sourceImageInputBytes,1024*1024*1024);
+ assert.equal(attachmentMode('codex',{name:'image.png',size:commonAttachmentPolicy.inlineImageBytes+1}),'path');
+ assert.equal(attachmentAdapter('kiro').expandedPromptBytes,commonAttachmentPolicy.expandedPromptBytes);
+ assert.equal(attachmentMode('kiro',{name:'note.txt',size:250001}),'path');
+ assert.equal(attachmentMode('codex',{name:'note.txt',size:65536}),'text');
+ assert.equal(attachmentMode('codex',{name:'note.txt',size:65537}),'path');
+ assert.equal(attachmentMode('kiro',{name:'image.png',size:100,native:true}),'path');
+ assert.equal(attachmentMode('codex',{name:'image.png',size:100,native:true}),'image');
+ for(const provider of ['kiro','codex']) assert.equal(attachmentMode(provider,{name:'clip.mp4',size:1}),'path');
+ await assert.rejects(addFile(entry,home,{name:'too-large.txt',data:Buffer.alloc(300000,65).toString('base64')},'kiro'),/不上传或复制/);
+ const kiroImages=await promptBlocks(Array(12).fill(png.token).join(' '),entry,{provider:'kiro',image:true});
+ assert.equal(kiroImages.filter(block=>block.type==='image').length,10);
+ const pathImages=kiroImages.filter(block=>block.type==='text' && block.text.includes('[本地文件：'));
+ assert.equal(pathImages.length,2);
+ // Reusing this session and its uploads in subsequent interactions gets a fresh budget.
+ for(let turn=0;turn<3;turn++) {
+   assert.equal((await promptBlocks(Array(10).fill(png.token).join(' '),entry,{provider:'kiro',image:true})).filter(block=>block.type==='image').length,10);
+ }
+
+ for(const block of pathImages) assert.ok(block.text.includes(JSON.stringify(entry.files[png.token].path)));
+ assert.equal((await promptBlocks(Array(12).fill(png.token).join(' '),entry,{provider:'codex',image:true})).filter(block=>block.type==='image').length,12);
+ const largePath=path.join(cwd,'large.txt');await fs.writeFile(largePath,'L'.repeat(100*1024));
+ const largeRef=await addFile(entry,home,{path:'large.txt'});
+ const largePreview=await previewFile(entry,pathToken(largePath));
+ assert.equal(largePreview.kind,'text');assert.equal(largePreview.truncated,true);assert.ok(largePreview.text.length<=1000);
+ const hugeText=path.join(cwd,'huge.txt');const handle=await fs.open(hugeText,'w');await handle.write(('bounded preview\n').repeat(600));await handle.truncate(20*1024*1024);await handle.close();
+ assert.match((await previewFile(entry,pathToken(hugeText))).text,/bounded preview/);
+
+ const largeBlocks=await promptBlocks(largeRef.token,entry,{});
+ assert.match((await promptBlocks(largeRef.token,entry,{provider:'kiro'}))[0].text,/LLLLLLLL/);
+ assert.ok(largeBlocks[0].text.includes(largePath));assert.ok(largeBlocks[0].text.length<500);
+ const videoPath=path.join(cwd,'large-video.mp4');const video=await fs.open(videoPath,'w');await video.truncate(200*1024*1024);await video.close();
+ const videoRef=await addFile(entry,home,{path:'large-video.mp4'});
+ assert.ok((await promptBlocks(videoRef.token,entry,{}))[0].text.includes(videoPath));
+ assert.equal((await previewFile(entry,videoRef.token)).kind,'none');
+ const native=await promptBlocks(`⟦路径:${encodeURIComponent(videoPath)}⟧`,entry,{});
+ assert.ok(native[0].text.includes(videoPath));assert.ok(native[0].text.length<500);
+ const directory='C:\\Projects\\示例目录';
+ const directoryBlocks=await promptBlocks(`before ⟦目录:${encodeURIComponent(directory)}⟧ after`,entry,{});
+ assert.deepEqual(directoryBlocks.map(b=>b.type),['text','text','text']);
+ assert.ok(directoryBlocks[1].text.includes(JSON.stringify(referencePath(directory))));
+ assert.equal(directoryBlocks[2].text,' after');
  const text=`before ${local.token} middle ${png.token} after ${upload.token} end`;
  const blocks=await promptBlocks(text,entry,{image:true,embeddedContext:true});
  assert.deepEqual(blocks.map(b=>b.type),['text','resource','text','text','image','text','resource','text']);
@@ -40,7 +120,8 @@ try {
  await assert.rejects(promptBlocks(png.token,entry,{image:false}),/未声明支持图片/);
  assert.match((await promptBlocks(local.token,{cwd,files:{}},{}))[0].text,/文件不可用/);
  await assert.rejects(addFile(entry,home,{name:'bad.png',data:Buffer.from('wrong').toString('base64')}),/图片格式/);
- await assert.rejects(addFile(entry,home,{name:'bad.bin',data:'AA=='}),/二进制/);
+ const binary=await addFile(entry,home,{name:'bad.bin',data:'AA=='});
+ assert.match((await promptBlocks(binary.token,entry,{}))[0].text,/本地文件/);
  // Deleted local files/uploads and missing migrated history references degrade in place.
  const gone = await addFile(entry,home,{name:'deleted.txt',data:Buffer.from('gone').toString('base64')});
  await fs.unlink(entry.files[gone.token].path);
@@ -58,7 +139,7 @@ try {
  // Old unreferenced copies are reclaimed, but draft/queue/sent references survive.
  const abandoned = await addFile(entry,home,{name:'unused.txt',data:Buffer.from('unused').toString('base64')});
  const queued = await addFile(entry,home,{name:'queued.txt',data:Buffer.from('queued').toString('base64')});
- entry.events=[{text:upload.token}]; entry.workState={draft:png.token,queue:[{text:queued.token}]};
+ entry.events=[{text:[binary.token,upload.token,generic.token,long.token,html.token].join(' ')}]; entry.workState={draft:png.token,queue:[{text:queued.token}]};
  const old=new Date(Date.now()-2*86400000);
  for(const ref of Object.values(entry.files)) if(!ref.local) await fs.utimes(ref.path,old,old);
  const recent=await addFile(entry,home,{name:'recent.txt',data:Buffer.from('recent').toString('base64')});

@@ -182,3 +182,7 @@ Kiro 品牌图标来源：https://kiro.dev/icon.svg 。
 首次升级仅迁移仍存在对象的旧草稿、队列及压缩锁；后端已有值优先。保存成功后清除旧浏览器副本和无主键。旧全局压缩开关、阈值及浏览器表单开关没有明确所属对象，清除后使用各作用域默认值，不传播到所有配置/会话。
 
 Codex 配置图标使用 OpenAI 结形标识（[Simple Icons v13 OpenAI SVG](https://github.com/simple-icons/simple-icons/blob/13.0.0/icons/openai.svg)），仅做主题色与透明度适配，无外部底板或边框。
+
+程序升级入口位于「设置」最顶部，与 CLI 组件升级分开。点击「检查更新」读取 `mahaoyang/fox-cli` 的最新正式 GitHub Release。Windows x64 安装版可下载并校验安装包，然后退出并启动覆盖安装；浏览器和开发版提供发布页入口。升级保留账号、代理、历史与运行组件数据，请先结束当前任务。
+
+发布程序版本时，先将 `package.json` 的版本更新为 `X.Y.Z`，运行 `npm run build:win`，再创建对应的正式 Release（标签 `vX.Y.Z`），上传 `dist/Fox CLI Setup X.Y.Z.exe`。可使用 `gh release create vX.Y.Z 'dist/Fox CLI Setup X.Y.Z.exe' --generate-notes`。升级器使用 GitHub 提供的 SHA256 digest 校验安装包；缺少 digest 或安装包时仅提供发布页入口，预发布版本不进入正式升级渠道。发布失败、检查失败、下载或校验失败均不替换当前程序。

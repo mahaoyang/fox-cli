@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import { cliCommands, searchCommands } from '../public/modules/slash-commands.js';
+const kiro = cliCommands({ provider: 'kiro', compact: true, modes: [{ id: 'plan', name: '规划模式' }], advertised: [{ name: '/help' }, { name: 'tools', description: '管理工具' }, { name: 'context', description: '查看上下文' }] });
+assert.equal(kiro.filter(c => c.name === '/help').length, 1);
+assert.equal(searchCommands(kiro, '/').length, 5);
+assert.deepEqual(searchCommands(kiro, '/TOO').map(c => c.name), ['/tools']);
+assert.deepEqual(searchCommands(kiro, '/规划').map(c => c.name), ['/plan', '/mode plan']);
+assert.deepEqual(searchCommands(kiro, '/上下文').map(c => c.name), ['/context', '/compact', '/hooks']);
+assert.deepEqual(searchCommands(kiro, '/xyz'), []);
+const codex = cliCommands({ provider: 'codex' });
+assert.ok(!codex.some(c => c.name === '/tools' || c.name.startsWith('/mode ')));
+for (const name of ['/review', '/resume', '/permissions', '/diff', '/init', '/mcp', '/skills', '/compact']) assert.ok(codex.some(c => c.name === name), name);
+for (const name of ['/agent', '/tools', '/context', '/knowledge', '/workflow', '/rewind']) assert.ok(kiro.some(c => c.name === name), name);
+assert.ok(codex.length > 40 && kiro.length > 40);
+assert.equal(cliCommands({ provider: 'codex', advertised: [{ name: '/review', description: '运行时审查' }] }).find(c => c.name === '/review').description, '运行时审查');
+assert.equal(searchCommands([{ name: '/models', description: '' }, { name: '/model', description: '' }], '/model')[0].name, '/model');
+console.log('Slash command capability isolation, deduplication, top 5 and search ranking passed');

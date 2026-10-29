@@ -39,8 +39,8 @@ export function createProcessManager(data) {
     import fs from 'node:fs';
     const root = ${JSON.stringify(root)}, owner = ${process.pid}, expected = ${JSON.stringify(identity(process.pid))};
     const identity = pid => { try { return fs.readFileSync('/proc/'+pid+'/stat','utf8').split(') ').at(-1).split(' ')[19]; } catch { return null; } };
-    setInterval(() => {
-      if (identity(owner) === expected) return;
+    process.stdin.resume();
+    process.stdin.once('end', () => {
       for (const file of fs.readdirSync(root)) { try {
         const r = JSON.parse(fs.readFileSync(root+'/'+file,'utf8'));
         if (r.owner !== owner || r.ownerIdentity !== expected) continue;
@@ -48,9 +48,9 @@ export function createProcessManager(data) {
         fs.rmSync(root+'/'+file,{force:true});
       } catch {} }
       process.exit(0);
-    }, 500);
-  `], { detached: true, stdio: 'ignore', env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } }) : null;
-  watcher?.unref();
+    });
+  `], { detached: true, stdio: ['pipe', 'ignore', 'ignore'], env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } }) : null;
+  watcher?.unref(); watcher?.stdin.unref();
   // A private pipe closes even after a forced backend exit; no shell or WSL involved.
   const windowsWatcher = process.platform === 'win32' ? spawn(process.execPath, ['--input-type=module', '-e', `
     import fs from 'node:fs';

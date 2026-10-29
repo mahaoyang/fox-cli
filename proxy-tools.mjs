@@ -15,7 +15,7 @@ export function exitInfo(proxy) {
       let raw = '';
       response.on('data', c => { raw += c; if (raw.length > 65536) finish(new Error('出口响应过大')); });
       response.on('error', finish);
-      response.on('end', () => { try { const d = JSON.parse(raw); if (response.statusCode !== 200 || d.success === false || !net.isIP(d.ip)) throw new Error('出口查询失败'); finish(null, { ip: d.ip, location: [...new Set([d.country, d.region, d.city].filter(Boolean))].join(' · '), isp: d.connection?.isp || '', checkedAt: Date.now() }); } catch (e) { finish(e); } });
+      response.on('end', () => { try { const d = JSON.parse(raw); if (response.statusCode !== 200 || d.success === false || !net.isIP(d.ip)) throw new Error('出口查询失败'); finish(null, { ip: d.ip, countryCode: /^[A-Za-z]{2}$/.test(d.country_code || '') ? d.country_code.toUpperCase() : '', location: [...new Set([d.country, d.region, d.city].filter(Boolean))].join(' · '), isp: d.connection?.isp || '', checkedAt: Date.now() }); } catch (e) { finish(e); } });
     };
     if (!proxy) { request = https.get('https://ipwho.is/', read); request.on('error', finish); return; }
     const p = new URL(proxy);

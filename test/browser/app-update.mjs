@@ -1,0 +1,33 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+const { chromium } = await import(process.env.FOX_PLAYWRIGHT_PATH || 'playwright');
+const browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
+try {
+  const page = await browser.newPage();
+  let mode = 'new';
+  await page.route('http://fox.test/**', async route => {
+    const pathname = new URL(route.request().url()).pathname;
+    if (pathname === '/') {
+      const html = await fs.readFile(new URL('../../public/index.html', import.meta.url), 'utf8');
+      return route.fulfill({ contentType: 'text/html', body: html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, '') });
+    }
+    if (pathname === '/api/app-update') return route.fulfill({ json: { current: '0.2.0' } });
+    if (pathname === '/api/app-update/check') return route.fulfill({ status: mode === 'error' ? 502 : 200, json: mode === 'error' ? { error: '检查更新失败' } : { current: '0.2.0', latest: '0.3.0', available: mode === 'new', published: true, url: 'https://github.com/mahaoyang/fox-cli/releases/tag/v0.3.0' } });
+    try { await route.fulfill({ contentType: pathname.endsWith('.css') ? 'text/css' : 'text/javascript', body: await fs.readFile(new URL('../../public' + pathname, import.meta.url)) }); }
+    catch { await route.fulfill({ status: 404, body: '' }); }
+  });
+  await page.goto('http://fox.test/');
+  await page.evaluate(async () => { const { initAppUpdate } = await import('/modules/app-update.js'); initAppUpdate(); document.querySelector('#runtime-modal').classList.remove('hidden'); });
+  assert.equal(await page.locator('.settings-content > section').first().getAttribute('id'), 'app-update');
+  await page.waitForFunction(() => document.querySelector('#app-version').textContent === 'v0.2.0');
+  await page.locator('#app-update-check').click();
+  await page.waitForFunction(() => document.querySelector('#app-update-note').textContent.includes('发现新版本'));
+  assert.equal(await page.locator('#app-update-install').innerText(), '前往发布页');
+  mode = 'same'; await page.locator('#app-update-check').click();
+  await page.waitForFunction(() => document.querySelector('#app-update-note').textContent.includes('最新正式版本'));
+  assert(await page.locator('#app-update-install').isHidden());
+  mode = 'error'; await page.locator('#app-update-check').click();
+  await page.waitForFunction(() => document.querySelector('#app-update-note').textContent.includes('失败'));
+  assert(await page.locator('#app-update-check').isEnabled());
+  console.log('app-update browser: passed');
+} finally { await browser.close(); }

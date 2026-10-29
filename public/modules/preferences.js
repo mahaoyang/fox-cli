@@ -1,4 +1,5 @@
-import { api, toast } from './ui.js';
+import { toast } from './ui.js';
+import { api } from './api.js';
 
 // Application defaults are shared by browsers; saved resources remain authoritative.
 const formDefaults = new Set(['simulation', 'trust-tools', 'cleanup-workspace']);

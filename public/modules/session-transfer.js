@@ -1,3 +1,5 @@
+import { providerMark, navigationCopy } from './navigation-view.js';
+import { profileQuota } from './profile-quota.js';
 import { confirmAction, esc } from './ui.js';
 import { providerFor } from './providers.js';
 import { statusCircle, statusTone } from './indicators.js';
@@ -6,8 +8,9 @@ function targetRow(profile, checked) {
   const provider = providerFor(profile);
   return `<label class="instance-item">
     <input type="radio" name="transfer-target" value="${esc(profile.id)}" ${checked ? 'checked' : ''}>
-    <span class="instance-icon"><img class="provider-icon ${provider.id}-icon" src="${provider.icon}" alt=""></span>
-    <span class="instance-item-copy"><b>${esc(profile.name)}</b><small>${esc(provider.name)}</small></span>
+    ${providerMark(profile)}
+    ${navigationCopy(profile.name, esc(provider.name))}
+    ${profileQuota(profile)}
     <i class="mini-status" data-state="${statusTone(profile.status)}">${statusCircle}</i>
   </label>`;
 }

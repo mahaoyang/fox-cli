@@ -3,12 +3,12 @@ import { EventEmitter } from 'node:events';
 
 export function createSimulation(emit, savedSessions = []) {
   const child = new EventEmitter();
-  let stopped = false, prompting = false, cancelPrompt = null;
+  let stopped = false;
+  const tasks = new Map();
   const history = new Map(savedSessions.map(session => [session.sessionId, session]));
-  const steering = [];
   const configOptions = [{ id: 'model', name: '模型', type: 'select', currentValue: 'simulation', options: [{ value: 'simulation', name: '模拟测试', _meta: { kiro: { rateMultiplier: 0 } } }] }, { id: 'reasoning_effort', category: 'thought_level', name: '思维深度', type: 'select', currentValue: 'medium', options: ['low','medium','high'].map(value => ({value, name:value})) }];
   const init = { agentInfo: { name: '模拟测试' }, agentCapabilities: { promptCapabilities: { image: true, embeddedContext: true }, loadSession: true, sessionCapabilities: { list: {}, close: {}, delete: {} }, _meta: { kiro: { extensionMethods: ['_kiro/session/compact', '_kiro/session/context', '_session/steer'] } } } };
-  child.kill = () => { stopped = true; queueMicrotask(() => child.emit('exit', 0)); };
+  child.kill = () => { stopped = true; for (const task of tasks.values()) task.cancel(); queueMicrotask(() => child.emit('exit', 0)); };
   child.call = async (method, params) => {
     if (stopped) throw new Error('模拟配置已断开');
     if (method === 'initialize') return init;
@@ -19,13 +19,14 @@ export function createSimulation(emit, savedSessions = []) {
     if (method === 'session/list') return { sessions: [...history.values()].map(s => ({ ...s, title: '模拟会话', updatedAt: new Date().toISOString() })) };
     if (method === 'session/delete') { history.delete(params.sessionId); return {}; }
     if (method === 'session/close') return {};
+    const task = tasks.get(params?.sessionId);
     if (method === '_session/steer') {
-      if (!prompting) return { queued: false, dropped: '任务已结束' };
-      steering.push({ ...params });
+      if (!task) return { queued: false, dropped: '任务已结束' };
+      task.steering.push({ ...params });
       emit({ sessionId: params.sessionId, update: { sessionUpdate: 'session_info_update', _meta: { kiro: { kind: 'steering_queued', messageId: params.messageId } } } });
       return { queued: true, messageId: params.messageId };
     }
-    if (method === 'session/cancel') { cancelPrompt?.(); return {}; }
+    if (method === 'session/cancel') { task?.cancel(); return {}; }
     if (method === 'session/load') { const session = history.get(params.sessionId); if (!session) throw new Error('模拟会话不存在'); return session; }
     if (method === '_kiro/account/getUsage') return { success: true, data: { planName: '模拟测试 · 不消耗积分', usageBreakdowns: [{ resourceType: 'CREDIT', hasLimit: false }] } };
     if (method === '_kiro/session/compact') { await new Promise(resolve => setTimeout(resolve, 3000 + Math.random() * 2000)); if (stopped) throw new Error('模拟配置已断开'); emit({ sessionId: params.sessionId, update: { sessionUpdate: 'session_info_update', _meta: { kiro: { kind: 'summarization_completed' } } } }); return { compacted: true }; }
@@ -38,11 +39,12 @@ export function createSimulation(emit, savedSessions = []) {
       return { configOptions: structuredClone(session.configOptions) };
     }
     if (method !== 'session/prompt') throw new Error(`模拟配置不支持 ${method}`);
-    if (prompting) throw new Error('模拟任务正在执行');
-    prompting = true;
-    steering.length = 0;
+    if (task) throw new Error('模拟任务正在执行');
+    const steering = [];
+    const current = { steering };
+    tasks.set(params.sessionId, current);
     let cancelled = false;
-    const cancellation = new Promise(resolve => { cancelPrompt = () => { cancelled = true; resolve(); }; });
+    const cancellation = new Promise(resolve => { current.cancel = () => { cancelled = true; resolve(); }; });
     try {
       const replies = [
         '这是模拟测试，消息已收到。',
@@ -132,7 +134,7 @@ console.log('模拟完成');
       if (stopped) throw new Error('模拟配置已断开');
       emit({ sessionId: params.sessionId, update: { sessionUpdate: 'session_info_update', _meta: { kiro: { kind: 'turn_completion' } } } });
       return { stopReason: 'end_turn' };
-    } finally { steering.length = 0; prompting = false; cancelPrompt = null; }
+    } finally { tasks.delete(params.sessionId); }
   };
   return child;
 }

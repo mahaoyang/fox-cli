@@ -119,7 +119,7 @@ function hasKiroLogin(home) {
 // WSL can expose Windows drives after startup (removable and secondary drives).
 // Mount only the requested drive, never interpolate a user path into a shell.
 const mountingDrives = new Map();
-export async function ensureImportDrive(source) {
+async function ensureImportDrive(source) {
   if (process.platform !== 'linux' || !process.env.WSL_DISTRO_NAME) return;
   const drive = source.match(/^\/mnt\/([a-z])(?:\/|$)/i)?.[1]?.toLowerCase();
   if (!drive || fs.existsSync(source)) return;

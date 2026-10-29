@@ -45,6 +45,12 @@ for (const file of ['backend', 'node_modules', 'test', '.git']) {
 const files = listPackage(path.join(root, 'app.asar'));
 assert.ok(files.includes('/electron/main.cjs'));
 assert.ok(files.includes('/electron/runtime.cjs'));
+for (const file of ['app-info.cjs', 'app-update.cjs']) {
+  assert.ok(files.includes(`/shared/${file}`), `应用归档缺少 ${file}`);
+  await fs.access(path.join(backend, 'shared', file));
+}
+const backendPackage = JSON.parse(await fs.readFile(path.join(backend, 'package.json'), 'utf8'));
+assert.equal(backendPackage.version, project.version, '后端版本与安装包必须一致');
 assert.ok(!files.some(file => /\/(node_modules|test|\.desktop)\//.test(file)), '应用归档包含开发文件');
 verifyWindowsIcons(path.resolve('dist/win-unpacked/Fox CLI.exe'));
 verifyWindowsIcons(path.resolve(`dist/Fox CLI Setup ${project.version}.exe`));

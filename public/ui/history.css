@@ -1,0 +1,50 @@
+/* History list, read-only previews and loading feedback. */
+@layer structure {
+.history-row { display: flex; align-items: center; gap: var(--space-12); padding: var(--space-12) 0px; border-bottom: 1px solid var(--line); }
+.history-row > .history-info { flex: 1 1 0%; min-width: 0px; }
+.history-row small { display: block; color: var(--muted); margin-top: var(--space-4); }
+.history-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.history-info > b { display: block; overflow-wrap: anywhere; font-size: var(--font-size-13); font-weight: 600; }
+.history-actions { display: flex; align-items: center; gap: 14px; flex: 0 0 auto; flex-wrap: wrap; }
+.history-empty { padding: 28px 0px; text-align: center; color: var(--muted); }
+#history-list { min-width: 0px; }
+#history-list { max-height: 55vh; overflow: auto; }
+.history-row > label { flex-shrink: 0; }
+@media (max-width: 600px) {
+.history-row { flex-wrap: wrap; }
+}
+@media (max-width: 600px) {
+.history-row > .history-info { flex-basis: 100%; }
+}
+@media (max-width: 600px) {
+.history-actions { margin-left: auto; }
+}
+.history-preview-status { flex: 0 0 auto; min-height: 24px; padding: var(--space-4) var(--space-24); font-size: var(--font-size-11); color: var(--muted); }
+.history-preview-status.is-loading { animation: 1.2s ease-in-out 0s infinite normal none running cli-pulse; }
+.session-sidebar-head #history-open { margin-left: auto; }
+#history-modal .settings-action { flex-wrap: wrap; }
+#history-preview-messages { overflow: auto; min-height: 0px; max-height: none; min-width: 0px; flex: 1 1 0%; padding: var(--space-12) var(--space-24) var(--space-24); scrollbar-gutter: stable; }
+.history-preview-messages > .message { margin-bottom: 26px; }
+.history-row > button { flex-shrink: 0; }
+.modal-content .history-actions > .checkbox-label { display: inline-flex; align-items: center; gap: var(--space-6); white-space: nowrap; }
+#history-modal .modal-card { width: min(720px, 100%); max-height: calc(-40px + 100dvh); display: flex; flex-direction: column; }
+#history-modal .modal-content { min-height: 0px; overflow: auto; }
+.history-retention-controls { flex-wrap: wrap; gap: var(--space-12) var(--space-16); }
+.history-retention-controls > .checkbox-label { flex: 0 0 auto; white-space: nowrap; }
+.history-retention-controls > .retention-field { flex: 0 0 auto; white-space: nowrap; }
+.history-retention-controls > button { height: var(--control-size-md); white-space: nowrap; }
+#history-preview-modal { z-index: var(--layer-history-preview); }
+#history-preview-modal .modal-card { width: min(900px, 94vw); height: min(760px, 88dvh); display: flex; flex-direction: column; min-height: 0px; }
+}
+@layer paper {
+.history-row small { color: var(--muted); }
+.sessions-collapsed #history-open { display: none; }
+}
+@layer semantics {
+.history-loading { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: var(--layer-popover); display: flex; align-items: center; gap: 7px; padding: 5px 9px; border: 1px solid var(--line); border-radius: var(--radius-3); background: var(--panel); color: var(--muted); font-size: var(--font-size-12); pointer-events: none; }
+@keyframes history-breathe { 
+.history-loading .ai-marker { animation: 1.2s ease-in-out 0s infinite normal none running history-breathe; }
+@media (prefers-reduced-motion: reduce) {
+.history-loading .ai-marker { animation: auto ease 0s 1 normal none running none; }
+}
+}

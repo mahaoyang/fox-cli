@@ -26,7 +26,8 @@
     "asar": true,
     "files": [
       "electron/**",
-      "package.json"
+      "package.json",
+      "shared/*.cjs"
     ],
     "extraResources": [
       {

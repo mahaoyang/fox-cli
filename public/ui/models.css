@@ -1,0 +1,32 @@
+/* Models: shared structure, paper skin, then semantic states. */
+@layer structure {
+.model-controls { position: relative; display: inline-flex; align-items: center; gap: var(--space-4); flex: 0 0 auto; white-space: nowrap; }
+}
+@layer semantics {
+#model-price-note { margin-inline-start: auto; color: var(--muted); font-size: var(--font-size-12); font-weight: 400; text-align: end; line-height: 1.4; }
+#model-modal .modal-head { gap: var(--space-12); align-items: center; }
+#model-close { flex-shrink: 0; }
+#model-modal .modal-card { width: min(760px, -32px + 100vw); }
+#model-options.model-grid { display: flex; flex-direction: column; gap: var(--space-4); padding-block: var(--space-6); overflow-x: auto; }
+.model-price-unit { color: var(--muted); font-size: var(--font-size-11); text-align: end; margin-block-end: 8px; }
+#model-options .model-grid-row { display: grid; grid-template-columns: minmax(0px, 1fr) 80px; align-items: center; gap: var(--space-12); width: 100%; min-width: 0px; padding: 11px var(--space-8); box-sizing: border-box; }
+#model-options .command-option { border-radius: var(--radius-2); flex-shrink: 0; }
+#model-options .model-grid-row > span { margin: 0px; font-style: inherit; font-variant-ligatures: inherit; font-variant-caps: inherit; font-variant-east-asian: inherit; font-variant-alternates: inherit; font-variant-position: inherit; font-variant-emoji: inherit; font-weight: inherit; font-stretch: inherit; font-size: inherit; line-height: inherit; font-family: inherit; font-optical-sizing: inherit; font-size-adjust: inherit; font-kerning: inherit; font-feature-settings: inherit; font-variation-settings: inherit; font-language-override: inherit; text-align: end; font-variant-numeric: tabular-nums; white-space: nowrap; }
+#model-options .model-grid-row > span:first-child { text-align: start; white-space: normal; overflow-wrap: anywhere; }
+#model-options .model-grid-head { color: var(--muted); font-size: var(--font-size-11); border-bottom: 1px solid var(--line); }
+#model-options .model-name { color: var(--text); }
+.model-current-dot { display: inline-block; width: 8px; height: 8px; flex: 0 0 auto; margin-inline-end: 8px; vertical-align: middle; fill: var(--model-current); }
+#model-options .command-option[aria-pressed="true"] { background: var(--model-selected); color: var(--text); }
+#model-options .command-option[aria-pressed="true"]:hover { background: var(--model-selected-hover); }
+:root[data-tone="dark"] .model-current-dot { fill: var(--model-current); }
+:root[data-tone="dark"] #model-options .command-option[aria-pressed="true"] { background: var(--model-selected); }
+#model-options.model-price-grid .model-grid-row { grid-template-columns: minmax(160px, 1fr) 80px repeat(3, 85px); min-width: 560px; }
+.model-controls .setting-pending { animation: 1.6s ease-in-out 0s infinite normal none running history-breathe; }
+}
+@layer structure {
+.effort-menu { position: absolute; bottom: calc(100% + 8px); left: 0px; z-index: var(--layer-composer-menu); min-width: 120px; max-height: 240px; overflow: auto; padding: 5px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-5); box-shadow: var(--palette-neutral-67) 0px 6px 20px; }
+.effort-menu [aria-pressed="true"] { background: var(--selection-bg, var(--panel2)); color: var(--green); }
+.effort-options [aria-pressed="true"] { background: var(--selection-bg, var(--panel2)); color: var(--green); }
+.effort-options { margin-top: var(--space-12); padding-top: var(--space-12); border-top: 1px solid var(--line); }
+.effort-options > div { display: flex; gap: var(--space-6); flex-wrap: wrap; margin-top: var(--space-8); }
+}

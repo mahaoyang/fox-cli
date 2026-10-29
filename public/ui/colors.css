@@ -1,0 +1,103 @@
+/* Semantic color roles. Theme changes are owned here, never in feature modules. */
+:root {
+  --bg: var(--palette-amber-13);
+  --panel: var(--palette-amber-16);
+  --panel2: var(--palette-amber-12);
+  --line: var(--palette-amber-09);
+  --muted: var(--palette-amber-02);
+  --text: var(--palette-olive-05);
+  --green: var(--palette-olive-10);
+  --green-dark: var(--palette-olive-08);
+  --orange: var(--palette-amber-03);
+  color-scheme: light;
+  --dot-selected-connected: var(--palette-green-03);
+  --dot-connected: var(--success-text);
+  --dot-pending: var(--warning-text);
+  --dot-error: var(--danger-text);
+  --dot-idle: var(--palette-neutral-09);
+  --separator: var(--palette-amber-05);
+  --hover-bg: var(--palette-amber-16);
+  --hover-border: var(--palette-amber-08);
+  --hover-text: var(--palette-olive-05);
+  --hover-muted: var(--palette-amber-02);
+  --hover-shadow: 0 4px 16px var(--palette-olive-06);
+  --attachment-link: var(--palette-blue-01);
+  --danger-text: var(--palette-semantic-13);
+  --danger-bg: var(--palette-semantic-29);
+  --danger-border: var(--palette-semantic-19);
+  --danger-hover: var(--palette-semantic-27);
+  --danger-soft: var(--palette-semantic-12);
+  --warning-text: var(--palette-semantic-14);
+  --warning-bg: var(--palette-semantic-30);
+  --warning-border: var(--palette-semantic-20);
+  --success-text: var(--palette-semantic-11);
+  --success-bg: var(--palette-semantic-28);
+  --user-accent: var(--palette-semantic-16);
+  --hint-text: var(--palette-semantic-15);
+  --danger: var(--danger-text);
+  --red: var(--danger-text);
+  --accent: var(--green);
+}
+:root[data-tone="dark"] {
+  --bg: var(--palette-olive-01);
+  --panel: var(--palette-olive-02);
+  --panel2: var(--palette-olive-03);
+  --line: var(--palette-amber-01);
+  --muted: var(--palette-amber-06);
+  --text: var(--palette-amber-15);
+  --green: var(--palette-olive-14);
+  --green-dark: var(--palette-olive-16);
+  --orange: var(--palette-amber-11);
+  color-scheme: dark;
+  --dot-connected: var(--palette-green-02);
+  --dot-pending: var(--palette-amber-10);
+  --dot-error: var(--palette-red-03);
+  --dot-idle: var(--palette-neutral-07);
+  --separator: var(--palette-amber-04);
+  --hover-bg: var(--palette-olive-03);
+  --hover-border: var(--palette-olive-07);
+  --hover-text: var(--palette-amber-15);
+  --hover-muted: var(--palette-amber-06);
+  --hover-shadow: 0 4px 18px var(--palette-neutral-02);
+  --attachment-link: var(--palette-blue-03);
+  --danger-text: var(--palette-semantic-25);
+  --danger-bg: var(--palette-semantic-08);
+  --danger-border: var(--palette-semantic-17);
+  --danger-hover: var(--palette-semantic-10);
+  --danger-soft: var(--palette-semantic-24);
+  --warning-text: var(--palette-semantic-26);
+  --warning-bg: var(--palette-semantic-09);
+  --warning-border: var(--palette-semantic-18);
+  --success-text: var(--palette-semantic-23);
+  --success-bg: var(--palette-semantic-07);
+  --user-accent: var(--palette-semantic-22);
+  --hint-text: var(--palette-semantic-21);
+}
+
+:root {
+  --surface-row-hover: var(--palette-amber-26);
+  --surface-selected: var(--palette-olive-08);
+  --text-selected: var(--palette-neutral-42);
+  --surface-action-hover: var(--palette-amber-12);
+  --border-action-hover: var(--palette-olive-34);
+  --surface-primary: var(--green);
+  --text-primary-action: var(--palette-amber-33);
+  --model-current: var(--palette-semantic-03);
+  --model-selected: var(--palette-semantic-06);
+  --model-selected-hover: var(--palette-semantic-05);
+  --composer-tint: 12%;
+}
+
+:root[data-tone="dark"] {
+  --surface-row-hover: var(--palette-olive-86);
+  --surface-selected: var(--palette-olive-90);
+  --text-selected: var(--text);
+  --surface-action-hover: var(--palette-olive-86);
+  --border-action-hover: var(--palette-olive-109);
+  --surface-primary: var(--palette-olive-35);
+  --text-primary-action: var(--palette-olive-78);
+  --model-current: var(--palette-semantic-04);
+  --model-selected: var(--palette-semantic-01);
+  --model-selected-hover: var(--palette-semantic-02);
+  --composer-tint: 16%;
+}

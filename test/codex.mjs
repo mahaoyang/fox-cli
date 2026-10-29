@@ -14,6 +14,7 @@ createInterface({ input: child.stdin }).on('line', line => {
   const reply = result => child.stdout.write(JSON.stringify({ id: m.id, result }) + '\n');
   if (m.method === 'model/list') { releaseModels = () => reply({ data: [{ model: 'dynamic-model', displayName: 'Dynamic', isDefault: true, defaultReasoningEffort: 'medium', supportedReasoningEfforts: [{reasoningEffort:'low'},{reasoningEffort:'medium'},{reasoningEffort:'high'}] }, {model:'fast-model', displayName:'Fast', defaultReasoningEffort:'low', supportedReasoningEfforts:[{reasoningEffort:'low'}]}], nextCursor: null }); return; }
   if (m.method === 'thread/resume' && missingRollout) { child.stdout.write(JSON.stringify({id:m.id,error:{message:'no rollout found for thread id thread-1'}}) + '\n'); return; }
+  if (m.method === 'thread/resume' && m.params.threadId === 'context-thread') { send('thread/tokenUsage/updated', {threadId:'context-thread',tokenUsage:{last:{totalTokens:50000},modelContextWindow:100000}}); return reply({thread:{id:'context-thread',turns:[]},model:'dynamic-model',cwd:'/work'}); }
   if (m.method === 'thread/start' || m.method === 'thread/resume') return reply({ thread: { id: 'thread-1', turns: [] }, model: 'dynamic-model', cwd: '/work' });
   if (m.method === 'turn/start') {
     const id = 'turn-' + ++number; send('turn/started', { threadId: 'thread-1', turn: { id } }); reply({ turn: { id } });
@@ -28,11 +29,13 @@ createInterface({ input: child.stdin }).on('line', line => {
       send('turn/completed', { threadId: 'thread-1', turn: { id: 'compact-turn', status: 'completed' } });
     }); return;
   }
-  if (m.method === 'account/rateLimits/read') return reply({ rateLimits: { primary: { usedPercent: 30, windowDurationMins: 300 } } });
+  if (m.method === 'account/rateLimits/read') return reply({ rateLimits: { planType: 'plus', primary: { usedPercent: 30, windowDurationMins: 300 }, secondary: { usedPercent: 20, windowDurationMins: 10080, resetsAt: 2000000000 } } });
   reply({});
 });
 const adapter = createCodexAdapter(child, { emit: p => updates.push(p), permission: p => permissions.push(p), notification: (method, params) => notifications.push({ method, params }) });
 const init = await adapter.call('initialize'); assert.equal(init.agentInfo.name, 'Codex'); assert.equal(requests[0].jsonrpc, undefined); assert.ok(requests.some(r => r.method === 'initialized'));
+const snapshot = await adapter.call('fox/modelOptions', { cached: true });
+assert.equal(snapshot.configOptions[0].options.length, 0, 'model picker reads a snapshot without waiting for the network');
 const session = await adapter.call('session/new', { cwd: '/work', _meta: { kiro: { policyPreset: ['allow-all'] } } });
 assert.equal(session.configOptions[0].options.length, 0, 'slow model discovery does not block session creation');
 releaseModels(); await new Promise(r => setImmediate(r));
@@ -75,8 +78,10 @@ assert.equal(updates.at(-1).update.outputDelta, 'first\n');
 assert.equal(updates.at(-1).update.content, undefined, 'streamed command output transmits only the delta');
 send('item/completed', { threadId: 'thread-1', item: { id: 'cmd', type: 'commandExecution', command: 'git status', status: 'completed', aggregatedOutput: 'first\nlast', exitCode: 0 } });
 assert.equal(updates.at(-1).update.content[0].text, 'first\nlast');
-send('thread/tokenUsage/updated', { threadId: 'thread-1', tokenUsage: { total: { totalTokens: 99999 }, last: { totalTokens: 1200 }, modelContextWindow: 10000 } });
-assert.equal(updates.at(-1).update._meta.fox.usagePercentage, 12, 'context uses the latest request, not cumulative usage');
+send('thread/tokenUsage/updated', { threadId: 'thread-1', tokenUsage: { total: { totalTokens: 99999 }, last: { totalTokens: 22560 }, modelContextWindow: 100000 } });
+assert.equal(updates.at(-1).update._meta.fox.usagePercentage, 12, 'context matches native Codex baseline normalization, never cumulative usage');
+assert.deepEqual([updates.at(-1).update._meta.fox.context.used, updates.at(-1).update._meta.fox.context.remaining, updates.at(-1).update._meta.fox.context.size], [22560, 77440, 100000]);
+assert.equal((await adapter.call('session/context', {sessionId:'thread-1'})).context.percentage, 12);
 assert.equal((await adapter.call('_session/steer', { sessionId: 'thread-1', message: 'change direction' })).queued, true);
 assert.equal(requests.find(r => r.method === 'turn/steer').params.expectedTurnId, 'turn-1');
 child.stdout.write(JSON.stringify({ id: 700, method: 'item/commandExecution/requestApproval', params: { threadId: 'thread-1', command: 'touch file' } }) + '\n');
@@ -86,6 +91,8 @@ child.stdout.write(JSON.stringify({ id: 701, method: 'item/tool/requestUserInput
 assert.equal(permissions.at(-1).params.questions[0].id, 'choice'); adapter.answerPermission(701, { answers: { choice: { answers: ['first'] } } }); assert.deepEqual(requests.at(-1).result, { answers: { choice: { answers: ['first'] } } });
 await adapter.call('session/cancel', { sessionId: 'thread-1' });
 assert.equal((await running).stopReason, 'cancelled');
+assert.equal(updates.filter(p => p.update._meta?.fox?.kind === 'turn_completion').at(-1).update._meta.fox.credits, undefined, 'Account quota is not attributed to individual turns');
+assert.equal(requests.filter(r => r.method === 'account/rateLimits/read').length, 0, 'Turns do not sample account quota');
 autoComplete = true; fail = true;
 await assert.rejects(adapter.call('session/prompt', { sessionId: 'thread-1', prompt: [{ text: 'fail' }] }), /intentional failure/);
 fail = false; assert.equal((await adapter.call('session/prompt', { sessionId: 'thread-1', prompt: [{ text: 'next' }] })).stopReason, 'end_turn');
@@ -96,6 +103,12 @@ missingRollout = true;
 await adapter.call('session/load', {sessionId:'transferred',cwd:'/work',allowEmpty:true});
 await assert.rejects(adapter.call('session/load', {sessionId:'existing',cwd:'/work',allowEmpty:false}), /no rollout/);
 
+missingRollout = false;
+await adapter.call('session/load', {sessionId:'logical-context',nativeSessionId:'context-thread',cwd:'/work'});
+assert.equal((await adapter.call('session/context',{sessionId:'logical-context'})).context.used,50000,'resume retains native usage delivered before response/alias registration');
+await adapter.call('session/close',{sessionId:'logical-context'});
+await adapter.call('session/set_config_option',{sessionId:'thread-1',configId:'model',value:'fast-model'});
+assert.equal((await adapter.call('session/context',{sessionId:'thread-1'})).context,null,'model switch invalidates old-window usage');
 autoComplete = false; const lost = adapter.call('session/prompt', { sessionId: 'thread-1', prompt: [{ text: 'disconnect' }] });
 await new Promise(r => setImmediate(r)); child.emit('exit', 1); await assert.rejects(lost, /断开/);
 child.stdin.end(); child.stdout.end();

@@ -1,0 +1,22 @@
+/* The only application stylesheet entry. Order of layers is a public contract. */
+@layer structure, paper, semantics, welcome;
+@import url('./palette.css');
+@import url('./colors.css');
+@import url('./sizes.css');
+@import url('./primitives.css');
+@import url('./foundation.css');
+@import url('./controls.css');
+@import url('./layout.css');
+@import url('./navigation.css');
+@import url('./settings.css');
+@import url('./dialogs.css');
+@import url('./history.css');
+@import url('./transcript.css');
+@import url('./composer.css');
+@import url('./queue.css');
+@import url('./commands.css');
+@import url('./attachments.css');
+@import url('./hover.css');
+@import url('./models.css');
+@import url('./welcome.css');
+@import url('./motion.css');

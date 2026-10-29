@@ -1,3 +1,5 @@
+import appInfo from '../../shared/app-info.cjs';
+import { codexContext } from '../../public/modules/context-usage/codex.js';
 import { EventEmitter } from 'node:events';
 import { createJsonLines } from './json-lines.mjs';
 
@@ -16,6 +18,12 @@ export function createCodexAdapter(child, { emit, permission, trustSession = () 
   const states = new Map(), turns = new Map(), approvals = new Map();
   const itemText = new Map(), toolOutput = new Map(), completedItems = new Set();
   let models = [], defaultModel, dead, modelDiscovery;
+  const contextByThread = new Map();
+  function publishContext(id) {
+    const state = states.get(id), context = codexContext(state?.usage, state?.model);
+    if (context) info(id, 'context_usage', { usagePercentage: context.percentage, context });
+    return context;
+  }
   const update = (sessionId, value) => emit({ sessionId, update: value });
   const info = (id, kind, values = {}) => update(id, { sessionUpdate: 'session_info_update', _meta: { fox: { kind, ...values } } });
   const modelOptions = (current, effort) => {
@@ -114,9 +122,9 @@ export function createCodexAdapter(child, { emit, permission, trustSession = () 
     }
     if (msg.method === 'item/started' || msg.method === 'item/completed') { if (msg.method === 'item/completed' || !['agentMessage','reasoning'].includes(p.item?.type)) itemEvent(id, p.item, msg.method === 'item/completed'); return; }
     if (msg.method === 'thread/tokenUsage/updated') {
-      const usage = p.tokenUsage; if (states.has(id)) states.get(id).usage = usage;
-      const used = usage?.last?.totalTokens, limit = usage?.modelContextWindow;
-      if (Number.isFinite(used) && limit > 0) info(id, 'context_usage', { usagePercentage: Math.min(100, used / limit * 100) });
+      const usage = p.tokenUsage;
+      contextByThread.set(p.threadId, usage);
+      if (states.has(id)) { states.get(id).usage = usage; publishContext(id); }
     }
   });
   child.once('error', disconnect); child.once('exit', () => disconnect(new Error('Codex 连接已断开')));
@@ -134,33 +142,43 @@ export function createCodexAdapter(child, { emit, permission, trustSession = () 
     wire.respond(raw, { decision: outcome.outcome === 'selected' ? outcome.optionId : 'cancel' });
   };
   adapter.request = wire.request;
+  function discoverModels() {
+    if (modelDiscovery) return modelDiscovery;
+    modelDiscovery = (async () => {
+      const found = []; let cursor;
+      do {
+        const r = await wire.request('model/list', { limit: 100, ...(cursor ? { cursor } : {}) }, 10000);
+        found.push(...r.data); cursor = r.nextCursor;
+      } while (cursor);
+      models = found;
+      notification('fox/modelOptions', { configOptions: modelOptions(defaultModel) });
+      for (const [sessionId, state] of states) update(sessionId, { sessionUpdate: 'config_option_update', configOptions: modelOptions(state.model, state.effort) });
+    })().catch(error => {
+      modelDiscovery = undefined;
+      log(`模型列表加载失败：${error.message}，重新打开模型列表可重试`);
+      throw error;
+    });
+    return modelDiscovery;
+  }
   adapter.call = async (method, params = {}) => {
     if (dead) throw dead;
     const id = params.sessionId;
     if (method === 'initialize') {
-      await wire.request('initialize', { clientInfo: { name: 'fox_cli_manager', title: 'Fox CLI', version: '0.1.0' }, capabilities: { experimentalApi: false } });
+      await wire.request('initialize', { clientInfo: { name: 'fox_cli_manager', title: 'Fox CLI', version: appInfo.version }, capabilities: { experimentalApi: false } });
       wire.notify('initialized');
       // Model discovery may involve a network refresh; it must not hold the connection open.
-      modelDiscovery = (async () => {
-        const found = []; let cursor;
-        do { const r = await wire.request('model/list', { limit: 100, ...(cursor ? { cursor } : {}) }); found.push(...r.data); cursor = r.nextCursor; } while (cursor);
-        models = found;
-        try { const result = await wire.request('config/read', { includeLayers: false }); defaultModel ||= result.config?.model || undefined; } catch (error) { log(`模型配置读取失败：${error.message}`); }
-        notification('fox/modelOptions', { configOptions: modelOptions(defaultModel) });
-        for (const [sessionId, state] of states) update(sessionId, { sessionUpdate: 'config_option_update', configOptions: modelOptions(state.model, state.effort) });
-      })().catch(error => { log(`模型列表加载失败：${error.message}`); throw error; });
-      // Keep initialization non-blocking, but model operations must not validate
-      // against the empty placeholder list while discovery is still in flight.
-      modelDiscovery.catch(() => {});
+      discoverModels().catch(() => {});
+      void wire.request('config/read', { includeLayers: false }, 5000).then(result => { defaultModel ||= result.config?.model || undefined; }).catch(error => log(`模型配置读取失败：${error.message}`));
       return { agentInfo: { name: 'Codex', protocol: 'App Server' }, agentCapabilities: { promptCapabilities: { image: true }, loadSession: true, sessionCapabilities: { list: {}, close: {}, delete: {} }, _meta: { fox: { extensionMethods: ['session/compact', 'session/context', 'account/usage', '_session/steer'] } } } };
     }
     if (method === 'fox/modelOptions') {
-      await modelDiscovery;
+      if (params.cached) discoverModels().catch(() => {});
+      else await discoverModels();
       const state = params.sessionId && states.get(params.sessionId);
       return { configOptions: modelOptions(state?.model || defaultModel, state?.effort) };
     }
     if (method === 'fox/setDefaultModel') {
-      await modelDiscovery;
+      await discoverModels();
       if (!models.some(m => !m.hidden && m.model === params.value)) throw new Error('模型不在当前可用列表中');
       defaultModel = params.value; return { configOptions: modelOptions(defaultModel) };
     }
@@ -174,7 +192,7 @@ export function createCodexAdapter(child, { emit, permission, trustSession = () 
       }
       const sid = id || r.thread.id;
       if (id) { aliases.set(id, r.thread.id); reverseAliases.set(r.thread.id, id); }
-      states.set(sid, { cwd: r.cwd || params.cwd, model: r.model, effort: params.reasoningEffort || r.reasoningEffort, trusted });
+      states.set(sid, { usage: contextByThread.get(r.thread.id), cwd: r.cwd || params.cwd, model: r.model, effort: params.reasoningEffort || r.reasoningEffort, trusted });
       if (id) for (const turn of r.thread.turns || []) for (const item of turn.items || []) itemEvent(sid, item, true, true);
       return { sessionId: sid, nativeSessionId: r.thread.id, cwd: r.cwd || params.cwd, configOptions: modelOptions(r.model, states.get(sid).effort) };
     }
@@ -182,21 +200,21 @@ export function createCodexAdapter(child, { emit, permission, trustSession = () 
       const r = await wire.request('thread/list', { limit: 100, ...(params.cursor ? { cursor: params.cursor } : {}), sourceKinds: [], modelProviders: [] });
       return { sessions: r.data.map(t => ({ sessionId: reverseAliases.get(t.id) || t.id, title: t.name || t.preview || 'Codex 会话', cwd: t.cwd, updatedAt: new Date(t.updatedAt * 1000).toISOString() })), nextCursor: r.nextCursor };
     }
-    if (method === 'session/close') { await wire.request('thread/unsubscribe', { threadId: physical(id) }); states.delete(id); return {}; }
-    if (method === 'session/delete') { try { await wire.request('thread/delete', { threadId: physical(id) }); } catch (error) { if (!/no rollout found|thread.*not found/i.test(error.message)) throw error; } states.delete(id); return {}; }
+    if (method === 'session/close') { await wire.request('thread/unsubscribe', { threadId: physical(id) }); contextByThread.delete(physical(id)); states.delete(id); return {}; }
+    if (method === 'session/delete') { try { await wire.request('thread/delete', { threadId: physical(id) }); } catch (error) { if (!/no rollout found|thread.*not found/i.test(error.message)) throw error; } contextByThread.delete(physical(id)); states.delete(id); return {}; }
     if (method === 'session/set_config_option') {
-      if (params.configId === 'model') await modelDiscovery;
+      if (params.configId === 'model') await discoverModels();
       const state = states.get(id); if (!state) throw new Error('会话未连接');
       const option = modelOptions(state.model, state.effort).find(o => o.id === params.configId);
       if (!option?.options.some(o => o.value === params.value)) throw new Error('当前模型不支持此选项');
-      if (params.configId === 'model') { state.model = params.value; state.effort = modelOptions(state.model).find(o => o.id === 'reasoning_effort')?.currentValue; }
+      if (params.configId === 'model') { if (state.model !== params.value) { state.usage = undefined; contextByThread.delete(physical(id)); info(id, 'context_usage', { usagePercentage: null }); } state.model = params.value; state.effort = modelOptions(state.model).find(o => o.id === 'reasoning_effort')?.currentValue; }
       else state.effort = params.value;
       return { configOptions: modelOptions(state.model, state.effort) };
     }
-    if (method === 'session/context') { const usage = states.get(id)?.usage; if (usage?.modelContextWindow > 0) info(id, 'context_usage', { usagePercentage: Math.min(100, usage.last.totalTokens / usage.modelContextWindow * 100) }); return { usage }; }
+    if (method === 'session/context') { return { usage: states.get(id)?.usage, context: publishContext(id) }; }
     if (method === 'account/usage') return { success: true, data: { provider: 'codex', ...(await wire.request('account/rateLimits/read')) } };
     if (method === '_session/steer') {
-      const task = turns.get(id); if (!task?.turnId || task.compact) throw new Error('当前没有可插话的运行任务');
+      const task = turns.get(id); if (!task?.turnId || task.compact || task.cancelled) throw new Error('当前没有可插话的运行任务');
       await wire.request('turn/steer', { threadId: physical(id), expectedTurnId: task.turnId, input: params.prompt ? codexInput(params.prompt) : input(params.message) });
       update(id, { sessionUpdate: 'user_message_chunk', content: textContent(params.message) }); return { queued: true };
     }

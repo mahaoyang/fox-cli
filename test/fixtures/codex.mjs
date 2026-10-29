@@ -15,7 +15,7 @@ createInterface({input:process.stdin}).on('line',line=>{
  const reply=result=>send({id,result});
  if(method==='model/list') return reply({data:[{model:'model-a',displayName:'Model A',isDefault:true},{model:'model-b',displayName:'Model B'}],nextCursor:null});
  if(method==='thread/start') { const thread={id:crypto.randomUUID(),cwd:p.cwd,turns:[],updatedAt:Math.floor(Date.now()/1000)}; threads[thread.id]=thread; save(); return reply({thread,cwd:p.cwd,model:p.model||'model-a'}); }
- if(method==='thread/resume') return reply({thread:threads[p.threadId],cwd:p.cwd,model:p.model||'model-a'});
+ if(method==='thread/resume') { if(threads[p.threadId]?.tokenUsage) event('thread/tokenUsage/updated',{threadId:p.threadId,tokenUsage:threads[p.threadId].tokenUsage}); return reply({thread:threads[p.threadId],cwd:p.cwd,model:p.model||'model-a'}); }
  if(method==='thread/read') return reply({thread:threads[p.threadId]});
  if(method==='thread/list') return reply({data:Object.values(threads),nextCursor:null});
  if(method==='thread/delete') {delete threads[p.threadId];save();return reply({});}
@@ -26,6 +26,7 @@ createInterface({input:process.stdin}).on('line',line=>{
   const turn={id:crypto.randomUUID(),status:'inProgress',items:[]},threadId=p.threadId;
   active={threadId,turn};event('turn/started',{threadId,turn});reply(method==='turn/start'?{turn}:{});
   if(method==='thread/compact/start') {event('item/completed',{threadId,item:{id:crypto.randomUUID(),type:'contextCompaction'}});return finish();}
+  if(process.env.FOX_FIXTURE_CONTEXT==='1') { const tokenUsage={last:{totalTokens:22560,inputTokens:20000,cachedInputTokens:19000,outputTokens:2560},total:{totalTokens:999999},modelContextWindow:100000};threads[threadId].tokenUsage=tokenUsage;event('thread/tokenUsage/updated',{threadId,tokenUsage}); }
   const item={id:crypto.randomUUID(),type:'agentMessage',text:'# Codex\n\n**stream** reply'};turn.items.push(item);
   event('item/agentMessage/delta',{threadId,itemId:item.id,delta:'# Codex\n\n'});
   timer=setTimeout(()=>{event('item/agentMessage/delta',{threadId,itemId:item.id,delta:'**stream** reply'});event('item/completed',{threadId,item});finish();},300);

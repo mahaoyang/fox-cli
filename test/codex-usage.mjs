@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict';
+import { plusWeek, codexLimits, codexWeekRemaining } from '../public/modules/codex-usage.js';
+import { quotaValues } from '../public/modules/profile-quota.js';
+import { turnCredits } from '../public/modules/providers.js';
+const usage = (planType = 'plus', usedPercent = 25) => ({rateLimits:{planType,primary:{windowDurationMins:300,usedPercent:40},secondary:{windowDurationMins:10080,usedPercent,resetsAt:2000000000}}});
+assert.equal(plusWeek(usage()).used,250);
+assert.equal(codexWeekRemaining(usage()),'750');
+assert.equal(codexWeekRemaining(usage('plus',100)),'0');
+assert.equal(codexWeekRemaining(usage('plus',0)),'1000');
+assert.equal(codexWeekRemaining(usage('plus',25.12)),'748.8');
+assert.equal(codexWeekRemaining(usage('pro')),'—');
+assert.equal(codexWeekRemaining(usage(null)),'—');
+assert.equal(codexWeekRemaining(), '—');
+assert.equal(codexLimits({rateLimitsByLimitId:{other:usage().rateLimits}}),null);
+assert.equal(codexWeekRemaining({rateLimitsByLimitId:{codex:usage().rateLimits}}),'750');
+assert.deepEqual(quotaValues('codex',usage()),{top:'60%',bottom:'750'});
+assert.equal(turnCredits({_meta:{fox:{creditBasis:'plus-week-1000',credits:10}}}),undefined,'Ignore previously estimated turn charges on replay');
+console.log('PASS: account snapshots, Plus points, shared list quotas and obsolete estimates ignored');

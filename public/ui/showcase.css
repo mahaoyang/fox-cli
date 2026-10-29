@@ -1,0 +1,13 @@
+/* Review page only; application components are imported through index.css. */
+.ui-showcase { overflow: auto; }
+.showcase-page { width: min(1080px, 100%); margin: auto; padding: var(--space-24); gap: var(--space-24); }
+.showcase-page h1 { margin: 0; font: 400 var(--font-size-28) var(--paper-serif); }
+.showcase-page h2 { margin: 0; font-size: var(--font-size-14); }
+.showcase-page p { margin: 0; }
+.showcase-swatch { display: flex; align-items: center; gap: var(--space-8); font-size: var(--font-size-12); }
+.showcase-swatch i { width: var(--control-size-md); height: var(--control-size-md); background: var(--swatch-color); border: 1px solid var(--line); border-radius: var(--radius-4); }
+.showcase-fields { padding: 0; }
+.showcase-tooltip { position: static; width: auto; max-width: 100%; }
+.showcase-success { color: var(--success-text); }
+.showcase-warning { color: var(--warning-text); }
+.showcase-danger { color: var(--danger-text); }

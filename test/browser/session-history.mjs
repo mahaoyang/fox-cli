@@ -156,14 +156,14 @@ try {
  await api(route+'/prompt',{text:'conversation before clear'});
  await page.reload();await page.locator('.instance-item').click();
  await page.waitForFunction(()=>document.querySelector('#messages').textContent.includes('conversation before clear'));
- await page.locator('#prompt-input').fill('/clear');await page.locator('#prompt-input').press('Enter');
+ await page.locator('#prompt-input').fill('/clear');await page.locator('#prompt-input').press('Escape');await page.locator('#prompt-input').press('Enter');
  await page.waitForFunction(()=>!document.querySelector('#messages').textContent.includes('conversation before clear') && document.activeElement===document.querySelector('#prompt-input'));
  const afterClear=(await api('state')).instances[0];
  assert.notEqual(afterClear.sessionId,beforeClear.sessionId);
  assert.equal(afterClear.conversations.length,1);
  assert.equal(afterClear.conversations[0].cwd,beforeClear.session.cwd);
  assert.ok((await api(route+'/history')).sessions.some(entry=>entry.sessionId===beforeClear.sessionId));
- assert.equal(await page.locator('#prompt-input').inputValue(),'');
+ assert.equal(await page.locator('#prompt-input').evaluate(el => el.value),'');
  await page.locator('#runtime-open').click();
  await page.locator('#history-retention-enabled').check();await page.locator('.app-confirm [data-confirm]').click();
  await page.waitForFunction(()=>!document.querySelector('#history-retention-enabled').disabled);

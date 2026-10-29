@@ -3,7 +3,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 // Credentials are staged and only committed after a successful login.
-export function createLoginManager({ loginProcesses, acpProcesses, sessions, instanceHome, prepareKiro, applyProxy, runtimes, publish, spawn }) {
+export function createLoginManager({ loginProcesses, acpProcesses, sessions, instanceHome, prepareKiro, applyProxy, assertProxy = () => {}, runtimes, publish, spawn }) {
   function extractUrls(text) { return [...new Set((text.match(/https?:\/\/[^\s<>"']+/g) || []).map(s => s.replace(/[),.;]+$/, '')))]; }
   async function startLogin(item, options = {}) {
     if (loginProcesses.has(item.id)) return;
@@ -19,9 +19,11 @@ export function createLoginManager({ loginProcesses, acpProcesses, sessions, ins
     env = { ...process.env, HOME: stage, USERPROFILE: stage, APPDATA: path.join(stage, 'AppData', 'Roaming'), LOCALAPPDATA: path.join(stage, 'AppData', 'Local'), KIRO_HOME: path.join(stage, '.kiro'), XDG_CONFIG_HOME: path.join(stage, '.config'), XDG_DATA_HOME: path.join(stage, '.local/share') };
     for (const dir of [env.APPDATA, env.LOCALAPPDATA, env.KIRO_HOME, env.XDG_CONFIG_HOME, env.XDG_DATA_HOME]) fs.mkdirSync(dir, { recursive: true });
     const cleanup = () => fs.rmSync(stage, { recursive: true, force: true });
-    try { await prepareKiro(item, env); await applyProxy(item, env); }
+    try { await applyProxy(item, env); await prepareKiro(item, env); }
     catch (error) { cleanup(); throw error; }
-    const p = spawn(await runtimes.resolve('kiro-cli', item.kiroPath), args, { cwd: item.cwd, stdio: ['pipe', 'pipe', 'pipe'], env });
+    const binary = await runtimes.resolve('kiro-cli', item.kiroPath);
+    try { assertProxy(item, env); } catch (error) { cleanup(); throw error; }
+    const p = spawn(binary, args, { cwd: item.cwd, stdio: ['pipe', 'pipe', 'pipe'], env });
     let collected = '';
     const onData = chunk => {
       if (loginProcesses.get(item.id) !== p) return;

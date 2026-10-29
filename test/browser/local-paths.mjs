@@ -1,0 +1,51 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+const { chromium } = await import(process.env.FOX_PLAYWRIGHT_PATH || 'playwright');
+const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'fox-path-ui-'));
+const opener = path.join(dir, 'openers'); await fs.mkdir(opener);
+const opened = path.join(dir, 'opened.json');
+for (const name of ['xdg-open', 'open', 'explorer.exe']) await fs.writeFile(path.join(opener, name), `#!/usr/bin/env node\nrequire('fs').writeFileSync(${JSON.stringify(opened)},JSON.stringify(process.argv.slice(2)));`, { mode: 0o700 });
+const base = 'http://127.0.0.1:14221';
+const server = spawn(process.execPath, ['server.mjs'], { env: { ...process.env, FOX_DATA_DIR: dir, PORT: '14221', HOST: '127.0.0.1', WSL_DISTRO_NAME: '', PATH: opener + path.delimiter + process.env.PATH }, stdio: ['ignore', 'pipe', 'pipe'] });
+let browser;
+async function api(route, body) {
+ const response = await fetch(base + '/api/' + route, { method: body ? 'POST' : 'GET', headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+ const value = await response.json(); assert.ok(response.ok, JSON.stringify(value)); return value;
+}
+try {
+ await once(server.stdout, 'data');
+ const { instance } = await api('instances', { simulation: true });
+ const session = await api(`instances/${instance.id}/sessions`, {});
+ const folder = path.join(session.session.cwd, 'my folder'); await fs.mkdir(folder);
+ const file = path.join(folder, 'note.md'); await fs.writeFile(file, 'hello');
+ browser = await chromium.launch({ ...(process.env.FOX_CHROMIUM_PATH ? { executablePath: process.env.FOX_CHROMIUM_PATH } : {}), headless: true, args: ['--no-sandbox'] });
+ const page = await browser.newPage(); const errors = []; page.on('pageerror', e => errors.push(e.message));
+ await page.goto(base); await page.locator(`[data-session="${session.sessionId}"]`).waitFor();
+ await page.waitForFunction(() => document.querySelector('#messages') && !document.querySelector('.history-loading:not(.hidden)'));
+ // Use the shared renderer, including file:// links which the sanitizer normally removes.
+ await page.evaluate(async ({ file, folder }) => {
+  const { renderTranscriptMessage, enhanceTranscript } = await import('/modules/transcript.js');
+  const box = document.querySelector('#messages');
+  const text = `[文件](<${file}:12>) [相对文件](<my%20folder/note.md#L20>) [文件 URI](file://${encodeURI(file)})\n\n\`${folder}\`\n\n[网页](https://example.com) [危险](javascript:alert(1))`;
+  box.innerHTML = renderTranscriptMessage({ role: 'assistant', text, final: true }, 0);
+  enhanceTranscript(box);
+ }, { file, folder });
+ assert.equal(await page.locator('[data-local-path]').count(), 4);
+ assert.equal(await page.locator('a[href^="javascript:"]').count(), 0);
+ assert.equal(await page.locator('a[href^="file:"]').count(), 0);
+ assert.equal(await page.locator('a[href="https://example.com"]').getAttribute('target'), '_blank');
+ let popups = 0; page.on('popup', () => popups++);
+ const initial = page.url();
+ for (const label of ['文件', '相对文件', '文件 URI']) {
+   await fs.rm(opened, { force: true });
+   await page.getByRole('button', { name: label, exact: true }).click();
+   for (let i = 0; i < 40; i++) { if (await fs.stat(opened).catch(() => null)) break; await new Promise(resolve => setTimeout(resolve, 25)); }
+   assert.deepEqual(JSON.parse(await fs.readFile(opened)), [folder]);
+ }
+ assert.equal(page.url(), initial); assert.equal(popups, 0); assert.deepEqual(errors, []);
+ console.log('PASS browser: local/relative/file URI links invoke OS file manager, line suffixes resolve, web links remain external and unsafe links are stripped');
+} finally { await browser?.close(); server.kill(); await once(server, 'exit'); await fs.rm(dir, { recursive: true, force: true }); }

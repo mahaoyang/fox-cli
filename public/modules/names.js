@@ -8,3 +8,13 @@ export function uniqueProfileName(value, profiles, excludeId) {
   }
   return name;
 }
+
+export function defaultProfileName(provider, profiles) {
+  const prefix = provider === 'codex' ? 'codex' : 'kiro';
+  const names = new Set(Array.from(profiles).filter(item => !item.archived).map(item => item.name));
+  const first = provider === 'codex' ? 'Codex' : 'Kiro';
+  if (!names.has(first)) return first;
+  let index = 1;
+  while (names.has(`${prefix}-${index}`)) index++;
+  return `${prefix}-${index}`;
+}

@@ -1,10 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import net from 'node:net';
 import { stripVTControlCharacters } from 'node:util';
 import { parseProxy, waitForPort } from './proxy.mjs';
 
 // Own proxy validation, process startup and environment injection in one place.
-export function createProxyManager({ dataDirectory: DATA, runtimes, spawn, ensureProfile, proxyProcesses, proxyDefaults, publish }) {
+export function createProxyManager({ dataDirectory: DATA, runtimes, spawn, ensureProfile, proxyProcesses, proxyDefaults, publish, onFailure = () => {} }) {
   async function checkProxyConfig(item, outbound) {
     const directory = fs.mkdtempSync(path.join(DATA, '.proxy-check-'));
     const file = path.join(directory, 'config.json');
@@ -21,13 +22,25 @@ export function createProxyManager({ dataDirectory: DATA, runtimes, spawn, ensur
       });
     } finally { fs.rmSync(directory, { recursive: true, force: true }); }
   }
+  const starts = new Map();
   async function startProxy(item) {
+    if (starts.has(item.id)) return starts.get(item.id);
+    const task = startProxyOnce(item);
+    starts.set(item.id, task);
+    try { return await task; } finally { if (starts.get(item.id) === task) starts.delete(item.id); }
+  }
+  async function startProxyOnce(item) {
     if (!item.proxyUri) throw new Error('请先配置代理 URI');
     if (proxyProcesses.has(item.id)) return proxyDefaults.get(item.id);
     const outbound = parseProxy(item.proxyUri);
-    const listen_port = 20000 + (parseInt(item.id.slice(-4), 16) % 10000);
+    // Ask the OS for a free port: profile ID hashes can collide across accounts.
+    const listen_port = await new Promise((resolve, reject) => {
+      const probe = net.createServer();
+      probe.once('error', reject);
+      probe.listen(0, '127.0.0.1', () => { const port = probe.address().port; probe.close(error => error ? reject(error) : resolve(port)); });
+    });
     const config = { log: { level: 'warn', disabled: false, timestamp: false }, inbounds: [{ type: 'mixed', tag: 'local-in', listen: '127.0.0.1', listen_port }],
-      outbounds: [outbound, { type: 'direct', tag: 'direct' }], route: { final: 'proxy-out' } };
+      outbounds: [outbound], route: { final: 'proxy-out' } };
     const configPath = path.join(DATA, 'profiles', item.id, 'sing-box.json');
     fs.mkdirSync(path.dirname(configPath), { recursive: true, mode: 0o700 });
     fs.writeFileSync(configPath, JSON.stringify(config), { mode: 0o600 });
@@ -48,20 +61,39 @@ export function createProxyManager({ dataDirectory: DATA, runtimes, spawn, ensur
       lines.forEach(emitLog);
     });
     p.stderr.on('end', () => { emitLog(pendingLog); pendingLog = ''; });
-    p.on('exit', code => { if (proxyProcesses.get(item.id) !== p) return; proxyProcesses.delete(item.id); proxyDefaults.delete(item.id); publish(item.id, 'proxy', { running: false, code }); });
-    p.once('error', () => { if (proxyProcesses.get(item.id) === p) { proxyProcesses.delete(item.id); proxyDefaults.delete(item.id); } });
+    const failed = error => {
+      if (proxyProcesses.get(item.id) !== p) return;
+      proxyProcesses.delete(item.id); proxyDefaults.delete(item.id);
+      publish(item.id, 'proxy', { running: false, error: error.message });
+      onFailure(item.id, error);
+    };
+    p.on('exit', code => failed(new Error(`代理进程已退出 (${code})，已阻止直连，请重连`)));
+    p.once('error', error => failed(new Error(`代理无法启动：${error.message}，已阻止直连`)));
     p.proxyUri = item.proxyUri;
     proxyProcesses.set(item.id, p);
     proxyDefaults.set(item.id, `http://127.0.0.1:${listen_port}`);
-    return `http://127.0.0.1:${listen_port}`;
+    try {
+      await waitForPort(listen_port);
+      if (proxyProcesses.get(item.id) !== p || p.exitCode != null || p.signalCode != null) throw new Error('代理进程未运行，已阻止直连');
+      return proxyDefaults.get(item.id);
+    } catch (error) { failed(error); p.kill('SIGKILL'); throw error; }
   }
-  async function applyProxy(item, env) {
-    if (item.proxyUri && item.proxyEnabled !== false) {
-      const proxy = await startProxy(item);
-      await waitForPort(Number(new URL(proxy).port));
-      env.HTTP_PROXY = env.HTTPS_PROXY = env.ALL_PROXY = proxy;
-      env.http_proxy = env.https_proxy = env.all_proxy = proxy;
+  function assertProxy(item, env) {
+    if (!item.proxyUri || item.simulation) return;
+    const child = proxyProcesses.get(item.id);
+    if (item.proxyEnabled === false || !child || child.proxyUri !== item.proxyUri || child.exitCode != null || child.signalCode != null || (env && env.HTTP_PROXY !== proxyDefaults.get(item.id))) {
+      throw new Error('代理已暂停或中断，此配置禁止直连，请重连');
     }
   }
-  return { checkProxyConfig, startProxy, applyProxy };
+  async function applyProxy(item, env) {
+    if (item.proxyUri) {
+      if (item.proxyEnabled === false) throw new Error('代理已暂停，此配置禁止直连，请启用代理后连接');
+      const proxy = await startProxy(item);
+      env.NO_PROXY = env.no_proxy = '';
+      env.HTTP_PROXY = env.HTTPS_PROXY = env.ALL_PROXY = proxy;
+      env.http_proxy = env.https_proxy = env.all_proxy = proxy;
+      assertProxy(item, env);
+    }
+  }
+  return { checkProxyConfig, startProxy, applyProxy, assertProxy };
 }

@@ -15,8 +15,13 @@ async function startBackend() {
   Menu.setApplicationMenu(null);
   const root = app.isPackaged ? path.join(process.resourcesPath, 'backend') : path.resolve(__dirname, '..');
   // Show a local startup surface while the backend and WSL initialize.
-  window = new BrowserWindow({ frame: true, autoHideMenuBar: true, width: 1280, height: 850, minWidth: 620, minHeight: 480, backgroundColor: '#eee7d9', icon: path.join(root, 'public', 'fox.png'), webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, partition: 'persist:fox-cli' } });
+  window = new BrowserWindow({ frame: false, autoHideMenuBar: true, width: 1280, height: 850, minWidth: 620, minHeight: 480, backgroundColor: '#0d0e0a', icon: path.join(root, 'public', 'fox.png'), webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, partition: 'persist:fox-cli' } });
   window.removeMenu();
+  const sendWindowState = () => {
+    if (!window.isDestroyed()) window.webContents.send('window:state', { maximized: window.isMaximized() });
+  };
+  window.on('maximize', sendWindowState);
+  window.on('unmaximize', sendWindowState);
   window.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:\/\//i.test(url)) void shell.openExternal(url); return { action: 'deny' }; });
   window.webContents.on('will-navigate', (event, url) => { if (origin && new URL(url).origin !== origin) event.preventDefault(); });
   const startupSurface = window.loadFile(path.join(__dirname, 'startup.html'));
@@ -63,6 +68,35 @@ async function startBackend() {
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on('second-instance', () => { window?.restore(); window?.focus(); });
+  ipcMain.handle('window:state', event => {
+    if (event.sender !== window?.webContents) throw new Error('无效请求');
+    return { maximized: window.isMaximized() };
+  });
+  ipcMain.on('window:action', (event, action) => {
+    if (event.sender !== window?.webContents || window.isDestroyed()) return;
+    if (action === 'minimize') window.minimize();
+    else if (action === 'maximize') window.isMaximized() ? window.unmaximize() : window.maximize();
+    else if (action === 'close') window.close();
+  });
+  const updates = require('../shared/app-update.cjs');
+  let updateBusy = false;
+  const updateSender = event => { if (event.sender !== window?.webContents || event.senderFrame?.url !== origin + '/') throw new Error('无效请求'); };
+  ipcMain.handle('update:info', event => { updateSender(event); return { current: app.getVersion(), installable: app.isPackaged && process.platform === 'win32' && process.arch === 'x64' }; });
+  ipcMain.handle('update:check', event => { updateSender(event); return updates.checkUpdate(app.getVersion()); });
+  ipcMain.handle('update:install', async event => {
+    updateSender(event);
+    if (updateBusy) throw new Error('升级正在进行');
+    if (!app.isPackaged || process.platform !== 'win32' || process.arch !== 'x64') throw new Error('请从发布页下载安装');
+    updateBusy = true;
+    try {
+      const release = await updates.checkUpdate(app.getVersion());
+      if (!release.available || !release.installer) throw new Error('没有可校验的新版安装包');
+      const file = await updates.downloadInstaller(release.installer, path.join(app.getPath('temp'), 'fox-cli-updates'));
+      const error = await shell.openPath(file);
+      if (error) throw new Error(error);
+      app.quit(); return true;
+    } finally { updateBusy = false; }
+  });
   ipcMain.handle('runtime:get', event => {
     if (event.sender !== window?.webContents) throw new Error('无效请求');
     return { ...runtimeInfo, supported: process.platform === 'win32' };

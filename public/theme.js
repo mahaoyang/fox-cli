@@ -1,10 +1,16 @@
 (() => {
   const root = document.documentElement;
-  let tone = 'light';
-  try { const saved = localStorage.getItem('fox:ui:tone') ?? localStorage.getItem('fox-tone'); localStorage.setItem('fox:ui:tone', saved || 'light'); localStorage.removeItem('fox-tone'); if (saved === 'dark') tone = 'dark'; } catch {}
+  let tone = 'dark';
+  try {
+    const saved = localStorage.getItem('fox:ui:tone') ?? localStorage.getItem('fox-tone');
+    if (saved === 'light' || saved === 'dark') tone = saved;
+    localStorage.setItem('fox:ui:tone', tone);
+    localStorage.removeItem('fox-tone');
+  } catch {}
   function apply() {
     root.dataset.tone = tone;
-    document.querySelector('meta[name="theme-color"]').content = tone === 'dark' ? '#0d0e0a' : '#eee7d9';
+    const color = getComputedStyle(root).getPropertyValue('--bg').trim();
+    if (color) document.querySelector('meta[name="theme-color"]')?.setAttribute('content', color);
     window.foxDesktop?.setWindowTone?.(tone);
     const button = document.getElementById('theme-toggle');
     if (!button) return;

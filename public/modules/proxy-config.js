@@ -9,7 +9,7 @@ export function normalizeProxyInput(input) {
   if (/[%](?![a-f\d]{2})/i.test(text)) fail('链接含不完整的 % 编码');
   return text.replace(/^(ss|hy2|hysteria2):/i, value => value.toLowerCase());
 }
-export function validateOutbound(n) {
+function validateOutbound(n) {
   if (!n || !['hysteria2','shadowsocks'].includes(n.type)) fail('仅支持 HY2 和 SS 节点');
   if (typeof n.server !== 'string' || !n.server.trim() || /[\s/@?#]/.test(n.server)) fail('服务器地址无效，请只填写主机名或 IP');
   if (!Number.isInteger(n.server_port) || n.server_port < 1 || n.server_port > 65535) fail('代理端口必须为 1–65535');

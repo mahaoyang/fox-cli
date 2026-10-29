@@ -1,0 +1,20 @@
+import { contextSnapshot, count } from './common.js';
+import { modelWindow } from './model-windows.js';
+// Matches Codex 0.165.0 protocol/TUI percent_of_context_window_remaining.
+// https://github.com/openai/codex/blob/rust-v0.165.0/codex-rs/protocol/src/protocol.rs
+export const CODEX_BASELINE_TOKENS = 12000;
+export function codexContext(usage, model) {
+  if (!usage) return null;
+  // `total` is lifetime billing, not the active context. Cached input is already included.
+  const used = count(usage.last?.totalTokens);
+  const size = count(usage.modelContextWindow) || modelWindow('codex', model);
+  let percentage;
+  if (used != null && size) {
+    const effective = size - CODEX_BASELINE_TOKENS;
+    const remaining = effective > 0 ? Math.max(0, effective - Math.max(0, used - CODEX_BASELINE_TOKENS)) : 0;
+    percentage = effective > 0 ? 100 - Math.round(Math.min(1, remaining / effective) * 100) : 100;
+  }
+  const snapshot = contextSnapshot({ used, size: usage.modelContextWindow, percentage, source: 'codex', provider: 'codex', model, basis: 'codex-baseline' });
+  if (snapshot && snapshot.sizeSource === 'model-table') snapshot.percentageEstimated = true;
+  return snapshot;
+}

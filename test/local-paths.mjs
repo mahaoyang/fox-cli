@@ -1,0 +1,36 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { EventEmitter } from 'node:events';
+import { localPath } from '../public/modules/local-paths.js';
+import { openInFileManager } from '../server/file-manager.mjs';
+for (const [value, expected] of [
+  ['/tmp/file.txt:12:3', '/tmp/file.txt'], ['file:///tmp/my%20file.md#L12', '/tmp/my file.md'],
+  ['C:\\Projects\\file.js:12', 'C:\\Projects\\file.js'], ['file:///C:/Projects/file.js', 'C:/Projects/file.js'],
+  ['src/app.js#L20', 'src/app.js'], ['./folder/file.md:1', './folder/file.md'], ['README.md', 'README.md'],
+  ['https://example.com/a.js', null], ['javascript:alert(1)', null], ['#L20', null],
+  ['file:////remote/share/file.txt', null], ['file://remote/share/file.txt', null], ['//remote/share/file.txt', null], ['/tmp/bad%00.txt', null],
+]) assert.equal(localPath(value), expected, value);
+assert.equal(localPath('const x = 1', { inline: true }), null);
+assert.equal(localPath('/tmp/file.js', { inline: true }), '/tmp/file.js');
+const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'fox-paths-'));
+const calls = [];
+const launch = (command, args, options) => {
+  calls.push({ command, args, options });
+  const child = new EventEmitter(); child.unref = () => {}; queueMicrotask(() => child.emit('spawn')); return child;
+};
+try {
+  const file = path.join(dir, 'a $` file.txt'); await fs.writeFile(file, 'test');
+  assert.equal(await openInFileManager('a%20%24%60%20file.txt:12', { cwd: dir, launch, platform: 'linux', distro: '' }), dir);
+  assert.equal(calls[0].command, 'xdg-open'); assert.deepEqual(calls[0].args, [dir]);
+  assert.equal(calls[0].options.shell, undefined, 'never invoke a shell');
+  await openInFileManager(dir, { cwd: dir, launch, platform: 'darwin', distro: '' });
+  assert.deepEqual(calls.at(-1).args, ['--', dir]);
+  await openInFileManager(file, { cwd: dir, launch, platform: 'linux', distro: 'Ubuntu' });
+  assert.equal(calls.at(-1).command, 'explorer.exe');
+  assert.ok(calls.at(-1).args[0].startsWith('\\\\wsl.localhost\\Ubuntu\\'));
+  await assert.rejects(openInFileManager('https://example.com/a', { cwd: dir, launch }), /路径无效/);
+  await assert.rejects(openInFileManager('./missing', { cwd: dir, launch }), /不存在/);
+} finally { await fs.rm(dir, { recursive: true, force: true }); }
+console.log('PASS: local file URLs, Windows/relative paths, line references, URL rejection and file-manager directory reveal without shell execution');

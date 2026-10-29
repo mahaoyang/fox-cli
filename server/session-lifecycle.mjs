@@ -1,3 +1,4 @@
+import { sessionWorkSettings } from '../public/modules/setting-schema.js';
 import { copySettings } from './creation-settings.mjs';
 import path from 'node:path';
 import fs from 'node:fs';
@@ -26,9 +27,9 @@ export function createSessionLifecycle(deps) {
     return entry;
   }
   function idle(id) { if (busy(id)) throw new Error('请先停止当前任务'); }
-  async function locked(id, fn) {
+  async function locked(id, fn, { allowBusy = false } = {}) {
     const previous = locks.get(id) || Promise.resolve();
-    const task = previous.catch(() => {}).then(() => { if (!instances.has(id)) throw new Error('配置已删除'); idle(id); return fn(); });
+    const task = previous.catch(() => {}).then(() => { if (!instances.has(id)) throw new Error('配置已删除'); if (!allowBusy) idle(id); return fn(); });
     locks.set(id, task);
     try { return await task; } finally { if (locks.get(id) === task) locks.delete(id); }
   }
@@ -48,7 +49,7 @@ export function createSessionLifecycle(deps) {
       sessions.set(id, sid); save(id);
       setTimeout(() => { void cleanup().catch(() => {}); }, 1000).unref();
       return e;
-    });
+    }, { allowBusy: true });
   }
   // Explicit imports never acquire ownership through restore or subsequent use.
   // The workspace registry is evidence for sessions created before source tracking.
@@ -112,7 +113,7 @@ export function createSessionLifecycle(deps) {
           sessionId: e.sessionId, source: 'imported', title: e.title || '历史会话', cwd: e.cwd,
           createdAt: e.updatedAt || now(), lastActivityAt: e.updatedAt || now(), archivedAt: now(),
           settings: copySettings(instances.get(id).settings), trustAllTools: copySettings(instances.get(id).settings).trustAllTools,
-          disconnected: true, events: [], session: { sessionId: e.sessionId, cwd: e.cwd }, workState: { autoCompact: copySettings(instances.get(id).settings).autoCompact, threshold: copySettings(instances.get(id).settings).threshold },
+          disconnected: true, events: [], session: { sessionId: e.sessionId, cwd: e.cwd }, workState: sessionWorkSettings(copySettings(instances.get(id).settings)),
         }); count++;
       }
       save(id); return count;

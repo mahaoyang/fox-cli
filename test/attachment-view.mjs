@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import { renderTranscriptMessage } from '../public/modules/transcript.js';
+const path='\\\\wsl.localhost\\Ubuntu\\home\\中文目录';
+const text=`⟦latest.yml (6)⟧⟦目录:${encodeURIComponent(path)}⟧ 你好\n<script>alert(1)</script>`;
+const html=renderTranscriptMessage({role:'user',text},0);
+assert.equal((html.match(/class="prompt-file"/g)||[]).length,2);
+assert.ok(html.includes('data-kind="folder"'));
+assert.ok(html.includes('title="'+path+'"'));
+assert.ok(html.includes('中文目录</span>'));
+assert.ok(html.includes('你好\n&lt;script&gt;'));
+assert.ok(!html.includes('<script>'));
+assert.equal(renderTranscriptMessage({role:'user',text:'普通文本\n第二行'},1).includes('普通文本\n第二行'),true);
+assert.ok(renderTranscriptMessage({role:'user',text:'⟦目录:%broken⟧'},2).includes('%broken'));
+console.log('PASS: shared attachment formatting in user transcript, decoded paths, escaped text and malformed references');

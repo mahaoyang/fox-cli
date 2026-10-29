@@ -1,3 +1,4 @@
+import { localPath } from './modules/local-paths.js';
 // ACP v2 content blocks: preserve text, resources and tool diffs without exposing raw HTML.
 export function contentText(content) {
   if (content == null) return '';
@@ -14,10 +15,21 @@ export function contentText(content) {
   return JSON.stringify(content, null, 2);
 }
 export function renderMarkdown(text) {
-  const html = globalThis.marked.parse(String(text || ''), { gfm: true, breaks: true });
+  const escape = value => String(value).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+  const renderer = new globalThis.marked.Renderer();
+  const reference = (file, label) => `<button type="button" class="local-path" data-local-path="${escape(file)}" title="在文件管理器中打开：${escape(file)}">${label}</button>`;
+  renderer.link = function(token) {
+    const file = localPath(token.href);
+    return file ? reference(file, this.parser.parseInline(token.tokens)) : globalThis.marked.Renderer.prototype.link.call(this, token);
+  };
+  renderer.codespan = function(token) {
+    const file = localPath(token.text, { inline: true });
+    return file ? reference(file, `<code>${escape(token.text)}</code>`) : globalThis.marked.Renderer.prototype.codespan.call(this, token);
+  };
+  const html = globalThis.marked.parse(String(text || ''), { gfm: true, breaks: true, renderer });
   return globalThis.DOMPurify.sanitize(html, {
-    ALLOWED_TAGS: ['p','br','strong','em','del','code','pre','blockquote','ul','ol','li','h1','h2','h3','h4','h5','h6','hr','table','thead','tbody','tr','th','td','a','input'],
-    ALLOWED_ATTR: ['href','title','class','start','type','checked','disabled','align'],
+    ALLOWED_TAGS: ['p','br','strong','em','del','code','pre','blockquote','ul','ol','li','h1','h2','h3','h4','h5','h6','hr','table','thead','tbody','tr','th','td','a','input','button'],
+    ALLOWED_ATTR: ['href','title','class','start','type','checked','disabled','align','data-local-path'],
     FORBID_TAGS: ['img','style','script'],
   });
 }

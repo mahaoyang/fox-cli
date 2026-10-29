@@ -5,6 +5,16 @@ export function bindSortable(listSelector, itemSelector, onCommit) {
   const Sortable = window.Sortable;
   if (!list || !Sortable) return;
 
+  // A handle is an independent pointer target inside the selection button.
+  // Stop its click in capture phase, before the row's selection handler runs.
+  let dragging = false;
+  let releaseTimer;
+  list.addEventListener('click', event => {
+    if (!dragging && !event.target.closest('.sort-handle')) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }, true);
+
   Sortable.create(list, {
     draggable: itemSelector,
     handle: '.sort-handle',
@@ -16,14 +26,26 @@ export function bindSortable(listSelector, itemSelector, onCommit) {
     invertSwap: false,
     forceFallback: true,
     fallbackOnBody: true,
-    fallbackTolerance: 3,
+    fallbackTolerance: 6,
     delay: 120,
     delayOnTouchOnly: true,
     touchStartThreshold: 4,
     ghostClass: 'sortable-ghost',
     chosenClass: 'sortable-chosen',
     dragClass: 'sortable-drag',
+    onChoose(event) {
+      event.item.classList.toggle('collapsed-sort-item', !!list.closest('.profiles-collapsed, .sessions-collapsed'));
+    },
+    onUnchoose(event) {
+      event.item.classList.remove('collapsed-sort-item');
+    },
+    onStart() {
+      clearTimeout(releaseTimer);
+      dragging = true;
+    },
     onEnd(event) {
+      // Keep the release click from selecting the row, including no-op drops.
+      releaseTimer = setTimeout(() => { dragging = false; }, 0);
       if (event.oldIndex === event.newIndex) return;
       const ids = [...list.querySelectorAll(itemSelector)].map(item => item.dataset.id || item.dataset.session);
       Promise.resolve().then(() => onCommit(ids)).catch(error => console.error('排序保存失败', error));

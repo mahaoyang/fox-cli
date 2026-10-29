@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#eee7d9">
+  <title>Fox CLI · UI 组件</title>
+  <link rel="icon" href="/fox.svg"><script src="/theme.js"></script>
+  <link rel="stylesheet" href="/ui/index.css"><link rel="stylesheet" href="/ui/showcase.css">
+</head>
+<body class="ui-showcase">
+  <main class="ui-stack showcase-page">
+    <header class="ui-row"><div class="ui-fill"><h1>Fox CLI UI</h1><p class="muted">语义颜色 · 共享尺寸 · 布局 · 常用组件</p></div><button id="theme-toggle" class="icon-button" aria-label="切换主题"><svg class="lucide"><use href="/icons.svg#moon"></use></svg></button></header>
+    <section class="ui-surface ui-stack"><h2>语义色彩</h2><div class="ui-grid" id="color-roles"></div></section>
+    <div class="ui-grid">
+      <section class="ui-surface ui-stack"><h2>按钮与状态</h2><div class="ui-cluster"><button class="primary-button">主要操作</button><button class="secondary-button">次要操作</button><button class="tool-button danger">危险操作</button><button class="text-button">文字操作</button><button class="secondary-button" disabled>不可用</button></div><div class="ui-cluster"><span class="showcase-success">成功</span><span class="showcase-warning">注意</span><span class="showcase-danger">错误</span></div></section>
+      <section class="ui-surface ui-stack"><h2>输入与开关</h2><div class="modal-content showcase-fields"><label>配置名称<input value="Codex" aria-label="配置名称"></label><label>模型<select id="showcase-select"><option>GPT 模型</option><option>Kiro 模型</option></select></label><label class="checkbox-label"><input type="checkbox" role="switch" checked>自动缩图</label><label class="checkbox-label"><input type="checkbox" role="switch" disabled>不可用</label></div></section>
+      <section class="ui-surface ui-stack"><h2>导航行</h2><div class="instance-list" id="showcase-navigation"></div></section>
+      <section class="ui-surface ui-stack"><h2>文本、附件与提示</h2><p id="showcase-attachment"></p><div class="hover-card text-tooltip showcase-tooltip">提示浮层与文件预览共用主题、边框和层级。</div><p class="ui-truncate" title="完整内容通过统一 hover 提示显示">这是一段过长的路径 /workspace/project/a-very-long-directory-name/documentation.md</p></section>
+    </div>
+    <section class="ui-surface ui-stack"><h2>字号与布局</h2><div class="ui-cluster" id="size-scale"></div><p class="muted">布局块：ui-row、ui-cluster、ui-stack、ui-grid、ui-fill、ui-scroll、ui-truncate、ui-surface。</p></section>
+  </main>
+  <script type="module" src="/ui/showcase.js"></script>
+</body>
+</html>

@@ -7,6 +7,7 @@ const drain = source.slice(source.indexOf('async function drainQueue('), source.
 const queues = new Map([['session', [{ id: 'a', text: 'first' }, { id: 'b', text: 'second' }]]]);
 const operations = [];
 const context = vm.createContext({
+  saveActivityQueue() {}, activityFor: () => ({}),
   crypto: { randomUUID: () => 'compression' }, promptQueues: queues,
   state: { busy: true }, compacting: false, queueDraining: false, queueMayContinue: true,
   queueKey: () => 'session', activeQueue: () => queues.get('session'), renderQueue() {},

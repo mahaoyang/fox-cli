@@ -1,0 +1,11 @@
+/* Layout building blocks. Low specificity lets feature modules set local geometry. */
+@layer structure {
+  :where(.ui-row) { display: flex; align-items: center; gap: var(--space-8); min-width: 0; }
+  :where(.ui-cluster) { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-8); min-width: 0; }
+  :where(.ui-stack) { display: flex; flex-direction: column; gap: var(--space-12); min-width: 0; }
+  :where(.ui-grid) { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: var(--space-16); min-width: 0; }
+  :where(.ui-fill) { flex: 1; min-width: 0; min-height: 0; }
+  :where(.ui-scroll) { min-width: 0; min-height: 0; overflow: auto; }
+  :where(.ui-truncate) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  :where(.ui-surface) { padding: var(--space-16); border: 1px solid var(--line); border-radius: var(--radius-5); background: var(--panel); color: var(--text); }
+}

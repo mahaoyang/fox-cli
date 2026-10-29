@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { createCodexAdapter } from './codex.mjs';
 
 // Credentials are committed only after a successful managed login. Cancel keeps the old account.
-export function createCodexLogin({ spawn, runtimes, ensureProfile, instanceHome, applyProxy, loginProcesses, importingProfiles, publish, stopAcpAndWait, connected = () => false }) {
+export function createCodexLogin({ spawn, runtimes, ensureProfile, instanceHome, applyProxy, assertProxy = () => {}, loginProcesses, importingProfiles, publish, stopAcpAndWait, connected = () => false }) {
   const attempts = new Map(), starting = new Set();
   async function cancel(id) {
     const attempt = attempts.get(id);
@@ -44,6 +44,7 @@ export function createCodexLogin({ spawn, runtimes, ensureProfile, instanceHome,
       await applyProxy(item, env);
       const binary = await runtimes.resolve('codex', item.codexPath);
       if (attempt.cancelled) { await finish({}); return; }
+      assertProxy(item, env);
       const child = spawn(binary, ['app-server', '--listen', 'stdio://', '-c', 'cli_auth_credentials_store="file"'], { cwd: item.cwd, env, stdio: ['pipe','pipe','pipe'] });
       child.stderr.on('data', () => {});
       adapter = createCodexAdapter(child, { emit: () => {}, permission: () => {}, notification: (method, data) => { if (method === 'account/login/completed') void finish(data); } });

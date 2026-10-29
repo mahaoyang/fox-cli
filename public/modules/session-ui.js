@@ -1,4 +1,5 @@
-import { $, api, esc, icon, toast } from './ui.js';
+import { $, esc, icon, toast } from './ui.js';
+import { api } from './api.js';
 import { renderTranscriptMessage, enhanceTranscript } from './transcript.js';
 
 export function initHistoryPreview() {
@@ -29,6 +30,7 @@ export function initHistoryPreview() {
   }
   box.addEventListener('scroll', () => { if (box.scrollTop < 48) void load(); }, { passive: true });
   return (profileId, sessionId) => {
+    box.dataset.profileContext = profileId; box.dataset.sessionContext = sessionId;
     target = { profileId, sessionId }; loading = false; before = 0;
     status.onclick = null; box.replaceChildren(); $('#history-preview-title').textContent = '会话预览';
     modal.classList.remove('hidden'); $('#history-preview-close').focus(); void load(true);

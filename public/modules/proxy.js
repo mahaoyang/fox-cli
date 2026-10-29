@@ -1,23 +1,38 @@
 import { parseProxy, normalizeProxyInput } from './proxy-config.js';
-import { $, api, esc, toast } from './ui.js';
+import { $, esc, toast } from './ui.js';
+import { api } from './api.js';
 
 export function initProxy({ selected, render }) {
   const proxyExitCache = new Map();
-  function renderProxyExit(entry) {
+  function renderProxyExit(entry, item) {
     const element = $('#proxy-exit');
-    element.textContent = entry.text;
-    element.dataset.status = entry.status;
-    element.title = entry.status === 'available' ? '出口可用，点击重新检测' : entry.status === 'unavailable' ? '出口不可用，点击重试' : '正在检测出口';
+    const connected = item.status === 'running' && !item.simulation && (!item.proxyConfigured || item.proxyEnabled !== false);
+    const status = connected ? 'available' : entry.status;
+    element.textContent = connected && entry.status === 'unavailable' ? '已连接 · 出口信息暂不可用' : entry.text;
+    if (/^[A-Z]{2}$/.test(entry.countryCode || '')) {
+      const flag = document.createElement('img');
+      flag.className = 'proxy-country-flag';
+      flag.src = `/flags/${entry.countryCode.toLowerCase()}.svg`;
+      flag.alt = entry.countryCode;
+      flag.width = 16; flag.height = 12;
+      flag.onerror = () => flag.remove();
+      element.append(flag);
+    }
+    element.dataset.status = status;
+    element.title = connected ? '当前连接正常，点击刷新出口信息' : status === 'available' ? '上次检测出口可用，点击重新检测' : status === 'unavailable' ? '出口不可用，点击重试' : '正在检测出口';
   }
   async function refreshProxyExit(item, force = false) {
     const key = `${item.id}:${item.proxyConfigured}:${item.proxyEnabled}`;
     let entry = proxyExitCache.get(key);
-    if (!force && entry && Date.now() - entry.at < 60000) { renderProxyExit(entry); return; }
+    // Successful lookups remain cached until settings change or a manual refresh.
+    // Failed lookups can recover after cooldown, including while the CLI is connected.
+    if (entry && (entry.status === 'checking' || (!force && (entry.status === 'available' || Date.now() - entry.at < 60000)))) { renderProxyExit(entry, item); return; }
     entry = { at: Date.now(), text: '检测出口中…', status: 'checking' }; proxyExitCache.set(key, entry);
-    renderProxyExit(entry);
-    try { const result = await api(`/api/instances/${item.id}/proxy-exit`); entry.text = `${result.ip} · ${result.location || '归属地未知'}`; entry.status = 'available'; }
+    renderProxyExit(entry, item);
+    try { const result = await api(`/api/instances/${item.id}/proxy-exit`); entry.text = `${result.ip} · ${result.location || '归属地未知'}`; entry.countryCode = result.countryCode; entry.status = 'available'; }
     catch (e) { entry.text = `${e.message} · 点击重试`; entry.status = 'unavailable'; }
-    if (selected()?.id === item.id && proxyExitCache.get(key) === entry) renderProxyExit(entry);
+    entry.at = Date.now();
+    if (selected()?.id === item.id && proxyExitCache.get(key) === entry) renderProxyExit(entry, selected());
   }
   $('#proxy-exit').onclick = () => { if (selected()) refreshProxyExit(selected(), true); };
   async function importProxyJson(content) {
@@ -39,7 +54,7 @@ export function initProxy({ selected, render }) {
 
   $('#proxy-settings').onclick = () => { const item = selected(); $('#proxy-modal').classList.remove('hidden'); $('#proxy-uri').value = ''; $('#proxy-nodes').innerHTML = ''; $('#proxy-nodes').classList.add('hidden'); $('#proxy-uri').placeholder = item.proxyConfigured ? '留空保留，填写替换' : 'hy2://… 或 ss://…'; $('#proxy-enabled').checked = item.proxyEnabled !== false; $('#proxy-error').classList.add('hidden'); };
   $('#proxy-close').onclick = () => $('#proxy-modal').classList.add('hidden');
-  $('#proxy-save').onclick = async () => { const item = selected(); const button = $('#proxy-save'); if (button.disabled) return; button.disabled = true; button.textContent = '校验中…'; try { const data = { proxyEnabled: $('#proxy-enabled').checked }; if ($('#proxy-uri').value.trim()) data.proxyUri = JSON.stringify(parseProxy(normalizeProxyInput($('#proxy-uri').value)));  const result = await api(`/api/instances/${item.id}`, 'PATCH', data); Object.assign(item, result.instance); proxyExitCache.clear(); $('#proxy-modal').classList.add('hidden'); render(); toast('已保存，重连生效'); } catch (e) { $('#proxy-error').textContent = e.message; $('#proxy-error').classList.remove('hidden'); } finally { button.disabled = false; button.textContent = '保存'; } };
+  $('#proxy-save').onclick = async () => { const item = selected(); const button = $('#proxy-save'); if (button.disabled) return; button.disabled = true; button.textContent = '校验中…'; try { const data = { proxyEnabled: $('#proxy-enabled').checked }; if ($('#proxy-uri').value.trim()) data.proxyUri = JSON.stringify(parseProxy(normalizeProxyInput($('#proxy-uri').value)));  const result = await api(`/api/instances/${item.id}`, 'PATCH', data); Object.assign(item, result.instance); proxyExitCache.clear(); $('#proxy-modal').classList.add('hidden'); render(); toast('已保存，请重新连接'); } catch (e) { $('#proxy-error').textContent = e.message; $('#proxy-error').classList.remove('hidden'); } finally { button.disabled = false; button.textContent = '保存'; } };
   $('#proxy-remove').onclick = async () => { try { const item = selected(); const result = await api(`/api/instances/${item.id}`, 'PATCH', { proxyUri: '' }); Object.assign(item, result.instance); proxyExitCache.clear(); $('#proxy-modal').classList.add('hidden'); render(); toast('代理已移除'); } catch (e) { toast(e.message); } };
 
   return { refreshProxyExit };

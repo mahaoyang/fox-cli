@@ -1,0 +1,48 @@
+const RELEASES = 'https://github.com/mahaoyang/fox-cli/releases';
+const API = 'https://api.github.com/repos/mahaoyang/fox-cli/releases/latest';
+function versionParts(value) {
+  const match = /^v?(\d+)\.(\d+)\.(\d+)$/.exec(value || '');
+  return match && match.slice(1).map(Number);
+}
+function newer(target, current) {
+  const a = versionParts(target), b = versionParts(current);
+  if (!a || !b) return false;
+  for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] > b[i];
+  return false;
+}
+async function checkUpdate(current, request = fetch) {
+  const response = await request(API, { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Fox-CLI' }, signal: AbortSignal.timeout(20000) });
+  if (response.status === 404) return { current, available: false, published: false, url: RELEASES };
+  if (!response.ok) throw new Error(`检查更新失败（GitHub ${response.status}）`);
+  const release = await response.json();
+  if (release.draft || release.prerelease || !versionParts(release.tag_name)) throw new Error('Release 版本号应为 v主版本.次版本.修订号');
+  const assets = (release.assets || []).filter(a => a.state === 'uploaded' && /\.exe$/i.test(a.name) && /setup/i.test(a.name));
+  const asset = assets.length === 1 ? assets[0] : assets.find(a => /x64/i.test(a.name));
+  const url = asset?.browser_download_url;
+  const trusted = typeof url === 'string' && url.startsWith(`${RELEASES}/download/`) && !new URL(url).search;
+  return { current, latest: release.tag_name.replace(/^v/, ''), available: newer(release.tag_name, current), published: true, url: `${RELEASES}/tag/${encodeURIComponent(release.tag_name)}`,
+    installer: trusted && /^sha256:[a-f0-9]{64}$/i.test(asset.digest || '') ? { url, digest: asset.digest.slice(7).toLowerCase(), size: asset.size } : null };
+}
+async function downloadInstaller(installer, directory, request = fetch) {
+  const fs = require('node:fs/promises'), path = require('node:path');
+  const { createHash } = require('node:crypto');
+  await fs.mkdir(directory, { recursive: true });
+  const folder = await fs.mkdtemp(path.join(directory, 'fox-update-'));
+  const file = path.join(folder, 'Fox-CLI-Setup.exe');
+  try {
+    const response = await request(installer.url, { signal: AbortSignal.timeout(600000) });
+    if (!response.ok || !response.body) throw new Error(`安装包下载失败（${response.status}）`);
+    const handle = await fs.open(file, 'wx');
+    const hash = createHash('sha256'); let size = 0;
+    try {
+      for await (const chunk of response.body) {
+        size += chunk.length;
+        if (size > 1024 ** 3) throw new Error('安装包超出大小限制');
+        hash.update(chunk); await handle.writeFile(chunk);
+      }
+    } finally { await handle.close(); }
+    if (size !== installer.size || hash.digest('hex') !== installer.digest) throw new Error('安装包校验失败，请重新检查更新');
+    return file;
+  } catch (error) { await fs.rm(folder, { recursive: true, force: true }); throw error; }
+}
+module.exports = { checkUpdate, newer, downloadInstaller };

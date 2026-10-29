@@ -28,13 +28,19 @@ try {
     const retained = stable === box.firstChild, open = box.lastChild.open;
     messages.push({ role: 'assistant', text: 'stream' });
     render(box, messages, 0, { busy: true, pending: '<div>waiting</div>' });
+    const activity = (label, detail) => `<div data-live-status="receiving" aria-label="${label}"><span class="reply-activity-label">${label}</span><span class="receiving-text">${detail}</span><i class="reply-activity-dot"></i></div>`;
+    render(box, messages, 0, {busy:true,pending:activity('正在回复','first')});
+    const live = box.lastChild, dot = live.lastChild;
+    for(let i=0;i<100;i++) render(box,messages,0,{busy:true,pending:activity('正在回复','tail '+i)});
+    const liveStable = box.lastChild === live && live.lastChild === dot && live.textContent.includes('tail 99');
     render(box, messages, 0);
+    const liveRemoved = !live.isConnected;
     render(box, messages, 50);
     render(box, messages, 0);
     const restored = box.children.length === messages.length && box.firstChild.textContent.includes('message 0');
     render(box, [{ role: 'user', text: 'new session' }], 0);
-    return { initialParses, extraParses, retained, open, restored, switched: box.children.length === 1 && box.textContent.includes('new session') };
+    return { initialParses, extraParses, retained, open, restored, liveStable, liveRemoved, switched: box.children.length === 1 && box.textContent.includes('new session') };
   });
-  assert.deepEqual(result, { initialParses: 100, extraParses: 0, retained: true, open: true, restored: true, switched: true });
+  assert.deepEqual(result, { initialParses: 100, extraParses: 0, retained: true, open: true, restored: true, liveStable: true, liveRemoved:true, switched: true });
   console.log('PASS: 100 tool deltas cause zero historical Markdown parses; DOM identity, disclosure state, pending removal, earlier history and session switch preserved');
 } finally { await browser.close(); }

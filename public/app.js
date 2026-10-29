@@ -1,8 +1,18 @@
+import { runCompaction } from './modules/compaction.js';
+import { bindLocalPaths } from './modules/local-paths.js';
+import { readContextUpdate, readContextResult, contextTooltip } from './modules/context-usage/index.js';
+import { profileRow, sessionRow } from './modules/navigation-view.js';
+import { initTooltips } from './modules/hover-cards.js';
+import { composerWorkSettings, sessionImageResize, settingSwitches } from './modules/setting-schema.js';
+import { codexLimits, plusWeek, codexWeekRemaining } from './modules/codex-usage.js';
 import { logNotification } from './modules/cli-logs.js';
+import { storeProfileUsage } from './modules/profile-quota.js';
 import { chooseTransferTarget } from './modules/session-transfer.js';
 import { modelChoices as configModelChoices } from './modules/config-options.js';
 import { templateModels } from './modules/template-models.js';
 import { effortNames, effortChoices, effortOption } from './modules/reasoning.js';
+import { cliCommands, initSlashSearch } from './modules/slash-commands.js';
+import { initPromptEditor } from './modules/prompt-editor.js';
 import { initPromptFiles } from './modules/prompt-files.js';
 import { initHistoryPreview, initSessionRename } from './modules/session-ui.js';
 import { codexModelRate, codexModelPrice, formatDollarPrice } from './modules/model-pricing.js';
@@ -11,21 +21,45 @@ import { createResourceState, migrateLegacyWork } from './modules/resource-state
 import { providerFor, extensions, updateMetadata, turnCredits } from './modules/providers.js';
 import { previousAfterDeletion } from './modules/selection.js';
 import { resetCountdown, billingResetCountdown } from './modules/usage.js';
-import { createTranscriptWindow } from './modules/transcript-window.js';
+import { createConversationView } from './modules/conversation-view.js';
 import { bindDirectoryDrop } from './modules/directories.js';
 import { initSelects } from './modules/select.js';
-import { uniqueProfileName } from './modules/names.js';
-import { statusCircle, statusTone, aiMarker } from './modules/indicators.js';
+import { defaultProfileName } from './modules/names.js';
+import { statusTone, aiMarker } from './modules/indicators.js';
 import { createChatStorage } from './modules/chat-storage.js';
-import { $, icon, esc, api, toast, confirmAction } from './modules/ui.js';
+import { $, icon, esc, toast, confirmAction } from './modules/ui.js';
+import { api } from './modules/api.js';
 import { initLayout } from './modules/layout.js';
 import { bindSortable } from './modules/sortable.js';
 import { initSettings } from './modules/settings.js';
 import { initProxy } from './modules/proxy.js';
 import { switchPreference, rememberSwitch, loadFormDefaults, browserPreference, rememberBrowserPreference } from './modules/preferences.js';
 import { contentText } from './output.js';
-import { createTranscriptRenderer } from './modules/transcript-renderer.js';
-const state = { instances: [], selected: null, source: null, messages: [], commands: [], busy: false, replyPending: false, cancelRequested: false, initialized: null, configOptions: [], advertisedCommands: [], modes: [], contextUsage: null };
+$('#profile-switches').innerHTML = settingSwitches({}, {level:'profile', ids:{trustAllTools:'profile-trust',autoResize:'profile-resize',autoCompact:'profile-auto'}});
+$('#session-switches').innerHTML = settingSwitches({}, {level:'session', ids:{trustAllTools:'session-trust-tools',autoResize:'session-resize',autoCompact:'session-auto'}});
+initPromptEditor();
+const state = { instances: [], selected: null, source: null, messages: [], commands: [], busy: false, replyPending: false, cancelRequested: false, initialized: null, configOptions: [], advertisedCommands: [], modes: [], contextUsage: null, contextDetails: null };
+// Reply ownership follows the session, independently of the visible transcript.
+const sessionActivity = new Map();
+function activityFor(key = queueKey() || `${state.selected}:@new`) {
+  if (!sessionActivity.has(key)) sessionActivity.set(key, { busy: false, replyPending: false, cancelRequested: false, queueMayContinue: false, queueDraining: false });
+  return sessionActivity.get(key);
+}
+for (const field of ['busy', 'replyPending', 'cancelRequested']) Object.defineProperty(state, field, {
+  get: () => activityFor()[field], set: value => { activityFor()[field] = value; },
+});
+function saveActivityQueue() { Object.assign(activityFor(), { queueMayContinue, queueDraining }); }
+function restoreActivityQueue() { const activity = activityFor(); queueMayContinue = activity.queueMayContinue; queueDraining = activity.queueDraining; }
+// Keep model changes, context invalidation and queued choices on the same state path.
+function setContextUsage(context) {
+  state.contextDetails = context;
+  state.contextUsage = context?.percentage ?? null;
+}
+function setConfigOptions(options) {
+  const model = state.configOptions.find(o => o.id === 'model')?.currentValue;
+  state.configOptions = options || [];
+  if (model !== state.configOptions.find(o => o.id === 'model')?.currentValue) setContextUsage(null);
+}
 const resources = createResourceState({ instances: () => state.instances, report: toast });
 const ACTIVE_TAB_KEY = 'active-tab';
 function rememberActiveTab() {
@@ -51,15 +85,17 @@ function focusPromptInput() {
 }
 function supports(feature) { const methods = extensions(state.initialized); return methods.includes(feature === 'compact' ? 'session/compact' : 'session/context') || methods.includes(feature === 'compact' ? '_kiro/session/compact' : '_kiro/session/context'); }
 function selected() { return state.instances.find(x => x.id === state.selected); }
+bindLocalPaths({ selected, api, toast });
 function renderCancelReply() { const button = $('#cancel-reply'); button.classList.toggle('hidden', !state.replyPending || selected()?.status !== 'running'); button.disabled = state.cancelRequested; button.title = state.cancelRequested ? '正在停止…' : '停止回复'; }
 async function cancelReply() {
   const item = selected();
   if (!state.replyPending || state.cancelRequested || !item?.sessionId) return;
+  const activity = activityFor(), key = queueKey();
   state.cancelRequested = true; queueMayContinue = false;
   for (const message of state.messages) if (message.role === 'tool' && !['completed', 'failed', 'cancelled'].includes(message.status)) message.status = 'cancelled';
   renderMessages(true); renderCancelReply();
-  try { await api(`/api/instances/${item.id}/cancel`, 'POST', {}); }
-  catch (error) { state.cancelRequested = false; renderCancelReply(); toast(`停止失败：${error.message}`); }
+  try { await api(`/api/instances/${item.id}/cancel`, 'POST', { sessionId: item.sessionId }); }
+  catch (error) { activity.cancelRequested = false; if (queueKey() === key) renderCancelReply(); toast(`停止失败：${error.message}`); }
 }
 function updateSessionDot() { const item = selected(); const dot = $('.live-dot'); const active = item?.status === 'running' && !!item.sessionId; dot.dataset.state = active ? 'connected' : 'idle'; dot.title = active ? '会话已连接' : '无活动会话'; }
 const connecting = new Map();
@@ -98,8 +134,9 @@ async function ensureConnected(item) {
 }
 function setStatus(status) { updateConnectionGate(); $('#cancel-login').classList.toggle('hidden', !(selected()?.loginPending || status === 'login')); $('#login-button').classList.toggle('hidden', !!(selected()?.loginPending || status === 'login')); const chip = $('#status-chip'); chip.dataset.state = statusTone(status); updateSessionDot(); chip.classList.toggle('running', status === 'running'); chip.innerHTML = `<i></i>${status === 'running' ? '已连接' : status === 'connecting' ? '连接中…' : status === 'error' ? '连接失败' : status === 'login' ? '等待授权' : '未连接'}`; const connectButton = $('#connect-button'); connectButton.classList.toggle('hidden', status === 'running' || status === 'login'); connectButton.disabled = status === 'connecting'; connectButton.textContent = status === 'connecting' ? '连接中…' : status === 'error' ? '重试' : '连接'; $('#stop-button').classList.toggle('hidden', status !== 'running'); }
 function renderList() {
-  $('#instance-list').innerHTML = state.instances.map(i => `<button class="instance-item ${i.id === state.selected ? 'active' : ''}" data-id="${i.id}" title="${esc(i.name)}"><span class="instance-icon"><img class="provider-icon ${providerFor(i).id}-icon" src="${providerFor(i).icon}" alt=""></span><span class="instance-item-copy"><b>${esc(i.name)}</b><small>${i.status === 'running' ? '已连接' : i.status === 'login' ? '等待授权' : i.status === 'error' ? '连接异常' : '未连接'} <span class="meta-separator">·</span> ${i.simulation ? '模拟测试' : i.proxyConfigured ? esc(i.proxyType) : '直连'}</small></span><i data-state="${statusTone(i.status)}" title="${i.status === 'running' ? '已连接' : i.status === 'login' ? '等待授权' : i.status === 'error' ? '连接异常' : '未连接'}" class="mini-status">${statusCircle}</i><span class="sort-handle" title="拖动排序" aria-hidden="true"><svg viewBox="0 0 12 16"><circle cx="4" cy="3" r="1"/><circle cx="8" cy="3" r="1"/><circle cx="4" cy="8" r="1"/><circle cx="8" cy="8" r="1"/><circle cx="4" cy="13" r="1"/><circle cx="8" cy="13" r="1"/></svg></span></button>`).join('');
-  document.querySelectorAll('.instance-item').forEach(b => b.onclick = () => selectInstance(b.dataset.id));
+  for (const item of state.instances) void refreshCredits(false, item);
+  $('#instance-list').innerHTML = state.instances.map(item => profileRow(item, item.id === state.selected)).join('');
+  document.querySelectorAll('#instance-list .instance-item').forEach(b => b.onclick = () => selectInstance(b.dataset.id));
 }
 function render() {
   if ($('#credit-usage').dataset.profile !== (state.selected || '')) renderCreditPlaceholder();
@@ -108,7 +145,7 @@ function render() {
   if (!item) { $('#top-instance').textContent = '选择配置'; return; }
   $('#top-instance').textContent = item.name; $('#instance-title').textContent = item.name;
   $('#cwd-label').textContent = item.conversations?.find(c => c.sessionId === item.sessionId)?.cwd || item.cwd; setStatus(item.status);
-  $('#proxy-summary').textContent = item.proxyConfigured ? `${item.proxyType} · ${item.proxyEnabled ? '自动连接' : '已暂停'}` : '直连';
+  $('#proxy-summary').textContent = item.proxyConfigured ? `${item.proxyType} · ${item.proxyEnabled ? '自动连接' : '已暂停 · 禁止直连'}` : '直连';
   $('#login-button').classList.toggle('hidden', !!item.simulation || !!item.loginPending);
   refreshProxyExit(item);
   renderSessions(); renderMessages(); renderUsage(); renderCancelReply();
@@ -152,7 +189,7 @@ function renderSessions() {
   const entries = item?.conversations || [];
   if (item) $('#cwd-label').textContent = entries.find(c => c.sessionId === item.sessionId)?.cwd || item.cwd;
   if ($('#active-session-title input')?.dataset.sessionId !== item?.sessionId || !$('#active-session-title input')) $('#active-session-title').textContent = entries.find(c => c.sessionId === item?.sessionId)?.title || '未选择会话';
-  $('#session-list').innerHTML = entries.length ? entries.map(c => `<button class="session-item ${c.sessionId === item.sessionId ? 'active' : ''}" data-session="${esc(c.sessionId)}" title="${esc(c.title)}"><span class="session-icon">${icon('message-square')}</span><span class="session-copy"><b>${esc(c.title)}</b><small>${new Date(c.createdAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}</small></span><span class="session-status" data-state="${c.sessionId === item.sessionId && item.status === 'running' ? 'connected' : 'idle'}" title="${c.sessionId === item.sessionId && item.status === 'running' ? '当前会话 · 已连接' : '未激活会话'}">${statusCircle}</span><span class="sort-handle" title="拖动排序" aria-hidden="true"><svg viewBox="0 0 12 16"><circle cx="4" cy="3" r="1"/><circle cx="8" cy="3" r="1"/><circle cx="4" cy="8" r="1"/><circle cx="8" cy="8" r="1"/><circle cx="4" cy="13" r="1"/><circle cx="8" cy="13" r="1"/></svg></span></button>`).join('') : '<div class="no-sessions">暂无会话</div>';
+  $('#session-list').innerHTML = entries.length ? entries.map(session => sessionRow(session, item)).join('') : '<div class="no-sessions">暂无会话</div>';
   document.querySelectorAll('[data-session]').forEach(button => button.onclick = () => loadSession(button.dataset.session).catch(e => toast(e.message)));
   $('#new-chat').disabled = !item;
 
@@ -175,17 +212,19 @@ function loadSession(sessionId) {
   return task;
 }
 async function restoreSession(sessionId) {
-  if (state.busy) throw new Error('请等待当前回复完成后切换会话');
+  if (state.busy && !state.replyPending) throw new Error('请等待当前操作完成后切换会话');
+  persistChatWork(); saveActivityQueue();
   queueMayContinue = false;
   if (!sessionId) { state.messages = []; renderMessages(); return; }
   const item = selected(), profileId = item.id;
   const saved = item.conversations?.find(c => c.sessionId === sessionId);
   item.sessionId = sessionId;
+  restoreActivityQueue();
   state.messages = [];
-  state.configOptions = saved?.session?.configOptions || [];
-  state.contextUsage = null;
+  setConfigOptions(saved?.session?.configOptions || []);
+  setContextUsage(null);
   renderSessions(); renderMessages(); rememberActiveTab();
-  historyLoading.classList.remove('hidden');
+  conversationView.showHistoryLoading();
   try {
   const entry = await api(`/api/instances/${profileId}/select-session`, 'POST', { sessionId, connect: false });
   if (state.selected !== profileId || item.sessionId !== sessionId) return;
@@ -199,29 +238,48 @@ async function restoreSession(sessionId) {
   if (connected.init) acceptInit(connected.init);
   state.messages = []; acceptSession(connected.session); replayHistory(connected.events); renderMessages();
   await applyPendingModelOptions();
-  } finally { if (!loadingEarlier) historyLoading.classList.add('hidden'); }
+  if (!state.busy) void drainQueue();
+  } finally { conversationView.hideHistoryLoadingIfIdle(); }
 }
 function selectInstance(id) {
   $('#connection-error').classList.add('hidden');
-  if (state.busy) return toast('请等待当前回复完成后切换配置');
+  if (state.busy && !state.replyPending) return toast('请等待当前操作完成后切换配置');
+  persistChatWork(); saveActivityQueue();
   queueMayContinue = false;
   const previousId = state.selected;
   if (state.source) state.source.close();
   if (previousId && previousId !== id) void api('/api/release', 'POST', { id: previousId }).catch(() => {});
-  state.selected = id; state.messages = []; state.commands = []; state.initialized = null; state.configOptions = []; state.contextUsage = null;
+  state.selected = id; restoreActivityQueue(); state.messages = []; state.commands = []; state.modes = []; state.advertisedCommands = []; slashSearch.close(); state.initialized = null; setConfigOptions([]); setContextUsage(null);
   renderCreditPlaceholder(); renderUsage();
   rememberActiveTab(); resetLogin(); const item = selected(); if (item) { connectEvents(item); refreshCredits(); loadSession(item.sessionId).catch(e => toast(e.message)); } render();
 }
 async function refreshProfileModels(item) {
   if (item?.simulation || item.status !== 'running' || item.sessionId) return;
-  try { const data = await api(`/api/instances/${item.id}/model-options`); if (state.selected === item.id && !item.sessionId) { state.configOptions = data.configOptions || []; rebuildCommands(); } } catch {}
+  try { const data = await api(`/api/instances/${item.id}/model-options`); if (state.selected === item.id && !item.sessionId) { if (data.configOptions?.some(o => o.id === 'model' && o.options?.length)) { setConfigOptions(data.configOptions); rebuildCommands(); if (!$('#model-modal').classList.contains('hidden')) openModels(); } } } catch {}
 }
 function connectEvents(item) {
   const src = new EventSource(`/api/events/${item.id}`); state.source = src;
-  src.addEventListener('ready', e => { const data = JSON.parse(e.data); if (state.selected !== item.id) return; item.status = data.status; setStatus(data.status); if (data.status === 'running') void refreshProfileModels(item);  });
+  src.addEventListener('activity', e => {
+    const { sessionId, running } = JSON.parse(e.data);
+    item.activeSessionIds = (item.activeSessionIds || []).filter(id => id !== sessionId);
+    if (running) item.activeSessionIds.push(sessionId);
+    const activity = activityFor(`${item.id}:${sessionId}`);
+    if (!activity.localRequest) { activity.busy = running; activity.replyPending = running; }
+    if (state.selected === item.id) { renderSessions(); if (item.sessionId === sessionId) renderMessages(); }
+  });
+  src.addEventListener('ready', e => { const data = JSON.parse(e.data); if (state.selected !== item.id) return; item.status = data.status;
+    item.activeSessionIds = data.activeSessionIds || [];
+    for (const [key, activity] of sessionActivity) if (key.startsWith(`${item.id}:`) && !activity.localRequest && activity.replyPending) {
+      activity.busy = false; activity.replyPending = false;
+    }
+    for (const sid of item.activeSessionIds) {
+      const activity = activityFor(`${item.id}:${sid}`);
+      if (!activity.localRequest) { activity.busy = true; activity.replyPending = true; }
+    }
+    setStatus(data.status); renderSessions(); renderMessages(); if (data.status === 'running') void refreshProfileModels(item);  });
   src.addEventListener('status', e => {
     if (state.selected !== item.id) return;
-    const data = JSON.parse(e.data); item.status = data.status; if ('loginPending' in data) item.loginPending = data.loginPending; if ('sessionId' in data && !hasSessionLoad(item.id)) item.sessionId = data.sessionId; if (data.status === 'stopped') { renderCreditPlaceholder(); state.contextUsage = null; state.replyPending = false; state.busy = false; renderCancelReply(); } if (state.selected === item.id) rememberActiveTab(); renderSessions();
+    const data = JSON.parse(e.data); item.status = data.status; if ('loginPending' in data) item.loginPending = data.loginPending; if ('sessionId' in data && !hasSessionLoad(item.id) && data.sessionId !== item.sessionId) { saveActivityQueue(); item.sessionId = data.sessionId; restoreActivityQueue(); } if (data.status === 'stopped') { renderCreditPlaceholder(); setContextUsage(null); state.replyPending = false; state.busy = false; renderCancelReply(); } if (state.selected === item.id) rememberActiveTab(); renderSessions();
     if (data.init) acceptInit(data.init); if (data.session && !hasSessionLoad(item.id)) acceptSession(data.session); setStatus(data.status); renderList();
   });
   src.addEventListener('conversations', e => {
@@ -230,31 +288,29 @@ function connectEvents(item) {
     // otherwise enqueue an empty save that overwrites the restored session.
     for (const entry of data.conversations || []) resources.accept(`${item.id}:${entry.sessionId}`, entry.workState || {});
     if (hasSessionLoad(item.id)) delete data.sessionId;
-    Object.assign(item, data);
+    if ('sessionId' in data && state.selected === item.id && data.sessionId !== item.sessionId) { saveActivityQueue(); Object.assign(item, data); restoreActivityQueue(); } else Object.assign(item, data);
     if (state.selected === item.id) renderSessions();
   });
   src.addEventListener('initialized', e => acceptInit(JSON.parse(e.data)));
   src.addEventListener('login', e => showLogin(JSON.parse(e.data)));
   src.addEventListener('login-exit', e => { const d = JSON.parse(e.data); item.loginPending = false; resetLogin(d.cancelled ? '已取消' : d.code === 0 ? '登录完成' : (d.text || '登录已结束，保留旧登录')); if (d.code === 0 && !d.cancelled) toast('登录完成'); });
-  src.addEventListener('model-options', e => { if (state.selected === item.id && !item.sessionId) { state.configOptions = JSON.parse(e.data).configOptions || []; rebuildCommands(); if (!$('#model-modal').classList.contains('hidden')) openModels(); } });
+  src.addEventListener('model-options', e => { if (state.selected === item.id && !item.sessionId) { setConfigOptions(JSON.parse(e.data).configOptions || []); rebuildCommands(); if (!$('#model-modal').classList.contains('hidden')) openModels(); } });
   src.addEventListener('acp-update', e => handleUpdate(JSON.parse(e.data)));
   src.addEventListener('permission', e => showPermission(JSON.parse(e.data), item.id));
   src.addEventListener('external-url', e => showExternalUrl(JSON.parse(e.data)));
   src.addEventListener('log', e => { const d = JSON.parse(e.data); const text = logNotification(d.text); if (d.notify !== false && text) toast(text.slice(-180)); });
 }
 function rebuildCommands() {
-  const commands = [{ name: '/help', description: '查看命令' }, { name: '/clear', description: '归档当前对话并新建会话' }, { name: '/model', description: '切换模型' }];
-  if (supports('compact')) commands.push({ name: '/compact', description: '压缩上下文' });
-  commands.push(...state.modes.map(m => ({ name: `/mode ${m.id}`, description: m.name || '' })), ...state.advertisedCommands.filter(c => !['help','clear','model','compact'].includes(c.name)).map(c => ({ name: `/${c.name}`, description: c.description || '' })));
-  state.commands = commands; renderCommands(); renderUsage();
+  state.commands = cliCommands({ provider: selected()?.provider, compact: supports('compact'), modes: state.modes, advertised: state.advertisedCommands });
+  renderCommands(); slashSearch.refresh(); renderUsage();
 }
 function acceptInit(init) {
   state.initialized = init; refreshCredits();
   $('#chat-caption').textContent = init.agentInfo?.name || 'CLI Agent'; rebuildCommands();
 }
 function acceptSession(session) {
-  state.contextUsage = null; renderUsage();
-  state.configOptions = session?.configOptions || [];
+  setContextUsage(null); renderUsage();
+  setConfigOptions(session?.configOptions || []);
   const entry = selected()?.conversations?.find(c => c.sessionId === selected()?.sessionId);
   if (entry && session) entry.session = session;
   state.advertisedCommands = [];
@@ -273,8 +329,8 @@ function renderCreditPlaceholder() {
   else button.textContent = cached?.text || (selected() ? '积分 —' : '—');
   $('#credit-usage').title = codex ? '刷新额度' : selected() ? '刷新积分' : '选择配置后显示用量';
 }
-function modelRate(model, compact = true) {
-  if (selected()?.provider === 'codex') return codexModelRate(model, modelChoices(), compact);
+function modelRate(model) {
+  if (selected()?.provider === 'codex') return codexModelRate(model, modelChoices());
   const rate = model?._meta?.kiro?.rateMultiplier;
   return typeof rate === 'number' && Number.isFinite(rate) && rate >= 0 ? `${rate}×` : '倍率未知';
 }
@@ -293,7 +349,7 @@ async function applyPendingModelOptions() {
       const option = state.configOptions.find(o => o.id === configId);
       if (option?.currentValue === value) continue;
       const data = await api(`/api/instances/${item.id}/model`, 'POST', { value, configId });
-      state.configOptions = data.session.configOptions || [];
+      setConfigOptions(data.session.configOptions || []);
       const entry = item.conversations?.find(c => c.sessionId === item.sessionId);
       if (entry) entry.session = data.session;
     }
@@ -308,6 +364,7 @@ async function applyPendingModelOptions() {
   } finally { applyingModelOptions = false; state.busy = false; renderUsage(); }
 }
 function openModels() {
+  if ($('#model-modal').classList.contains('hidden') && selected()) void refreshProfileModels(selected());
   if (state.busy && !state.replyPending && !compacting) return toast('请等待当前操作完成');
   const option = state.configOptions.find(o => o.id === 'model');
   const pending = pendingModelOptions();
@@ -319,7 +376,7 @@ function openModels() {
   const rows = modelChoices().map(o => {
     const current = o.value === (pending?.model || option?.currentValue);
     const name = `${current ? '<svg class="model-current-dot" viewBox="0 0 8 8" aria-hidden="true"><circle cx="4" cy="4" r="3"/></svg>' : ''}${esc(o.name || o.value)}`;
-    const cells = codex ? `<span class="model-name">${name}</span><span>${esc(modelRate(o, false))}</span>${[0, 1, 2].map(i => `<span>${formatDollarPrice(codexModelPrice(o)?.[i])}</span>`).join('')}` : `<span class="model-name">${name}</span><span>${esc(modelRate(o, false))}</span>`;
+    const cells = codex ? `<span class="model-name">${name}</span><span>${esc(modelRate(o))}</span>${[0, 1, 2].map(i => `<span>${formatDollarPrice(codexModelPrice(o)?.[i])}</span>`).join('')}` : `<span class="model-name">${name}</span><span>${esc(modelRate(o))}</span>`;
     return `<button class="command-option model-grid-row" data-model="${esc(o.value)}" aria-pressed="${current}">${cells}</button>`;
   }).join('');
   $('#model-options').innerHTML = rows ? `${codex ? '<div class="model-price-unit" title="标准速度、短上下文 API 单价；不代表套餐额度消耗，不含长上下文及加速加价。">$/M token · 标准档</div>' : ''}${header}${rows}` : '<p>当前 CLI 未提供模型列表</p>';
@@ -349,11 +406,16 @@ async function changeModel(value, configId = 'model') {
     await applyPendingModelOptions();
     return;
   }
-  if (!await ensureSession(selected())) return;
-  state.busy = true; renderUsage();
-  try { const data = await api(`/api/instances/${selected().id}/model`, 'POST', { value, configId }); state.configOptions = data.session.configOptions || []; const entry = selected()?.conversations?.find(c => c.sessionId === selected()?.sessionId); if (entry) entry.session = data.session; rebuildCommands(); $('#model-modal').classList.add('hidden'); }
+  const buttons = [...$('#model-options').querySelectorAll('button')];
+  buttons.forEach(button => { button.disabled = true; });
+  $('#model-error').textContent = '正在切换… 网络较慢时可能需要稍候'; $('#model-error').classList.remove('hidden');
+  try {
+    if (!await ensureSession(selected())) return;
+    state.busy = true; renderUsage();
+    const data = await api(`/api/instances/${selected().id}/model`, 'POST', { value, configId }); setConfigOptions(data.session.configOptions || []);
+    const entry = selected()?.conversations?.find(c => c.sessionId === selected()?.sessionId); if (entry) entry.session = data.session; rebuildCommands(); $('#model-modal').classList.add('hidden'); }
   catch (e) { if ($('#model-modal').classList.contains('hidden')) toast(e.message); $('#model-error').textContent = e.message; $('#model-error').classList.remove('hidden'); }
-  finally { state.busy = false; renderUsage(); }
+  finally { buttons.forEach(button => { button.disabled = false; }); state.busy = false; renderUsage(); }
 }
 $('#current-model').onclick = openModels;
 $('#current-effort').onclick = () => {
@@ -368,12 +430,13 @@ $('#model-close').onclick = () => $('#model-modal').classList.add('hidden');
 function handleUpdate(packet) {
   if (packet.sessionId && packet.sessionId !== selected()?.sessionId) return;
   const u = packet.update || packet; const kind = u.sessionUpdate;
-  if (kind === 'session_info_update' && updateMetadata(u).kind === 'context_usage') {
-    const percentage = updateMetadata(u).usagePercentage;
-    if (typeof percentage === 'number' && Number.isFinite(percentage)) { state.contextUsage = percentage; if (!replayingHistory) observeCompressionUsage(percentage); renderUsage(); if (!replayingHistory) queueMicrotask(() => { void maybeAutoCompact(); }); }
+  const context = readContextUpdate(u, { provider: selected()?.provider, model: state.configOptions.find(o => o.id === 'model')?.currentValue });
+  if (context !== undefined) {
+    setContextUsage(context); renderUsage();
+    if (context && !conversationView.isReplayingHistory) queueMicrotask(() => { void maybeAutoCompact(); });
   }
   if (kind === 'available_commands_update') { state.advertisedCommands = u.availableCommands || []; rebuildCommands(); }
-  if (kind === 'config_option_update' && !replayingHistory) { state.configOptions = u.configOptions || []; const entry = selected()?.conversations?.find(c => c.sessionId === selected()?.sessionId); if (entry) entry.session = { ...entry.session, configOptions: state.configOptions }; rebuildCommands(); if (!$('#model-modal').classList.contains('hidden') && !state.busy) openModels(); }
+  if (kind === 'config_option_update' && !conversationView.isReplayingHistory) { setConfigOptions(u.configOptions || []); const entry = selected()?.conversations?.find(c => c.sessionId === selected()?.sessionId); if (entry) entry.session = { ...entry.session, configOptions: state.configOptions }; rebuildCommands(); if (!$('#model-modal').classList.contains('hidden') && !state.busy) openModels(); }
   if (kind === 'agent_message_chunk' || kind === 'agent_thought_chunk') {
     const role = kind === 'agent_thought_chunk' ? 'thought' : 'assistant', text = contentText(u.content);
     let last = u.messageId ? state.messages.find(m => m.role === role && m.messageId === u.messageId) : state.messages.at(-1);
@@ -401,7 +464,7 @@ function renderUsage() {
   const hasSession = !!selected()?.sessionId;
   const option = state.configOptions.find(o => o.id === 'model');
   const pending = pendingModelOptions();
-  const value = pending?.model || option?.currentValue;
+  const value = pending?.model || (!hasSession ? selected()?.settings?.model : '') || option?.currentValue;
   const model = modelChoices().find(o => o.value === value);
   const modelName = model?.name || value || '—';
   const modelLabel = selected()?.provider === 'codex' ? modelName.replace(/^gpt-/i, '') : modelName;
@@ -411,32 +474,40 @@ function renderUsage() {
   $('#current-effort').classList.toggle('hidden', !effortChoices(depth).length || !!(pending?.model && pending.model !== option?.currentValue));
   $('#current-model').classList.toggle('setting-pending', !!pending?.model && pending.model !== option?.currentValue);
   $('#current-effort').classList.toggle('setting-pending', !!pending?.effort && pending.effort !== depth?.currentValue);
-  const depthValue = pending?.effort || depth?.currentValue;
+  const depthValue = pending?.effort || (!hasSession ? selected()?.settings?.reasoningEffort : '') || depth?.currentValue;
   $('#current-effort').textContent = `· ${effortNames[depthValue] || (depthValue === 'default' ? '默认' : depthValue) || '默认'}`;
   $('#current-effort').title = pending?.effort ? '待当前任务结束后生效' : '选择思维深度';
   $('#current-effort').disabled = (state.busy && !state.replyPending && !compacting) || (!hasSession && selected()?.status !== 'running');
   $('#current-model').disabled = !hasSession && !(selected()?.status === 'running' && modelChoices().length);
   $('#compact-button').disabled = compacting || !hasSession || selected()?.status !== 'running' || !supports('compact');
   const percentage = hasSession ? state.contextUsage : null;
-  $('#context-usage').innerHTML = percentage == null ? '上下文 —' : `上下文 <strong class="context-percentage">${percentage.toFixed(1)}%</strong>`;
-  $('#context-usage').title = percentage == null ? '等待 CLI 上报' : 'CLI 上报的上下文占用';
+  $('#context-usage').innerHTML = percentage == null ? '上下文 —' : `上下文 <strong class="context-percentage">${state.contextDetails?.percentageEstimated ? '≈' : ''}${percentage.toFixed(1)}%</strong>`;
+  $('#context-usage').title = contextTooltip(hasSession ? state.contextDetails : null);
   $('#context-usage').classList.toggle('usage-high', percentage >= 80);
 }
 async function refreshContext() {
   const item = selected();
   if (!item?.sessionId || !supports('context')) return;
-  try { await api(`/api/instances/${item.id}/context`, 'POST', { sessionId: item.sessionId }); }
-  catch (e) { if (state.selected === item.id) $('#context-usage').title = e.message; }
+  const sessionId = item.sessionId;
+  const model = state.configOptions.find(o => o.id === 'model')?.currentValue;
+  try {
+    const { result } = await api(`/api/instances/${item.id}/context`, 'POST', { sessionId });
+    if (selected()?.id !== item.id || selected()?.sessionId !== sessionId || state.configOptions.find(o => o.id === 'model')?.currentValue !== model) return;
+    const context = readContextResult(result, { provider: item.provider, model });
+    if (context !== undefined) { setContextUsage(context); renderUsage(); }
+  }
+  catch (e) { if (selected()?.id === item.id && selected()?.sessionId === sessionId) $('#context-usage').title = e.message; }
 }
 const creditRefreshes = new Map();
 const creditRefreshInterval = 5 * 60 * 1000;
-function renderCodexCredit(button, windows = []) {
+function renderCodexCredit(button, windows = [], usage) {
   const slots = windows.length ? windows : [{ windowDurationMins: 300 }, { windowDurationMins: 10080 }];
   const parts = slots.map(w => {
     const group = document.createElement('span');
     group.className = 'credit-window';
     const label = w.windowDurationMins === 300 ? '5H' : w.windowDurationMins === 10080 ? '周' : w.windowDurationMins >= 1440 ? Math.floor(w.windowDurationMins / 1440) + '天' : (w.windowDurationMins || '') + '分钟';
-    for (const [kind, value] of [['label', label], ['percent', Number.isFinite(w.usedPercent) ? `${Math.max(0, 100 - w.usedPercent).toFixed(0)}%` : '—%'], ['countdown', resetCountdown(w.resetsAt) || '—']]) {
+    const remaining = w.windowDurationMins === 10080 ? `${codexWeekRemaining(usage)} 分` : Number.isFinite(w.usedPercent) ? `${Math.max(0, Math.min(100, 100 - w.usedPercent)).toFixed(0)}%` : '—%';
+    for (const [kind, value] of [['label', label], ['percent', remaining], ['countdown', resetCountdown(w.resetsAt) || '—']]) {
       const span = document.createElement('span'); span.className = `credit-${kind}`; span.textContent = value; group.append(span);
     }
     return group;
@@ -444,24 +515,28 @@ function renderCodexCredit(button, windows = []) {
   button.replaceChildren();
   parts.forEach((part, index) => { if (index) button.append(' · '); button.append(part); });
 }
-async function refreshCredits(force = false) {
-  const item = selected(); if (!item || item.status !== 'running') return;
+async function refreshCredits(force = false, item = selected()) {
+  if (!item || item.status !== 'running') return;
   const id = item.id;
-  const button = $('#credit-usage');
+  const button = document.createElement('button');
   const cached = creditRefreshes.get(id);
   if (cached?.html) { button.innerHTML = cached.html; button.title = cached.title; }
-  if (cached?.pending || (!force && cached && Date.now() - cached.checkedAt < creditRefreshInterval)) return;
+  if (cached?.pending || (!force && cached && Date.now() - cached.checkedAt < creditRefreshInterval)) {
+    if (state.selected === id && cached.html) { $('#credit-usage').innerHTML = cached.html; $('#credit-usage').title = cached.title; }
+    return;
+  }
   const refresh = { ...cached, pending: true, checkedAt: Date.now() };
   creditRefreshes.set(id, refresh);
   const done = loadingRegion(button);
   try {
     const { usage } = await api(`/api/instances/${id}/usage`, 'POST', {});
-    if (state.selected !== id) return;
+    storeProfileUsage(item, usage);
     if (usage.provider === 'codex') {
-      const limits = usage.rateLimits || Object.values(usage.rateLimitsByLimitId || {})[0];
+      const limits = codexLimits(usage);
       const windows = [limits?.primary, limits?.secondary].filter(w => w && Number.isFinite(w.usedPercent));
-      renderCodexCredit(button, windows);
-      button.title = [limits?.planType, ...windows.map(w => w.resetsAt ? '重置 ' + new Date(w.resetsAt * 1000).toLocaleString('zh-CN') : ''), '点击刷新'].filter(Boolean).join('\n'); return;
+      renderCodexCredit(button, windows, usage);
+      const week = plusWeek(usage);
+      button.title = [limits?.planType ? `套餐 ${limits.planType}` : '套餐未知', week ? `周已用 ${week.used.toFixed(2)} / 1000 积分（归一化）` : '', ...windows.map(w => w.resetsAt ? '重置 ' + new Date(w.resetsAt * 1000).toLocaleString('zh-CN') : ''), '点击刷新'].filter(Boolean).join('\n'); return;
     }
     const credit = usage.usageBreakdowns?.find(x => x.resourceType === 'CREDIT');
     const valid = credit && Number.isFinite(credit.limit) && Number.isFinite(credit.used);
@@ -473,78 +548,28 @@ async function refreshCredits(force = false) {
   finally {
     done();
     refresh.pending = false;
-    if (state.selected === id) { refresh.text = button.textContent; refresh.html = button.innerHTML; refresh.title = button.title; }
+    refresh.text = button.textContent; refresh.html = button.innerHTML; refresh.title = button.title;
+    if (state.selected === id) {
+      $('#credit-usage').innerHTML = refresh.html; $('#credit-usage').title = refresh.title;
+    }
   }
 }
 $('#credit-usage').onclick = () => refreshCredits(true);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshCredits(); });
-setInterval(() => { if (!document.hidden) refreshCredits(); }, creditRefreshInterval);
-const transcriptWindow = createTranscriptWindow();
-let replayingHistory = false, replayScrollToBottom = false;
-function replayHistory(events) {
-  replayingHistory = true;
-  try { for (const event of events || []) handleUpdate(event); }
-  finally { replayingHistory = false; }
-  replayScrollToBottom = true; renderMessages(true); replayScrollToBottom = false;
-}
-let loadingEarlier = false;
-const historyLoading = document.createElement('div');
-historyLoading.className = 'history-loading hidden';
-historyLoading.setAttribute('role', 'status');
-historyLoading.innerHTML = `${aiMarker('waiting')}<span>加载更早消息…</span>`;
-$('.chat-transcript').append(historyLoading);
-$('#messages').addEventListener('scroll', () => {
-  const box = $('#messages');
-  if (loadingEarlier || box.scrollTop > 48 || !Number(box.dataset.historyStart)) return;
-  loadingEarlier = true;
-  const messages = state.messages;
-  historyLoading.classList.remove('hidden');
-  box.setAttribute('aria-busy', 'true');
-  // Let the loading indicator paint before parsing older Markdown.
-  requestAnimationFrame(() => setTimeout(() => {
-    try {
-      if (state.messages !== messages) return;
-      const height = box.scrollHeight, top = box.scrollTop;
-      transcriptWindow.more(messages, box.clientHeight, box.clientWidth);
-      renderMessages();
-      box.scrollTop = top + box.scrollHeight - height;
-    } finally {
-      setTimeout(() => { loadingEarlier = false; historyLoading.classList.add('hidden'); box.removeAttribute('aria-busy'); }, 220);
-    }
-  }, 0));
-}, { passive: true });
-const updateTranscript = createTranscriptRenderer();
-let messageRenderFrame;
-function scheduleMessageRender() {
-  if (replayingHistory || messageRenderFrame) return;
-  messageRenderFrame = requestAnimationFrame(() => { messageRenderFrame = null; renderMessages(true); });
-}
-function renderMessages(scroll = false) {
-  if (replayingHistory) return;
-  if (messageRenderFrame) { cancelAnimationFrame(messageRenderFrame); messageRenderFrame = null; }
-  renderQueue();
-  const sessionCredits = $('#session-credits');
-  const showCredits = providerFor(selected()).id === 'kiro' && !!selected()?.sessionId;
-  sessionCredits.classList.toggle('hidden', !showCredits);
-  if (showCredits) {
-    const total = state.messages.reduce((sum, message) => sum + (message.role === 'assistant' && Number.isFinite(message.credits) ? message.credits : 0), 0);
-    sessionCredits.textContent = `已用 ${total.toFixed(2)} 积分`;
-    sessionCredits.title = '当前会话累计积分，以 CLI 已上报的用量为准';
-  }
-  const box = $('#messages');
-  if (!state.messages.length) { box.innerHTML = `<div class="empty-chat"><div class="empty-spark">${icon('sparkles')}</div><b>${selected()?.status === 'running' ? '输入消息开始对话' : '输入消息开始对话'}</b></div>`; return; }
-  const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 90;
-  const historyStart = transcriptWindow.range(state.messages, box.clientHeight, box.clientWidth);
-  box.dataset.historyStart = historyStart;
-  const last = state.messages.at(-1);
-  const pending = state.busy && (last?.role !== 'assistant' || last.final);
-  const receiving = state.busy && !last?.final && ['assistant', 'thought'].includes(last?.role);
-  const latestLine = receiving ? (last.text || '').trimEnd().split('\n').at(-1)?.trim() : '';
-  const preview = latestLine ? `<div class="message assistant receiving-preview">${aiMarker('streaming')}<div class="receiving-text">${esc(latestLine.length > 180 ? latestLine.slice(0, 180) + '…' : latestLine)}</div></div>` : '';
-  updateTranscript(box, state.messages, historyStart, { busy: state.busy, pending: preview || (pending ? `<div class="message assistant">${aiMarker('waiting')}<div class="message-bubble thinking-label">${compacting ? `<span class="compact-progress">Compacting <span id="compact-elapsed">${compactElapsed()}</span></span>` : '思考中'}</div></div>` : '') });
-  if (scroll && (atBottom || replayScrollToBottom)) box.scrollTop = box.scrollHeight;
-}
-function renderCommands() { $('#command-options').innerHTML = state.commands.map(c => `<button class="command-option" data-command="${esc(c.name)}"><b class="command-name">${esc(c.name)}</b><span class="command-description" title="${esc(c.description || '')}">${esc(c.description || '')}</span></button>`).join(''); document.querySelectorAll('.command-option').forEach(b => b.onclick = () => { if (b.dataset.command === '/model') { $('#command-menu').classList.add('hidden'); openModels(); return; } $('#prompt-input').value = b.dataset.command + ' '; $('#prompt-input').focus(); $('#command-menu').classList.add('hidden'); }); }
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { for (const item of state.instances) void refreshCredits(false, item); } });
+setInterval(() => { if (!document.hidden) { for (const item of state.instances) void refreshCredits(false, item); } }, creditRefreshInterval);
+const conversationView = createConversationView({
+  state,
+  selected,
+  renderQueue,
+  isCompacting: () => compacting,
+  compactElapsed,
+  aiMarker,
+  icon,
+  esc,
+});
+const { renderMessages, scheduleMessageRender } = conversationView;
+function replayHistory(events) { conversationView.replayHistory(events, handleUpdate); }
+function renderCommands() { $('#command-options').innerHTML = state.commands.map(c => `<button class="command-option" data-command="${esc(c.name)}"><b class="command-name">${esc(c.name)}</b><span class="command-description" title="${esc(c.description || '')}">${esc(c.description || '')}</span></button>`).join(''); $('#command-options').querySelectorAll('.command-option').forEach(b => b.onclick = () => { if (b.dataset.command === '/model') { $('#command-menu').classList.add('hidden'); openModels(); return; } $('#prompt-input').value = b.dataset.command + ' '; $('#prompt-input').dispatchEvent(new Event('input', { bubbles: true })); $('#prompt-input').focus(); $('#command-menu').classList.add('hidden'); }); }
 function resetLogin(message = '') {
   for (const id of ['login-link-wrap', 'login-code-wrap', 'login-interaction', 'cancel-login']) $('#' + id).classList.add('hidden');
   $('#login-link').removeAttribute('href'); $('#login-link').textContent = ''; $('#login-code').textContent = ''; $('#login-response').value = '';
@@ -583,6 +608,7 @@ async function showPermission(d, instanceId) {
 async function showExternalUrl(d) { const link = d.url || d.externalUrl; if (!link || !/^https?:\/\//i.test(link)) return; if (await confirmAction({ title: '打开链接', body: `<p>Kiro 请求在新标签页打开：</p><p class="confirm-path">${esc(link)}</p>`, confirmLabel: '打开' })) window.open(link, '_blank', 'noopener'); }
 async function refresh() {
   const data = await api('/api/state'); state.defaultImportPath = data.defaultImportPath; state.instances = data.instances;
+  for (const item of state.instances) for (const sid of item.activeSessionIds || []) Object.assign(activityFor(`${item.id}:${sid}`), { busy: true, replyPending: true });
   loadFormDefaults(data.formDefaults || {});
   resources.hydrate();
   await migrateLegacyWork(resources);
@@ -616,7 +642,7 @@ function openCreate(item, importOnly = false) {
   updateImportHelp(item?.provider || $('#field-provider').value);
   if (item && !importOnly) { $('#import-path-label').classList.add('hidden'); $('#import-help').classList.add('hidden'); }
   if (!item && $('#field-simulation').checked) { $('#import-path-label').classList.add('hidden'); $('#import-help').classList.add('hidden'); }
-  $('#field-name').value = item?.name || uniqueProfileName(providerFor({ provider: providerId }).name + ' 配置', state.instances); $('#modal-save').innerHTML = item ? `保存 ${icon('save')}` : `添加 ${icon('arrow-up-right')}`; $('#modal-save').dataset.id = item?.id || '';
+  $('#field-name').value = item?.name || defaultProfileName(providerId, state.instances); $('#modal-save').innerHTML = item ? `保存 ${icon('save')}` : `添加 ${icon('arrow-up-right')}`; $('#modal-save').dataset.id = item?.id || '';
 }
 function updateImportHelp(provider) {
   $('#import-help').textContent = provider === 'codex'
@@ -627,6 +653,7 @@ let templateRequest = 0;
 async function loadProfileTemplate(item) {
   const request = ++templateRequest;
   $('#modal-save').disabled = true;
+  let loaded = false;
   try {
     const value = item?.settings || (await api('/api/settings')).settings.tools[$('#field-provider').value];
     if (request !== templateRequest) return;
@@ -634,14 +661,18 @@ async function loadProfileTemplate(item) {
     if (request !== templateRequest) return;
     $('#profile-model').innerHTML = catalog;
     $('#profile-trust').checked = value.trustAllTools;
+    $('#profile-resize').checked = value.autoResize !== false;
     $('#profile-auto').checked = value.autoCompact;
     $('#profile-threshold').value = value.threshold;
     $('#profile-effort').value = value.reasoningEffort || '';
     $('#profile-effort').dispatchEvent(new Event('change'));
-  } catch (error) { toast(error.message); return; }
-  if (request === templateRequest) $('#modal-save').disabled = false;
+    loaded = true;
+  } catch (error) {
+    if (request === templateRequest) { $('#modal-error').textContent = `配置加载失败：${error.message} `; $('#modal-error').classList.remove('hidden');
+      const retry = document.createElement('button'); retry.type = 'button'; retry.className = 'text-button'; retry.textContent = '重试'; retry.onclick = () => { $('#modal-error').classList.add('hidden'); void loadProfileTemplate(item); }; $('#modal-error').append(retry); }
+  } finally { if (request === templateRequest) $('#modal-save').disabled = !loaded; }
 }
-$('#field-provider').onchange = () => { const providerId = $('#field-provider').value; rememberBrowserPreference('creation-provider', providerId); void loadProfileTemplate(); $('#field-name').value = uniqueProfileName(providerFor({ provider: providerId }).name + ' 配置', state.instances); $('#field-import').placeholder = providerId === 'codex' ? '用户目录或 .codex' : state.defaultImportPath || '用户目录、.kiro 或 kiro-cli 登录数据目录'; updateImportHelp(providerId); };
+$('#field-provider').onchange = () => { const providerId = $('#field-provider').value; rememberBrowserPreference('creation-provider', providerId); void loadProfileTemplate(); $('#field-name').value = defaultProfileName(providerId, state.instances); $('#field-import').placeholder = providerId === 'codex' ? '用户目录或 .codex' : state.defaultImportPath || '用户目录、.kiro 或 kiro-cli 登录数据目录'; updateImportHelp(providerId); };
 $('#field-simulation').onchange = () => { const simulated = $('#field-simulation').checked; rememberSwitch('simulation', simulated); $('#import-path-label').classList.toggle('hidden', simulated); $('#import-help').classList.toggle('hidden', simulated); if (simulated) $('#field-import').value = ''; };
 // Session creation options belong to the new session, not global form preferences.
 $('#cleanup-workspace').onchange = () => { rememberSwitch('cleanup-workspace', $('#cleanup-workspace').checked); renderDeleteSessionScope(); };
@@ -649,17 +680,18 @@ function closeCreate() { $('#modal').classList.add('hidden'); }
 async function saveInstance() {
   if ($('#modal-save').disabled) return;
   $('#modal-save').disabled = true;
-  const id = $('#modal-save').dataset.id; const data = { provider: $('#field-provider').value, simulation: $('#field-simulation').checked, importPath: $('#field-import').value.trim().replace(/^["']|["']$/g, '').trim().replaceAll('\\', '/'), name: $('#field-name').value.trim() || ($('#field-simulation').checked ? '模拟测试' : providerFor({ provider: $('#field-provider').value }).name + ' 配置') };
-  data.settings = { model: $('#profile-model').value, trustAllTools: $('#profile-trust').checked, autoCompact: $('#profile-auto').checked, threshold: Number($('#profile-threshold').value), reasoningEffort: $('#profile-effort').value };
+  const id = $('#modal-save').dataset.id; const data = { provider: $('#field-provider').value, simulation: $('#field-simulation').checked, importPath: $('#field-import').value.trim().replace(/^["']|["']$/g, '').trim().replaceAll('\\', '/'), name: $('#field-name').value.trim() || defaultProfileName($('#field-provider').value, state.instances) };
+  data.settings = { autoResize: $('#profile-resize').checked, model: $('#profile-model').value, trustAllTools: $('#profile-trust').checked, autoCompact: $('#profile-auto').checked, threshold: Number($('#profile-threshold').value), reasoningEffort: $('#profile-effort').value };
   const button = $('#modal-save'), label = button.innerHTML;
   button.textContent = id ? '保存中…' : '创建中…'; $('#modal-error').classList.add('hidden');
   try {
     const result = id ? await api(`/api/instances/${id}`, 'PATCH', data) : await api('/api/instances', 'POST', data);
     const index = state.instances.findIndex(item => item.id === result.instance.id);
-    if (index < 0) state.instances.push(result.instance); else state.instances[index] = result.instance;
+    if (index < 0) state.instances.push(result.instance); else Object.assign(state.instances[index], result.instance);
+    resources.hydrate();
     if (!id) {
       state.source?.close(); state.source = null;
-      state.selected = result.instance.id; state.messages = []; state.commands = []; state.initialized = null; state.configOptions = []; state.contextUsage = null;
+      state.selected = result.instance.id; state.messages = []; state.commands = []; state.initialized = null; setConfigOptions([]); setContextUsage(null);
       resetLogin(); connectEvents(result.instance);
       rememberActiveTab();
     }
@@ -749,26 +781,30 @@ $('#compact-threshold').value = compactThreshold;
 $('#compact-threshold-display').textContent = `${compactThreshold}%`;
 function compressionKey() { return selected()?.sessionId ? `${state.selected}:${selected().sessionId}` : null; }
 function syncCompressionSettings() {
-  const key = compressionKey(), value = resources.get(key);
+  const key = compressionKey(), value = composerWorkSettings(selected(), resources.get(key));
   autoCompactEnabled = value.autoCompact === true;
   compactThreshold = value.threshold || 80;
   $('#auto-compact').checked = autoCompactEnabled;
   $('#auto-compact').disabled = !key;
+  $('#auto-resize').checked = value.autoResize !== false;
+  $('#auto-resize').disabled = !key;
   $('#compact-threshold').value = compactThreshold;
   $('#compact-threshold-display').textContent = `${compactThreshold}%`;
 }
 function compressionLocked(key) { return resources.get(key).compactionBlocked === true; }
 function lockCompression(key) { resources.set(key, { compactionBlocked: true }); }
-function observeCompressionUsage(percentage) {
+function beginCompressionTurn() {
   const key = compressionKey();
-  if (key && !compacting && percentage < compactThreshold) { resources.set(key, { compactionBlocked: false }); }
+  if (key) resources.set(key, { compactionBlocked: false });
 }
-async function maybeAutoCompact() {
+async function maybeAutoCompact(beforePrompt = false) {
   const key = compressionKey();
   if (!autoCompactEnabled || !key || compacting || selected()?.status !== 'running' || state.contextUsage == null || state.contextUsage < compactThreshold || compressionLocked(key)) return;
   if (!supports('compact')) return;
-  await requestCompression(true);
+  if (beforePrompt) await compactSession(false, true);
+  else await requestCompression(true);
 }
+$('#auto-resize').onchange = () => resources.set(compressionKey(), { autoResize: $('#auto-resize').checked });
 $('#auto-compact').onchange = () => { autoCompactEnabled = $('#auto-compact').checked; resources.set(compressionKey(), { autoCompact: autoCompactEnabled }); void maybeAutoCompact(); };
 const thresholdInput = $('#compact-threshold');
 const thresholdDisplay = $('#compact-threshold-display');
@@ -793,7 +829,7 @@ async function compactSession(clearInput = false, automatic = false) {
   const item = selected();
   if (!item?.sessionId || item.status !== 'running') return;
   if (clearInput) $('#prompt-input').value = ''; saveDraft();
-  state.busy = true; compacting = true; lockCompression(compressionKey());
+  state.busy = true; compacting = true; queueMayContinue = false; lockCompression(compressionKey());
   const originalSession = item.sessionId;
   const compactButton = $('#compact-button');
   compactButton.disabled = true;
@@ -804,7 +840,7 @@ async function compactSession(clearInput = false, automatic = false) {
     if (elapsed) elapsed.textContent = compactElapsed();
   }, 1000);
   try {
-    const data = await api(`/api/instances/${item.id}/compact`, 'POST', {});
+    const data = await runCompaction(item.id, originalSession);
     if (selected()?.id !== item.id || selected()?.sessionId !== originalSession) return;
     const text = data.status === 'completed' ? '上下文已压缩' : data.status === 'failed' ? `压缩失败${data.error ? `：${typeof data.error === 'string' ? data.error : JSON.stringify(data.error)}` : ''}` : data.status === 'cancelled' ? '压缩已取消' : '压缩结果未确认，未收到完成通知';
     state.messages.push({ role: 'assistant', text, final: true });
@@ -834,17 +870,16 @@ async function requestCompression(automatic = false) {
   await compactSession(false, automatic);
 }
 $('#compact-button').onclick = async () => { await requestCompression(); await drainQueue(); };
-async function promptRequest(item, text, queued) {
-  state.replyPending = true; state.cancelRequested = false; renderCancelReply();
-  try { return await api(`/api/instances/${item.id}/prompt`, 'POST', { text, queued }); }
-  finally { state.replyPending = false; renderCancelReply(); }
+async function promptRequest(item, text, queued, sessionId = item.sessionId) {
+  const key = `${item.id}:${sessionId}`, activity = activityFor(key);
+  activity.localRequest = true; activity.replyPending = true; activity.cancelRequested = false; renderCancelReply();
+  try { return await api(`/api/instances/${item.id}/prompt`, 'POST', { text, queued, sessionId }); }
+  finally { activity.localRequest = false; activity.replyPending = false; if (queueKey() === key) renderCancelReply(); }
 }
 async function executePrompt(text, queued = false) {
   if (!text || state.busy) return; const item = selected(); if (!item || item.status !== 'running') return toast('请先连接');
   if (!item.sessionId) return toast('请先新建会话');
   if (!await applyPendingModelOptions()) return;
-  await maybeAutoCompact();
-  if (state.busy) return;
   if (text === '/compact') { if (!queued) $('#prompt-input').value = ''; saveDraft(); await requestCompression(); return; }
   if (text === '/model') { if (!queued) $('#prompt-input').value = ''; saveDraft(); openModels(); return; }
   if (text.startsWith('/model ')) { openModels(); await changeModel(text.slice(7).trim()); if (!queued) $('#prompt-input').value = ''; saveDraft(); return; }
@@ -862,17 +897,40 @@ async function executePrompt(text, queued = false) {
     finally { state.busy = false; renderCancelReply(); renderQueue(); focusPromptInput(); }
     return;
   }
+  if (text !== '/help') {
+    beginCompressionTurn();
+    await maybeAutoCompact(true);
+    if (state.busy) return;
+  }
   if (!queued) $('#prompt-input').value = ''; saveDraft(); state.messages.push({ role: 'user', text }); state.busy = true; renderMessages(true);
   if (text === '/help') { queueMayContinue = true; state.messages.push({ role: 'assistant', text: `快捷命令\n${state.commands.map(c => `${c.name}  ${c.description}`).join('\n')}\n\n其他 / 命令作为文本发送，具体支持由当前 CLI 决定。` }); state.busy = false; renderMessages(true); renderQueue(); return 'completed'; }
 
+  const sessionId = item.sessionId, key = `${item.id}:${sessionId}`, activity = activityFor(key);
   const mode = text.match(/^\/mode\s+(\S+)(?:\s+([\s\S]+))?$/);
-  if (mode) { try { await api(`/api/instances/${item.id}/mode`, 'POST', { modeId: mode[1] }); if (mode[2]) { const response = await promptRequest(item, mode[2], queued); if (response.result?.stopReason === 'cancelled') state.cancelRequested = true; queueMayContinue = !state.cancelRequested && response.result?.stopReason === 'end_turn'; } else { queueMayContinue = true; state.messages.push({ role: 'assistant', text: `已切换模式：${mode[1]}` }); } } catch (e) { if (!state.cancelRequested) toast(e.message); } const cancelled = state.cancelRequested; state.busy = false; state.cancelRequested = false; await applyPendingModelOptions(); renderCancelReply(); renderMessages(true); renderQueue(); return cancelled ? 'cancelled' : 'completed'; }
-  try { const response = await promptRequest(item, text, queued); if (response.result?.stopReason === 'cancelled') state.cancelRequested = true; queueMayContinue = !state.cancelRequested && response.result?.stopReason === 'end_turn'; } catch (e) { if (!state.cancelRequested) { state.messages.push({ role: 'assistant', text: `请求失败：${e.message}`, error: true }); renderMessages(true); } }
+  let outcome;
+  try {
+    if (mode) await api(`/api/instances/${item.id}/mode`, 'POST', { modeId: mode[1], sessionId });
+    if (!mode || mode[2]) {
+      const response = await promptRequest(item, mode ? mode[2] : text, queued, sessionId);
+      outcome = response.result?.stopReason;
+      if (outcome === 'cancelled') activity.cancelRequested = true;
+    } else {
+      outcome = 'end_turn';
+      if (queueKey() === key) state.messages.push({ role: 'assistant', text: `已切换模式：${mode[1]}` });
+    }
+  } catch (e) {
+    if (!activity.cancelRequested && queueKey() === key) state.messages.push({ role: 'assistant', text: `请求失败：${e.message}`, error: true });
+  }
+  const cancelled = activity.cancelRequested;
+  activity.busy = false; activity.cancelRequested = false;
+  activity.queueMayContinue = !cancelled && outcome === 'end_turn';
+  if (queueKey() !== key) return cancelled ? 'cancelled' : 'completed';
+  queueMayContinue = activity.queueMayContinue;
   const last = [...state.messages].reverse().find(m => m.role === 'assistant'); if (last) last.final = true;
-  const cancelled = state.cancelRequested;
-  state.busy = false; state.cancelRequested = false; const switched = await applyPendingModelOptions(); renderCancelReply(); renderMessages(true); renderQueue(); refreshCredits(); if (switched) await maybeAutoCompact();
+  const switched = await applyPendingModelOptions(); renderCancelReply(); renderMessages(true); renderQueue(); refreshCredits(); if (switched) await maybeAutoCompact();
   return cancelled ? 'cancelled' : 'completed';
 }
+
 const { promptQueues, saveDraft, syncDraft, persistChatWork, clearChatWork, migrateNewDraft } = createChatStorage({
   selected, resources,
   getQueueEditor: () => activeQueueEditor,
@@ -1033,7 +1091,7 @@ async function ensureSession(item) {
   const input = $('#prompt-input');
   state.busy = true; input.disabled = true;
   try {
-    const data = await api(`/api/instances/${item.id}/sessions`, 'POST', { cwd: '', trustAllTools: item.settings.trustAllTools });
+    const data = await api(`/api/instances/${item.id}/sessions`, 'POST', { cwd: '' });
     applyCreatedSession(item, data);
     return true;
   } catch (e) { toast(`自动创建会话失败：${e.message}`); return false; }
@@ -1049,15 +1107,17 @@ async function drainQueue() {
   if (queueDraining || state.busy || !queueMayContinue) return;
   const key = queueKey();
   queueDraining = true;
+  saveActivityQueue();
+  const activity = activityFor(key);
   try {
     while (queueMayContinue && !state.busy && queueKey() === key && selected()?.status === 'running') {
       if (!await applyPendingModelOptions()) break;
-      await maybeAutoCompact();
       const entries = activeQueue(), entry = entries[0];
       if (!entry || entry.editing) break;
       entries.shift(); renderQueue();
       queueMayContinue = false;
       const outcome = entry.kind === 'compact' ? await compactSession(false, entry.automatic) : await executePrompt(entry.text, true);
+      if (queueKey() !== key) break;
       if (outcome === 'cancelled') {
         // Already sent: preserve the partial reply, never replay a cancelled task automatically.
         queueMayContinue = false;
@@ -1065,17 +1125,23 @@ async function drainQueue() {
         break;
       }
     }
-  } finally { queueDraining = false; renderQueue(); }
+  } finally { activity.queueDraining = false; if (queueKey() === key) { queueDraining = false; renderQueue(); } }
 }
+const steeringRequests = new Set();
 async function steerPrompt() {
   const input = $('#prompt-input'), text = input.value.trim(), item = selected();
-  if (!text || !state.replyPending || state.cancelRequested) return;
+  if (!text || !item?.sessionId || !state.replyPending || state.cancelRequested || compacting) return;
+  const sessionId = item.sessionId, key = `${item.id}:${sessionId}`;
+  if (steeringRequests.has(key)) return;
   if (!extensions(state.initialized).includes('_session/steer')) return toast('当前 CLI 不支持中途插话，可用 Tab 排队');
+  steeringRequests.add(key);
   try {
-    await api(`/api/instances/${item.id}/steer`, 'POST', { text });
-    if (input.value.trim() === text) { input.value = ''; saveDraft(); input.style.height = 'auto'; }
-    toast('插话已提交');
+    await api(`/api/instances/${item.id}/steer`, 'POST', { text, sessionId });
+    // Acknowledgement only means accepted; the CLI decides when to consume it.
+    // Never clear another session's draft after a delayed acknowledgement.
+    if (selected()?.id === item.id && selected()?.sessionId === sessionId && input.value.trim() === text) { input.value = ''; saveDraft(); input.style.height = 'auto'; }
   } catch (error) { toast(error.message); }
+  finally { steeringRequests.delete(key); }
 }
 async function sendPrompt() {
   const input = $('#prompt-input'), text = input.value.trim();
@@ -1089,8 +1155,9 @@ async function sendPrompt() {
     return;
   }
   queueMayContinue = false;
+  const key = queueKey();
   await executePrompt(text);
-  await drainQueue();
+  if (queueKey() === key) await drainQueue();
 }
 $('#prompt-input').addEventListener('keydown', e => {
   if (e.isComposing) return;
@@ -1100,12 +1167,12 @@ $('#prompt-input').addEventListener('keydown', e => {
     e.preventDefault();
     if (e.currentTarget.value.trim() === '/compact') sendPrompt(); else if (state.replyPending) steerPrompt(); else sendPrompt();
   }
-  if (e.key === '/' && !e.currentTarget.value) $('#command-menu').classList.remove('hidden');
 });
 $('#cancel-reply').onclick = cancelReply;
 $('#prompt-input').addEventListener('input', e => { saveDraft(); e.target.style.height = 'auto'; e.target.style.height = `${Math.min(e.target.scrollHeight, 140)}px`; });
 $('#new-chat').onclick = () => {
-  if (state.busy) return toast('请等待当前回复完成');
+  if (state.busy && !state.replyPending) return toast('请等待当前操作完成');
+  $('#session-resize').checked = selected().settings.autoResize !== false; $('#session-auto').checked = selected().settings.autoCompact; $('#session-threshold').value = selected().settings.threshold;
   $('#session-cwd').value = ''; $('#session-trust-tools').checked = selected().settings.trustAllTools; $('#session-error').classList.add('hidden');
   $('#session-modal').classList.remove('hidden'); $('#session-cwd').focus();
 };
@@ -1115,24 +1182,26 @@ function applyCreatedSession(item, data) {
   item.conversations ||= [];
   if (!item.conversations.some(c => c.sessionId === entry.sessionId)) item.conversations.push(entry);
   if (state.selected === item.id) migrateNewDraft(item, data.sessionId);
+  if (state.selected === item.id) { persistChatWork(); saveActivityQueue(); }
   item.sessionId = data.sessionId;
+  if (state.selected === item.id) restoreActivityQueue();
   if (state.selected === item.id) rememberActiveTab();
   if (state.selected !== item.id) return;
   state.messages = []; acceptSession(data.session); renderSessions(); renderMessages();
 }
 $('#session-create').onclick = async () => {
   const button = $('#session-create');
-  if (state.busy || button.disabled) return;
+  if (button.disabled || (state.busy && !state.replyPending)) return;
   const item = selected(), label = button.textContent;
-  state.busy = true; button.disabled = true; button.textContent = '创建中…'; $('#session-error').classList.add('hidden');
+  button.disabled = true; button.textContent = '创建中…'; $('#session-error').classList.add('hidden');
   try {
     if (!await ensureConnected(item)) return;
-    const data = await api(`/api/instances/${item.id}/sessions`, 'POST', { cwd: $('#session-cwd').value.trim(), trustAllTools: $('#session-trust-tools').checked });
+    const data = await api(`/api/instances/${item.id}/sessions`, 'POST', { settings: { autoResize: $('#session-resize').checked, autoCompact: $('#session-auto').checked, threshold: Number($('#session-threshold').value) }, cwd: $('#session-cwd').value.trim(), trustAllTools: $('#session-trust-tools').checked });
     applyCreatedSession(item, data);
     $('#session-modal').classList.add('hidden');
     focusPromptInput();
   } catch (e) { $('#session-error').textContent = e.message; $('#session-error').classList.remove('hidden'); }
-  finally { state.busy = false; button.disabled = false; button.textContent = label; }
+  finally { button.disabled = false; button.textContent = label; }
 };
 $('#session-cwd').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); if (!$('#session-create').disabled) $('#session-create').click(); } };
 for (const [button, target] of [['#open-workspace', 'workspace'], ['#workspace-directory-shortcut', 'workspace'], ['#open-session-directory', 'session'], ['#session-directory-shortcut', 'session']]) {
@@ -1170,7 +1239,7 @@ async function archiveCurrentSession() {
     const result = await api(`/api/instances/${item.id}/archive-session`, 'POST', { sessionId });
     item.conversations = item.conversations.filter(e => e.sessionId !== sessionId);
     item.sessionId = result.sessionId;
-    state.messages = []; state.configOptions = []; state.contextUsage = null;
+    state.messages = []; setConfigOptions([]); setContextUsage(null);
     rememberActiveTab(); renderSessions(); renderMessages();
     if (result.sessionId) await loadSession(result.sessionId);
     toast('已归档', { label: '撤销', run: async () => { await restoreArchivedSession(item.id, sessionId); toast('已恢复'); } });
@@ -1260,7 +1329,7 @@ $('#delete-session-confirm').onclick = async () => {
     clearChatWork(target.profileId, target.sessionId);
     if (state.selected === target.profileId) {
       selected().conversations = (selected().conversations || []).filter(s => s.sessionId !== target.sessionId);
-      if (wasActive || selected().sessionId === target.sessionId || !selected().sessionId) { selected().sessionId = previousSessionId; state.messages = []; state.contextUsage = null; selectNext = !!previousSessionId; }
+      if (wasActive || selected().sessionId === target.sessionId || !selected().sessionId) { selected().sessionId = previousSessionId; state.messages = []; setContextUsage(null); selectNext = !!previousSessionId; }
       rememberActiveTab();
       renderSessions(); renderMessages();
     }
@@ -1308,4 +1377,7 @@ window.addEventListener('pageshow', event => { if (event.persisted) { void refre
 
 initSelects();
 
-initPromptFiles({ selected, ensureSession });
+const slashSearch = initSlashSearch({ input: $('#prompt-input'), commands: () => cliCommands({ provider: selected()?.provider, compact: supports('compact'), modes: state.modes, advertised: state.advertisedCommands }), providerName: () => providerFor(selected()).name });
+initPromptFiles({ selected, ensureSession, imageResizeEnabled: item => sessionImageResize(item, resources.get(`${item.id}:${item.sessionId}`)) });
+
+initTooltips();

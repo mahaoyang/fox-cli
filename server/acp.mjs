@@ -57,7 +57,7 @@ export function createAcpTransport({ acpProcesses, pending, permissionRequests, 
       return;
     }
     if (msg.method === 'session/request_permission') {
-      if (cancellingPrompts.has(id)) {
+      if (cancellingPrompts.has(`${id}:${msg.params?.sessionId}`)) {
         answerPermission(id, msg.id, { outcome: 'cancelled' });
         return;
       }
@@ -88,7 +88,7 @@ export function createAcpTransport({ acpProcesses, pending, permissionRequests, 
     }
   }
   function rejectPending(id, error) {
-    cancellingPrompts.delete(id);
+    for (const key of cancellingPrompts) if (key.startsWith(`${id}:`)) cancellingPrompts.delete(key);
     for (const [key, request] of permissionRequests) if (request.instanceId === id) permissionRequests.delete(key);
     for (const [key, request] of pending) if (request.instanceId === id) { pending.delete(key); request.reject(error); }
   }
