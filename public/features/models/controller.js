@@ -49,9 +49,11 @@ export function createModelsController({ state, selected, resources, queueKey, a
     const pending = pendingModelOptions();
     const current = pending?.effort || (!selected()?.sessionId ? selected()?.settings?.reasoningEffort : '') || option?.currentValue;
     const choices = effortChoices(option);
+    const modelValue = state.configOptions.find(o => o.id === 'model')?.currentValue;
+    const defaultEffort = modelChoices().find(m => m.value === modelValue)?._meta?.kiro?.defaultEffortLevel;
     return choices.map(choice => {
       const active = choice.value === current;
-      const marks = `${choice.isDefault === true ? '<span class="model-default-badge" role="img" aria-label="CLI 默认" title="CLI 默认">◇</span>' : ''}${active ? '<span class="effort-selected-badge" role="img" aria-label="已选中" title="已选中">✓</span>' : ''}`;
+      const marks = `${choice.isDefault === true || (defaultEffort && choice.value === defaultEffort) ? '<span class="model-default-badge" role="img" aria-label="CLI 默认" title="CLI 默认">◇</span>' : ''}${active ? '<span class="effort-selected-badge" role="img" aria-label="已选中" title="已选中">✓</span>' : ''}`;
       return `<button type="button" class="command-option effort-option" ${attribute}="${esc(choice.value)}" data-effort-config="${esc(option?.id || '')}" aria-pressed="${active}" title="${esc(choice.description || '')}"><span>${esc(effortNames[choice.value] || choice.name || choice.value)}</span>${marks}</button>`;
     }).join('');
   }

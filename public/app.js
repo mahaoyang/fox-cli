@@ -289,6 +289,7 @@ function selectInstance(id) {
   rememberActiveTab(); resetLogin(); const item = selected(); if (item) { connectEvents(item); refreshCredits(); loadSession(item.sessionId).catch(e => toast(e)); } render();
 }
 async function refreshProfileModels(item) {
+  void refreshCliDefault(item);
   if (item?.simulation || item.status !== 'running' || item.sessionId) return;
   try { const data = await api(`/api/instances/${item.id}/model-options?model=${encodeURIComponent(item.settings.model || '')}`); if (state.selected === item.id && !item.sessionId) { if (data.configOptions?.some(o => o.id === 'model' && o.options?.length)) { setConfigOptions(data.configOptions); rebuildCommands(); if (!$('#model-modal').classList.contains('hidden')) openModels(); } } } catch {}
 }
@@ -373,7 +374,22 @@ function acceptSession(session) {
   state.modes = session?.modes?.availableModes || []; rebuildCommands();
   $('#model-modal').classList.add('hidden'); refreshContext();
 }
-function modelChoices() { return configModelChoices(state.configOptions); }
+// Session options come from ACP and omit the CLI default; the profile catalog (--list-models) knows it.
+const cliDefaultModels = new Map();
+function modelChoices() {
+  const defaultModel = cliDefaultModels.get(state.selected);
+  return configModelChoices(state.configOptions).map(o => defaultModel && o.isDefault === undefined && o.value === defaultModel ? { ...o, isDefault: true } : o);
+}
+async function refreshCliDefault(item) {
+  if (!item || item.simulation || item.provider === 'codex' || item.status !== 'running') return;
+  try {
+    const data = await api(`/api/instances/${item.id}/model-options?model=${encodeURIComponent(item.settings.model || '')}`);
+    const value = configModelChoices(data.configOptions || []).find(o => o.isDefault === true)?.value;
+    if (!value || cliDefaultModels.get(item.id) === value) return;
+    cliDefaultModels.set(item.id, value);
+    if (state.selected === item.id && !$('#model-modal').classList.contains('hidden')) openModels();
+  } catch {}
+}
 function renderCreditPlaceholder() {
   const codex = selected()?.provider === 'codex';
   const cached = creditRefreshes.get(state.selected);

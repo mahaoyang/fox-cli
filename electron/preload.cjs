@@ -42,23 +42,51 @@ window.addEventListener('DOMContentLoaded', () => {
     /* Dialogs: title bar icons must not float over an open modal. */
     body:has(.modal:not(.hidden)) .topbar .top-actions { visibility: hidden; }
 
-    /* Model dialog: lighter title, sans rows, tonal header instead of rules. */
-    #model-modal .modal-card { border: 0 !important; }
-    #model-modal .modal-head { border-bottom: 0 !important; padding: 18px 24px 6px !important; }
-    #model-modal .modal-head h2 { font: 500 15px/1.4 var(--sans) !important; letter-spacing: .02em !important; color: var(--text); }
-    #model-modal #model-close { border: 0 !important; background: transparent !important; opacity: .6; }
+    /* Model dialog: one quiet scale (title 15, body 13, meta 12), text > muted hierarchy, green only for selection. */
+    #model-modal .modal-card { display: flex !important; flex-direction: column; width: min(620px, calc(100vw - 48px)) !important; max-height: calc(100dvh - 40px) !important; overflow: hidden !important; border: 0 !important; border-radius: 14px !important; background: var(--bg) !important; box-shadow: 0 12px 40px color-mix(in oklch, var(--text) 16%, transparent) !important; }
+    #model-modal .modal-head { flex: 0 0 auto; border: 0 !important; padding: 16px 20px 8px !important; }
+    #model-modal .modal-head h2 { margin: 0 !important; font: 600 15px/1.4 var(--sans) !important; letter-spacing: 0 !important; color: var(--text); }
+    #model-price-note { font-size: 12px !important; color: color-mix(in oklch, var(--text) 45%, var(--bg)) !important; }
+    #model-modal #model-close { border: 0 !important; background: transparent !important; opacity: .5; }
     #model-modal #model-close:hover { opacity: 1; background: var(--btn-fill) !important; }
-    #model-modal .modal-content { padding-top: 0 !important; }
-    #model-options.model-grid { gap: 1px; padding-block: 4px 12px; }
-    #model-options .command-option { font: 400 13px/1.4 var(--sans) !important; border-radius: 6px; }
-    #model-options .model-grid-row { padding: 9px 12px !important; }
-    #model-options .model-grid-row > span:not(:first-child) { font-family: var(--mono); font-size: 12px; color: var(--muted); }
-    #model-options .model-grid-head { border-bottom: 0 !important; background: none !important; font: 400 11px/1.4 var(--sans) !important; letter-spacing: .06em; color: var(--muted); padding-block: 6px !important; }
-    #model-options .model-grid-head > span { font-family: var(--sans) !important; font-size: 11px !important; }
-    #model-options .command-option:hover { background: var(--btn-fill) !important; }
-    #model-options .command-option[aria-pressed="true"] { background: color-mix(in oklch, var(--panel) 88%, var(--green) 12%) !important; }
+    #model-modal .modal-content { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; padding: 0 12px 16px 20px !important; }
+    #model-modal .modal-content::-webkit-scrollbar { width: 10px; }
+    #model-modal .modal-content::-webkit-scrollbar-track { background: transparent; margin-block: 8px; }
+    #model-modal .modal-content::-webkit-scrollbar-thumb { background: color-mix(in oklch, var(--text) 18%, transparent); border: 3px solid transparent; background-clip: padding-box; border-radius: 6px; }
+    #model-modal .modal-content::-webkit-scrollbar-thumb:hover { background: color-mix(in oklch, var(--text) 32%, transparent); background-clip: padding-box; }
+    #model-options.model-grid { gap: 1px; padding: 6px !important; overflow: visible !important; border-radius: 10px; background: color-mix(in oklch, var(--bg) 97%, var(--text) 3%); }
+    #model-options .model-price-unit { padding: 2px 10px 4px; margin: 0; font-size: 11px; color: color-mix(in oklch, var(--text) 42%, var(--bg)); }
+    #model-options .command-option { border-radius: 8px; font: 400 13px/1.4 var(--sans) !important; color: var(--text) !important; }
+    #model-options .model-grid-row { position: relative; padding: 8px 10px 8px 24px !important; gap: 8px; }
+    #model-options.model-price-grid .model-grid-row { min-width: 0 !important; grid-template-columns: minmax(120px, 1fr) 52px 52px 52px 68px; }
+    #model-options .model-grid-row > span:not(:first-child) { font: 400 12px/1.4 var(--mono) !important; color: color-mix(in oklch, var(--text) 55%, var(--bg)) !important; }
+    #model-options .model-grid-head { padding: 2px 10px 2px 24px !important; border: 0 !important; background: none !important; }
+    #model-options .model-grid-head > span { font: 400 11px/1.4 var(--sans) !important; color: color-mix(in oklch, var(--text) 42%, var(--bg)) !important; }
+    #model-options .model-name { display: inline-flex; align-items: center; gap: 6px; font-size: 13px !important; color: var(--text); }
+    #model-options .model-default-badge { font-size: 11px; color: color-mix(in oklch, var(--text) 42%, var(--bg)); margin: 0; }
+    #model-options .model-current-dot { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); width: 6px; height: 6px; margin: 0; fill: var(--green); }
+    #model-options .command-option:not([aria-pressed="true"]):hover { background: color-mix(in oklch, var(--bg) 94%, var(--text) 6%) !important; }
+    #model-options .command-option[aria-pressed="true"] { background: color-mix(in oklch, var(--bg) 91%, var(--green) 9%) !important; }
     #model-options .command-option[aria-pressed="true"] .model-name { font-weight: 500; }
-    #model-options .model-current-dot { width: 6px; height: 6px; }
+    #model-options .command-option[aria-pressed="true"] .model-grid-row > span:not(:first-child), #model-options .model-grid-row[aria-pressed="true"] > span:not(:first-child) { color: color-mix(in oklch, var(--text) 75%, var(--bg)) !important; }
+    /* CLI default marker: the text glyph varies by font, so draw a small outlined diamond instead. */
+    .model-default-badge { position: relative; display: inline-block; width: 6px; height: 6px; margin: 0 !important; font-size: 0 !important; line-height: 0; flex: 0 0 auto; vertical-align: middle; }
+    .model-default-badge::before { content: ''; position: absolute; inset: 0; box-sizing: border-box; border: 1px solid color-mix(in oklch, var(--text) 45%, var(--bg)); transform: rotate(45deg) scale(.9); border-radius: 1px; }
+    /* Effort chips (.command-option span forces 9px, so reset inner spans). */
+    .effort-option > span:first-child { font: inherit !important; color: inherit !important; margin: 0 !important; }
+    .effort-option .effort-selected-badge { margin: 0 !important; font: 600 12px/1 var(--sans) !important; color: var(--green) !important; }
+        #model-options .effort-options { border: 0 !important; margin-top: 8px !important; padding: 10px 12px 12px !important; border-radius: 10px; background: color-mix(in oklch, var(--bg) 97%, var(--text) 3%); }
+    #model-options .effort-options > span { display: block; margin: 0 !important; font: 400 12px/1.4 var(--sans) !important; color: color-mix(in oklch, var(--text) 55%, var(--bg)) !important; }
+    #model-options .effort-options > div { flex-direction: row !important; flex-wrap: wrap; gap: 6px !important; margin-top: 8px !important; }
+    #model-options .effort-options .effort-option { position: relative; width: auto !important; flex: 1 1 80px; justify-content: center; min-height: 32px; padding: 5px 22px !important; border-radius: 8px !important; font: 400 13px/1.4 var(--sans) !important; color: color-mix(in oklch, var(--text) 78%, var(--bg)) !important; background: color-mix(in oklch, var(--bg) 92%, var(--text) 8%) !important; }
+    #model-options .effort-options .effort-option:hover { background: color-mix(in oklch, var(--bg) 87%, var(--text) 13%) !important; color: var(--text) !important; }
+    #model-options .effort-options .effort-option[aria-pressed="true"] { background: color-mix(in oklch, var(--bg) 85%, var(--green) 15%) !important; color: var(--text) !important; font-weight: 500; }
+    #model-options .effort-options .effort-selected-badge { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); }
+    /* Composer effort menu. */
+    #effort-menu { min-width: 120px !important; padding: 4px !important; border: 0 !important; border-radius: 10px !important; background: color-mix(in oklch, var(--bg) 96%, var(--text) 4%) !important; box-shadow: 0 6px 22px color-mix(in oklch, var(--text) 16%, transparent), 0 0 0 1px color-mix(in oklch, var(--text) 6%, transparent) !important; }
+    #effort-menu .effort-option { display: flex !important; align-items: center; justify-content: space-between; gap: 12px; min-height: 30px; padding: 5px 10px !important; border-radius: 7px !important; font: 400 13px/1.4 var(--sans) !important; color: var(--text) !important; background: transparent !important; }
+    #effort-menu .effort-option:hover { background: color-mix(in oklch, var(--bg) 90%, var(--text) 10%) !important; }
+    #effort-menu .effort-option[aria-pressed="true"] { background: color-mix(in oklch, var(--bg) 88%, var(--green) 12%) !important; font-weight: 500; }
     .chat-panel.chat-fullscreen { position: fixed !important; inset: 0 !important; width: 100% !important; height: 100dvh !important; padding-top: var(--desktop-title-height); box-sizing: border-box; background: var(--bg) !important; }
     #chat-align::after { opacity: 0 !important; transition: opacity .15s; }
     #chat-align:hover::after, #chat-align:focus-visible::after { opacity: 1 !important; }
