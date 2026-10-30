@@ -4,14 +4,12 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "node server.mjs",
     "test": "node scripts/run-tests.mjs",
     "test:cli": "node scripts/check-cli-upgrade.mjs",
     "test:cli:latest": "node scripts/check-cli-upgrade.mjs --latest",
     "desktop": "electron .",
     "build:win": "node scripts/build-windows.mjs",
-    "build:win:installer": "npm run build:win",
-    "dev": "node scripts/start-dev.mjs"
+    "build:win:installer": "npm run build:win"
   },
   "devDependencies": {
     "electron": "^45.0.0",

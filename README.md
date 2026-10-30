@@ -1,20 +1,12 @@
 # Fox CLI Manager
 
-支持 Kiro CLI V3 ACP 和 Codex App Server 的本地多配置 Web 管理器。每个配置使用独立的本地 profile、工作目录和 sing-box 代理出口。
+支持 Kiro CLI V3 ACP 和 Codex App Server 的本地多配置桌面管理器。每个配置使用独立的本地 profile、工作目录和 sing-box 代理出口。
 
 ## 启动
 
+桌面应用是唯一的发行形态：安装 `dist/Fox CLI Setup <版本>.exe`，或在开发时运行 `npm run desktop`。后端仅由桌面应用在本机回环地址（安装版固定端口 41877）启动，不再提供浏览器访问入口。
+
 需要 Node.js 22 或更新版本。Linux / WSL x64、ARM64 下，首次使用自动从官方稳定渠道下载 Kiro CLI、Codex 和 sing-box，无需预装或配置路径。下载需要联网，安装后可离线复用。
-
-```sh
-npm start
-```
-
-Windows 浏览器打开 <http://localhost:4177>。默认监听 `0.0.0.0:4177`，以支持从 Windows 访问 WSL。
-
-如果 localhost 无法访问，在 WSL 执行 `hostname -I`，使用第一个 IP 打开 `http://<WSL-IP>:4177`。服务需要保持运行。
-
-可通过 `HOST=127.0.0.1 npm start` 限制为回环访问，通过 `PORT=其他端口 npm start` 修改端口。默认监听地址可能允许局域网访问；本工具尚未提供登录保护，请仅在可信网络中使用。
 
 ## 组件版本
 
@@ -34,7 +26,7 @@ kiro-cli acp --agent-engine=v3
 
 ACP 由本地 Node 服务经 stdin/stdout 驱动。连接进程在配置工作根目录启动；每个会话的实际工作目录通过 ACP 的 `session/new.cwd` 传入。
 
-默认目录结构（Web 版位于 `~/.fox-cli-manager-web`；安装版 WSL 运行环境位于 `~/.fox-cli-manager`）：
+默认目录结构（WSL 运行环境位于 `~/.fox-cli-manager`）：
 
 ```text
 profiles/<配置ID>/             # 独立用户目录及登录状态
@@ -142,9 +134,9 @@ Windows 原生数据保存于 Windows 用户目录 `.fox-cli-manager`；WSL 模�
 目录支持原生选择、拖入真实路径及粘贴，不上传或遍历源文件。
 外部目录可读写，会话删除不能删除管理区域以外的目录。
 关闭窗口保存会话并回收 ACP、代理及工具子进程。
-草稿、队列和自动压缩设置跟随配置/会话保存在后端，网页与桌面使用同一后端数据时共享；主题、布局及导航位置由各自浏览器保存。
+草稿、队列和自动压缩设置跟随配置/会话保存在后端，同一后端数据共享；主题、布局及导航位置由桌面窗口保存。
 开发桌面窗口使用 `npm run desktop`；Linux 交叉打包需要完整 Wine（含 32 位 DLL 和 libz-mingw-w64）及 curl、strip。构建入口先检查 Wine，再限时获取官方 Electron 校验清单、校验缓存并生成 NSIS，避免生成到最后才发现工具链缺失。
-Web 调试使用 `npm run dev`，端口 4177、数据目录 `~/.fox-cli-manager-dev`；`npm start` 的 Web 版默认使用 `~/.fox-cli-manager-web`。安装版固定使用 41877，并保留 `~/.fox-cli-manager` 作为 WSL 数据目录，覆盖安装不会更换原有配置。两者默认完全隔离；如需指定其他目录，可设置 `FOX_DATA_DIR`。WSL 已选中但资源无法执行时明确报错，不静默切换运行环境。启动诊断保存在 Windows `%APPDATA%/fox-cli-manager/startup.log`。
+安装版固定使用 41877，并保留 `~/.fox-cli-manager` 作为 WSL 数据目录，覆盖安装不会更换原有配置。直接运行后端（测试、工具）必须设置 `FOX_DATA_DIR`。WSL 已选中但资源无法执行时明确报错，不静默切换运行环境。启动诊断保存在 Windows `%APPDATA%/fox-cli-manager/startup.log`。
 
 代码职责：`electron/` 负责 Windows 窗口、原生目录桥接和后端生命周期；
 `server/` 负责 ACP、配置沙箱、进程、登录、HTTP 及原子存储；

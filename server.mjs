@@ -30,10 +30,10 @@ import { createProcessManager } from './server/processes.mjs';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
-// Desktop retains the established store path so upgrades keep existing user data.
-// Browser/Web runs get their own store by default and can never contend with it.
-const defaultDataDirectory = process.env.FOX_DESKTOP === '1' ? '.fox-cli-manager' : '.fox-cli-manager-web';
-const DATA = process.env.FOX_DATA_DIR || path.join(os.homedir(), defaultDataDirectory);
+// The desktop app keeps the established store path so upgrades retain user data.
+// Running the backend directly (tests, tooling) requires an explicit data directory.
+if (process.env.FOX_DESKTOP !== '1' && !process.env.FOX_DATA_DIR) { console.error('FOX_DATA_DIR is required outside the desktop app'); process.exit(1); }
+const DATA = process.env.FOX_DATA_DIR || path.join(os.homedir(), '.fox-cli-manager');
 lockStore(DATA);
 const processes = createProcessManager(DATA);
 const spawn = processes.spawn;
