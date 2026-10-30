@@ -1,3 +1,5 @@
+import { mergeKiroModelCatalog, kiroModelOptions } from '../../../shared/policies/kiro-model-options.js';
+import { discoverKiroModelTemplate } from './kiro-model-template.mjs';
 import { createSessionRecovery } from './session-recovery.mjs';
 import { createSessionProcesses } from '../../session-processes.mjs';
 import appInfo from '../../../shared/app-info.cjs';
@@ -89,6 +91,13 @@ async function startAcpOnce(item) {
   } catch (error) { stopChild(acpProcesses, item.id); throw error; }
 }
 async function refreshKiroModels(item, env, processRef) {
+  const templateReady = discoverKiroModelTemplate({
+    init: initializations.get(item.id), call: (method, params) => rpc(item.id, method, params, 20000),
+    isCurrent: () => acpProcesses.get(item.id) === processRef,
+  }).catch(error => {
+    if (acpProcesses.get(item.id) === processRef) publish(item.id, 'log', { text: `Kiro 思考强度查询失败：${error.message}` });
+    return null;
+  });
   try {
     const binary = await runtimes.resolve('kiro-cli', item.kiroPath);
     assertProxy(item, env);
@@ -105,7 +114,10 @@ async function refreshKiroModels(item, env, processRef) {
     const options = (result.models || []).filter(m => m.model_id).map(m => ({ value: m.model_id, name: m.model_name || m.model_id, isDefault: m.model_id === result.default_model, description: m.description || '', _meta: { kiro: { rateMultiplier: m.rate_multiplier, rateUnit: m.rate_unit } } }));
     const requested = item.settings.model;
     const currentValue = options.some(o => o.value === requested) ? requested : options.some(o => o.value === result.default_model) ? result.default_model : options[0]?.value;
-    const data = { configOptions: [{ id: 'model', name: '模型', type: 'select', currentValue, options }] };
+    let catalog = { configOptions: [{ id: 'model', name: '模型', type: 'select', currentValue, options }] };
+    catalog = mergeKiroModelCatalog(catalog, await templateReady);
+    if (acpProcesses.get(item.id) !== processRef) return;
+    const data = kiroModelOptions(catalog, conversations.get(item.id)?.values(), requested, item.settings.reasoningEffort);
     rememberModelCatalog('kiro', data); kiroModels.set(item.id, data); publish(item.id, 'model-options', data);
   } catch (error) { if (acpProcesses.get(item.id) === processRef) publish(item.id, 'log', { text: `Kiro 模型列表查询失败：${error.message}` }); }
 }

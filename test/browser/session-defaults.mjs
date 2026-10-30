@@ -30,7 +30,7 @@ try{
  assert.equal(await page.locator('#auto-resize').isEnabled(),true);
  const remember=page.waitForResponse(response=>response.url().endsWith('/session-defaults')&&response.request().method()==='PATCH');
  await page.locator('#auto-resize').uncheck();await remember;
- assert.equal(await page.locator('#composer-defaults').textContent(),'重置默认');
+ assert.equal(await page.locator('#composer-defaults').getAttribute('aria-label'),'重置默认');
  let current=(await api('/api/state')).instances.find(item=>item.id===a.id);
  assert.equal(current.conversations.length,0,'adjusting an empty composer must not create a session');
  assert.equal(current.settings.model,'','switching a toggle must not fill runtime model defaults');
@@ -45,7 +45,7 @@ try{
  const reset=page.waitForResponse(response=>response.url().endsWith('/session-defaults')&&response.request().method()==='PATCH');
  await page.locator('#composer-defaults').click();await reset;
  assert.equal(await page.locator('#defaults-menu').count(),0);
- assert.equal(await page.locator('#composer-defaults').textContent(),'重置默认');
+ assert.equal(await page.locator('#composer-defaults').getAttribute('aria-label'),'重置默认');
  assert.equal(await page.locator('#auto-compact').isChecked(),false,'reset does not change the active session');
  assert.equal(await page.locator('#compact-threshold').inputValue(),'80');
  await page.locator('#new-chat').click();await page.locator('#session-modal').waitFor({state:'visible'});

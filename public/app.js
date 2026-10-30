@@ -425,7 +425,6 @@ function handleUpdate(packet) {
   if (kind === 'session_info_update' && updateMetadata(u).kind === 'turn_completion') { const last = [...state.messages].reverse().find(m => m.role === 'assistant'); if (last) { last.final = true; const credits = turnCredits(u); if (credits !== undefined) last.credits = credits; } scheduleMessageRender(); }
 }
 function renderUsage() {
-  $('#composer-defaults').textContent = '重置默认';
   $('#composer-defaults').disabled = !selected();
   const hasSession = !!selected()?.sessionId;
   const option = state.configOptions.find(o => o.id === 'model');

@@ -1,4 +1,6 @@
 import { execFileSync } from 'node:child_process';
+import fs from 'node:fs/promises';
+import path from 'node:path';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { build, Platform, Arch } = require('electron-builder');
@@ -13,7 +15,13 @@ const {default: windowsIcon} = await import('./prepare-windows-icon.mjs');
 const version = require('electron/package.json').version;
 // Fetch the official checksum with a bounded timeout; the downloader otherwise
 // fetches it again even for a cached Electron zip and can stall indefinitely.
-const manifest = execFileSync('curl', ['--fail', '--location', '--silent', '--show-error', '--retry', '2', '--connect-timeout', '15', '--max-time', '90', `https://github.com/electron/electron/releases/download/v${version}/SHASUMS256.txt`], {encoding:'utf8', timeout:300000});
+const manifestCache = path.resolve(`.desktop/SHASUMS256-${version}.txt`);
+let manifest = await fs.readFile(manifestCache, 'utf8').catch(() => '');
+if (!manifest) {
+  manifest = execFileSync('curl', ['--fail', '--location', '--silent', '--show-error', '--retry', '2', '--connect-timeout', '15', '--max-time', '90', `https://github.com/electron/electron/releases/download/v${version}/SHASUMS256.txt`], {encoding:'utf8', timeout:300000});
+  await fs.mkdir(path.dirname(manifestCache), {recursive:true});
+  await fs.writeFile(manifestCache, manifest);
+}
 const checksums = Object.fromEntries(manifest.trim().split(/\r?\n/).map(line => {
   const match = line.match(/^([a-f0-9]{64})\s+\*?(.+)$/i);
   if (!match) throw new Error('Electron 官方校验清单格式错误');

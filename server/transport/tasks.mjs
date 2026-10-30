@@ -1,3 +1,4 @@
+import { mergeKiroModelCatalog, kiroModelOptions } from '../../shared/policies/kiro-model-options.js';
 import { promptBlocks } from '../prompt-files.mjs';
 import { extensions } from '../../shared/policies/providers.js';
 import { sendJson, body } from '../http.mjs';
@@ -26,7 +27,15 @@ export function createTasksRoutes({ runner, queueService, promptService, modelSe
           kiroModelRefreshes.set(id, refresh);
           void refresh.finally(() => { if (kiroModelRefreshes.get(id) === refresh) kiroModelRefreshes.delete(id); });
         }
-        return sendJson(res, 200, kiroModels.get(id) || { configOptions: [] });
+        await kiroModelRefreshes.get(id);
+        const processRef = acpProcesses.get(id);
+        if (extensions(initializations.get(id)).includes('_kiro/config/template')) {
+          try {
+            const template = await rpc(id, '_kiro/config/template', {}, 20000);
+            if (acpProcesses.get(id) === processRef) kiroModels.set(id, mergeKiroModelCatalog(kiroModels.get(id), template));
+          } catch { /* Keep the model list usable when capability discovery fails. */ }
+        }
+        return sendJson(res, 200, kiroModelOptions(kiroModels.get(id), conversations.get(id)?.values(), url.searchParams.get('model') || item.settings.model, url.searchParams.has('reasoningEffort') ? url.searchParams.get('reasoningEffort') : item.settings.reasoningEffort));
       }
 
       if (req.method === 'POST' && action === 'context') {

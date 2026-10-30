@@ -64,7 +64,7 @@ export function createModelsController({ state, selected, resources, queueKey, a
     $('#model-price-note').classList.toggle('hidden', !codex);
     $('#model-options').classList.add('model-grid');
     $('#model-options').classList.toggle('model-price-grid', codex);
-    const header = codex ? '<div class="model-grid-row model-grid-head"><span>模型</span><span>倍率</span><span>输入</span><span>输出</span><span>缓存输入</span></div>' : '<div class="model-grid-row model-grid-head"><span>模型</span><span>倍率</span></div>';
+    const header = codex ? '<div class="model-grid-row model-grid-head"><span></span><span>倍率</span><span>输入</span><span>输出</span><span>缓存输入</span></div>' : '<div class="model-grid-row model-grid-head"><span></span><span>倍率</span></div>';
     const rows = modelChoices().map(o => {
       const current = o.value === (pending?.model || (!selected()?.sessionId ? selected()?.settings?.model : '') || option?.currentValue);
       const name = `${current ? '<svg class="model-current-dot" viewBox="0 0 8 8" aria-hidden="true"><circle cx="4" cy="4" r="3"/></svg>' : ''}${esc(o.name || o.value)}${o.isDefault === true ? '<span class="model-default-badge" role="img" aria-label="CLI 默认" title="CLI 默认">◇</span>' : ''}`;
@@ -73,7 +73,8 @@ export function createModelsController({ state, selected, resources, queueKey, a
     }).join('');
     $('#model-options').innerHTML = rows ? `${codex ? '<div class="model-price-unit" title="标准速度、短上下文 API 单价；不代表套餐额度消耗，不含长上下文及加速加价。">$/M token · 标准档</div>' : ''}${header}${rows}` : '<p>当前 CLI 未提供模型列表</p>';
     const depthOptions = pending?.model && pending.model !== option?.currentValue ? [] : state.configOptions.filter(o => o.id !== 'model' && o.type === 'select' && (o.category === 'thought_level' || /effort|thinking|reasoning|思考|深度/i.test(o.id + ' ' + o.name)));
-    $('#model-options').insertAdjacentHTML('beforeend', depthOptions.map(o => `<div class="effort-options"><span>${esc(o.name || '思考深度')}</span><div>${effortButtons(o, 'data-effort')}</div></div>`).join(''));
+    if (!codex && (pending?.model || (!selected()?.sessionId ? selected()?.settings?.model : '') || option?.currentValue) === 'auto') $('#model-options').insertAdjacentHTML('beforeend', '<p class="settings-note">思考强度：自动。Kiro auto 不支持手动设置；请选择具体模型以查看其支持的档位。</p>');
+    $('#model-options').insertAdjacentHTML('beforeend', depthOptions.map(o => `<div class="effort-options"><span>思考程度</span><div>${effortButtons(o, 'data-effort')}</div></div>`).join(''));
     document.querySelectorAll('[data-effort]').forEach(b => b.onclick = () => changeModel(b.dataset.effort, b.dataset.effortConfig));
     $('#model-error').classList.add('hidden'); $('#model-modal').classList.remove('hidden');
     document.querySelectorAll('[data-model]').forEach(b => b.onclick = () => changeModel(b.dataset.model));
@@ -84,7 +85,7 @@ export function createModelsController({ state, selected, resources, queueKey, a
     let effortId;
     const patch = configId === 'model' ? { model: value } : { reasoningEffort: value };
     try {
-      if (configId === 'model' && item?.provider === 'codex' && !item.simulation) {
+      if (configId === 'model' && item && !item.simulation && (item.provider === 'codex' || !sessionId)) {
         const preview = await api(`/api/instances/${item.id}/model-options?model=${encodeURIComponent(value)}&reasoningEffort=`);
         if (selected() !== item || item?.sessionId !== sessionId) return;
         const depth = effortOption(preview.configOptions);
@@ -130,6 +131,7 @@ export function createModelsController({ state, selected, resources, queueKey, a
   $('#current-effort').onclick = () => {
     if (state.busy && !state.replyPending && !state.compacting) return;
     const option = effortOption(state.configOptions);
+    if (!effortChoices(option).length) return;
     $('#effort-menu').innerHTML = effortButtons(option, 'data-depth');
     $('#effort-menu').classList.toggle('hidden');
     $('#effort-menu').querySelectorAll('[data-depth]').forEach(b => b.onclick = () => { $('#effort-menu').classList.add('hidden'); void changeModel(b.dataset.depth, option.id); });

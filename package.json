@@ -24,12 +24,16 @@
     "appId": "dev.fox.cli-manager",
     "productName": "Fox CLI",
     "asar": true,
+    "npmRebuild": false,
+    "afterPack": "scripts/after-pack.cjs",
     "files": [
       "electron/**",
       "public/ui/palette.css",
       "public/ui/colors.css",
       "package.json",
-      "shared/*.cjs"
+      "shared/*.cjs",
+      "!**/*.map",
+      "!**/*.md"
     ],
     "extraResources": [
       {
