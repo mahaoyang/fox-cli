@@ -130,7 +130,7 @@ Linux/WSL 下 Kiro、登录和 sing-box 都使用独立进程组，停止时清�
 ## Windows 桌面版
 
 当前仅构建 Windows x64 NSIS 安装包，Linux 暂不打包。
-在 Linux x64/WSL 中安装 ffmpeg 和完整 Wine（含 32 位支持及 `libz-mingw-w64`），运行 `npm ci`、`npm run build:win`，产物为 `dist/Fox CLI Setup 版本.exe`。构建时会把图标转为传统 DIB 帧，并检查应用和安装器的图标资源。
+在 Linux x64/WSL 中使用 Linux 版 Node.js/npm 安装依赖（`npm ci`），并准备含 NSIS 所需 32 位组件的 Wine，再运行 `npm run build:win`。产物为 `dist/Fox CLI Setup <版本>.exe`。构建时会把图标转为传统 DIB 帧，并检查应用和安装器的图标资源。WSL 环境的已验证命令和环境说明见 [Windows 桌面版构建](docs/windows-build.md)；若 `npm` 指向 `/mnt/c` 下的 Windows 安装，不要用它从 WSL UNC 工作目录启动构建。
 构建依次清空并生成 `.desktop/backend` → electron-builder 生成 Windows 应用及 NSIS 安装包 → 校验最终资源。仅分发 Setup exe，不分发 win-unpacked 或历史 zip。
 安装资源固定为 `resources/app.asar`（Electron 启动器）和 `resources/backend/`（应用代码及 node-linux），后端不得再嵌套一层 backend。Windows 原生后端使用 Electron 自带 Node；WSL 后端使用包内 Linux Node。
 安装后从开始菜单或桌面打开。默认 WSL；未检测到可用发行版时自动选择 Windows 原生。设置 → 运行环境可切换并重启，无需另装 Node。
