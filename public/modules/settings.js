@@ -1,9 +1,10 @@
+import { captureNotificationScope, notificationIsCurrent } from './notifications.js';
 import { initAppUpdate } from './app-update.js';
 import { settingSwitches } from './setting-schema.js';
 import { templateModels } from './template-models.js';
-import { providerFor } from './providers.js';
+import { providerFor } from '../../shared/policies/providers.js';
 import { loadingRegion, reconcileRows } from './loading.js';
-import { $, esc, toast, confirmAction } from './ui.js';
+import { $, esc, confirmAction } from './ui.js';
 import { api } from './api.js';
 
 function versionAction(current, target) {
@@ -26,23 +27,30 @@ function runtimeOptions(runtime, selected) {
 
 export function initSettings({ onProfilesImported = () => {} } = {}) {
   initAppUpdate();
+  function settingsNotice(value, options, scope = value?.notificationScope) {
+    if ($('#runtime-modal').classList.contains('hidden') || !notificationIsCurrent(scope)) return;
+    const el = $('#settings-feedback');
+    el.textContent = `${options?.prefix || ''}${value instanceof Error ? value.message : value}${options?.suffix || ''}`;
+    el.classList.remove('hidden');
+  }
   const transferButtons = ['#profiles-import', '#profiles-export'];
   const transferBusy = busy => transferButtons.forEach(id => $(id).disabled = busy);
   $('#profiles-export').onclick = async () => {
     transferBusy(true);
     try {
       const bundle = await api('/api/profile-transfer');
-      if (!bundle.profiles.length) return toast('没有可导出的配置');
+      if (!bundle.profiles.length) return settingsNotice('没有可导出的配置');
       const url = URL.createObjectURL(new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' }));
       const link = document.createElement('a');
       link.href = url; link.download = `Fox-CLI-config-${new Date().toISOString().slice(0, 10)}.json`;
       document.body.append(link); link.click(); link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 60000);
-    } catch (error) { toast(error.message); }
+    } catch (error) { settingsNotice(error); }
     finally { transferBusy(false); }
   };
   $('#profiles-import').onclick = () => $('#profiles-import-file').click();
   $('#profiles-import-file').onchange = async event => {
+    const feedbackScope = captureNotificationScope();
     const file = event.target.files[0]; event.target.value = '';
     if (!file) return;
     transferBusy(true);
@@ -51,8 +59,8 @@ export function initSettings({ onProfilesImported = () => {} } = {}) {
       const bundle = JSON.parse(await file.text());
       const result = await api('/api/profile-transfer', 'POST', bundle);
       await onProfilesImported();
-      toast(`已导入 ${result.imported} 个配置`);
-    } catch (error) { toast(error.message); }
+      settingsNotice(`已导入 ${result.imported} 个配置`, undefined, feedbackScope);
+    } catch (error) { settingsNotice(error); }
     finally { transferBusy(false); }
   };
 
@@ -70,8 +78,8 @@ export function initSettings({ onProfilesImported = () => {} } = {}) {
       $('#desktop-mode').onchange = update; update();
       $('#desktop-runtime-current').textContent = info.mode === 'wsl' ? `WSL · ${info.distro}` : 'Windows';
       $('#desktop-runtime-note').textContent = (info.notice ? info.notice + ' ' : '') + '首次优先 WSL；不可用时使用 Windows。切换不迁移数据。';
-      $('#desktop-runtime-save').onclick = async () => { try { await window.foxDesktop.setRuntime({ mode: $('#desktop-mode').value, distro: $('#desktop-distro').value }); } catch(e) { toast(e.message); } };
-    } catch(e) { toast(e.message); }
+      $('#desktop-runtime-save').onclick = async () => { try { await window.foxDesktop.setRuntime({ mode: $('#desktop-mode').value, distro: $('#desktop-distro').value }); } catch(e) { settingsNotice(e); } };
+    } catch(e) { settingsNotice(e); }
   }
   // Resolve packaged platform before opening settings, avoiding a late section insertion.
   void desktopRuntime();
@@ -91,11 +99,11 @@ export function initSettings({ onProfilesImported = () => {} } = {}) {
       // Preserve a user's version selection while download progress is polled.
       const choices = Object.fromEntries([...list.querySelectorAll('select')].map(s => [s.dataset.name, s.value]));
       reconcileRows(list, runtimes.map(r => `<div class="runtime-row" data-key="${esc(r.name)}"><div class="runtime-heading"><b>${r.name === 'kiro-cli' ? 'Kiro CLI' : r.name === 'sing-box' ? 'sing-box' : r.name === 'codex' ? 'Codex CLI' : esc(r.name)}</b><span>${r.current ? '当前 ' + esc(r.current) + (r.currentValidated ? ' · 已校验' : ' · 非程序校验版') : '未安装'}</span><button class="secondary-button small" data-install="${r.name}" ${r.busy ? 'disabled' : ''}>${r.busy ? '处理中…' : r.latest?.version ? (r.current ? versionAction(r.current, r.latest.version) : '安装') + ' ' + esc(r.latest.version) : r.current ? '拉取最新版' : '安装'}</button>${r.current ? `<button class="text-button" data-uninstall="${r.name}" ${r.busy ? 'disabled' : ''}>卸载</button>` : ''}</div><small>${esc(r.error || r.latest?.error || r.phase || '首次使用按需下载')}${r.busy && r.downloaded ? ` · ${(r.downloaded / 1048576).toFixed(1)} MB${r.total ? ' / ' + (r.total / 1048576).toFixed(1) + ' MB' : ''}` : ''}</small>${r.versions.length ? `<div class="runtime-versions"><select data-name="${r.name}" aria-label="${r.name} 目标版本" ${r.busy ? 'disabled' : ''}>${runtimeOptions(r, choices[r.name] || r.current)}</select><button class="text-button" data-rollback="${r.name}" ${r.busy ? 'disabled' : ''}>${versionAction(r.current, choices[r.name] || r.current || r.versions[0].version)}</button></div>` : ''}</div>`).join(''));
-      list.querySelectorAll('[data-install]').forEach(b => b.onclick = async () => { b.disabled = true; try { await api(`/api/runtimes/${b.dataset.install}/install`, 'POST', {}); await refreshRuntimes(); } catch (e) { toast(e.message); b.disabled = false; } });
+      list.querySelectorAll('[data-install]').forEach(b => b.onclick = async () => { b.disabled = true; try { await api(`/api/runtimes/${b.dataset.install}/install`, 'POST', {}); await refreshRuntimes(); } catch (e) { settingsNotice(e); b.disabled = false; } });
       list.querySelectorAll('[data-uninstall]').forEach(b => b.onclick = async () => {
         b.disabled = true;
-        try { await api(`/api/runtimes/${b.dataset.uninstall}/uninstall`, 'POST', {}); await refreshRuntimes(); toast('已卸载，配置保留；下次使用时按需安装'); }
-        catch (e) { toast(e.message); b.disabled = false; }
+        try { await api(`/api/runtimes/${b.dataset.uninstall}/uninstall`, 'POST', {}); await refreshRuntimes(); }
+        catch (e) { settingsNotice(e); b.disabled = false; }
       });
       list.querySelectorAll('select[data-name]').forEach(select => {
         select.onchange = () => {
@@ -105,10 +113,10 @@ export function initSettings({ onProfilesImported = () => {} } = {}) {
         select.onchange();
       });
       list.querySelectorAll('[data-rollback]').forEach(b => b.onclick = async () => {
-        const action = b.textContent;
+
         b.disabled = true;
-        try { await api(`/api/runtimes/${b.dataset.rollback}/rollback`, 'POST', { version: list.querySelector(`select[data-name="${b.dataset.rollback}"]`).value }); await refreshRuntimes(); toast(`已${action}，下次启动生效`); }
-        catch (e) { toast(e.message); b.disabled = false; }
+        try { await api(`/api/runtimes/${b.dataset.rollback}/rollback`, 'POST', { version: list.querySelector(`select[data-name="${b.dataset.rollback}"]`).value }); await refreshRuntimes(); }
+        catch (e) { settingsNotice(e); b.disabled = false; }
       });
       $('#runtime-error').classList.add('hidden');
     } catch (e) { $('#runtime-error').textContent = e.message; $('#runtime-error').classList.remove('hidden'); }
@@ -117,11 +125,11 @@ export function initSettings({ onProfilesImported = () => {} } = {}) {
   }
   $('#runtime-check').onclick = async () => {
     const button = $('#runtime-check'); button.disabled = true; button.textContent = '检查中…';
-    try { const { updates } = await api('/api/runtimes/check', 'POST', {}); await refreshRuntimes(); toast(updates.some(u => u.error) ? '部分组件检查失败，请查看详情' : '检查完成，可按需拉取最新版'); }
-    catch (e) { toast(e.message); }
+    try { await api('/api/runtimes/check', 'POST', {}); await refreshRuntimes(); }
+    catch (e) { settingsNotice(e); }
     finally { button.disabled = false; button.textContent = '检查更新'; }
   };
-  $('#runtime-open').onclick = () => { $('#runtime-modal').classList.remove('hidden'); desktopRuntime(); refreshRuntimes(); void renderTemplates(); };
+  $('#runtime-open').onclick = () => { $('#runtime-modal').classList.remove('hidden'); $('#settings-feedback').classList.add('hidden'); desktopRuntime(); refreshRuntimes(); void renderTemplates(); };
   function closeRuntimes() { $('#runtime-modal').classList.add('hidden'); clearTimeout(runtimeTimer); }
   $('#runtime-close').onclick = closeRuntimes;
   $('#runtime-modal .modal-backdrop').onclick = closeRuntimes;
@@ -133,24 +141,24 @@ export function initSettings({ onProfilesImported = () => {} } = {}) {
       const catalogs = Object.fromEntries(await Promise.all(['kiro', 'codex'].map(async provider => [provider, await templateModels(provider, settings.tools[provider].model)])));
       $('#cli-templates').innerHTML = ['kiro', 'codex'].map(provider => {
         const value = settings.tools[provider];
-        return `<div class="creation-template" data-provider="${provider}"><b class="template-provider"><img class="provider-icon ${provider}-icon" src="${providerFor({provider}).icon}" alt="">${providerFor({provider}).name}</b><label>默认模型<select data-setting="model">${catalogs[provider]}</select></label><label>默认思维深度<select data-setting="reasoningEffort">${[['','CLI 默认'],['none','关闭'],['minimal','极低'],['low','低'],['medium','中'],['high','高'],['xhigh','极高'],['max','最高'],['ultra','超高']].map(([key,label]) => `<option value="${key}" ${key === (value.reasoningEffort || '') ? 'selected' : ''}>${label}</option>`).join('')}</select></label><div class="template-options">${settingSwitches(value, {level:'cli', dataSetting:true})}<label class="retention-field"><span>阈值</span><input data-setting="threshold" class="retention-days" type="number" min="1" max="100" value="${value.threshold}"><span>%</span></label></div></div>`;
+        return `<div class="creation-template" data-provider="${provider}"><b class="template-provider"><img class="provider-icon ${provider}-icon" src="${providerFor({provider}).icon}" alt="">${providerFor({provider}).name}</b><label>默认模型<select data-setting="model">${catalogs[provider]}</select></label><label>默认思维深度<select data-setting="reasoningEffort">${[['','CLI 默认'],['none','关闭'],['minimal','极低'],['low','低'],['medium','中'],['high','高'],['xhigh','极高'],['max','最高'],['ultra','超高']].map(([key,label]) => `<option value="${key}" ${key === (value.reasoningEffort || '') ? 'selected' : ''}>${label}</option>`).join('')}</select></label><div class="template-options">${settingSwitches(value, {level:'cli', dataSetting:true, threshold:{}})}</div></div>`;
       }).join('');
       $('#cli-templates').querySelectorAll('input, select').forEach(input => input.onchange = async () => {
         const provider = input.closest('[data-provider]').dataset.provider;
         const key = input.dataset.setting, value = key === 'threshold' ? Number(input.value) : ['reasoningEffort', 'model'].includes(key) ? input.value : input.checked;
         input.disabled = true;
         try { await api('/api/settings', 'PATCH', { tools: { [provider]: { [key]: value } } }); settings.tools[provider][key] = value; }
-        catch (error) { toast(error.message); if (key === 'threshold' || ['reasoningEffort', 'model'].includes(key)) input.value = settings.tools[provider][key]; else input.checked = settings.tools[provider][key]; }
+        catch (error) { settingsNotice(error); if (key === 'threshold' || ['reasoningEffort', 'model'].includes(key)) input.value = settings.tools[provider][key]; else input.checked = settings.tools[provider][key]; }
         finally { input.disabled = false; }
       });
-    } catch (error) { toast(error.message); }
+    } catch (error) { settingsNotice(error); }
   }
   void renderTemplates();
   let retention = { enabled: false, days: 30 };
   const retentionReady = api('/api/settings').then(({ settings }) => {
     retention = { ...retention, ...settings.historyRetention };
     renderRetention();
-  }).catch(error => toast(error.message));
+  }).catch(error => settingsNotice(error));
   function renderRetention() {
     $('#history-retention-enabled').checked = retention.enabled;
     $('#history-retention-days').value = retention.days;
@@ -159,7 +167,7 @@ export function initSettings({ onProfilesImported = () => {} } = {}) {
   async function saveRetention() {
     await retentionReady;
     const days = Number($('#history-retention-days').value), enabled = $('#history-retention-enabled').checked;
-    if (!Number.isInteger(days) || days < 1 || days > 36500) { toast('保留天数须为 1–36500 的整数'); renderRetention(); return; }
+    if (!Number.isInteger(days) || days < 1 || days > 36500) { settingsNotice('保留天数须为 1–36500 的整数'); renderRetention(); return; }
     const controls = ['#history-retention-enabled', '#history-retention-days'];
     controls.forEach(id => $(id).disabled = true);
     try {
@@ -170,33 +178,35 @@ export function initSettings({ onProfilesImported = () => {} } = {}) {
       }
       const { settings } = await api('/api/settings', 'PATCH', { historyRetention: { enabled, days } });
       retention = settings.historyRetention;
-    } catch (error) { toast(error.message); }
+    } catch (error) { settingsNotice(error); }
     finally { controls.forEach(id => $(id).disabled = false); renderRetention(); }
   }
   $('#history-retention-enabled').onchange = saveRetention;
   $('#history-retention-days').onchange = saveRetention;
   $('#history-cleanup-run').onclick = async () => {
+    const feedbackScope = captureNotificationScope();
     const button = $('#history-cleanup-run'); button.disabled = true;
     try {
       const preview = await api('/api/history-cleanup');
-      if (!preview.expired) return toast('没有已过期历史');
+      if (!preview.expired) return settingsNotice('没有已过期历史', undefined, feedbackScope);
       if (!await confirmAction({ title: '清理已过期历史', danger: true, confirmLabel: '永久删除', body: `<p>永久删除 ${preview.expired} 条过期归档会话，保留项目文件。</p><p>未连接或正在运行的配置跳过，不会自动连接。</p>` })) return;
       const result = await api('/api/history-cleanup', 'POST', {});
-      toast(`已删除 ${result.deleted} · 跳过 ${result.skipped} · 失败 ${result.failed}`);
-    } catch (error) { toast(error.message); } finally { renderRetention(); }
+      settingsNotice(`已删除 ${result.deleted} · 跳过 ${result.skipped} · 失败 ${result.failed}`, undefined, feedbackScope);
+    } catch (error) { settingsNotice(error); } finally { renderRetention(); }
   };
   $('#history-clear-all').onclick = async () => {
+    const feedbackScope = captureNotificationScope();
     const button = $('#history-clear-all'); button.disabled = true;
     try {
       const preview = await api('/api/history-clear');
-      if (!preview.archived) return toast('没有归档历史');
+      if (!preview.archived) return settingsNotice('没有归档历史', undefined, feedbackScope);
       const scope = `<div class="delete-scope"><p>将永久删除 <b>${preview.archived} 条归档会话</b>，包括标记保留项。</p><div><b>会话与附件副本</b><p>全部删除。</p></div><div><b>本项目会话目录</b><p>没有其他会话引用时删除；共享目录保留。</p></div><div><b>导入及外部目录</b><p>保留，不删除。</p></div></div>`;
       if (!await confirmAction({ title: '清空归档历史', danger: true, confirmLabel: '永久删除', body: scope })) return;
       const result = await api('/api/history-clear', 'POST', {});
       const pending = result.pendingNative ? ` · CLI 资源待回收 ${result.pendingNative}` : '';
       const retained = result.workspaceRetained ? ` · 共享目录保留 ${result.workspaceRetained}` : '';
-      toast(`已删除 ${result.deleted} · 跳过 ${result.skipped} · 失败 ${result.failed}${retained}${pending}`);
-    } catch (error) { toast(error.message); } finally { button.disabled = false; }
+      settingsNotice(`已删除 ${result.deleted} · 跳过 ${result.skipped} · 失败 ${result.failed}${retained}${pending}`, undefined, feedbackScope);
+    } catch (error) { settingsNotice(error); } finally { button.disabled = false; }
   };
 
   const cleanupItems = [
@@ -216,7 +226,7 @@ export function initSettings({ onProfilesImported = () => {} } = {}) {
       if (typeof settings.cleanup?.[item.kind] === 'boolean') item.enabled = settings.cleanup[item.kind];
     }
     renderCleanup();
-  }).catch(error => { toast(`清理设置读取失败：${error.message}`); throw error; });
+  }).catch(error => { settingsNotice(error, { prefix: '清理设置读取失败：', suffix: '' }); throw error; });
   // A failed load must not enable cleanup with potentially incorrect defaults.
   cleanupReady.catch(() => {});
   $('#cleanup-run').disabled = true;
@@ -229,7 +239,7 @@ export function initSettings({ onProfilesImported = () => {} } = {}) {
     renderCleanup();
     const patch = { cleanup: { [item.kind]: item.enabled } };
     cleanupWrites = cleanupWrites.then(() => api('/api/settings', 'PATCH', patch))
-      .catch(error => toast(`清理设置保存失败：${error.message}`));
+      .catch(error => settingsNotice(error, { prefix: '清理设置保存失败：', suffix: '' }));
   });
   $('#cleanup-settings').onclick = async () => {
     try { await cleanupReady; } catch { return; }
@@ -239,6 +249,7 @@ export function initSettings({ onProfilesImported = () => {} } = {}) {
     });
   };
   $('#cleanup-run').onclick = async () => {
+    const feedbackScope = captureNotificationScope();
     const button = $('#cleanup-run');
     const selected = cleanupItems.filter(item => item.enabled);
     button.disabled = true; button.textContent = '清理中…';
@@ -257,7 +268,7 @@ export function initSettings({ onProfilesImported = () => {} } = {}) {
           errors.push(...(result.errors || []));
         } catch (error) { errors.push(`${item.name}：${error.message}`); }
       }
-      toast(`已清理 ${cleaned} 项${skipped ? `，跳过 ${skipped} 项暂不可清理的残留或使用中的组件` : ''}${errors.length ? '；' + errors.join('；') : ''}`);
+      settingsNotice(`已清理 ${cleaned} 项${skipped ? `，跳过 ${skipped} 项暂不可清理的残留或使用中的组件` : ''}${errors.length ? '；' + errors.join('；') : ''}`, undefined, feedbackScope);
       await refreshRuntimes();
     } finally {
       button.textContent = '清理'; $('#cleanup-settings').disabled = false; renderCleanup();

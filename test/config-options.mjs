@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { optionChoices, modelChoices, catalogModels } from '../public/modules/config-options.js';
-import { effortChoices } from '../public/modules/reasoning.js';
+import { optionChoices, modelChoices, catalogModels } from '../shared/policies/config-options.js';
+import { effortChoices } from '../shared/policies/reasoning.js';
 
 const options = [{ id: 'model', options: [
   { value: 'direct', name: 'Direct' },

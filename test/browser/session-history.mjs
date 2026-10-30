@@ -92,7 +92,7 @@ try {
 
  const toolLayout = await page.evaluate(async () => {
    const { renderTranscriptMessage, enhanceTranscript } = await import('/modules/transcript.js');
-   const { previewMessages } = await import('/modules/history-preview.js');
+   const { previewMessages } = await import('/shared/policies/history-preview.js');
    const messages = previewMessages([
      { sessionUpdate: 'tool_call', toolCallId: 'layout', title: '/bin/bash -lc pwd', rawInput: 'pwd' },
      { sessionUpdate: 'tool_call_update', toolCallId: 'layout', status: 'completed', rawOutput: '/workspace/example' }

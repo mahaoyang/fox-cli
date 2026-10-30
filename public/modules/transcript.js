@@ -5,6 +5,7 @@ import { aiMarker } from './indicators.js';
 import { renderMarkdown, foldOutput } from '../output.js';
 
 export function renderTranscriptMessage(m, index, { openDetails = new Set(), streaming = false } = {}) {
+  if (m.role === 'status') return `<div class="transcript-status" role="note">${esc(m.text)}</div>`;
   if (m.role === 'tool') {
     const labels = { pending: '等待', in_progress: '执行中', completed: '完成', failed: '失败', cancelled: '已停止' };
     return `<details class="tool-card output-detail" data-detail="${index}" ${openDetails.has(String(index)) ? 'open' : ''}><summary>${icon('chevron-right')} <span class="tool-title">${esc(m.title)}</span> <span class="tool-status" data-status="${esc(m.status)}">${esc(labels[m.status] || m.status)}</span></summary>${m.input ? `<pre class="tool-input">${esc(m.input)}</pre>` : ''}${m.output ? `<pre>${esc(m.output)}</pre>` : ''}</details>`;

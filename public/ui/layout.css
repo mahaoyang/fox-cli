@@ -224,3 +224,10 @@
 .chat-tools > #chat-fullscreen { width: 32px; }
 .chat-tools > #delete-chat { gap: var(--space-4); }
 }
+
+/* Fullscreen belongs to the application layout, including its stacking boundary. */
+.app-shell.chat-is-fullscreen > .sidebar,
+.chat-is-fullscreen .topbar,
+.chat-is-fullscreen .workspace-head,
+.chat-is-fullscreen .session-sidebar { display: none; }
+.chat-is-fullscreen .session-surface { isolation: auto; }

@@ -28,17 +28,17 @@ await boot();
 const create=async name=>(await call('instances','POST',{name,kiroPath:mock,singboxPath:proxy})).instance;
 const a=await create('A'),b=await create('B');const route=`instances/${a.id}`;
 check((await call('state')).instances.length===2);
-// Templates copy once: parent edits never alter existing profiles or sessions.
+// Global followers track new-session defaults; remembered accounts and existing sessions stay independent.
 await call('settings','PATCH',{tools:{kiro:{autoCompact:true,threshold:71,trustAllTools:false}}});
-check((await call('state')).instances.find(i=>i.id===a.id).settings.autoCompact===false);
+check((await call('state')).instances.find(i=>i.id===a.id).settings.autoCompact===true);
 const templated=await create('Template');
 check(templated.settings.autoCompact===true && templated.settings.threshold===71 && templated.settings.trustAllTools===false);
 await call('settings','PATCH',{tools:{kiro:{threshold:92}}});
 const tr=`instances/${templated.id}`;
 const ts=await call(tr+'/sessions','POST',{});
-check(ts.entry.workState.threshold===71 && ts.entry.trustAllTools===false);
-await call(tr,'PATCH',{settings:{autoCompact:false,threshold:66,trustAllTools:true}});
-check((await call(tr+'/select-session','POST',{sessionId:ts.sessionId,connect:false})).workState.threshold===71);
+check(ts.entry.workState.threshold===92 && ts.entry.trustAllTools===false);
+await call(tr+'/session-defaults','PATCH',{sessionId:ts.sessionId,settings:{autoCompact:false,threshold:66,trustAllTools:true}});
+check((await call(tr+'/select-session','POST',{sessionId:ts.sessionId,connect:false})).workState.threshold===92);
 const ts2=await call(tr+'/sessions','POST',{});
 check(ts2.entry.workState.threshold===66 && ts2.entry.workState.autoCompact===false && ts2.entry.trustAllTools===true);
 await call(tr+'/work-state','PATCH',{sessionId:ts.sessionId,value:{autoCompact:false,threshold:35}});

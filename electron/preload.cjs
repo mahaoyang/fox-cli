@@ -1,11 +1,12 @@
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
 contextBridge.exposeInMainWorld('foxDesktop', {
   platform: process.platform,
+  themePreference: ipcRenderer.sendSync('window:get-tone'),
   update: { info: () => ipcRenderer.invoke('update:info'), check: () => ipcRenderer.invoke('update:check'), install: () => ipcRenderer.invoke('update:install') },
   runtime: () => ipcRenderer.invoke('runtime:get'),
   setRuntime: value => ipcRenderer.invoke('runtime:set', value),
-  setWindowTone: tone => {
-    if (tone === 'light' || tone === 'dark') ipcRenderer.send('window:set-tone', tone);
+  setWindowTone: (tone, preference) => {
+    if (tone === 'light' || tone === 'dark') ipcRenderer.send('window:set-tone', tone, preference);
   },
   pathForFile: file => webUtils.getPathForFile(file),
   chooseDirectory: () => ipcRenderer.invoke('directory:choose'),
@@ -57,4 +58,7 @@ window.addEventListener('DOMContentLoaded', () => {
   ipcRenderer.on('window:state', (_event, state) => update(state));
   ipcRenderer.invoke('window:state').then(update).catch(() => {});
   document.body.append(host);
+  // First paint can precede DOMContentLoaded. Reveal the window only once its
+  // draggable title bar and controls have actually been mounted.
+  ipcRenderer.send('window:chrome-ready');
 });

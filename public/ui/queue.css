@@ -21,3 +21,13 @@
 @layer semantics {
 :root .queue-edit:disabled { color: var(--green); }
 }
+
+/* Follow FIFO order even when the queue is displayed in reverse. */
+.queue-row.is-next .queue-edit { animation: queue-next-breathe 2s ease-in-out infinite; }
+@keyframes queue-next-breathe {
+  0%, 100% { opacity: 1; }
+  50% { opacity: .45; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .queue-row.is-next .queue-edit { animation: none; color: var(--text); }
+}

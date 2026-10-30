@@ -1,4 +1,5 @@
-import { sessionWorkSettings } from '../public/modules/setting-schema.js';
+import { createSessionOperations } from './application/sessions/operations.mjs';
+import { sessionWorkSettings } from '../shared/policies/settings.js';
 import { copySettings } from './creation-settings.mjs';
 import path from 'node:path';
 import fs from 'node:fs';
@@ -10,7 +11,7 @@ export function validateRetention(value = {}) {
   return { enabled, days };
 }
 
-// All archive, restore, import and destructive operations serialize per profile.
+// Session operations serialize per conversation; profile operations fence all sessions.
 // Local records remain authoritative even if a CLI cannot list/load its history.
 export function createSessionLifecycle(deps) {
   const { DATA, instances, conversations, sessions, busy,
@@ -18,7 +19,7 @@ export function createSessionLifecycle(deps) {
     acpProcesses, initializations, rpc,
     managedWorkspace, cleanupWorkspace, sessionRegistry, saveSessionRegistry, retention } = deps;
   const file = path.join(DATA, 'session-tombstones.json');
-  const tombstones = readJson(file, {}), locks = new Map();
+  const tombstones = readJson(file, {});
   const now = () => new Date().toISOString();
   const rows = id => [...(conversations.get(id)?.values() || [])];
   function get(id, sid) {
@@ -26,30 +27,38 @@ export function createSessionLifecycle(deps) {
     if (!entry) throw new Error('会话不存在或已删除');
     return entry;
   }
-  function idle(id) { if (busy(id)) throw new Error('请先停止当前任务'); }
-  async function locked(id, fn, { allowBusy = false } = {}) {
-    const previous = locks.get(id) || Promise.resolve();
-    const task = previous.catch(() => {}).then(() => { if (!instances.has(id)) throw new Error('配置已删除'); if (!allowBusy) idle(id); return fn(); });
-    locks.set(id, task);
-    try { return await task; } finally { if (locks.get(id) === task) locks.delete(id); }
-  }
+  const operations = createSessionOperations({
+    validate(id, sessionId, allowBusy) {
+      if (!instances.has(id)) throw new Error('配置已删除');
+      if (!allowBusy && (sessionId && deps.sessionBusy ? deps.sessionBusy(id, sessionId) : busy(id))) throw new Error('请先停止当前任务');
+    },
+  });
+  const { exclusive: locked, isLocked, isProfileLocked, writeSession, hasProfileOperation } = operations;
   function save(id) { saveConversations(); publish(id); }
   function history(id) {
     return rows(id).filter(e => e.archivedAt).sort((a, b) => b.archivedAt.localeCompare(a.archivedAt)).map(({ events, ...e }) => ({
       ...e, ownsNative: ownsNative(id, e), canCleanWorkspace: e.source !== 'imported' && managedWorkspace(id, e.cwd),
     }));
   }
+  const connecting = new Map();
   async function select(id, sid, connect = false) {
-    const current = get(id, sid);
-    if (busy(id) && sessions.get(id) === sid && !current.archivedAt && !current.disconnected) return current;
-    return locked(id, async () => {
-      const e = get(id, sid);
-      if (e.archivedAt) throw new Error('请先从历史恢复会话');
-      if (connect) { await startAcp(instances.get(id)); await reconnectSession(id, e); }
-      sessions.set(id, sid); save(id);
-      setTimeout(() => { void cleanup().catch(() => {}); }, 1000).unref();
-      return e;
-    }, { allowBusy: true });
+    const e = get(id, sid);
+    if (e.archivedAt) throw new Error('请先从历史恢复会话');
+    // Selection is metadata, not an account-wide CLI operation.
+    sessions.set(id, sid); save(id);
+    if (connect) {
+      const key = `${id}:${sid}`;
+      if (!connecting.has(key)) {
+        const task = locked(id, async () => {
+          if (e.archivedAt || !conversations.get(id)?.has(sid)) throw new Error('会话已归档或删除');
+          await startAcp(instances.get(id)); await reconnectSession(id, e);
+        }, { allowBusy: true, sessionId: sid });
+        connecting.set(key, task);
+        void task.finally(() => { if (connecting.get(key) === task) connecting.delete(key); }).catch(() => {});
+      }
+      await connecting.get(key);
+    }
+    return e;
   }
   // Explicit imports never acquire ownership through restore or subsequent use.
   // The workspace registry is evidence for sessions created before source tracking.
@@ -81,6 +90,7 @@ export function createSessionLifecycle(deps) {
       if (!e.archivedAt) {
         await closeRuntime(id, e);
         e.archivedAt = now(); e.disconnected = true;
+        deps.onArchived?.(id, sid);
         if (sessions.get(id) === sid) {
           const active = rows(id).filter(row => !row.archivedAt), all = rows(id), index = all.indexOf(e);
           const next = all.slice(0, index).reverse().find(row => !row.archivedAt) || active[0];
@@ -89,7 +99,7 @@ export function createSessionLifecycle(deps) {
         save(id);
       }
       return { ok: true, sessionId: sessions.get(id) || null, archived: e.sessionId };
-    });
+    }, { sessionId: sid });
   }
   async function restore(id, sid) {
     return locked(id, () => {
@@ -97,18 +107,18 @@ export function createSessionLifecycle(deps) {
       delete e.archivedAt;
       sessions.set(id, sid); save(id);
       return e;
-    });
+    }, { sessionId: sid });
   }
   async function keep(id, sid, keep) {
     if (typeof keep !== 'boolean') throw new Error('保留状态无效');
-    return locked(id, () => { const e = get(id, sid); if (!e.archivedAt) throw new Error('仅历史会话可设置保留'); e.keep = keep; save(id); return { ok: true }; });
+    return locked(id, () => { const e = get(id, sid); if (!e.archivedAt) throw new Error('仅历史会话可设置保留'); e.keep = keep; save(id); return { ok: true }; }, { sessionId: sid });
   }
   async function sync(id) {
     return locked(id, async () => {
       const saved = await listSavedSessions(id); let count = 0;
       if (!conversations.has(id)) conversations.set(id, new Map());
       for (const e of saved) {
-        if (!e.sessionId || tombstones[id]?.[e.sessionId] || rows(id).some(row => row.sessionId === e.sessionId || row.session?.nativeSessionId === e.sessionId)) continue;
+        if (!e.sessionId || (tombstones[id]?.[e.sessionId] || Object.values(tombstones[id] || {}).some(row => row.nativeSessionId === e.sessionId)) || rows(id).some(row => row.sessionId === e.sessionId || row.session?.nativeSessionId === e.sessionId)) continue;
         conversations.get(id).set(e.sessionId, {
           sessionId: e.sessionId, source: 'imported', title: e.title || '历史会话', cwd: e.cwd,
           createdAt: e.updatedAt || now(), lastActivityAt: e.updatedAt || now(), archivedAt: now(),
@@ -135,7 +145,7 @@ export function createSessionLifecycle(deps) {
     for (const id of instances.keys()) {
       const candidates = Object.entries(tombstones[id] || {}).filter(([, row]) => (row.nativePending || (row.cwd && !row.workspaceCleaned)));
       if (!candidates.length) continue;
-      if (busy(id) || locks.has(id)) { result.skipped += candidates.length; continue; }
+      if (busy(id) || hasProfileOperation(id)) { result.skipped += candidates.length; continue; }
       try {
         await locked(id, async () => {
           for (const [sid, row] of candidates) {
@@ -173,6 +183,7 @@ export function createSessionLifecycle(deps) {
       writeJson(file, tombstones);
       fs.rmSync(path.join(DATA, 'profiles', id, 'attachments', encodeURIComponent(sid).replace(/\./g,'%2E')), { recursive: true, force: true });
       conversations.get(id).delete(sid);
+      deps.onRemoved?.(id, sid);
       if (sessions.get(id) === sid) sessions.delete(id);
       const registry = sessionRegistry(id); delete registry[sid]; saveSessionRegistry(id, registry);
       save(id);
@@ -187,7 +198,7 @@ export function createSessionLifecycle(deps) {
       }
       if (workspaceCleaned) { tombstones[id][sid].workspaceCleaned = true; writeJson(file, tombstones); }
       return { ok: true, workspaceCleaned, warning };
-    });
+    }, { sessionId: sid });
   }
   function eligible(e, timestamp = Date.now(), policy = validateRetention(retention())) {
     return policy.enabled && e.archivedAt && !e.keep && Number.isFinite(Date.parse(e.archivedAt)) && timestamp - Date.parse(e.archivedAt) >= policy.days * 86400000;
@@ -206,9 +217,9 @@ export function createSessionLifecycle(deps) {
     const result = { ...archivedPreview(), deleted: 0, skipped: 0, failed: 0, pendingNative: 0, workspaceRetained: 0 };
     for (const id of instances.keys()) {
       const ids = rows(id).filter(e => e.archivedAt).map(e => e.sessionId);
-      if (busy(id) || locks.has(id)) { result.skipped += ids.length; continue; }
+      if (busy(id) || hasProfileOperation(id)) { result.skipped += ids.length; continue; }
       for (let index = 0; index < ids.length; index++) {
-        if (busy(id) || locks.has(id)) { result.skipped += ids.length - index; break; }
+        if (busy(id) || hasProfileOperation(id)) { result.skipped += ids.length - index; break; }
         try {
           const entry = conversations.get(id)?.get(ids[index]);
           const cleanWorkspace = entry?.source !== 'imported' && managedWorkspace(id, entry?.cwd);
@@ -233,7 +244,7 @@ export function createSessionLifecycle(deps) {
       const result = { deleted: 0, skipped: 0, failed: 0 };
       for (const id of instances.keys()) for (const e of rows(id)) {
         if (!eligible(e)) continue;
-        if (busy(id) || locks.has(id)) { result.skipped++; continue; }
+        if (busy(id) || hasProfileOperation(id)) { result.skipped++; continue; }
         try {
           const outcome = await remove(id, e.sessionId, { automatic: true });
           result[outcome.skipped ? 'skipped' : 'deleted']++;
@@ -245,6 +256,7 @@ export function createSessionLifecycle(deps) {
   }
   // Called under both profile locks, only after the target has been durably saved.
   function retireTransferred(id, e) {
+    deps.onRemoved?.(id, e.sessionId);
     tombstones[id] ||= {};
     tombstones[id][e.sessionId] = { deletedAt: now(), cwd: e.source === 'imported' ? undefined : e.cwd, nativeSessionId: e.session?.nativeSessionId, nativePending: ownsNative(id, e) };
     writeJson(file, tombstones);
@@ -255,5 +267,5 @@ export function createSessionLifecycle(deps) {
     fs.rmSync(path.join(DATA, 'profiles', id, 'attachments', encodeURIComponent(e.sessionId).replace(/\./g, '%2E')), { recursive: true, force: true });
   }
   function forgetProfile(id) { if (tombstones[id]) { delete tombstones[id]; writeJson(file, tombstones); } }
-  return { retireTransferred, closeRuntime, cleanupDeletedWorkspaces, history, select, archive, restore, keep, sync, remove, cleanup, expirationPreview, archivedPreview, clearArchived, forgetProfile, exclusive: locked, isLocked: id => locks.has(id) };
+  return { retireTransferred, closeRuntime, cleanupDeletedWorkspaces, history, select, archive, restore, keep, sync, remove, cleanup, expirationPreview, archivedPreview, clearArchived, forgetProfile, exclusive: locked, isLocked, isProfileLocked, writeSession };
 }

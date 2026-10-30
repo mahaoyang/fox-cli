@@ -1,0 +1,98 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+const { chromium } = await import(process.env.FOX_PLAYWRIGHT_PATH || 'playwright');
+const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'fox-navigation-'));
+const base = 'http://127.0.0.1:14228';
+const server = spawn(process.execPath, ['server.mjs'], { env: { ...process.env, FOX_DATA_DIR: dir, PORT: '14228', HOST: '127.0.0.1' }, stdio: ['ignore', 'pipe', 'pipe'] });
+let browser, release;
+async function api(route, body) {
+  const response = await fetch(`${base}/api/${route}`, { method: body ? 'POST' : 'GET', headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+  const data = await response.json(); assert.ok(response.ok, JSON.stringify(data)); return data;
+}
+try {
+  await once(server.stdout, 'data');
+  const { instance } = await api('instances', { name: '导航竞态', simulation: true });
+  const route = `instances/${instance.id}`;
+  const a = await api(route + '/sessions', {});
+  await api(route + '/prompt', { sessionId: a.sessionId, text: 'session A history' });
+  const b = await api(route + '/sessions', {});
+  browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
+  const page = await browser.newPage(), errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  await page.goto(base);
+  await page.locator('.empty-chat').waitFor();
+  let started;
+  const pending = new Promise(resolve => { started = resolve; });
+  const hold = new Promise(resolve => { release = resolve; });
+  let offlineRequests = 0;
+  await page.route('**/select-session', async intercepted => {
+    const request = intercepted.request().postDataJSON();
+    if (request.sessionId === a.sessionId && request.connect === false && ++offlineRequests === 1) {
+      const response = await intercepted.fetch();
+      const data = await response.json();
+      data.events = [{ sessionId: a.sessionId, update: { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: 'OBSOLETE FIRST VISIT' } } }];
+      started(); await hold;
+      await intercepted.fulfill({ response, json: data });
+    } else await intercepted.continue();
+  });
+  await page.locator(`[data-session="${a.sessionId}"]`).click();
+  await pending;
+  await page.locator(`[data-session="${b.sessionId}"]`).click();
+  await page.locator('.empty-chat').waitFor();
+  await page.locator(`[data-session="${a.sessionId}"]`).click();
+  await page.waitForFunction(() => document.querySelector('#messages').textContent.includes('session A history'));
+  assert.equal(offlineRequests, 2, 'returning to A starts a new restore despite an old pending request');
+  await page.locator('.history-loading').waitFor({ state: 'hidden' });
+  release();
+  await page.waitForTimeout(300);
+  assert.ok(!(await page.locator('#messages').innerText()).includes('OBSOLETE FIRST VISIT'));
+  assert.ok((await page.locator('#messages').innerText()).includes('session A history'));
+  // Closing/reopening the creation dialog must not let the previous request
+  // close the new dialog or activate a session the user left behind.
+  let createStarted;
+  const creating = new Promise(resolve => { createStarted = resolve; });
+  const createHold = new Promise(resolve => { release = resolve; });
+  await page.route('**/sessions', async intercepted => {
+    const response = await intercepted.fetch();
+    createStarted(); await createHold;
+    await intercepted.fulfill({ response });
+  });
+  await page.locator('#new-chat').click();
+  await page.locator('#session-create').click();
+  await creating;
+  await page.locator('#session-close').click();
+  await page.locator('#new-chat').click();
+  release();
+  await page.waitForFunction(() => !document.querySelector('#session-create').disabled);
+  assert.equal(await page.locator('#session-modal').isVisible(), true);
+  assert.equal(await page.locator('.session-item.active').getAttribute('data-session'), a.sessionId);
+  await page.locator('#session-cancel').click();
+
+  await page.locator('#delete-chat').click();
+  await page.locator(`[data-session="${a.sessionId}"]`).waitFor({ state: 'detached' });
+  let resumeStarted;
+  const resuming = new Promise(resolve => { resumeStarted = resolve; });
+  const resumeHold = new Promise(resolve => { release = resolve; });
+  await page.route('**/resume-session', async intercepted => {
+    const response = await intercepted.fetch();
+    resumeStarted(); await resumeHold;
+    await intercepted.fulfill({ response });
+  });
+  await page.locator('#history-open').click();
+  await page.locator(`[data-resume="${a.sessionId}"]`).click();
+  await resuming;
+  await page.locator('#history-close').click();
+  await page.locator(`[data-session="${b.sessionId}"]`).click();
+  await page.locator('.empty-chat').waitFor();
+  release();
+  await page.waitForTimeout(300);
+  assert.equal(await page.locator('.session-item.active').getAttribute('data-session'), b.sessionId, 'late archive restore cannot steal selection');
+  assert.deepEqual(errors, []);
+  console.log('PASS browser: A → B → A stale responses, reopened creation dialog and archive restore selection isolation');
+} finally {
+  release?.(); await browser?.close(); server.kill(); await once(server, 'exit'); await fs.rm(dir, { recursive: true, force: true });
+}

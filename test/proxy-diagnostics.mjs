@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import { createProxyDiagnostics } from '../server/infrastructure/network/proxy-diagnostics.mjs';
+const logs = createProxyDiagnostics({ limit: 3, now: () => 42 });
+const local = 'ERROR[0253] [624373498 307ms] connection: connection download closed: remote error: dial tcp4 127.0.0.1:41877: connect: connection refused';
+assert.equal(logs.record('one', local).notify, false, 'one failed stream cannot establish total proxy failure');
+assert.equal(logs.record('one', 'ERROR connection: connection upload closed: stream 2 canceled by remote with error code 0').notify, false);
+assert.equal(logs.record('one', 'ERROR connection: dial tcp: lookup service: i/o timeout').notify, false);
+assert.equal(logs.record('one', 'ERROR start service: listen tcp 127.0.0.1:6000: bind: address already in use').notify, true, 'startup failure remains actionable');
+assert.equal(logs.get('one').total, 4);
+assert.equal(logs.get('one').connectionErrors, 3);
+assert.equal(logs.get('one').recent.length, 3);
+assert.equal(logs.get('two').total, 0);
+const snapshot = logs.get('one'); snapshot.recent[0].text = 'changed';
+assert.notEqual(logs.get('one').recent[0].text, 'changed');
+logs.forget('one'); assert.equal(logs.get('one').total, 0);
+console.log('PASS: stream-error diagnostics, startup-error notifications, bounded retention and account isolation');

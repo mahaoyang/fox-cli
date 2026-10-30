@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { parseProxy, proxyNodes } from '../public/modules/proxy-config.js';
+import { parseProxy, proxyNodes } from '../shared/policies/proxy-config.js';
 const ss='ss://'+Buffer.from('aes-256-gcm:p@ss:word').toString('base64url')+'@example.com:443';
 assert.equal(parseProxy(' "'+ss+'" ').password,'p@ss:word');
 assert.equal(parseProxy('hy2://secret@[::1]:443?sni=example.com&amp;insecure=0').server,'::1');

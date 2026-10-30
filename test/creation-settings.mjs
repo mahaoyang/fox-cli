@@ -49,7 +49,8 @@ defaults.autoResize=true; defaults.autoCompact=false; defaults.trustAllTools=tru
 assert.equal(ownedProfile.autoResize,false);
 ownedProfile.autoResize=true;
 assert.equal(ownedSession.autoResize,false);
-const {sessionWorkSettings, liveSettingPatch, sessionImageResize, settingSwitches} = await import('../public/modules/setting-schema.js');
+const {sessionWorkSettings, liveSettingPatch, sessionImageResize} = await import('../shared/policies/settings.js');
+const {settingSwitches} = await import('../public/modules/setting-schema.js');
 assert.deepEqual(sessionWorkSettings(ownedSession),{autoResize:false,autoCompact:true,threshold:80});
 assert.deepEqual(liveSettingPatch({autoResize:false,trustAllTools:true,autoCompact:'false'}),{autoResize:false});
 assert.equal(sessionImageResize({sessionId:'one',settings:{autoResize:true},conversations:[{sessionId:'one',settings:ownedSession}]}),false);
@@ -76,12 +77,12 @@ const persisted=JSON.stringify([oldApp,[...oldProfiles],[...oldChats].map(([id,m
 migrateCreationSettings(oldApp,oldProfiles,oldChats,{});
 assert.equal(JSON.stringify([oldApp,[...oldProfiles],[...oldChats].map(([id,map])=>[id,[...map]])]),persisted);
 assert.equal(oldApp.schemaVersion,2);
-const {persistedSwitches}=await import('../public/modules/setting-schema.js');
+const {persistedSwitches}=await import('../shared/policies/settings.js');
 assert.equal(persistedSwitches(null).autoResize,true);
 assert.equal(persistedSwitches({autoResize:false}).autoResize,false);
 assert.equal(sessionWorkSettings({}).autoResize,true);
 assert.equal(sessionImageResize({conversations:[]},{autoResize:'false'}),true);
-const {SETTING_SCHEMA}=await import('../public/modules/setting-schema.js');
+const {SETTING_SCHEMA}=await import('../shared/policies/settings.js');
 for(const [key,field] of Object.entries(SETTING_SCHEMA)) {
  assert.equal(typeof field.default,'boolean',`${key}: declare new-record default`);
  assert.equal(typeof field.legacyDefault,'boolean',`${key}: declare old-record fallback`);
@@ -93,7 +94,7 @@ migrateCreationSettings(oldApp,oldProfiles,oldChats,{});
 assert.equal(oldApp.schemaVersion,99,'migration must not downgrade a later schema');
 
 // Uncreated composers follow the latest template, even with legacy work values.
-const {composerWorkSettings}=await import('../public/modules/setting-schema.js');
+const {composerWorkSettings}=await import('../shared/policies/settings.js');
 const previewProfile={settings:copySettings({}, {autoResize:false,autoCompact:true,threshold:65})};
 const staleWork={draft:'keep',queue:[{text:'keep'}],autoResize:true,autoCompact:false,threshold:80};
 assert.deepEqual(composerWorkSettings(previewProfile,staleWork),{...staleWork,autoResize:false,autoCompact:true,threshold:65});
@@ -103,3 +104,13 @@ assert.equal(sessionImageResize(previewProfile,{autoResize:false}),true);
 previewProfile.sessionId='existing';
 assert.deepEqual(composerWorkSettings(previewProfile,staleWork),staleWork);
 assert.equal(staleWork.threshold,80,'reading a template must not mutate saved session work');
+
+const {sessionCreationSettings}=await import('../shared/policies/settings.js');
+for (const template of [{}, ownedProfile, {model:'',reasoningEffort:'',autoResize:false,autoCompact:true,trustAllTools:false,threshold:63}]) {
+  const automatic=sessionCreationSettings(template);
+  const dialog=sessionCreationSettings(template,sessionWorkSettings(template));
+  assert.deepEqual(automatic,dialog,'both creation paths use the same template snapshot');
+  assert.notEqual(automatic,template);
+}
+assert.equal(sessionCreationSettings({model:'',reasoningEffort:''}).reasoningEffort,'');
+assert.deepEqual(sessionCreationSettings(ownedProfile,{autoResize:false,threshold:39}),{...sessionCreationSettings(ownedProfile),autoResize:false,threshold:39});

@@ -1,6 +1,6 @@
 # 上下文用量
 
-所有用量经 `public/modules/context-usage/` 适配，前端显示与自动压缩共用同一个已用百分比。计费累计 token、信用积分、字符长度都不能代替当前上下文。
+所有用量经 `shared/policies/context-usage/` 适配，前端显示与自动压缩共用同一个已用百分比。计费累计 token、信用积分、字符长度都不能代替当前上下文。
 
 ## 原生数据优先
 
@@ -28,3 +28,11 @@ Codex 恢复会话时，token 通知可能早于 `thread/resume` 响应。适配
 - [Codex 0.165.0 原生百分比实现](https://github.com/openai/codex/blob/rust-v0.165.0/codex-rs/protocol/src/protocol.rs)
 - 本机 Kiro 2.30.0 V3 引擎 `@kiro/agent/dist/server/acp-server.js` 的 context usage / breakdown / handleContext 实现。
 - [Kiro Available Models](https://kiro.dev/docs/models/available-models/)
+
+## 自动压缩时机
+
+自动压缩仅由回复结束后，用户在当前输入框输入、粘贴或插入附件产生的非空编辑触发。中文输入等待组合输入完成。达到阈值、已启用自动压缩、会话空闲且没有待执行队列时立即开始，利用用户编辑时间完成压缩。
+
+用量通知、回复完成、历史回放、切换会话、恢复草稿、修改设置及提交消息均不触发自动压缩。回复中输入不会预约一次延迟压缩，回复完成后需再次编辑才触发。没有编辑就不压缩，避免为废弃会话消耗资源。
+
+`public/features/composer/auto-compact.js` 统一管理编辑入口和异步去重；压缩服务与现有会话任务锁负责执行及每轮限次。发送队列只等待已经开始的压缩，不再在 prompt 前查询用量或补做自动压缩；手动 `/compact` 继续按原队列顺序执行。若压缩尚未结束时发送，消息入队，压缩成功后接续执行。CLI 自身的内置压缩策略独立于此 UI 策略。

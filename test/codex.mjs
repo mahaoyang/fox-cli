@@ -41,6 +41,12 @@ assert.equal(session.configOptions[0].options.length, 0, 'slow model discovery d
 releaseModels(); await new Promise(r => setImmediate(r));
 assert.equal(notifications.find(n => n.method === 'fox/modelOptions').params.configOptions[0].currentValue, 'dynamic-model');
 assert.equal((await adapter.call('fox/modelOptions')).configOptions[0].options[0].value, 'dynamic-model');
+const preview = await adapter.call('fox/modelOptions', {cached:true,model:'fast-model',reasoningEffort:'high'});
+assert.equal(preview.configOptions[0].currentValue,'fast-model');
+assert.equal(preview.configOptions[0].options.find(o=>o.value==='dynamic-model').isDefault,true);
+assert.equal(preview.configOptions[0].options.find(o=>o.value==='fast-model').isDefault,false);
+assert.deepEqual(preview.configOptions[1].options.map(option=>option.value),['low']);
+assert.equal(preview.configOptions[1].currentValue,'low');
 await adapter.call('fox/setDefaultModel', { value: 'dynamic-model' });
 assert.equal(updates.find(p => p.update.sessionUpdate === 'config_option_update').update.configOptions[0].options[0].value, 'dynamic-model');
 assert.equal(requests.find(r => r.method === 'thread/start').params.approvalPolicy, 'never');

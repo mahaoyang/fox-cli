@@ -1,4 +1,4 @@
-import { codexLimits, codexWeekRemaining } from './codex-usage.js';
+import { codexLimits, codexRemaining } from './codex-usage.js';
 import { esc } from './ui.js';
 
 const usageByProfile = new Map();
@@ -9,9 +9,9 @@ export function quotaValues(provider, usage) {
     const windows = [limits?.primary, limits?.secondary];
     const remaining = duration => {
       const window = windows.find(w => w?.windowDurationMins === duration && Number.isFinite(w.usedPercent));
-      return window ? `${Math.max(0, Math.min(100, 100 - window.usedPercent)).toFixed(0)}%` : '';
+      return window ? codexRemaining(window) : '';
     };
-    return { top: remaining(300), bottom: codexWeekRemaining(usage) };
+    return { top: remaining(300), bottom: remaining(10080) };
   }
   const credit = usage?.usageBreakdowns?.find(x => x.resourceType === 'CREDIT');
   const bottom = credit?.hasLimit === false ? '∞' : Number.isFinite(credit?.limit) && Number.isFinite(credit?.used)
@@ -21,7 +21,7 @@ export function quotaValues(provider, usage) {
 
 function contents(profile, usage) {
   const { top, bottom } = quotaValues(profile.provider, usage);
-  return `${top ? `<span class="profile-quota-top" title="5H 剩余 ${esc(top)}">${esc(top)}</span>` : ''}${bottom ? `<span class="profile-quota-bottom" title="${profile.provider === 'codex' ? '周剩余积分' : '剩余积分'} ${esc(bottom)}">${esc(bottom)}</span>` : ''}`;
+  return `${top ? `<span class="profile-quota-top" title="5H 剩余 ${esc(top)}">${esc(top)}</span>` : ''}${bottom ? `<span class="profile-quota-bottom" title="${profile.provider === 'codex' ? '周剩余' : '剩余积分'} ${esc(bottom)}">${esc(bottom)}</span>` : ''}`;
 }
 
 export function profileQuota(profile) {

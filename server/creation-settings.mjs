@@ -1,4 +1,4 @@
-import { persistedSwitches, switchDefaults, SWITCH_KEYS, liveSettingPatch, sessionWorkSettings } from '../public/modules/setting-schema.js';
+import { persistedSwitches, switchDefaults, SWITCH_KEYS, liveSettingPatch, sessionWorkSettings } from '../shared/policies/settings.js';
 // Templates are copied only at creation/migration. Reads never consult a parent.
 export function copySettings(source = {}, patch = {}) {
   if (!source || !patch || typeof patch !== 'object' || Array.isArray(patch)) throw new Error('设置格式错误');
@@ -15,6 +15,8 @@ export function migrateCreationSettings(app, profiles, conversations, defaults) 
   app.tools = Object.fromEntries(['kiro', 'codex'].map(provider => [provider, copySettings({ ...app.tools?.[provider], ...persistedSwitches(app.tools?.[provider]) })]));
   for (const profile of profiles.values()) {
     profile.settings = copySettings(app.tools[profile.provider || 'kiro'], { model: profile.defaultModel || '', ...profile.settings, ...persistedSwitches(profile.settings, app.tools[profile.provider || 'kiro']) });
+    profile.settingsSource = profile.settingsSource === 'global' ? 'global' : 'remembered';
+    if (profile.settingsSource === 'global') profile.settings = copySettings(app.tools[profile.provider || 'kiro']);
     for (const entry of conversations.get(profile.id)?.values() || []) {
       const previous = entry.workState || {};
       entry.settings = copySettings(profile.settings, { model: entry.session?.configOptions?.find(o => o.id === 'model')?.currentValue || profile.settings.model, ...entry.settings, ...persistedSwitches(entry.settings, profile.settings),

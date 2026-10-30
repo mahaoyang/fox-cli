@@ -1,4 +1,4 @@
-import { attachmentAdapter } from './attachment-adapters/index.js';
+import { attachmentAdapter } from '../../shared/policies/attachment-adapters/index.js';
 
 // Resize only still PNG/JPEG inline inputs. Never rewrite originals, animations,
 // or path references. PNG stays lossless to preserve screenshot text/transparency.

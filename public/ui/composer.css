@@ -56,7 +56,8 @@
 .chat-body .composer-wrap { padding-left: calc(var(--chat-indent) + 9px); }
 .chat-body .composer { position: relative; background: var(--palette-amber-32); box-shadow: none; border-color: var(--line); }
 [data-tone="dark"] .chat-body .composer { border-color: var(--line); }
-.composer-input { position: static; display: grid; grid-template-columns: 14px minmax(0px, 1fr); gap: var(--space-8); align-items: start; }
+.composer-input { position: static; display: grid; grid-template-columns: 14px minmax(0px, 1fr); gap: var(--space-8); align-items: start; font: var(--font-size-12)/1.85 var(--sans); }
+.composer-input > .user-marker { grid-area: 1 / 1; align-self: start; font-size: inherit; line-height: inherit; }
 .composer-input textarea { font-size: var(--font-size-12); line-height: 1.85; padding: 0px; }
 .cancel-reply { position: absolute; right: 12px; bottom: 12px; display: grid; place-items: center; width: 28px; height: 28px; padding: 0px; border: 1px solid var(--line); border-radius: var(--radius-3); background: var(--panel2); color: var(--muted); cursor: pointer; }
 .chat-body .composer:has(.cancel-reply:not(.hidden)) .composer-bottom { padding-right: var(--space-40); }
@@ -82,8 +83,8 @@
 .composer-input textarea:placeholder-shown + .prompt-placeholder { display: block; }
 [data-tone="dark"] .composer-input .prompt-placeholder { color: var(--palette-amber-20); }
 .chat-body .composer { background: color-mix(in srgb,var(--green) var(--composer-tint),transparent); }
-.composer-bottom { align-items: end; }
-.composer-bottom .usage-status { align-self: end; transform: translateY(3px); }
+.composer-bottom { align-items: end; margin-top: var(--space-8); }
+.composer-bottom .usage-status { align-self: end; }
 }
 @layer semantics {
 :root .usage-high { color: var(--warning-text); }
@@ -106,3 +107,6 @@
 @layer paper {
 .turn-credits { margin-top: var(--space-8); color: var(--muted); font-size: var(--font-size-12); line-height: 1.5; font-weight: 400; }
 }
+
+.chat-panel { position: relative; }
+.session-creating-overlay { position: absolute; inset: 0; z-index: 100; display: grid; place-items: center; backdrop-filter: blur(6px); background: color-mix(in srgb, var(--panel) 60%, transparent); color: var(--text); font-size: 16px; cursor: wait; }

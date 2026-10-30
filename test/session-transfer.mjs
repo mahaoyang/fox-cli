@@ -5,7 +5,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { addFile } from '../server/prompt-files.mjs';
-import { moveTransferFiles, continuationContext, transferContext } from '../server/session-transfer.mjs';
+import { moveTransferFiles, continuationContext, transferContext, transferContextPlan } from '../server/session-transfer.mjs';
 const root = await fs.mkdtemp(path.join(os.tmpdir(), 'fox-transfer-'));
 let child;
 try {
@@ -32,8 +32,14 @@ try {
   assert.match(nativeContext,/native summary/); assert.match(nativeContext,/newest/); assert.doesNotMatch(nativeContext,/obsolete/);
   await fs.writeFile(nativeFile, [{type:'compacted',payload:{message:'',replacement_history:[{type:'compaction',encrypted_content:'secret'}]}}, record('user','newest')].map(JSON.stringify).join('\n'));
   const encrypted = await transferContext({sessionId:'native',events:[]},home,'codex');
-  assert.match(encrypted,/未取得/); assert.doesNotMatch(encrypted,/secret/);
+  assert.match(encrypted,/不可迁移/); assert.doesNotMatch(encrypted,/secret/);
 
+  const giantSummary='最近 compact 中文😀\n'.repeat(10000);
+  await fs.writeFile(nativeFile,[{type:'compacted',payload:{message:giantSummary}},...Array.from({length:30},(_,i)=>record(i%2?'assistant':'user','recent-'+i))].map(JSON.stringify).join('\n'));
+  const nativePlan=await transferContextPlan({sessionId:'native',events:[]},home,'codex');
+  assert.ok(Buffer.byteLength(nativePlan.context)<=24000);assert.equal(nativePlan.info.truncated,true);assert.equal(nativePlan.seed.summary,giantSummary);assert.equal(nativePlan.info.recentMessages,16);assert.match(nativePlan.context,/recent-29/);
+  const aligned=await transferContextPlan({sessionId:'native',events:[event('obsolete before latest compact'),{update:{sessionUpdate:'session_info_update',_meta:{fox:{kind:'summarization_completed'}}}},event('complete user wording before ⟦a.txt⟧ and between ⟦b.txt⟧ and after')]},home,'codex');
+  assert.match(aligned.context,/complete user wording before a.txt and between b.txt and after/);assert.doesNotMatch(aligned.context,/obsolete before latest compact|recent-29/);
   const movedPath = path.join(target, 'moved');
   const inode = (await fs.stat(cwd)).ino;
   const uploadInode = (await fs.stat(entry.files[upload.token].path)).ino;
@@ -67,7 +73,8 @@ try {
   const session = await api(`/api/instances/${a.id}/sessions`, {});
   await fs.writeFile(path.join(session.entry.cwd, 'project.txt'), 'project data');
   await api(`/api/instances/${a.id}/work-state`, { sessionId: session.sessionId, value: { draft: 'draft', queue: [{ id: 'q', text: 'next' }] } }, 'PATCH');
-  await api(`/api/instances/${a.id}/prompt`, { text: '迁移测试，请记住项目文件' });
+  const historyFile=await api(`/api/instances/${a.id}/files?sessionId=${encodeURIComponent(session.sessionId)}`,{name:'history.txt',data:Buffer.from('OLD ATTACHMENT BODY').toString('base64')});
+  await api(`/api/instances/${a.id}/prompt`, { text: '迁移测试，请记住项目文件 '+historyFile.token });
   const transferred = await api(`/api/instances/${a.id}/transfer`, { sessionId: session.sessionId, targetId: b.id });
   const state = await api('/api/state', null, 'GET');
   assert.equal(state.instances.find(i => i.id === a.id).conversations.length, 0);
@@ -77,6 +84,11 @@ try {
   assert.equal(await fs.readFile(path.join(result.cwd, 'project.txt'), 'utf8'), 'project data');
   const loaded = await api(`/api/instances/${b.id}/select-session`, { sessionId: transferred.sessionId, connect: true });
   assert.equal(loaded.sessionId, transferred.sessionId);
+  assert.ok(loaded.continuation.includes(result.files[historyFile.token].path));
+  assert.doesNotMatch(loaded.continuation,/OLD ATTACHMENT BODY/);
+  const historicUser=loaded.events.find(packet=>(packet.update||packet).sessionUpdate==='user_message_chunk');
+  assert.ok(historicUser.historyText.includes(result.files[historyFile.token].path));
+  assert.doesNotMatch(historicUser.historyText,/⟦/);
   assert.match(continuationContext(loaded), /迁移测试/);
   const stored = JSON.parse(await fs.readFile(path.join(data, 'sessions.json'), 'utf8'));
   assert.match(JSON.stringify(stored), /continuation/);
@@ -84,6 +96,25 @@ try {
   const bad = await fetch(`http://127.0.0.1:${port}/api/instances/${b.id}/transfer`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sessionId: transferred.sessionId, targetId: 'missing' }) });
   assert.equal(bad.ok, false);
   assert.equal((await api('/api/state', null, 'GET')).instances.find(i => i.id === b.id).conversations.length, 1);
+  // Continue on the target, modify current files/preferences, then migrate back.
+  await fs.writeFile(path.join(result.cwd, 'project.txt'), 'latest work on B');
+  await api(`/api/instances/${b.id}/work-state`, { sessionId: transferred.sessionId, value: { draft: 'latest B draft', autoResize: false, threshold: 57, pendingModelOptions: {model:'foreign-pending',effortId:'foreign-depth',effort:'ultra'} } }, 'PATCH');
+  await api(`/api/instances/${a.id}/session-defaults`, {settings:{reasoningEffort:'high'}}, 'PATCH');
+  const beforeDefaults = (await api('/api/state', null, 'GET')).instances.map(item=>[item.id,item.settings]);
+  const back = await api(`/api/instances/${b.id}/transfer`, {sessionId:transferred.sessionId,targetId:a.id});
+  const after=(await api('/api/state',null,'GET')).instances;
+  const returned=after.find(item=>item.id===a.id).conversations.find(entry=>entry.sessionId===back.sessionId);
+  assert.equal(returned.settings.reasoningEffort,'high','return trip uses current target defaults');
+  assert.equal(returned.settings.threshold,57);assert.equal(returned.workState.draft,'latest B draft');
+  assert.equal(returned.workState.pendingModelOptions,null);assert.equal(returned.transferHops,2);
+  assert.equal(await fs.readFile(path.join(returned.cwd,'project.txt'),'utf8'),'latest work on B');
+  assert.equal(after.find(item=>item.id===b.id).conversations.length,0);
+  assert.deepEqual(after.map(item=>[item.id,item.settings]),beforeDefaults,'neither migration changes account defaults');
+  const returnLoaded=await api(`/api/instances/${a.id}/select-session`,{sessionId:back.sessionId,connect:false});
+  assert.equal(returnLoaded.events.filter(packet=>(packet.update||packet).sessionUpdate==='user_message_chunk').length,2,'round trip copies original history once, including new B work');
+  const savedAfter=JSON.parse(await fs.readFile(path.join(data,'sessions.json'),'utf8'));
+  const storedReturned=JSON.stringify(savedAfter);
+  assert.match(storedReturned,/transferSeed/);
   console.log('PASS: transfer files, uploads, local paths, symlinks, cross-provider session, draft/queue, source removal, target selection and failure preservation');
 } finally {
   if (child && child.exitCode === null) { child.kill('SIGTERM'); await once(child, 'exit'); }

@@ -2,45 +2,33 @@ import fs from 'node:fs/promises';
 import { createReadStream } from 'node:fs';
 import { createInterface } from 'node:readline';
 import path from 'node:path';
-import { previewMessages } from '../public/modules/history-preview.js';
+import { updateMetadata } from '../shared/policies/providers.js';
+import { transferReferences } from './application/sessions/transfer-references.mjs';
+import { buildTransferContext, preparePendingTransfer } from './application/sessions/transfer-context.mjs';
 
-// Provider-neutral continuation; native session IDs and reasoning traces never cross profiles.
-// This is a text budget, deliberately conservative for CJK. It is not a token count.
-const CONTEXT_LIMIT = 24000;
-export function continuationContext(entry) {
-  let checkpoint = entry.transferCheckpoint;
-  for (const [index, packet] of (entry.events || []).entries()) {
-    const update = packet.update || packet, meta = update._meta?.kiro || update._meta?.fox;
-    if (meta?.kind === 'summarization_completed' && typeof meta.conversationSummary === 'string' && meta.conversationSummary.trim()) checkpoint = { summary: meta.conversationSummary, eventIndex: index + 1 };
-  }
-  const events = checkpoint?.summary ? entry.events.slice(checkpoint.eventIndex) : entry.events;
-  const messages = previewMessages(events).filter(m => ['user', 'assistant'].includes(m.role));
-  const summary = checkpoint?.summary ? JSON.stringify({ role: 'summary', text: checkpoint.summary.slice(0, 12000) }) : '';
-  const rows = []; let remaining = CONTEXT_LIMIT - summary.length - 200;
-  // Prefer recent dialogue, excluding reasoning and potentially enormous tool logs.
-  for (const m of messages.slice(-16).reverse()) {
-    const row = JSON.stringify({ role: m.role, text: String(m.text || '').slice(-6000) });
-    if (row.length + 1 > remaining) break;
-    rows.unshift(row); remaining -= row.length + 1;
-  }
-  return [JSON.stringify({ role: 'context_notice', text: checkpoint?.summary ? '最近一次压缩摘要与之后的近期对话；较早或超出预算的内容已省略。' : '未取得可迁移的压缩摘要，仅包含有限的近期对话；较早内容已省略。' }), summary, ...rows].filter(Boolean).join('\n');
-}
+// Compatibility helper: callers needing status use transferContextPlan.
+export function continuationContext(entry) { return buildTransferContext(entry).context; }
+export async function transferContext(entry, home, provider) { return (await transferContextPlan(entry, home, provider)).context; }
 // Read only this profile's matching rollout. Never copy native/encrypted compaction
 // state into another provider, and never interpret developer instructions as a summary.
-export async function transferContext(entry, home, provider) {
-  if (provider !== 'codex') return continuationContext(entry);
+export async function transferContextPlan(entry, home, provider, references) {
+  references ||= await transferReferences(entry);
+  entry = { ...entry };
+  preparePendingTransfer(entry, references);
+  if (provider !== 'codex') return buildTransferContext(entry, {references});
   const sid = entry.session?.nativeSessionId || entry.sessionId;
   let file;
   async function find(dir) {
     for (const row of await fs.readdir(dir, { withFileTypes: true })) {
+      if (file) return;
       if (row.isDirectory()) await find(path.join(dir, row.name));
       else if (row.isFile() && row.name.endsWith('-' + sid + '.jsonl')) file = path.join(dir, row.name);
     }
   }
   try { await find(path.join(home, '.codex', 'sessions')); }
   catch (error) { if (error.code !== 'ENOENT') throw error; }
-  if (!file) return continuationContext(entry);
-  let summary = '', compacted = false, events = [];
+  if (!file) return buildTransferContext(entry, {references});
+  let summary = '', compacted = false, events = [], sequence = 0;
   const stream = createReadStream(file, { encoding: 'utf8' });
   const lines = createInterface({ input: stream, crlfDelay: Infinity });
   try {
@@ -52,13 +40,26 @@ export async function transferContext(entry, home, provider) {
         const item = record.payload;
         if (item?.type !== 'message' || !['user', 'assistant'].includes(item.role)) continue;
         const text = (item.content || []).filter(c => ['input_text', 'output_text'].includes(c.type)).map(c => c.text || '').join('\n');
-        if (text) events.push({ sessionUpdate: item.role === 'user' ? 'user_message_chunk' : 'agent_message_chunk', messageId: item.id || String(events.length), content: { type: 'text', text: text }, replace: true });
+        if (text) events.push({ sessionUpdate: item.role === 'user' ? 'user_message_chunk' : 'agent_message_chunk', messageId: item.id || String(sequence++), content: { type: 'text', text: text }, replace: true });
         if (events.length > 16) events.shift();
       }
     }
   } finally { lines.close(); stream.destroy(); }
-  if (!compacted) return continuationContext(entry);
-  return continuationContext({ events, transferCheckpoint: summary ? { summary, eventIndex: 0 } : undefined });
+  if (!compacted) return buildTransferContext(entry, {references});
+  let boundary;
+  for (const [index, packet] of (entry.events || []).entries()) {
+    if (!packet.historyOnly && updateMetadata(packet.update || packet).kind === 'summarization_completed') boundary = index + 1;
+  }
+  // App messages retain original user wording and attachment tokens. Prefer
+  // them when a known compact boundary exists, rather than re-reading embedded
+  // file bodies from the native prompt representation.
+  const portable = boundary !== undefined
+    ? { ...entry, transferCheckpoint: undefined, transferSeed: { summary, messages: [], eventIndex: boundary, opaqueCompact: !summary } }
+    : { events, transferCheckpoint: summary ? { summary, eventIndex: 0 } : undefined };
+  const plan = buildTransferContext(portable, { opaqueCompact: !summary, references });
+  plan.info.historyEvents = entry.events?.length || 0;
+  plan.seed.eventIndex = entry.events?.length || 0;
+  return plan;
 }
 // Directory and attachment moves are reversible and never fall back to copying.
 export async function moveTransferFiles(entry, sourceHome, targetHome, cwd) {
@@ -69,6 +70,7 @@ export async function moveTransferFiles(entry, sourceHome, targetHome, cwd) {
   const sourceAttachments = path.join(sourceHome, 'attachments', encodeURIComponent(entry.sessionId).replace(/\./g, '%2E'));
   const files = structuredClone(entry.files || {});
   for (const file of Object.values(files)) {
+    if (typeof file.path !== 'string' || !file.path) continue;
     if (!inside(file.local ? entry.cwd : sourceAttachments, file.path)) throw new Error('附件路径不属于当前会话，请移除后重试');
   }
   let moved = false, attachmentTarget;
@@ -88,7 +90,7 @@ export async function moveTransferFiles(entry, sourceHome, targetHome, cwd) {
       if (await fs.lstat(sourceAttachments).then(() => true, error => { if (error.code === 'ENOENT') return false; throw error; })) {
         await rename(sourceAttachments, targetAttachments); attachmentTarget = targetAttachments;
       }
-      for (const file of Object.values(files)) file.path = path.join(file.local ? cwd : targetAttachments, path.relative(file.local ? entry.cwd : sourceAttachments, file.path));
+      for (const file of Object.values(files)) if (typeof file.path === 'string' && file.path) file.path = path.join(file.local ? cwd : targetAttachments, path.relative(file.local ? entry.cwd : sourceAttachments, file.path));
       return files;
     },
     async rollback() {

@@ -26,6 +26,8 @@
     "asar": true,
     "files": [
       "electron/**",
+      "public/ui/palette.css",
+      "public/ui/colors.css",
       "package.json",
       "shared/*.cjs"
     ],

@@ -4,8 +4,8 @@ import os from 'node:os';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { addFile, referencePath, previewFile, promptBlocks, searchFiles, localFile, collectAttachments } from '../server/prompt-files.mjs';
-import { attachmentAdapter, attachmentMode } from '../public/modules/attachment-adapters/index.js';
-import commonAttachmentPolicy from '../public/modules/attachment-adapters/common.js';
+import { attachmentAdapter, attachmentMode } from '../shared/policies/attachment-adapters/index.js';
+import commonAttachmentPolicy from '../shared/policies/attachment-adapters/common.js';
 import { codexInput } from '../server/providers/codex.mjs';
 const home=await fs.mkdtemp(path.join(os.tmpdir(),'fox-files-'));
 try {

@@ -1,3 +1,4 @@
+import { readPublicAsset } from './fixture-files.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 const { chromium } = await import(process.env.FOX_PLAYWRIGHT_PATH || 'playwright');
@@ -7,7 +8,7 @@ try {
   await page.route('http://fox.test/**', async route => {
     const pathname = new URL(route.request().url()).pathname;
     if (pathname === '/') return route.fulfill({ contentType: 'text/html', body: '<div id="messages"></div><script src="/vendor/marked.js"></script><script src="/vendor/purify.js"></script>' });
-    const body = await fs.readFile(new URL('../../public' + pathname, import.meta.url));
+    const body = await readPublicAsset(pathname);
     await route.fulfill({ contentType: 'text/javascript', body });
   });
   await page.goto('http://fox.test/');

@@ -1,3 +1,4 @@
+import { waitForAsync } from './wait-for-async.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -38,14 +39,46 @@ try {
   const second = profile.sessionId;
   assert.notEqual(second, first.sessionId);
   assert.deepEqual(profile.activeSessionIds, [first.sessionId], 'creation preserves background reply');
+  // Drag into B while A is replying, then navigate before upload completes.
+  let releaseUpload, uploadStarted;
+  const uploadGate = new Promise(resolve => { releaseUpload = resolve; });
+  const started = new Promise(resolve => { uploadStarted = resolve; });
+  let selectionRequests = 0;
+  page.on('request', request => { if (request.url().includes('/select-session')) selectionRequests++; });
+  await page.route('**/files?*', async intercepted => {
+    if (intercepted.request().method() === 'POST' && intercepted.request().postDataJSON()?.data) {
+      uploadStarted(); await uploadGate;
+    }
+    await intercepted.continue();
+  });
+  const beforeSelectionRequests = selectionRequests;
+  await page.locator('#prompt-input').fill('附件草稿');
+  await page.evaluate(() => {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File(['dropped while another session runs'], 'concurrent.txt', { type: 'text/plain' }));
+    document.querySelector('.composer-input').dispatchEvent(new DragEvent('drop', { dataTransfer: transfer, bubbles: true, cancelable: true }));
+  });
+  await started;
+  assert.equal(selectionRequests, beforeSelectionRequests, 'attachments do not reconnect or select an existing session');
+  await page.locator(`[data-session="${first.sessionId}"]`).click();
+  releaseUpload();
+  await waitForAsync(page, async ({ id, sid }) => {
+    const { instances } = await (await fetch('/api/state')).json();
+    return instances.find(i => i.id === id).conversations.find(s => s.sessionId === sid).workState?.draft?.includes('⟦concurrent.txt⟧');
+  }, { id: instance.id, sid: second });
+  assert.ok(!(await page.locator('#prompt-input').evaluate(input => input.value)).includes('⟦concurrent.txt⟧'));
+  await page.locator(`[data-session="${second}"]`).click();
+  await page.waitForFunction(() => document.querySelector('#prompt-input').value.includes('⟦concurrent.txt⟧'));
+  assert.ok((await api('state')).instances[0].activeSessionIds.includes(first.sessionId), 'background reply survives attachment completion');
+  await page.unroute('**/files?*');
   await page.locator('#prompt-input').fill('第二个会话独立执行');
   await page.locator('#prompt-input').press('Enter');
-  await page.waitForFunction(async id => {
+  await waitForAsync(page, async id => {
     const { instances } = await (await fetch('/api/state')).json();
     return instances.find(i => i.id === id).activeSessionIds.length === 2;
   }, instance.id);
   await page.locator('#cancel-reply').click();
-  await page.waitForFunction(async id => {
+  await waitForAsync(page, async id => {
     const { instances } = await (await fetch('/api/state')).json();
     return instances[0].activeSessionIds.length === 1 && instances[0].activeSessionIds[0] === id;
   }, first.sessionId);

@@ -1,0 +1,140 @@
+import { createSessionRecovery } from './session-recovery.mjs';
+import { createSessionProcesses } from '../../session-processes.mjs';
+import appInfo from '../../../shared/app-info.cjs';
+import { readCliLogs } from '../../cli-logs.mjs';
+import { createCodexAdapter } from '../../providers/codex.mjs';
+import { createSimulation } from '../../../simulation.mjs';
+import fs from 'node:fs';
+import path from 'node:path';
+
+export function createProviderRuntime({ ensureProfile, runtimes, spawn, importingProfiles, acpProcesses, proxyProcesses, loginProcesses, sessions, conversations, initializations, diagnostics, kiroModels, kiroModelRefreshes, applyProxy, assertProxy, stopChild, markDisconnected, handleAcpLine, permissionRequests, compactWaiters, rpc, publish, rejectPending, rememberModelCatalog, requireSessionCapability }) {
+async function initializeKiroCredentials(item, home) {
+  const env = { ...ensureProfile(item.id), HOME: home, USERPROFILE: home, APPDATA: path.join(home, 'AppData/Roaming'), LOCALAPPDATA: path.join(home, 'AppData/Local'), KIRO_HOME: path.join(home, '.kiro'), XDG_CONFIG_HOME: path.join(home, '.config'), XDG_DATA_HOME: path.join(home, '.local/share') };
+  for (const dir of [env.APPDATA, env.LOCALAPPDATA, env.KIRO_HOME, env.XDG_CONFIG_HOME, env.XDG_DATA_HOME]) fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  await prepareKiro(item, env, true);
+}
+async function prepareKiro(item, env, initialize = false) {
+  const binary = await runtimes.resolve('kiro-cli', item.kiroPath);
+  env.PATH = path.dirname(binary) + path.delimiter + (process.env.PATH || '');
+  if (!initialize && item.kiroPath && item.kiroPath !== 'kiro-cli') return;
+  await new Promise((resolve, reject) => {
+    const child = spawn(binary, ['settings', 'app.disableAutoupdates', 'true'], { env, stdio: 'ignore' });
+    const timer = setTimeout(() => { child.kill('SIGKILL'); reject(new Error('关闭 Kiro 自动更新超时')); }, 15000);
+    child.on('error', e => { clearTimeout(timer); reject(e); });
+    child.on('exit', code => { clearTimeout(timer); code === 0 ? resolve() : reject(new Error('无法关闭 Kiro 自动更新')); });
+  });
+}
+const starts = new Map();
+async function startAcp(item) {
+  if (importingProfiles.has(item.id)) throw new Error('配置正在导入，请稍后连接');
+  if (starts.has(item.id)) return starts.get(item.id);
+  const task = startAcpOnce(item); starts.set(item.id, task);
+  try { return await task; } finally { starts.delete(item.id); }
+}
+async function startAcpOnce(item) {
+  if (item.proxyUri && !item.simulation && (item.proxyEnabled === false || (acpProcesses.has(item.id) && !proxyProcesses.has(item.id)))) {
+    stopChild(acpProcesses, item.id); stopChild(loginProcesses, item.id); markDisconnected(item.id);
+    throw new Error('代理已暂停或中断，此配置禁止直连，请启用代理后重连');
+  }
+  if (acpProcesses.has(item.id)) return { sessionId: sessions.get(item.id) };
+  if (item.simulation) {
+    const child = createSimulation(packet => handleAcpLine(item.id, JSON.stringify({ method: 'session/update', params: packet })), [...(conversations.get(item.id)?.values() || [])].map(entry => entry.session));
+    if (item.provider === 'codex') {
+      const call = child.call;
+      child.call = async (method, params) => {
+        const result = await call(({ 'session/compact': '_kiro/session/compact', 'session/context': '_kiro/session/context', 'account/usage': '_kiro/account/getUsage' })[method] || method, params);
+        if (method === 'initialize') { result.agentInfo.name = 'Codex · 测试模式'; result.agentCapabilities._meta.fox = { extensionMethods: ['session/compact','session/context','_session/steer'] }; }
+        return result;
+      };
+    }
+    acpProcesses.set(item.id, child);
+    child.on('exit', () => { if (acpProcesses.get(item.id) === child) { acpProcesses.delete(item.id); markDisconnected(item.id); } });
+    const init = await child.call('initialize', {});
+    initializations.set(item.id, init);
+    publish(item.id, 'status', { status: 'running', init });
+    return { init };
+  }
+  const env = ensureProfile(item.id);
+  diagnostics.delete(item.id);
+  kiroModels.delete(item.id);
+  kiroModelRefreshes.delete(item.id);
+  await applyProxy(item, env);
+  if (item.provider !== 'codex') await prepareKiro(item, env);
+  if (item.provider === 'codex') return startCodex(item, env);
+  const binary = await runtimes.resolve('kiro-cli', item.kiroPath);
+  assertProxy(item, env);
+  const initialize = { protocolVersion: 1, clientInfo: { name: 'Fox CLI Manager', version: appInfo.version }, clientCapabilities: { _meta: { kiro: { openExternalUrl: true } } } };
+  const p = createSessionProcesses({
+    spawn: () => { assertProxy(item, env); return spawn(binary, ['acp', '--agent-engine=v3'], { cwd: item.cwd, env, stdio: ['pipe', 'pipe', 'pipe'] }); },
+    initialize,
+    dispatch: packet => handleAcpLine(item.id, JSON.stringify(packet)),
+    retired: sid => {
+      const entry = conversations.get(item.id)?.get(sid); if (entry) entry.disconnected = true;
+      for (const [key, request] of permissionRequests) if (request.instanceId === item.id && request.sessionId === sid) permissionRequests.delete(key);
+      compactWaiters.get(`${item.id}:${sid}`)?.({ status: 'failed', error: '会话进程已断开' });
+    },
+    log: child => readCliLogs(child.stderr, text => { diagnostics.set(item.id, text.slice(-4000)); publish(item.id, 'log', { text }); }),
+  });
+  p.modelEnvironment = env; p.spawnfile = binary;
+  acpProcesses.set(item.id, p);
+  try {
+    const init = await rpc(item.id, 'initialize', initialize);
+    initializations.set(item.id, init);
+    publish(item.id, 'initialized', init);
+    publish(item.id, 'status', { status: 'running', init });
+    const refresh = refreshKiroModels(item, env, p);
+    kiroModelRefreshes.set(item.id, refresh);
+    void refresh.finally(() => { if (kiroModelRefreshes.get(item.id) === refresh) kiroModelRefreshes.delete(item.id); });
+    return { init };
+  } catch (error) { stopChild(acpProcesses, item.id); throw error; }
+}
+async function refreshKiroModels(item, env, processRef) {
+  try {
+    const binary = await runtimes.resolve('kiro-cli', item.kiroPath);
+    assertProxy(item, env);
+    const result = await new Promise((resolve, reject) => {
+      const child = spawn(binary, ['chat', '--list-models', '--format', 'json', '--agent-engine', 'v3'], { cwd: item.cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
+      let output = '', error = '';
+      const timer = setTimeout(() => { child.kill('SIGTERM'); reject(new Error('模型列表查询超时')); }, 20000);
+      child.stdout.on('data', chunk => { output += chunk; });
+      child.stderr.on('data', chunk => { error = (error + chunk).slice(-2000); });
+      child.once('error', e => { clearTimeout(timer); reject(e); });
+      child.once('close', code => { clearTimeout(timer); if (code !== 0) return reject(new Error(error || `模型列表查询失败 (${code})`)); try { resolve(JSON.parse(output)); } catch { reject(new Error('模型列表格式无效')); } });
+    });
+    if (acpProcesses.get(item.id) !== processRef) return;
+    const options = (result.models || []).filter(m => m.model_id).map(m => ({ value: m.model_id, name: m.model_name || m.model_id, isDefault: m.model_id === result.default_model, description: m.description || '', _meta: { kiro: { rateMultiplier: m.rate_multiplier, rateUnit: m.rate_unit } } }));
+    const requested = item.settings.model;
+    const currentValue = options.some(o => o.value === requested) ? requested : options.some(o => o.value === result.default_model) ? result.default_model : options[0]?.value;
+    const data = { configOptions: [{ id: 'model', name: '模型', type: 'select', currentValue, options }] };
+    rememberModelCatalog('kiro', data); kiroModels.set(item.id, data); publish(item.id, 'model-options', data);
+  } catch (error) { if (acpProcesses.get(item.id) === processRef) publish(item.id, 'log', { text: `Kiro 模型列表查询失败：${error.message}` }); }
+}
+async function startCodex(item, env) {
+  const binary = await runtimes.resolve('codex', item.codexPath);
+  assertProxy(item, env);
+  const child = spawn(binary, ['app-server', '--listen', 'stdio://', '-c', 'cli_auth_credentials_store="file"'], { cwd: item.cwd, env, stdio: ['pipe','pipe','pipe'] });
+  readCliLogs(child.stderr, text => { diagnostics.set(item.id, text.slice(-4000)); publish(item.id, 'log', { text }); });
+  const adapter = createCodexAdapter(child, {
+    emit: packet => handleAcpLine(item.id, JSON.stringify({ method: 'session/update', params: packet })),
+    initialSessions: [...(conversations.get(item.id)?.values() || [])].map(entry => entry.session),
+    trustSession: sid => conversations.get(item.id)?.get(sid)?.trustAllTools === true,
+    permission: packet => { permissionRequests.set(`${item.id}:${packet.id}`, { instanceId: item.id, requestId: packet.id, sessionId: packet.params.sessionId }); publish(item.id, 'permission', packet); },
+    notification: (method, params) => { if (method === 'fox/modelOptions') { rememberModelCatalog('codex', params); const option = params.configOptions?.find(o => o.id === 'model'); if (option?.options?.some(o => o.value === item.settings.model)) option.currentValue = item.settings.model; publish(item.id, 'model-options', params); } },
+    log: text => publish(item.id, 'log', { text }),
+  });
+  acpProcesses.set(item.id, adapter);
+  adapter.once('exit', () => {
+    if (acpProcesses.get(item.id) !== adapter) return;
+    rejectPending(item.id, new Error('Codex 已断开')); acpProcesses.delete(item.id); markDisconnected(item.id);
+    publish(item.id, 'status', { status: 'stopped' });
+  });
+  try {
+    const init = await adapter.call('initialize'); initializations.set(item.id, init);
+    publish(item.id, 'initialized', init); publish(item.id, 'status', { status: 'running', init }); return { init };
+  } catch (error) { stopChild(acpProcesses, item.id); throw error; }
+}
+
+const { reconnectSession } = createSessionRecovery({ acpProcesses, requireSessionCapability, rpc });
+
+return { initializeKiroCredentials, prepareKiro, startAcp, refreshKiroModels, reconnectSession, starts };
+}

@@ -1,0 +1,141 @@
+import { restoreRunningTask } from '../../modules/session-activity.js';
+import { $, esc, toast } from '../../modules/ui.js';
+import { api } from '../../modules/api.js';
+import { effortNames, effortChoices, effortOption } from '../../../shared/policies/reasoning.js';
+import { codexModelRate, codexModelPrice, formatDollarPrice } from '../../modules/model-pricing.js';
+
+export function createModelsController({ state, selected, resources, queueKey, activityFor, renderUsage, setConfigOptions, rebuildCommands, modelChoices, refreshProfileModels, ensureSession, rememberDefaults }) {
+  function modelRate(model) {
+    if (selected()?.provider === 'codex') return codexModelRate(model, modelChoices());
+    const rate = model?._meta?.kiro?.rateMultiplier;
+    return typeof rate === 'number' && Number.isFinite(rate) && rate >= 0 ? `${rate}×` : '倍率未知';
+  }
+
+  function pendingModelOptions() { const key = queueKey(); return key ? resources.get(key).pendingModelOptions || null : null; }
+  async function applyPendingModelOptions() {
+    const item = selected(), key = queueKey(), pending = pendingModelOptions();
+    if (!pending || !item || item.status !== 'running') return !pending;
+    if (state.queueDraining) return true;
+    if (state.busy || state.applyingModelOptions) return false;
+    const sessionId = item.sessionId, activity = activityFor(key);
+    let options = state.configOptions;
+    activity.applyingModelOptions = true; activity.busy = true; renderUsage();
+    try {
+      // Save the requested choice before attempting it, so refresh or disconnect can retry.
+      if (!await resources.flush()) throw new Error('无法保存待切换的设置');
+      for (const [requestedId, value] of [['model', pending.model], [pending.effortId, pending.effort]]) {
+        const configId = requestedId === 'model' ? 'model' : effortOption(options)?.id || requestedId;
+        if (!configId || !value) continue;
+        const option = options.find(o => o.id === configId);
+        if (option?.currentValue === value) continue;
+        const data = await api(`/api/instances/${item.id}/model`, 'POST', { value, configId, sessionId });
+        options = data.session.configOptions || [];
+        if (queueKey() === key) setConfigOptions(options);
+        const entry = item.conversations?.find(c => c.sessionId === sessionId);
+        if (entry) entry.session = data.session;
+      }
+      resources.set(key, { pendingModelOptions: null });
+      if (!await resources.flush()) { resources.set(key, { pendingModelOptions: pending }); throw new Error('无法保存切换结果'); }
+      if (queueKey() === key) rebuildCommands();
+      return true;
+    } catch (error) {
+      activity.queueMayContinue = false;
+      if (queueKey() === key) state.queueMayContinue = false;
+      toast(error, { prefix: '切换失败：', suffix: '，请重新选择' });
+      return false;
+    } finally { activity.applyingModelOptions = false; activity.busy = false; restoreRunningTask(activity); if (queueKey() === key) renderUsage(); }
+  }
+  function effortButtons(option, attribute) {
+    const pending = pendingModelOptions();
+    const current = pending?.effort || (!selected()?.sessionId ? selected()?.settings?.reasoningEffort : '') || option?.currentValue;
+    const choices = effortChoices(option);
+    return choices.map(choice => {
+      const active = choice.value === current;
+      const marks = `${choice.isDefault === true ? '<span class="model-default-badge" role="img" aria-label="CLI 默认" title="CLI 默认">◇</span>' : ''}${active ? '<span class="effort-selected-badge" role="img" aria-label="已选中" title="已选中">✓</span>' : ''}`;
+      return `<button type="button" class="command-option effort-option" ${attribute}="${esc(choice.value)}" data-effort-config="${esc(option?.id || '')}" aria-pressed="${active}" title="${esc(choice.description || '')}"><span>${esc(effortNames[choice.value] || choice.name || choice.value)}</span>${marks}</button>`;
+    }).join('');
+  }
+  function openModels() {
+    if ($('#model-modal').classList.contains('hidden') && selected()) void refreshProfileModels(selected());
+    if (state.busy && !state.replyPending && !state.compacting) return toast('请等待当前操作完成');
+    const option = state.configOptions.find(o => o.id === 'model');
+    const pending = pendingModelOptions();
+    const codex = selected()?.provider === 'codex';
+    $('#model-price-note').classList.toggle('hidden', !codex);
+    $('#model-options').classList.add('model-grid');
+    $('#model-options').classList.toggle('model-price-grid', codex);
+    const header = codex ? '<div class="model-grid-row model-grid-head"><span>模型</span><span>倍率</span><span>输入</span><span>输出</span><span>缓存输入</span></div>' : '<div class="model-grid-row model-grid-head"><span>模型</span><span>倍率</span></div>';
+    const rows = modelChoices().map(o => {
+      const current = o.value === (pending?.model || (!selected()?.sessionId ? selected()?.settings?.model : '') || option?.currentValue);
+      const name = `${current ? '<svg class="model-current-dot" viewBox="0 0 8 8" aria-hidden="true"><circle cx="4" cy="4" r="3"/></svg>' : ''}${esc(o.name || o.value)}${o.isDefault === true ? '<span class="model-default-badge" role="img" aria-label="CLI 默认" title="CLI 默认">◇</span>' : ''}`;
+      const cells = codex ? `<span class="model-name">${name}</span><span>${esc(modelRate(o))}</span>${[0, 1, 2].map(i => `<span>${formatDollarPrice(codexModelPrice(o)?.[i])}</span>`).join('')}` : `<span class="model-name">${name}</span><span>${esc(modelRate(o))}</span>`;
+      return `<button class="command-option model-grid-row" data-model="${esc(o.value)}" aria-pressed="${current}">${cells}</button>`;
+    }).join('');
+    $('#model-options').innerHTML = rows ? `${codex ? '<div class="model-price-unit" title="标准速度、短上下文 API 单价；不代表套餐额度消耗，不含长上下文及加速加价。">$/M token · 标准档</div>' : ''}${header}${rows}` : '<p>当前 CLI 未提供模型列表</p>';
+    const depthOptions = pending?.model && pending.model !== option?.currentValue ? [] : state.configOptions.filter(o => o.id !== 'model' && o.type === 'select' && (o.category === 'thought_level' || /effort|thinking|reasoning|思考|深度/i.test(o.id + ' ' + o.name)));
+    $('#model-options').insertAdjacentHTML('beforeend', depthOptions.map(o => `<div class="effort-options"><span>${esc(o.name || '思考深度')}</span><div>${effortButtons(o, 'data-effort')}</div></div>`).join(''));
+    document.querySelectorAll('[data-effort]').forEach(b => b.onclick = () => changeModel(b.dataset.effort, b.dataset.effortConfig));
+    $('#model-error').classList.add('hidden'); $('#model-modal').classList.remove('hidden');
+    document.querySelectorAll('[data-model]').forEach(b => b.onclick = () => changeModel(b.dataset.model));
+  }
+  async function changeModel(value, configId = 'model') {
+    if (state.busy && !state.replyPending && !state.compacting) return;
+    const item = selected(), sessionId = item?.sessionId;
+    let effortId;
+    const patch = configId === 'model' ? { model: value } : { reasoningEffort: value };
+    try {
+      if (configId === 'model' && item?.provider === 'codex' && !item.simulation) {
+        const preview = await api(`/api/instances/${item.id}/model-options?model=${encodeURIComponent(value)}&reasoningEffort=`);
+        if (selected() !== item || item?.sessionId !== sessionId) return;
+        const depth = effortOption(preview.configOptions);
+        patch.reasoningEffort = value ? depth?.currentValue || '' : '';
+        effortId = depth?.id;
+        if (!sessionId) setConfigOptions(preview.configOptions || []);
+      }
+      await rememberDefaults(patch);
+    } catch (error) { toast(error, { prefix: '默认值保存失败：', suffix: '' }); return; }
+    function pendingSelection(previous = {}) {
+      const pending = { ...previous };
+      if (configId === 'model') {
+        pending.model = value; delete pending.effort; delete pending.effortId;
+        if (patch.reasoningEffort) { pending.effort = patch.reasoningEffort; pending.effortId = effortId; }
+      } else { pending.effortId = configId; pending.effort = value; }
+      return pending;
+    }
+    if (selected() !== item || item?.sessionId !== sessionId) return;
+    if (!sessionId) { $('#model-modal').classList.add('hidden'); await refreshProfileModels(item); renderUsage(); return; }
+    if (state.busy && (state.replyPending || state.compacting) && !state.applyingModelOptions) {
+      const key = queueKey(); if (!key) return;
+      const pending = pendingSelection(pendingModelOptions());
+      resources.set(key, { pendingModelOptions: pending });
+      $('#model-modal').classList.add('hidden'); renderUsage();
+      return;
+    }
+    if (state.busy) return;
+    if (pendingModelOptions()) {
+      const pending = pendingSelection(pendingModelOptions());
+      resources.set(queueKey(), { pendingModelOptions: pending });
+      $('#model-modal').classList.add('hidden');
+      await applyPendingModelOptions();
+      return;
+    }
+    const targetKey = queueKey();
+    if (!await ensureSession(selected()) || (targetKey && queueKey() !== targetKey)) return;
+    const pending = pendingSelection();
+    resources.set(queueKey(), { pendingModelOptions: pending });
+    $('#model-modal').classList.add('hidden');
+    await applyPendingModelOptions();
+  }
+  $('#current-model').onclick = openModels;
+  $('#current-effort').onclick = () => {
+    if (state.busy && !state.replyPending && !state.compacting) return;
+    const option = effortOption(state.configOptions);
+    $('#effort-menu').innerHTML = effortButtons(option, 'data-depth');
+    $('#effort-menu').classList.toggle('hidden');
+    $('#effort-menu').querySelectorAll('[data-depth]').forEach(b => b.onclick = () => { $('#effort-menu').classList.add('hidden'); void changeModel(b.dataset.depth, option.id); });
+  };
+  document.addEventListener('click', event => { if (!event.target.closest('.model-controls')) $('#effort-menu').classList.add('hidden'); });
+  $('#model-close').onclick = () => $('#model-modal').classList.add('hidden');
+
+  return { modelRate, pendingModelOptions, applyPendingModelOptions, openModels, changeModel };
+}

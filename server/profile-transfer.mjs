@@ -7,7 +7,7 @@ import { copySettings } from './creation-settings.mjs';
 const codexFiles = ['auth.json', 'config.toml'];
 
 export function exportProfile(item, home) {
-  const result = { name: item.name, provider: item.provider || 'kiro', settings: copySettings(item.settings), proxyUri: item.proxyUri || '', proxyEnabled: item.proxyEnabled !== false };
+  const result = { name: item.name, provider: item.provider || 'kiro', settings: copySettings(item.settings), settingsSource: item.settingsSource, proxyUri: item.proxyUri || '', proxyEnabled: item.proxyEnabled !== false };
   if (result.provider === 'codex') {
     result.files = {};
     for (const name of codexFiles) {
@@ -35,7 +35,7 @@ export function validateProfileBundle(bundle) {
   if (bundle?.format !== 'fox-cli-profiles' || bundle.version !== 1 || !Array.isArray(bundle.profiles) || !bundle.profiles.length || bundle.profiles.length > 200) throw new Error('不是受支持的 Fox CLI 配置文件');
   return bundle.profiles.map(value => {
     if (!value || !['kiro', 'codex'].includes(value.provider) || typeof value.name !== 'string' || !value.name.trim() || value.name.length > 48 || typeof value.proxyUri !== 'string' || value.proxyUri.length > 1000000 || typeof value.proxyEnabled !== 'boolean') throw new Error('配置内容无效');
-    const profile = { name: value.name.trim(), provider: value.provider, proxyUri: value.proxyUri, proxyEnabled: value.proxyEnabled, settings: copySettings({}, value.settings) };
+    const profile = { name: value.name.trim(), provider: value.provider, proxyUri: value.proxyUri, proxyEnabled: value.proxyEnabled, settings: copySettings({}, value.settings), settingsSource: value.settingsSource === 'global' ? 'global' : 'remembered' };
     if (value.provider === 'codex') {
       if (!value.files || typeof value.files !== 'object' || Array.isArray(value.files)) throw new Error('Codex 登录配置无效');
       profile.files = {};

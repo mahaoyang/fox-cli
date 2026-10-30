@@ -1,4 +1,4 @@
-import { $, esc, icon, toast } from './ui.js';
+import { $, toast } from './ui.js';
 import { api } from './api.js';
 import { renderTranscriptMessage, enhanceTranscript } from './transcript.js';
 
@@ -49,12 +49,12 @@ export function initSessionRename({ selected, renderSessions }) {
     async function finish(cancel = false) {
       if (finished) return; finished = true;
       const value = input.value.trim();
-      title.textContent = entry.title;
+      if (title.contains(input)) title.textContent = entry.title;
       if (cancel || !value || value === entry.title) return;
       try {
         const data = await api(`/api/instances/${item.id}/session-title`, 'PATCH', { sessionId: entry.sessionId, title: value });
         entry.title = data.title; renderSessions();
-      } catch (e) { toast(e.message); }
+      } catch (e) { toast(e); }
     }
     input.onblur = () => void finish();
     input.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); void finish(); } if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); void finish(true); } };

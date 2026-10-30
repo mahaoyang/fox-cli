@@ -1,15 +1,47 @@
+import { captureNotificationScope, notificationIsCurrent, scopedNotificationError } from './notifications.js';
 export const icon = name => `<svg class="lucide" aria-hidden="true"><use href="/icons.svg#${name}"></use></svg>`;
 export const $ = s => document.querySelector(s);
 export const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-export function toast(text, action) {
-  const el = $('#toast'); el.textContent = text;
-  if (action) {
+let toastTimer, lastToast = '', lastToastAt = 0;
+export function dismissToast() {
+  clearTimeout(toastTimer);
+  $('#toast')?.classList.add('hidden');
+  document.querySelectorAll('.inline-feedback').forEach(el => el.remove());
+}
+export function toast(value, action) {
+  if (value?.feedbackHandled || !notificationIsCurrent(value?.notificationScope)) return;
+  const message = value instanceof Error ? value.message : String(value || '');
+  const text = `${action?.prefix || ''}${message}${action?.suffix || ''}`;
+  if (!text || document.hidden) return;
+  const now = Date.now();
+  if (text === lastToast && now - lastToastAt < 8000) return;
+  // Keep one visible notice stable rather than continuously replacing it.
+  const host = document.querySelector('.modal:not(.hidden) .modal-card, .modal:not(.hidden) .modal-content') || document.querySelector('.composer-wrap');
+  const el = host ? document.createElement('div') : $('#toast');
+  if (!el) return;
+  if (host) {
+    host.querySelector('.inline-feedback')?.remove();
+    el.className = 'inline-feedback settings-note';
+    host.append(el);
+  } else if (!el.classList.contains('hidden')) return;
+  lastToast = text; lastToastAt = now;
+  el.textContent = text;
+  el.setAttribute('role', 'status');
+  if (action?.run) {
+    const scope = captureNotificationScope();
     const button = document.createElement('button'); button.className = 'text-button'; button.textContent = action.label;
-    button.onclick = async () => { button.disabled = true; try { await action.run(); } catch (error) { toast(error.message); } };
+    button.onclick = async () => {
+      if (!notificationIsCurrent(scope)) return dismissToast();
+      button.disabled = true;
+      try { await action.run(); dismissToast(); }
+      catch (error) { dismissToast(); toast(scopedNotificationError(error, scope)); }
+    };
     el.append(button);
   }
-  el.classList.remove('hidden'); clearTimeout(toast.timer);
-  toast.timer = setTimeout(() => el.classList.add('hidden'), action ? 7000 : 2400);
+  el.classList.remove('hidden');
+  if (host) {
+    const close = document.createElement('button'); close.className = 'text-button'; close.textContent = '关闭'; close.onclick = () => el.remove(); el.append(close);
+  } else toastTimer = setTimeout(dismissToast, action?.run ? 7000 : 4000);
 }
 
 // Serialize confirmations so simultaneous ACP requests never overwrite each other.

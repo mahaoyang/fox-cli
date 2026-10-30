@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { normalizeDirectory } from '../shared/paths.mjs';
-import { localPath } from '../public/modules/local-paths.js';
+import { localPath } from '../shared/policies/local-paths.js';
 
 // Always reveal a containing directory; never execute a file or pass a shell command.
 export async function openInFileManager(value, { cwd, platform = process.platform, distro = process.env.WSL_DISTRO_NAME, launch = spawn } = {}) {

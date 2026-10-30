@@ -12,7 +12,8 @@ export function createChatStorage({ selected, getQueueEditor, clearQueueEditor, 
       const next = snapshot(value.draft, value.queue);
       if (snapshots.get(key) === next) continue;
       if (value.draft) drafts.set(key, value.draft); else drafts.delete(key);
-      promptQueues.set(key, (value.queue || []).map(entry => ({ ...entry, editing: false })));
+      const existing = new Map((promptQueues.get(key) || []).map(entry => [entry.id, entry]));
+      promptQueues.set(key, (value.queue || []).map(entry => { const previous = existing.get(entry.id); if (!previous) return { ...entry, editing: false }; if (!previous.editing) Object.assign(previous, entry); return previous; }));
       snapshots.set(key, next);
       changed.add(key);
     }
@@ -49,19 +50,44 @@ export function createChatStorage({ selected, getQueueEditor, clearQueueEditor, 
     }
     persistChatWork();
   }
+  // Async attachment results belong to their captured draft, even after navigation.
+  function insertAttachment({ profileId, sessionId, before, start, stop }, text) {
+    const key = `${profileId}:${sessionId}`;
+    if (!resources.records.has(key)) return;
+    const visible = currentDraftKey() === key && draftKey === key;
+    const input = $('#prompt-input');
+    const value = visible ? input.value : drafts.get(key) || '';
+    // Editing, sending, or another upload invalidates the old selection.
+    const next = value === before ? value.slice(0, start) + text + value.slice(stop)
+      : value + (value && !/\s$/.test(value) ? ' ' : '') + text;
+    drafts.set(key, next);
+    if (visible) {
+      if (input.setRangeText) {
+        const unchanged = value === before;
+        input.setRangeText(unchanged ? text : next.slice(value.length), unchanged ? start : value.length, unchanged ? stop : value.length, 'end');
+      } else input.value = next;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    } else persistChatWork();
+  }
   function syncDraft() {
     const changed = hydrate();
     const key = currentDraftKey();
     if (key === draftKey) {
       if (changed.has(key)) {
-        const input = $('#prompt-input'); input.value = drafts.get(key) || '';
-        input.style.height = 'auto'; input.style.height = `${Math.min(input.scrollHeight, 140)}px`;
+        const input = $('#prompt-input');
+        const next = drafts.get(key) || '';
+        // Streaming metadata must not replace an actively edited draft (including IME text).
+        if (input.value !== next) {
+          if (document.activeElement === input) saveDraft();
+          else input.value = next;
+        }
       }
       return;
     }
     saveDraft(); draftKey = key;
-    const input = $('#prompt-input'); input.value = drafts.get(key) || '';
-    input.style.height = 'auto'; input.style.height = `${Math.min(input.scrollHeight, 140)}px`;
+    const input = $('#prompt-input');
+        const next = drafts.get(key) || '';
+        if (input.value !== next) input.value = next;
   }
   function clearChatWork(profileId, sessionId) {
     const matches = key => sessionId ? key === `${profileId}:${sessionId}` : key.startsWith(`${profileId}:`);
@@ -88,5 +114,5 @@ export function createChatStorage({ selected, getQueueEditor, clearQueueEditor, 
     }
   }
 
-  return { promptQueues, saveDraft, syncDraft, persistChatWork, clearChatWork, migrateNewDraft };
+  return { promptQueues, saveDraft, syncDraft, persistChatWork, clearChatWork, migrateNewDraft, insertAttachment };
 }

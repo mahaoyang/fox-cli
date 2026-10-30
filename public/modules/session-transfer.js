@@ -1,7 +1,7 @@
 import { providerMark, navigationCopy } from './navigation-view.js';
 import { profileQuota } from './profile-quota.js';
 import { confirmAction, esc } from './ui.js';
-import { providerFor } from './providers.js';
+import { providerFor } from '../../shared/policies/providers.js';
 import { statusCircle, statusTone } from './indicators.js';
 
 function targetRow(profile, checked) {
@@ -20,7 +20,7 @@ export function chooseTransferTarget(profiles) {
   return confirmAction({
     title: '迁移会话',
     confirmLabel: '迁移',
-    body: `<p class="muted">选择目标配置，迁移后在该配置继续对话。</p><div class="transfer-targets">${profiles.map((profile, index) => targetRow(profile, index === 0)).join('')}</div>`,
+    body: `<p class="muted">选择目标配置，迁移后在该配置继续对话。跨 CLI 使用目标账号的模型、思考深度和审核默认值；同 CLI 尽量保留原参数，不支持时使用目标默认值。每次迁移都以当前文件和对话为准，迁回也不会恢复旧副本。</p><div class="transfer-targets">${profiles.map((profile, index) => targetRow(profile, index === 0)).join('')}</div>`,
     collect: modal => modal.querySelector('[name="transfer-target"]:checked')?.value,
   });
 }

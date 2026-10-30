@@ -26,11 +26,11 @@
 
 桌面版拖入目录时只插入目录路径引用，不上传、不遍历目录内容。目录以文件夹图标和简称显示，悬停显示完整路径，发送时仅提供路径文本；可整块删除及撤销。浏览器无法取得目录绝对路径时会提示使用桌面版。文件块图标与文字居中对齐，长名称保留末尾（包含扩展名），悬停显示完整名称。
 
-附件适配层位于 `public/modules/attachment-adapters/`，前后端共用决策入口，`kiro.js`、`codex.js` 分别维护规则及依据；编辑器不内置 CLI 限制。发送时按当前目标 CLI 重新判定已保存附件。
+附件适配层位于 `shared/policies/attachment-adapters/`，前后端共用决策入口，`kiro.js`、`codex.js` 分别维护规则及依据；编辑器不内置 CLI 限制。发送时按当前目标 CLI 重新判定已保存附件。
 
 - Kiro：文本按官方 `@file` 的 250 KB 上限保守采用 250000 字节，超过则提供路径而不截断。图片小于 10 MiB、单次交互最多内联 10 张，后续图片自动提供磁盘路径；已有本机路径的图片遵循官方拖入行为，直接提供路径。无本机路径的剪贴板小图片仍走 ACP 图片块。
 - Codex：核查源码快照 `23934d31b15b1127c83535f84854e5009f7cd51d`，`MAX_PROMPT_IMAGE_INPUT_BYTES` 为 1 GiB，源码明确称其为异常输入安全防线，并非协议要求或建议上传大小。适配层单独记录此上限，与通用图片预算取较小值；未确认统一文本字节和图片数量限制的部分继承通用策略，图片能力仍检查运行时声明。
-- 通用策略独立维护在 `public/modules/attachment-adapters/common.js`：文本 64 KiB、图片 10 MiB 内联预算，浏览器路径类文件暂存预算 64 KiB，上传预算 10 MiB、映射附件 20 个、展开总量 30 MiB；未知 CLI 同样使用此兜底。以上均为 Fox 应用预算。Kiro、Codex 仅覆盖各自明确的差异。
+- 通用策略独立维护在 `shared/policies/attachment-adapters/common.js`：文本 64 KiB、图片 10 MiB 内联预算，浏览器路径类文件暂存预算 64 KiB，上传预算 10 MiB、映射附件 20 个、展开总量 30 MiB；未知 CLI 同样使用此兜底。以上均为 Fox 应用预算。Kiro、Codex 仅覆盖各自明确的差异。
 - 源码依据：[Codex 图片输入安全上限](https://github.com/openai/codex/blob/23934d31b15b1127c83535f84854e5009f7cd51d/codex-rs/utils/image/src/lib.rs#L27-L31)、[本机媒体读取边界](https://github.com/openai/codex/blob/23934d31b15b1127c83535f84854e5009f7cd51d/codex-rs/protocol/src/local_media.rs)。该快照不代表所有已安装版本的限制。
 - 视频、音频、压缩包、PDF/Office 等二进制文件直接引用路径。桌面版粘贴或拖入时不上传、不复制、不读取原始文件内容；悬停仅显示完整路径。
 - 浏览器无法取得原始路径时，大文件直接提示在桌面版中操作；仅允许不超过 64 KiB 的路径型小文件落盘作为兼容。后端也执行同一策略，避免绕过界面后隐式复制大附件。

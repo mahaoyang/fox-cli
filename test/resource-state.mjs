@@ -49,3 +49,18 @@ profiles[0].conversations[0].workState = { draft: 'another browser' };
 resources.hydrate();
 assert.equal(resources.get('p:s').draft, 'another browser');
 console.log('PASS: resource isolation, authoritative server data, legacy migration, orphan removal, partial updates, retry and deletion');
+
+// Reconnect locks defer writes without reporting failure, then retry automatically.
+let attempts = 0;
+globalThis.fetch = async () => {
+  attempts++;
+  return attempts === 1 ? { ok: false, status: 409 } : { ok: true, status: 200 };
+};
+resources.set('p:s', { draft: 'during reconnect' });
+assert.equal(await resources.flush(), false);
+assert.equal(errors.length, 1, 'temporary lock does not add a failure notice');
+resources.set('p:s', { draft: 'latest edit' });
+await new Promise(resolve => setTimeout(resolve, 650));
+assert.equal(attempts, 2, 'retry happens without another user action');
+assert.equal(resources.get('p:s').draft, 'latest edit');
+assert.equal(await resources.flush(), true);

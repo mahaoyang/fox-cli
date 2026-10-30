@@ -1,53 +1,26 @@
-import { extensions } from '../public/modules/providers.js';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import vm from 'node:vm';
-const source = fs.readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
-const code = source.slice(source.indexOf('let compacting ='), source.indexOf('async function compactSession('));
-const storage = new Map([['fox-auto-compact','true']]);
-const elements = new Map();
-let count = 0;
-const context = vm.createContext({
-  resources: { get: key => storage.get(key) || { autoCompact: true }, set: (key, patch) => storage.set(key, { ...(storage.get(key) || {}), ...patch }) },
-  localStorage: { getItem: k => storage.get(k) ?? null, setItem: (k,v) => storage.set(k,v), removeItem: k => storage.delete(k) },
-  $: k => { if (!elements.has(k)) elements.set(k, {}); return elements.get(k); },
-  selected: () => ({ id: 'profile', sessionId: 'session', status: 'running' }),
-  state: { selected: 'profile', busy: false, contextUsage: 90, initialized: { agentCapabilities: { _meta: { kiro: { extensionMethods: ['_kiro/session/compact'] } } } } },
-  requestCompression: async () => { count++; vm.runInContext('lockCompression(compressionKey())', context); }
-});
-context.supports = feature => extensions(context.state.initialized).includes(feature === 'compact' ? '_kiro/session/compact' : '_kiro/session/context');
-vm.runInContext(code, context);
-vm.runInContext('autoCompactEnabled = true', context);
-await vm.runInContext('maybeAutoCompact()', context);
-assert.equal(count, 1);
-await vm.runInContext('maybeAutoCompact()', context);
-assert.equal(count, 1, 'unchanged high usage must not compact twice');
-// Falling below the threshold cannot rearm compression within the same turn.
-context.state.contextUsage = 10;
-await vm.runInContext('maybeAutoCompact()', context);
-context.state.contextUsage = 90;
-await vm.runInContext('maybeAutoCompact()', context);
-assert.equal(count, 1, 'one compression per turn even after usage drops and rises');
-vm.runInContext('beginCompressionTurn(); state.busy = true', context);
-await vm.runInContext('maybeAutoCompact()', context);
-assert.equal(count, 2, 'next turn rearms even when usage remains above threshold');
-await vm.runInContext('maybeAutoCompact()', context);
-assert.equal(count, 2, 'repeated events in the same turn cannot schedule twice');
-vm.runInContext('state.busy = false; beginCompressionTurn()', context);
-context.compactSession = async (_clear, automatic) => {
-  assert.equal(automatic, true);
-  count++;
-  vm.runInContext('lockCompression(compressionKey())', context);
-};
-await vm.runInContext('maybeAutoCompact(true)', context);
-assert.equal(count, 3, 'before-prompt compression executes before sending a queued prompt');
-await vm.runInContext('maybeAutoCompact()', context);
-assert.equal(count, 3, 'before-prompt compression consumes the turn allowance');
-vm.runInContext('beginCompressionTurn()', context);
-context.state.contextUsage = 10;
-await vm.runInContext('maybeAutoCompact(true)', context);
-assert.equal(count, 3, 'below threshold does not compress');
-context.state.contextUsage = 90;
-await vm.runInContext('maybeAutoCompact()', context);
-assert.equal(count, 4, 'crossing threshold later in the turn can compress once');
-console.log('PASS: auto compression threshold, per-turn allowance and queued prompt ordering');
+import { setImmediate } from 'node:timers/promises';
+import { bindAutoCompact } from '../public/features/composer/auto-compact.js';
+const input = new EventTarget();
+input.value = 'draft';
+let count = 0, release;
+const state = { key: 'p:s', enabled: true, busy: false, queued: false, blocked: false, supported: true, running: true, usage: 90, threshold: 80 };
+bindAutoCompact({ input, snapshot: () => state, compact: () => { count++; return new Promise(resolve => { release = resolve; }); } });
+const edit = (type = 'input') => input.dispatchEvent(new Event(type));
+edit('promptchange');
+assert.equal(count, 0, 'draft restoration does not compact');
+state.busy = true; edit(); assert.equal(count, 0, 'typing during reply does not schedule compression');
+state.busy = false;
+await setImmediate(); assert.equal(count, 0, 'reply completion alone does not compact');
+input.value = ''; edit(); assert.equal(count, 0, 'clearing input does not compact');
+input.value = 'pasted text'; edit(); assert.equal(count, 1, 'first edit after reply starts compression before submit');
+edit(); edit('compositionend'); assert.equal(count, 1, 'edits cannot race an in-flight compression');
+state.blocked = true; release(); await setImmediate(); edit(); assert.equal(count, 1, 'one compression per reply turn');
+state.blocked = false; state.usage = 10; edit(); assert.equal(count, 1, 'below threshold');
+state.usage = 90; state.queued = true; edit(); assert.equal(count, 1, 'queued work cannot be overtaken');
+state.queued = false;
+const composing = new Event('input'); composing.isComposing = true; input.dispatchEvent(composing);
+assert.equal(count, 1, 'wait for committed IME text');
+edit('compositionend'); assert.equal(count, 2, 'committed IME text triggers on the next turn');
+release(); await setImmediate();
+console.log('PASS: edit-only automatic compression, idle gating, draft restoration, IME and duplicate suppression');

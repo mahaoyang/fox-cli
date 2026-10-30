@@ -1,5 +1,5 @@
 import { icon } from './ui.js';
-import { providers } from './providers.js';
+import { providers } from '../../shared/policies/providers.js';
 
 function optionContent(select, option) {
   const content = document.createElement('span');

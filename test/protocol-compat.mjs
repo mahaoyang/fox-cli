@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { createJsonLines } from '../server/providers/json-lines.mjs';
 import { createAcpTransport } from '../server/acp.mjs';
-import { contentText } from '../public/output.js';
+import { contentText } from '../shared/policies/content.js';
 
 // Replay fragmented UTF-8 JSONL, multiple messages per read and unknown extensions.
 for (const jsonrpc of [false, true]) {

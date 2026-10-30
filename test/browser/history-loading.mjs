@@ -1,0 +1,149 @@
+import { readPublicAsset } from './fixture-files.mjs';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+const { chromium } = await import(process.env.FOX_PLAYWRIGHT_PATH || 'playwright');
+const browser = await chromium.launch({ executablePath: process.env.FOX_CHROMIUM_PATH || undefined, headless: true, args: ['--no-sandbox'] });
+try {
+  const page = await browser.newPage();
+  await page.route('http://fox.test/**', async route => {
+    const pathname = new URL(route.request().url()).pathname;
+    if (pathname === '/') return route.fulfill({ contentType: 'text/html', body: '<style>.hidden{display:none}#messages{height:200px;overflow:auto}</style><div class="chat-transcript"><div id="messages"></div></div><span id="session-credits"></span><div id="transfer-context-note"></div><script src="/vendor/marked.js"></script><script src="/vendor/purify.js"></script>' });
+    await route.fulfill({ contentType: 'text/javascript', body: await readPublicAsset(pathname) });
+  });
+  await page.goto('http://fox.test/');
+  await page.evaluate(async () => {
+    const { createConversationView } = await import('/modules/conversation-view.js');
+    window.item = { id: 'profile', sessionId: 'old', provider: 'kiro' };
+    window.state = { messages: [], busy: false };
+    window.view = createConversationView({ state, selected: () => item, renderQueue() {}, isCompacting: () => false, compactElapsed: () => '', aiMarker: () => '', icon: () => '', esc: text => text });
+    view.renderMessages();
+    window.oldFinish = view.showHistoryLoading();
+  });
+  assert.equal(await page.locator('.history-loading').innerText(), '加载会话消息…');
+  await page.evaluate(() => { item.sessionId = 'new'; state.messages = []; view.renderMessages(); });
+  assert.equal(await page.locator('.history-loading').isVisible(), false, 'new session clears old restore indicator immediately');
+  assert.equal(await page.locator('#messages').getAttribute('data-history-start'), '0');
+  await page.evaluate(() => { window.newFinish = view.showHistoryLoading(); oldFinish(); });
+  assert.equal(await page.locator('.history-loading').isVisible(), false, 'short loads do not flash the indicator');
+  await page.waitForTimeout(350);
+  assert.equal(await page.locator('.history-loading').isVisible(), true, 'old request completion cannot hide current request');
+  await page.evaluate(() => newFinish());
+  assert.equal(await page.locator('.history-loading').isVisible(), false);
+  await page.evaluate(() => {
+    state.messages = Array.from({ length: 500 }, (_, i) => ({ role: 'user', text: 'old message ' + i }));
+    view.renderMessages();
+    const box = document.querySelector('#messages');
+    box.scrollTop = 0; box.dispatchEvent(new Event('scroll'));
+    if (box.getAttribute('aria-busy') !== 'true') throw Error('earlier load must be pending');
+    item.sessionId = 'empty'; state.messages = []; view.renderMessages();
+    box.dispatchEvent(new Event('scroll'));
+  });
+  await page.waitForTimeout(100);
+  assert.equal(await page.locator('.history-loading').isVisible(), false, 'stale earlier callback cannot revive indicator');
+  assert.equal(await page.locator('#messages').getAttribute('data-history-start'), '0', 'empty transcript resets paging');
+  assert.equal(await page.locator('#messages').getAttribute('aria-busy'), null);
+  assert.ok((await page.locator('#messages').innerText()).includes('输入消息开始对话'));
+  await page.evaluate(() => {
+    item.sessionId = 'running'; state.busy = true;
+    state.messages = Array.from({ length: 500 }, (_, i) => ({ role: 'user', text: 'running message ' + i }));
+    view.renderMessages();
+    const box = document.querySelector('#messages');
+    window.initialStart = Number(box.dataset.historyStart);
+    if (box.scrollHeight - box.scrollTop - box.clientHeight > 1) throw Error('session must open at latest messages');
+  });
+  await page.waitForTimeout(300);
+  assert.equal(Number(await page.locator('#messages').getAttribute('data-history-start')), await page.evaluate(() => initialStart), 'earlier messages are not loaded while reading the latest messages');
+  assert.ok(await page.evaluate(() => { const box = document.querySelector('#messages'); return box.scrollHeight - box.scrollTop - box.clientHeight < 1; }), 'opening keeps the latest viewport');
+  await page.evaluate(() => {
+    const box = document.querySelector('#messages');
+    box.scrollTop = 40;
+    window.anchor = [...box.children].find(node => node.getBoundingClientRect().bottom > box.getBoundingClientRect().top);
+    window.anchorTop = anchor.getBoundingClientRect().top;
+    window.prependFrames = [];
+    window.trackPrepend = true;
+    function samplePrepend() {
+      if (!trackPrepend) return;
+      prependFrames.push(anchor.getBoundingClientRect().top - anchorTop);
+      requestAnimationFrame(samplePrepend);
+    }
+    requestAnimationFrame(samplePrepend);
+    box.dispatchEvent(new Event('scroll'));
+  });
+  await page.waitForFunction(() => Number(document.querySelector('#messages').dataset.historyStart) < initialStart);
+  await page.waitForTimeout(100);
+  assert.ok(await page.evaluate(() => Math.abs(anchor.getBoundingClientRect().top - anchorTop) < 1), 'prepending earlier messages preserves the exact visible anchor');
+  assert.ok(await page.evaluate(() => { trackPrepend = false; return prependFrames.every(offset => Math.abs(offset) < 1); }), 'prepend has no intermediate frame jump');
+  await page.evaluate(() => {
+    window.frameOffsets = [];
+    window.recordFrames = true;
+    function sample() {
+      if (!recordFrames) return;
+      frameOffsets.push(anchor.getBoundingClientRect().top - anchorTop);
+      requestAnimationFrame(sample);
+    }
+    requestAnimationFrame(sample);
+    // Array replacement and streaming must not reset a history reader to the bottom.
+    state.messages = state.messages.map(message => ({ ...message }));
+    state.messages.push({ role: 'assistant', text: 'streaming reply' });
+    view.renderMessages(true);
+  });
+  await page.waitForTimeout(120);
+  assert.ok(await page.evaluate(() => frameOffsets.every(offset => Math.abs(offset) < 1)), 'every rendered frame retains the history anchor during streaming and array replacement');
+  await page.evaluate(() => {
+    recordFrames = false;
+    window.savedKey = anchor.dataset.messageKey;
+    window.savedOffset = anchor.getBoundingClientRect().top;
+    window.runningMessages = state.messages;
+    item.sessionId = 'other'; state.messages = [{ role: 'user', text: 'other session' }]; view.renderMessages();
+    item.sessionId = 'running'; state.messages = []; view.renderMessages();
+    state.messages = runningMessages; view.renderMessages();
+  });
+  assert.ok(await page.evaluate(() => {
+    const node = [...document.querySelector('#messages').children].find(node => node.dataset.messageKey === savedKey);
+    window.restoredAnchor = node;
+    return Math.abs(node.getBoundingClientRect().top - savedOffset) < 1;
+  }), 'session restore retains message and pixel offset across an empty loading state');
+  await page.evaluate(() => {
+    const box = document.querySelector('#messages');
+    box.firstElementChild.style.paddingTop = '150px';
+  });
+  await page.waitForTimeout(100);
+  assert.ok(await page.evaluate(() => Math.abs(restoredAnchor.getBoundingClientRect().top - savedOffset) < 1), 'late content growth above the viewport preserves the reading anchor');
+  await page.evaluate(() => {
+    const box = document.querySelector('#messages');
+    box.scrollTop = box.scrollHeight; box.dispatchEvent(new Event('scroll'));
+    box.style.height = '140px';
+  });
+  await page.waitForTimeout(100);
+  assert.ok(await page.evaluate(() => {
+    const box = document.querySelector('#messages');
+    return box.scrollHeight - box.scrollTop - box.clientHeight < 1;
+  }), 'bottom follows viewport resize, including composer growth');
+  await page.evaluate(() => {
+    item.sessionId = 'continuous-stream';
+    state.messages = Array.from({ length: 500 }, (_, i) => ({ role: 'user', text: 'history ' + i }));
+    state.messages.push({ role: 'assistant', text: 'reply' });
+    view.renderMessages();
+    window.streamTimer = setInterval(() => {
+      state.messages.at(-1).text += ' delta';
+      view.scheduleMessageRender();
+    }, 16);
+    window.bottomOffsets = [];
+    window.trackBottom = true;
+    function sampleBottom() {
+      if (!trackBottom) return;
+      const box = document.querySelector('#messages');
+      bottomOffsets.push(box.scrollHeight - box.scrollTop - box.clientHeight);
+      requestAnimationFrame(sampleBottom);
+    }
+    requestAnimationFrame(sampleBottom);
+  });
+  await page.waitForTimeout(400);
+  assert.ok(await page.evaluate(() => {
+    clearInterval(streamTimer); trackBottom = false;
+    return bottomOffsets.length > 1 && bottomOffsets.every(offset => Math.abs(offset) < 1);
+  }), 'continuous streaming causes no painted viewport jump');
+  assert.ok(Number(await page.locator('#messages').getAttribute('data-history-start')) > 0, 'streaming at the bottom does not page through the whole history');
+  assert.ok(!(await page.locator('#messages').innerText()).includes('history 0 '), 'earliest history stays unloaded until the reader scrolls up');
+  console.log('PASS browser: bounded history paging, no indicator flash, stable frames, session restore, delayed layout and stale callback isolation');
+} finally { await browser.close(); }

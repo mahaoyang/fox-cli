@@ -1,0 +1,30 @@
+import assert from 'node:assert/strict';
+import { beginConnection, connectionStatus } from '../public/modules/connection-state.js';
+import { configureNotifications, captureNotificationScope, notificationIsCurrent, scopedNotificationError, syncNotificationScope } from '../public/modules/notifications.js';
+import { api } from '../public/modules/api.js';
+const a = { id: 'a', status: 'stopped' }, b = { id: 'b', status: 'stopped' };
+const first = beginConnection(a.id), second = beginConnection(a.id);
+assert.equal(connectionStatus(a), 'connecting');
+assert.equal(connectionStatus(b), 'stopped');
+first(); first();
+assert.equal(connectionStatus(a), 'connecting', 'one completed restore cannot hide another connection intent');
+a.status = 'running'; assert.equal(connectionStatus(a), 'running');
+a.status = 'stopped'; second(); assert.equal(connectionStatus(a), 'stopped');
+let view = 'a:one', dismissed = 0;
+configureNotifications(() => view, () => dismissed++);
+const oldScope = captureNotificationScope();
+view = 'b:two'; syncNotificationScope(); view = 'a:one'; syncNotificationScope();
+assert.equal(notificationIsCurrent(oldScope), false, 'returning to a view never revives old errors');
+assert.equal(notificationIsCurrent(scopedNotificationError(new Error('old'), oldScope).notificationScope), false);
+const originalFetch = globalThis.fetch;
+let release;
+try {
+  globalThis.fetch = () => new Promise(resolve => { release = resolve; });
+  const pending = api('/api/test-feedback');
+  assert.equal(api('/api/test-feedback'), pending, 'same-view reads coalesce');
+  view = 'b:two'; syncNotificationScope();
+  release(Response.json({ error: 'old failure' }, { status: 500 }));
+  await assert.rejects(pending, error => error.message === 'old failure' && !notificationIsCurrent(error.notificationScope));
+} finally { globalThis.fetch = originalFetch; }
+assert.ok(dismissed >= 3);
+console.log('PASS: concurrent connection intents, navigation generations, stale transport errors and current-view read coalescing');

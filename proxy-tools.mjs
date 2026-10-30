@@ -3,7 +3,7 @@ import https from 'node:https';
 import tls from 'node:tls';
 import net from 'node:net';
 
-export { proxyNodes } from './public/modules/proxy-config.js';
+export { proxyNodes } from './shared/policies/proxy-config.js';
 
 // HTTPS destination is fixed; CONNECT ensures the reported address is the proxy exit.
 export function exitInfo(proxy) {

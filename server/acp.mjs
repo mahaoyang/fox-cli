@@ -12,7 +12,7 @@ export function createAcpTransport({ acpProcesses, pending, permissionRequests, 
     const callId = `${id}-${Date.now()}-${Math.random().toString(16).slice(2)}`;
     return new Promise((resolve, reject) => {
       const timer = method === 'session/prompt' ? null : setTimeout(() => { pending.delete(callId); reject(new Error(`${method} 超时`)); }, timeout);
-      pending.set(callId, { resolve: v => { clearTimeout(timer); resolve(v); }, reject: e => { clearTimeout(timer); reject(e); }, instanceId: id });
+      pending.set(callId, { resolve: v => { clearTimeout(timer); resolve(v); }, reject: e => { clearTimeout(timer); reject(e); }, instanceId: id, method, sessionId: params?.sessionId });
       proc.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: callId, method, params }) + '\n');
     });
   }
@@ -87,11 +87,17 @@ export function createAcpTransport({ acpProcesses, pending, permissionRequests, 
       proc?.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, error: { code: -32601, message: `Unsupported client method: ${msg.method}` } }) + '\n');
     }
   }
+  // Kiro may never answer session/prompt after session/cancel; settle it locally.
+  function settleCancelledPrompt(id, sessionId) {
+    let settled = acpProcesses.get(id)?.settleCancelledPrompt?.(sessionId) || false;
+    for (const [key, request] of pending) if (request.instanceId === id && request.method === 'session/prompt' && request.sessionId === sessionId) { pending.delete(key); request.resolve({ stopReason: 'cancelled' }); settled = true; }
+    return settled;
+  }
   function rejectPending(id, error) {
     for (const key of cancellingPrompts) if (key.startsWith(`${id}:`)) cancellingPrompts.delete(key);
     for (const [key, request] of permissionRequests) if (request.instanceId === id) permissionRequests.delete(key);
     for (const [key, request] of pending) if (request.instanceId === id) { pending.delete(key); request.reject(error); }
   }
 
-  return { rpc, notify, answerPermission, handleAcpLine, rejectPending };
+  return { rpc, notify, answerPermission, handleAcpLine, rejectPending, settleCancelledPrompt };
 }

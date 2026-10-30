@@ -1,0 +1,107 @@
+import assert from 'node:assert/strict';
+import { buildTransferContext } from '../server/application/sessions/transfer-context.mjs';
+const event = (role, text) => ({ update: { sessionUpdate: role === 'user' ? 'user_message_chunk' : 'agent_message_chunk', content: { type: 'text', text }, replace: true } });
+const compact = summary => ({ update: { sessionUpdate: 'session_info_update', _meta: { kiro: { kind: 'summarization_completed', conversationSummary: summary } } } });
+const huge = '开头的重要任务\n' + '中😀文\\\"\n'.repeat(20000) + '\n末尾的重要结论';
+const entry = { events: [event('user', 'obsolete'), compact('old summary'), event('user', 'old tail'), compact(huge), event('user', huge), event('assistant', 'newest answer'), { update: {sessionUpdate:'agent_thought_chunk',content:{type:'text',text:'secret reasoning'}} }, { update: {sessionUpdate:'tool_call',rawOutput:'secret tool output'} }] };
+const original = JSON.stringify(entry);
+const plan = buildTransferContext(entry);
+assert.ok(Buffer.byteLength(plan.context) <= 24000);
+const rows = plan.context.split('\n').map(row => JSON.parse(row));
+assert.ok(rows.some(row => row.role === 'summary' && row.text.includes('开头的重要任务') && row.text.includes('末尾的重要结论')));
+assert.equal(rows.some(row => row.role === 'user'),false,'oversized natural turn must be omitted whole');
+assert.doesNotMatch(plan.context,/newest answer/,'never keep an orphan answer from the omitted turn');
+assert.match(plan.context, /省略/);
+assert.doesNotMatch(plan.context, /old summary|obsolete|old tail|secret reasoning|secret tool output/);
+assert.equal(plan.info.truncated, true);
+assert.equal(JSON.stringify(entry), original, 'budgeting must not truncate archived history');
+assert.equal(plan.seed.summary, huge, 'preserve the full compact separately from the injection budget');
+for (const bytes of [1024, 3000, 8000, 24000]) {
+ const limited = buildTransferContext(entry, {maxBytes:bytes});
+ assert.ok(Buffer.byteLength(limited.context) <= bytes);
+ for(const row of limited.context.split('\n')) assert.doesNotThrow(()=>JSON.parse(row));
+}
+// Every hop replaces the seed, rather than nesting previous JSONL injections.
+let current = { ...entry, transferSeed: plan.seed, events:[...entry.events,event('user','work done on B'),event('assistant','B result')] };
+let next = buildTransferContext(current);
+assert.match(next.context,/work done on B/);
+assert.match(next.context,/B result/);
+assert.equal(next.seed.summary,huge);
+assert.equal(next.context.match(/context_notice/g).length,1);
+assert.doesNotMatch(next.context,/obsolete|old summary/);
+current = {...current, transferSeed:next.seed, events:[...current.events,compact('new compact on B'),event('user','return to A')]};
+next=buildTransferContext(current);
+assert.match(next.context,/new compact on B|return to A/);
+assert.doesNotMatch(next.context,/开头的重要任务|B result/);
+assert.equal(next.context.match(/context_notice/g).length,1);
+console.log('PASS: latest compact, oversized summary and messages, UTF-8/JSON budget, full history preservation, bounded round-trip seed and newer compact replacement');
+
+// Historical attachment tokens are inert text, not fresh uploads or path reads.
+const {createPromptService}=await import('../server/application/tasks/prompt.mjs');
+const historical=Array.from({length:30},(_,i)=>`⟦old-image-${i}.png⟧`).join(' ');
+const promptEntry={sessionId:'s',cwd:'/work',events:[],continuation:historical,continuationVersion:3,transferSeed:{messages:[{role:'user',text:historical}],eventIndex:0},files:Object.fromEntries(Array.from({length:30},(_,i)=>[`⟦old-image-${i}.png⟧`,{path:'/missing/image.png',name:`old-image-${i}.png`}]))};
+let outgoing;
+const service=createPromptService({
+ runner:{start:(id,sid,kind,run)=>({promise:run()})}, conversations:new Map([['p',new Map([['s',promptEntry]])]]),
+ lifecycle:{isLocked:()=>false},initializations:new Map(),reconnectSession:async()=>{},saveConversations:()=>{},cancellingPrompts:new Set(),publish:()=>{},
+ rpc:async(id,method,params)=>{outgoing=params.prompt;return {stopReason:'end_turn'};},
+});
+await service.start({id:'p',provider:'kiro'},'s',{text:'continue'}).promise;
+assert.equal(outgoing.length,2);assert.match(outgoing[0].text,/old-image-29/);assert.equal(outgoing[1].text,'continue');assert.equal(promptEntry.continuation,undefined);
+console.log('PASS: transferred historical attachment references remain inert and cannot bypass the bounded context or re-upload missing files');
+
+const {preparePendingTransfer}=await import('../server/application/sessions/transfer-context.mjs');
+const legacy={events:[],continuationVersion:1,continuation:JSON.stringify({role:'summary',text:huge})+'\n'+JSON.stringify({role:'user',text:'legacy recent'})};
+preparePendingTransfer(legacy);
+assert.equal(legacy.continuationVersion,3);assert.ok(Buffer.byteLength(legacy.continuation)<=24000);assert.match(legacy.continuation,/legacy recent/);assert.equal(legacy.transferSeed.summary,huge);
+console.log('PASS: pending legacy transfer upgrades retain the full summary while enforcing the same byte budget');
+
+const {previewMessages}=await import('../shared/policies/history-preview.js');
+const collision=[
+ {historyOrigin:'A:s1',update:{sessionUpdate:'agent_message_chunk',messageId:'m1',content:{type:'text',text:'old A'}}},
+ {historyOrigin:'B:s2',update:{sessionUpdate:'agent_message_chunk',messageId:'m1',content:{type:'text',text:'old B'}}},
+ {update:{sessionUpdate:'agent_message_chunk',messageId:'m1',content:{type:'text',text:'new A'}}},
+];
+assert.deepEqual(previewMessages(collision).map(message=>message.text),['old A','old B','new A']);
+console.log('PASS: repeated CLI message IDs remain separate across migration origins');
+
+// UI markers stay in archived history but cannot become portable dialogue,
+// including when restored from older migration seeds.
+const marked = {
+ transferSeed: { eventIndex: 0, messages: [
+  {role:'user',text:'seed question'},
+  {role:'status',text:'上下文已压缩'},
+  {role:'system',text:'internal system marker'},
+  {role:'tool',text:'internal tool marker'},
+  {role:'thought',text:'internal thought marker'},
+  {role:'assistant',text:'seed answer'},
+ ] },
+ events: [event('user','current question'),
+  ...['completed','cancelled','failed','unconfirmed'].map(status=>({update:{sessionUpdate:'fox_compaction',status,error:'internal compact error'}})),
+  event('assistant','current answer'), event('user','请解释“上下文已压缩”是什么意思')],
+};
+const markedOriginal = JSON.stringify(marked);
+const portable = buildTransferContext(marked);
+const portableRows = portable.context.split('\n').map(JSON.parse);
+assert.deepEqual(portableRows.filter(row=>row.role!=='context_notice'),[
+ {role:'user',text:'seed question'}, {role:'assistant',text:'seed answer'},
+ {role:'user',text:'current question'}, {role:'assistant',text:'current answer'},
+ {role:'user',text:'请解释“上下文已压缩”是什么意思'},
+]);
+assert.doesNotMatch(portable.context,/internal .* marker|internal compact error|压缩已取消|压缩结果未确认/);
+assert.ok(portable.seed.messages.every(row=>['user','assistant'].includes(row.role)));
+assert.equal(JSON.stringify(marked),markedOriginal);
+const roundTrip = buildTransferContext({events:[],transferSeed:{...portable.seed,eventIndex:0}});
+assert.deepEqual(roundTrip.seed.messages,portable.seed.messages);
+console.log('PASS: migration excludes typed UI/system markers from history and seeds, preserves literal dialogue and archived markers across hops');
+
+const {TRANSFER_PROTOCOL_VERSION, TRANSFER_CONTEXT_MAX_BYTES, transferHistoryBlocks} = await import('../shared/contracts/session-transfer.js');
+assert.equal(portable.info.version,TRANSFER_PROTOCOL_VERSION);
+assert.equal(portable.info.maxBytes,TRANSFER_CONTEXT_MAX_BYTES);
+assert.deepEqual(transferHistoryBlocks({}),[]);
+const historyBlocks=transferHistoryBlocks({continuation:portable.context,cwd:'/new',transferredFrom:{cwd:'/old'}});
+assert.equal(historyBlocks.length,1);
+assert.equal(historyBlocks[0].type,'text');
+assert.ok(historyBlocks[0].text.endsWith('<history>\n'+portable.context+'\n</history>'));
+assert.match(historyBlocks[0].text,/当前目录 \/new，原目录为 \/old/);
+console.log('PASS: shared transfer contract version, budget and historical prompt envelope');

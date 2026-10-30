@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
-import { localPath } from '../public/modules/local-paths.js';
+import { localPath } from '../shared/policies/local-paths.js';
 import { openInFileManager } from '../server/file-manager.mjs';
 for (const [value, expected] of [
   ['/tmp/file.txt:12:3', '/tmp/file.txt'], ['file:///tmp/my%20file.md#L12', '/tmp/my file.md'],

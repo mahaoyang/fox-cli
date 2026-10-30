@@ -148,5 +148,14 @@ try {
   await lifecycle.remove('p', originalImport.sessionId);
   assert.equal(calls.filter(c => c.method === 'session/delete').length, deleteCount);
   assert.ok(saves > 0);
+  // A migrated Codex native thread must stay removed even if list reports its
+  // physical ID rather than its local alias after a later sync/restart.
+  const movedAlias=add('moved-alias',{session:{sessionId:'moved-alias',nativeSessionId:'native-moved'}});
+  lifecycle.retireTransferred('p',movedAlias);
+  native.push({sessionId:'native-moved'});
+  deps.listSavedSessions = async () => native;
+  lifecycle=createSessionLifecycle(deps);
+  await lifecycle.sync('p');
+  assert.equal(conversations.get('p').has('native-moved'),false);
   console.log('PASS: offline archive/restore, saved settings and queues, serialized lifecycle, source-aware native garbage collection/retry, imported resource protection, deletion tombstones, shared/external directories, expiration and retained history');
 } finally { fs.rmSync(DATA, { recursive: true, force: true }); }

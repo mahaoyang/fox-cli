@@ -1,38 +1,62 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import vm from 'node:vm';
-const source = fs.readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
-const request = source.slice(source.indexOf('async function requestCompression('), source.indexOf("$('#compact-button').onclick"));
-const drain = source.slice(source.indexOf('async function drainQueue('), source.indexOf('async function steerPrompt('));
-const queues = new Map([['session', [{ id: 'a', text: 'first' }, { id: 'b', text: 'second' }]]]);
-const operations = [];
-const context = vm.createContext({
-  saveActivityQueue() {}, activityFor: () => ({}),
-  crypto: { randomUUID: () => 'compression' }, promptQueues: queues,
-  state: { busy: true }, compacting: false, queueDraining: false, queueMayContinue: true,
-  queueKey: () => 'session', activeQueue: () => queues.get('session'), renderQueue() {},
-  selected: () => ({ status: 'running' }), maybeAutoCompact: async () => {}, applyPendingModelOptions: async () => true,
-  compactSession: async (clear, auto) => { operations.push(auto ? 'auto-compact' : 'compact'); context.queueMayContinue = true; },
-  executePrompt: async text => { operations.push(text); context.queueMayContinue = true; return 'completed'; }
+import { setImmediate } from 'node:timers/promises';
+import { createSessionRunner } from '../server/application/tasks/session-runner.mjs';
+import { createQueueService } from '../server/application/tasks/queue.mjs';
+import { mergeQueue } from '../shared/policies/queue.js';
+const operations = [], events = [];
+let queue, release, cancelled = false, compactError = false, compactStatus = 'completed';
+const runner = createSessionRunner({ onChange: task => queue?.taskChanged(task) });
+const item = { id: 'p', provider: 'kiro' }, entry = { sessionId: 's', workState: { queue: [{ id: 'c', kind: 'compact', text: '自动压缩' }, { id: 'a', text: 'first' }, { id: 'b', text: 'second' }] } };
+const conversations = new Map([['p', new Map([['s', entry]])]]);
+queue = createQueueService({
+  runner, instances: new Map([['p', item]]), conversations, lifecycle: { isLocked: () => false },
+  initializations: new Map([['p', { agentCapabilities: { _meta: { fox: { extensionMethods: ['compact'] } } } }]]), operation: () => 'compact', saveConversations() {}, publish: (...args) => events.push(args),
+  modelService: { change: async () => {} },
+  compactService: { run: () => runner.start('p', 's', 'compact', async () => { operations.push('compact'); if (compactError) throw new Error('RPC timeout'); entry.workState.compactionBlocked = true; return { status: compactStatus }; }).promise },
+  promptService: { start: (_item, sid, data) => runner.start('p', sid, 'prompt', async () => { data.onAccepted?.(); operations.push(data.text); return { stopReason: cancelled ? 'cancelled' : 'end_turn' }; }) },
 });
-vm.runInContext(request + '\n' + drain, context);
-await vm.runInContext('requestCompression(true)', context);
-assert.equal(operations.length, 0, 'must not interrupt active reply');
-assert.deepEqual(queues.get('session').map(entry => entry.text), ['自动压缩', 'first', 'second']);
-await vm.runInContext('requestCompression()', context);
-assert.equal(queues.get('session').length, 3, 'coalesce pending compression');
-await vm.runInContext('drainQueue()', context);
-assert.equal(operations.length, 0);
-context.state.busy = false;
-await vm.runInContext('drainQueue()', context);
-assert.deepEqual(operations, ['auto-compact', 'first', 'second']);
-assert.equal(queues.get('session').length, 0);
-context.state.busy = true;
-context.queueMayContinue = false;
-await vm.runInContext('requestCompression()', context);
-context.state.busy = false;
-await vm.runInContext('drainQueue()', context);
-assert.equal(operations.length, 3, 'cancelled turn leaves compression pending until continue');
-await vm.runInContext('queueMayContinue = true; drainQueue()', context);
-assert.equal(operations.at(-1), 'compact');
-console.log('PASS: visible priority compression, no interruption, deduplication, FIFO and stopped queue');
+const active = runner.start('p', 's', 'prompt', () => new Promise(resolve => { release = resolve; }));
+await setImmediate();
+queue.resume('p', 's'); queue.resume('p', 's');
+assert.deepEqual(operations, [], 'queue cannot interrupt a running reply');
+release({ stopReason: 'end_turn' }); await active.promise;
+for (let n = 0; n < 30 && entry.workState.queue.length; n++) await setImmediate();
+assert.deepEqual(operations, ['compact', 'first', 'second']);
+await setImmediate();
+assert.equal(queue.busy('p'), false);
+assert.deepEqual(entry.workState.queueConsumed, ['c', 'a', 'b']);
+assert.deepEqual(mergeQueue([], [{ id: 'a', text: 'stale' }], [], entry.workState.queueConsumed), [], 'late save cannot replay consumed entry');
+assert.deepEqual(mergeQueue([{ id: 'x', text: 'old' }], [{ id: 'x', text: 'edited' }], [{ id: 'x', text: 'old' }, { id: 'y', text: 'other window' }]), [{ id: 'x', text: 'edited' }, { id: 'y', text: 'other window' }]);
+cancelled = true;
+entry.workState.queue = [{ id: 'd', text: 'cancel me' }, { id: 'e', text: 'must remain' }];
+queue.resume('p', 's');
+for (let n = 0; n < 10; n++) await setImmediate();
+assert.deepEqual(entry.workState.queue.map(e => e.text), ['must remain']);
+assert.equal(queue.snapshot('p', 's').enabled, false);
+assert.ok(events.some(([, type]) => type === 'queue'));
+// A queued compression must suppress another automatic compression before the next prompt.
+entry.workState = { queue: [{ id: 'compact-again', kind: 'compact', text: '压缩' }, { id: 'after', text: 'after compact' }], autoCompact: true };
+queue.resume('p', 's');
+for (let n = 0; n < 30; n++) await setImmediate();
+assert.deepEqual(operations.slice(-2), ['compact', 'after compact']);
+assert.deepEqual(entry.workState.queue, [], 'accepted messages leave the queue');
+// Automatic compression belongs to composer edits, never to dequeue/send.
+cancelled = false;
+entry.workState = { queue: [{ id: 'send-only', text: 'send without editing' }], autoCompact: true, threshold: 1, compactionBlocked: false };
+queue.resume('p', 's');
+for (let n = 0; n < 30; n++) await setImmediate();
+assert.equal(operations.at(-1), 'send without editing');
+assert.deepEqual(entry.workState.queue, [], 'send must not require a context RPC or start automatic compression');
+console.log('PASS: server-owned FIFO, priority compression, non-interruption, deduplication, stale-save protection and cancellation pause');
+
+for (const outcome of ['failed', 'unconfirmed', 'throw', 'cancelled']) {
+ compactError = outcome === 'throw'; compactStatus = outcome;
+ entry.workState = { queue: [{id:'compact-'+outcome,kind:'compact',text:'/compact'}, {id:'after-'+outcome,text:'after '+outcome}] };
+ queue.resume('p','s');
+ for (let n=0;n<30;n++) await setImmediate();
+ assert.deepEqual(entry.workState.queue.map(value=>value.text), outcome === 'cancelled' ? ['after cancelled'] : [], outcome);
+ assert.equal(queue.snapshot('p','s').enabled,false);
+ if (outcome !== 'cancelled') assert.equal(operations.at(-1),'after '+outcome);
+}
+assert.ok(events.some(([,type,data])=>type==='queue-attention' && data.message.includes('RPC timeout')));
+console.log('PASS: failed, unconfirmed and rejected compaction release queue; cancellation pauses');

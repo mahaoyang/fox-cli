@@ -1,3 +1,4 @@
+import { createProxyDiagnostics } from './infrastructure/network/proxy-diagnostics.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import net from 'node:net';
@@ -23,6 +24,7 @@ export function createProxyManager({ dataDirectory: DATA, runtimes, spawn, ensur
     } finally { fs.rmSync(directory, { recursive: true, force: true }); }
   }
   const starts = new Map();
+  const diagnostics = createProxyDiagnostics();
   async function startProxy(item) {
     if (starts.has(item.id)) return starts.get(item.id);
     const task = startProxyOnce(item);
@@ -45,19 +47,17 @@ export function createProxyManager({ dataDirectory: DATA, runtimes, spawn, ensur
     fs.mkdirSync(path.dirname(configPath), { recursive: true, mode: 0o700 });
     fs.writeFileSync(configPath, JSON.stringify(config), { mode: 0o600 });
     const p = spawn(await runtimes.resolve('sing-box', item.singboxPath), ['run', '-c', configPath], { stdio: ['ignore', 'ignore', 'pipe'], env: ensureProfile(item.id) });
-    p.on('error', error => publish(item.id, 'log', { text: `无法启动 sing-box：${error.message}` }));
     let pendingLog = '';
     const emitLog = line => {
-      const note = stripVTControlCharacters(line).trim();
+      const note = stripVTControlCharacters(line).trim().slice(-8192);
       if (!note) return;
-      // A remote stream cancellation alone does not establish proxy failure.
-      const notify = !/connection upload closed: stream \d+ canceled by remote with error code 0\b/.test(note);
-      publish(item.id, 'log', { text: `sing-box: ${note}`, notify });
+      const sanitized = outbound.password ? note.replaceAll(outbound.password, '***') : note;
+      publish(item.id, 'log', diagnostics.record(item.id, sanitized));
     };
     p.stderr.on('data', chunk => {
       pendingLog += chunk.toString();
       const lines = pendingLog.split('\n');
-      pendingLog = lines.pop();
+      pendingLog = lines.pop().slice(-8192);
       lines.forEach(emitLog);
     });
     p.stderr.on('end', () => { emitLog(pendingLog); pendingLog = ''; });
@@ -89,11 +89,13 @@ export function createProxyManager({ dataDirectory: DATA, runtimes, spawn, ensur
     if (item.proxyUri) {
       if (item.proxyEnabled === false) throw new Error('代理已暂停，此配置禁止直连，请启用代理后连接');
       const proxy = await startProxy(item);
-      env.NO_PROXY = env.no_proxy = '';
+      // Local control planes and tool callbacks must stay on this machine.
+      // Never inherit wildcard/domain/LAN bypasses from the host environment.
+      env.NO_PROXY = env.no_proxy = 'localhost,127.0.0.1,::1,[::1]';
       env.HTTP_PROXY = env.HTTPS_PROXY = env.ALL_PROXY = proxy;
       env.http_proxy = env.https_proxy = env.all_proxy = proxy;
       assertProxy(item, env);
     }
   }
-  return { checkProxyConfig, startProxy, applyProxy, assertProxy };
+  return { checkProxyConfig, startProxy, applyProxy, assertProxy, proxyDiagnostics: diagnostics.get, forgetProxyDiagnostics: diagnostics.forget };
 }

@@ -1,5 +1,5 @@
 import appInfo from '../../shared/app-info.cjs';
-import { codexContext } from '../../public/modules/context-usage/codex.js';
+import { codexContext } from '../../shared/policies/context-usage/codex.js';
 import { EventEmitter } from 'node:events';
 import { createJsonLines } from './json-lines.mjs';
 
@@ -30,8 +30,8 @@ export function createCodexAdapter(child, { emit, permission, trustSession = () 
     const available = models.filter(m => !m.hidden);
     const value = available.some(m => m.model === current) ? current : available.find(m => m.isDefault)?.model || available[0]?.model || current || defaultModel || '';
     const model = models.find(m => m.model === value);
-    const levels = (model?.supportedReasoningEfforts || []).map(e => ({ value: e.reasoningEffort, name: e.reasoningEffort, description: e.description || '' }));
-    return [{ id: 'model', name: '模型', type: 'select', currentValue: value, options: models.filter(m => !m.hidden).map(m => ({ value: m.model, name: m.displayName || m.model, description: m.description || '' })) },
+    const levels = (model?.supportedReasoningEfforts || []).map(e => ({ value: e.reasoningEffort, name: e.reasoningEffort, isDefault: e.reasoningEffort === model.defaultReasoningEffort, description: e.description || '' }));
+    return [{ id: 'model', name: '模型', type: 'select', currentValue: value, options: models.filter(m => !m.hidden).map(m => ({ value: m.model, name: m.displayName || m.model, isDefault: m.isDefault === true, description: m.description || '' })) },
       ...(levels.length ? [{ id: 'reasoning_effort', category: 'thought_level', name: '思考深度', type: 'select', currentValue: levels.some(e => e.value === effort) ? effort : model.defaultReasoningEffort || levels[0].value, options: levels }] : [])];
   };
   function finish(id, turn) {
@@ -175,7 +175,7 @@ export function createCodexAdapter(child, { emit, permission, trustSession = () 
       if (params.cached) discoverModels().catch(() => {});
       else await discoverModels();
       const state = params.sessionId && states.get(params.sessionId);
-      return { configOptions: modelOptions(state?.model || defaultModel, state?.effort) };
+      return { configOptions: modelOptions(state?.model || params.model || defaultModel, state?.effort || params.reasoningEffort) };
     }
     if (method === 'fox/setDefaultModel') {
       await discoverModels();

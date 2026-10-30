@@ -1,3 +1,4 @@
+import { readPublicAsset } from './fixture-files.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 const {chromium}=await import(process.env.FOX_PLAYWRIGHT_PATH || 'playwright');
@@ -6,16 +7,77 @@ try {
  const page=await browser.newPage();
  await page.route('http://fox.test/**',async route=>{
   const path=new URL(route.request().url()).pathname;
-  return route.fulfill(path==='/' ? {contentType:'text/html',body:'<textarea id="prompt-input"></textarea>'} : {contentType:'text/javascript',body:await fs.readFile('public'+path)});
+  return route.fulfill(path==='/' ? {contentType:'text/html',body:'<textarea id="prompt-input"></textarea>'} : {contentType:'text/javascript',body:await readPublicAsset(path)});
  });
  await page.goto('http://fox.test/');
  await page.evaluate(async()=>{const {initPromptEditor}=await import('/modules/prompt-editor.js');initPromptEditor();});
+ // Use the production editor styles to verify fractional line heights grow naturally.
+ const sizingStyle=await page.addStyleTag({content:(await readPublicAsset('/ui/foundation.css')).toString() + (await readPublicAsset('/ui/transcript.css')).toString() + (await readPublicAsset('/ui/composer.css')).toString() + (await readPublicAsset('/ui/attachments.css')).toString()});
+ await page.evaluate(html=>{
+   document.documentElement.style.setProperty('--font-size-12','12px');
+   document.documentElement.style.setProperty('--sans','Arial, sans-serif');
+   document.documentElement.style.setProperty('--mono','monospace');
+   for(const n of [8,12])document.documentElement.style.setProperty('--space-'+n,n+'px');
+   const host=new DOMParser().parseFromString(html,'text/html').querySelector('.composer');
+   host.style.width='360px';
+   const e=document.querySelector('#prompt-input');
+   host.querySelector('#prompt-input').replaceWith(e);document.body.append(host);
+ },(await readPublicAsset('/index.html')).toString());
+ const heights=[];
+ for(const lines of [0,1,2,3,4,5,6,12,2]) {
+   const metrics=await page.evaluate(async lines=>{
+     const e=document.querySelector('#prompt-input');e.value=Array(lines).fill('输入文字').join('\n');
+     e.dispatchEvent(new InputEvent('input',{bubbles:true}));
+     await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+     const editor=e.getBoundingClientRect(),marker=document.querySelector('.composer-input > .user-marker').getBoundingClientRect();
+     const toolbar=document.querySelector('.composer-bottom').getBoundingClientRect();
+     if(Math.abs(marker.top-editor.top)>0.1)throw Error('prompt marker must align with the first line');
+     if(toolbar.top<editor.bottom+7.9)throw Error('toolbar must sit below the editor with an 8px gap');
+     return {height:e.getBoundingClientRect().height,client:e.clientHeight,scroll:e.scrollHeight,overflow:getComputedStyle(e).overflowY};
+   },lines);
+   const expectedHeight=Math.max(2,Math.min(lines,5))*12*1.85;
+   assert.ok(Math.abs(metrics.height-expectedHeight)<0.1,`${lines} lines must stay within the two-to-five-line height range`);
+   if(lines<5) {assert.equal(metrics.overflow,'hidden');assert.equal(metrics.scroll,metrics.client);}
+   else if(lines===5) {assert.equal(metrics.scroll,metrics.client,'five lines fit without scrolling');}
+   else {assert.equal(metrics.overflow,'auto');assert.ok(metrics.scroll>metrics.client,'content beyond five lines must scroll');}
+   heights.push(metrics.height);
+ }
+ assert.equal(heights[0],heights[2],'empty and two-line drafts use the same minimum height');
+ assert.ok(heights[3]>heights[2],'third line expands the editor');
+ assert.equal(heights[5],heights[6],'sixth line stays at the five-line height cap');
+ assert.equal(heights.at(-1),heights[2],'deleting lines shrinks the editor');
+ // Exercise the actual draft synchronization before typing, as on session switches.
+ await page.evaluate(async()=>{
+   const {createChatStorage}=await import('/modules/chat-storage.js');
+   const storage=createChatStorage({selected:()=>({id:'profile',sessionId:'session'}),getQueueEditor:()=>null,
+     resources:{records:new Map(),set(){},flush(){}}});
+   storage.syncDraft();
+   const e=document.querySelector('#prompt-input'); e.value='';e.focus();e.setSelectionRange(0);
+ });
+ for(let line=1;line<=8;line++) {
+   if(line>1)await page.keyboard.press('Enter');
+   await page.keyboard.type('typing');
+   const metrics=await page.evaluate(()=>{
+     const e=document.querySelector('#prompt-input'),range=getSelection().getRangeAt(0);
+     const box=e.getBoundingClientRect(),caret=range.getBoundingClientRect();
+     return {height:box.height,top:box.top,bottom:box.bottom,caretTop:caret.top,caretBottom:caret.bottom};
+   });
+   assert.ok(Math.abs(metrics.height-Math.max(2,Math.min(line,5))*12*1.85)<0.1,'typing must resize immediately after draft synchronization');
+   assert.ok(metrics.caretTop>=metrics.top-1 && metrics.caretBottom<=metrics.bottom+1,'typing caret must remain visible');
+ }
+ await page.keyboard.press('Control+a');await page.keyboard.press('Backspace');
+ assert.ok(Math.abs(await page.locator('#prompt-input').evaluate(e=>e.getBoundingClientRect().height)-44.4)<0.1,'clearing typed text must immediately shrink to two lines');
+ await sizingStyle.evaluate(el=>el.remove());
  const state=()=>page.evaluate(()=>{const e=document.querySelector('#prompt-input');return [e.value,e.selectionStart,e.selectionEnd];});
  const select=(text,start,end=start)=>page.evaluate(({text,start,end})=>{const e=document.querySelector('#prompt-input');if(text!==null)e.value=text;e.focus();e.setSelectionRange(start,end);},{text,start,end});
  // Undo insertion in the middle returns to its original position; redo restores its end.
  await select('abcdef',2);await page.keyboard.type('X');await page.keyboard.press('Control+z');
  assert.deepEqual(await state(),['abcdef',2,2]);
  await page.keyboard.press('Control+Shift+z');assert.deepEqual(await state(),['abXcdef',3,3]);
+ // Repeated app refreshes must not recreate editable DOM or reset its selection.
+ await select('abcdef',3);
+ await page.evaluate(()=>{const e=document.querySelector('#prompt-input');const node=e.firstChild;for(let i=0;i<20;i++){e.disabled=false;e.value=e.value;}if(e.firstChild!==node)throw Error('unchanged editor was rebuilt');});
+ assert.deepEqual(await state(),['abcdef',3,3]);
  // Replacement restores the original selected text.
  await select('abcdef',1,4);await page.keyboard.type('Z');await page.keyboard.press('Control+z');
  assert.deepEqual(await state(),['abcdef',1,4]);

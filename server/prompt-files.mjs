@@ -1,4 +1,4 @@
-import { attachmentAdapter, attachmentMode, PATH_FALLBACK_UPLOAD_BYTES } from '../public/modules/attachment-adapters/index.js';
+import { attachmentAdapter, attachmentMode, PATH_FALLBACK_UPLOAD_BYTES } from '../shared/policies/attachment-adapters/index.js';
 import fs from 'node:fs/promises';
 import syncFs from 'node:fs';
 import path from 'node:path';
@@ -190,9 +190,9 @@ export function collectAttachments(home, entries, now = Date.now()) {
     if (!dir.isDirectory() || dir.isSymbolicLink()) continue;
     const entry = sessions.get(dir.name), folder = path.join(root, dir.name);
     const text = JSON.stringify({ events: entry?.events, workState: entry?.workState, session: entry?.session });
-    const referenced = new Set();
+    const referenced = new Set(Object.values(entry?.transferReferences || {}).filter(ref => typeof ref.path === 'string').map(ref => path.resolve(ref.path)));
     for (const [token, ref] of Object.entries(entry?.files || {})) {
-      if (text.includes(JSON.stringify(token).slice(1, -1)) && !ref.local) referenced.add(path.resolve(ref.path));
+      if (typeof ref.path === 'string' && text.includes(JSON.stringify(token).slice(1, -1)) && !ref.local) referenced.add(path.resolve(ref.path));
     }
     for (const file of syncFs.readdirSync(folder, { withFileTypes: true })) {
       if (!file.isFile() || file.isSymbolicLink()) continue;
@@ -202,7 +202,7 @@ export function collectAttachments(home, entries, now = Date.now()) {
         if (referenced.has(target) || now - stat.mtimeMs < 86400000) continue;
         syncFs.unlinkSync(target); result.cleaned++; result.bytes += stat.size;
         if (entry?.files) for (const [token, ref] of Object.entries(entry.files)) {
-          if (!ref.local && path.resolve(ref.path) === target) delete entry.files[token];
+          if (!ref.local && typeof ref.path === 'string' && path.resolve(ref.path) === target) delete entry.files[token];
         }
       } catch (error) { result.errors.push(error.message); }
     }

@@ -63,5 +63,37 @@ options.resources.accept('restored:same-key', { draft: 'late restored draft', qu
 store.syncDraft();
 assert.equal(input.value, 'late restored draft', 'hydrate active composer even when selection key is unchanged');
 assert.equal(store.promptQueues.get('restored:same-key')[0].text, 'saved task');
+// An incoming metadata/draft snapshot cannot replace text during active typing/IME.
+document.activeElement = input;
+input.value = 'typing locally';
+options.resources.accept('restored:same-key', { draft: 'stale server draft', queue: [] });
+store.syncDraft();
+assert.equal(input.value, 'typing locally');
+assert.equal(options.resources.get('restored:same-key').draft, 'typing locally');
+document.activeElement = null;
+input.value = 'late restored draft'; store.saveDraft();
+// Attachment completions preserve their owner and edits made during upload.
+input.dispatchEvent = () => store.saveDraft();
+input.setRangeText = (text, start, stop) => {
+  input.value = input.value.slice(0, start) + text + input.value.slice(stop);
+  input.selectionStart = input.selectionEnd = start + text.length;
+};
+store.insertAttachment({ profileId: 'restored', sessionId: 'same-key', before: input.value, start: 0, stop: 0 }, '⟦first⟧');
+assert.equal(input.value, '⟦first⟧late restored draft');
+assert.equal(input.selectionStart, '⟦first⟧'.length, 'caret follows pasted attachment');
+const target = { profileId: 'restored', sessionId: 'same-key', before: input.value, start: 0, stop: input.value.length };
+input.value = 'edited during upload'; store.saveDraft();
+store.insertAttachment(target, '⟦second⟧');
+store.insertAttachment(target, '⟦third⟧');
+assert.equal(input.value, 'edited during upload ⟦second⟧ ⟦third⟧', 'overlapping uploads retain all results and edits');
+profile = { id: 'two', sessionId: 'other' }; store.syncDraft();
+input.value = 'another composer'; store.saveDraft();
+store.insertAttachment(target, '⟦background⟧');
+assert.equal(input.value, 'another composer', 'background completion cannot modify current composer');
+profile = { id: 'restored', sessionId: 'same-key' }; store.syncDraft();
+assert.equal(input.value, 'edited during upload ⟦second⟧ ⟦third⟧ ⟦background⟧');
+store.clearChatWork('restored', 'same-key');
+store.insertAttachment(target, '⟦deleted⟧');
+assert.equal(options.resources.records.has('restored:same-key'), false, 'late completion cannot recreate a deleted draft');
 await options.resources.flush();
 console.log('PASS: drafts, queue edits, reload, new-session migration, deletion and profile isolation');

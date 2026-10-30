@@ -1,4 +1,4 @@
-import { parseProxy, normalizeProxyInput } from './proxy-config.js';
+import { parseProxy, normalizeProxyInput } from '../../shared/policies/proxy-config.js';
 import { $, esc, toast } from './ui.js';
 import { api } from './api.js';
 
@@ -55,7 +55,7 @@ export function initProxy({ selected, render }) {
   $('#proxy-settings').onclick = () => { const item = selected(); $('#proxy-modal').classList.remove('hidden'); $('#proxy-uri').value = ''; $('#proxy-nodes').innerHTML = ''; $('#proxy-nodes').classList.add('hidden'); $('#proxy-uri').placeholder = item.proxyConfigured ? '留空保留，填写替换' : 'hy2://… 或 ss://…'; $('#proxy-enabled').checked = item.proxyEnabled !== false; $('#proxy-error').classList.add('hidden'); };
   $('#proxy-close').onclick = () => $('#proxy-modal').classList.add('hidden');
   $('#proxy-save').onclick = async () => { const item = selected(); const button = $('#proxy-save'); if (button.disabled) return; button.disabled = true; button.textContent = '校验中…'; try { const data = { proxyEnabled: $('#proxy-enabled').checked }; if ($('#proxy-uri').value.trim()) data.proxyUri = JSON.stringify(parseProxy(normalizeProxyInput($('#proxy-uri').value)));  const result = await api(`/api/instances/${item.id}`, 'PATCH', data); Object.assign(item, result.instance); proxyExitCache.clear(); $('#proxy-modal').classList.add('hidden'); render(); toast('已保存，请重新连接'); } catch (e) { $('#proxy-error').textContent = e.message; $('#proxy-error').classList.remove('hidden'); } finally { button.disabled = false; button.textContent = '保存'; } };
-  $('#proxy-remove').onclick = async () => { try { const item = selected(); const result = await api(`/api/instances/${item.id}`, 'PATCH', { proxyUri: '' }); Object.assign(item, result.instance); proxyExitCache.clear(); $('#proxy-modal').classList.add('hidden'); render(); toast('代理已移除'); } catch (e) { toast(e.message); } };
+  $('#proxy-remove').onclick = async () => { try { const item = selected(); const result = await api(`/api/instances/${item.id}`, 'PATCH', { proxyUri: '' }); Object.assign(item, result.instance); proxyExitCache.clear(); $('#proxy-modal').classList.add('hidden'); render(); } catch (e) { toast(e); } };
 
   return { refreshProxyExit };
 }

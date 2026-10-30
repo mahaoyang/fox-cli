@@ -1,3 +1,4 @@
+import { readPublicAsset } from './fixture-files.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 const { chromium } = await import(process.env.FOX_PLAYWRIGHT_PATH || 'playwright');
@@ -13,7 +14,7 @@ try {
     }
     if (pathname === '/api/app-update') return route.fulfill({ json: { current: '0.2.0' } });
     if (pathname === '/api/app-update/check') return route.fulfill({ status: mode === 'error' ? 502 : 200, json: mode === 'error' ? { error: '检查更新失败' } : { current: '0.2.0', latest: '0.3.0', available: mode === 'new', published: true, url: 'https://github.com/mahaoyang/fox-cli/releases/tag/v0.3.0' } });
-    try { await route.fulfill({ contentType: pathname.endsWith('.css') ? 'text/css' : 'text/javascript', body: await fs.readFile(new URL('../../public' + pathname, import.meta.url)) }); }
+    try { await route.fulfill({ contentType: pathname.endsWith('.css') ? 'text/css' : 'text/javascript', body: await readPublicAsset(pathname) }); }
     catch { await route.fulfill({ status: 404, body: '' }); }
   });
   await page.goto('http://fox.test/');

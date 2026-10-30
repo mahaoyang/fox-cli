@@ -1,4 +1,4 @@
-import { catalogModels } from './config-options.js';
+import { catalogModels } from '../../shared/policies/config-options.js';
 import { esc } from './ui.js';
 import { api } from './api.js';
 // Reuse live CLI catalogs without connecting accounts or downloading runtimes.

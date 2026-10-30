@@ -30,6 +30,8 @@ export function initLayout() {
   }
 
   function setChatFullscreen(enabled) {
+    $('.app-shell').classList.toggle('chat-is-fullscreen', enabled);
+    if (enabled) for (const menu of managementMenus) menu.open = false;
     $('.chat-panel').classList.toggle('chat-fullscreen', enabled);
     const button = $('#chat-fullscreen');
     button.setAttribute('aria-pressed', String(enabled));

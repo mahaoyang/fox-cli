@@ -1,0 +1,107 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+const { chromium } = await import(process.env.FOX_PLAYWRIGHT_PATH || 'playwright');
+const data = await fs.mkdtemp(path.join(os.tmpdir(), 'fox-first-message-'));
+const base = 'http://127.0.0.1:14231';
+const server = spawn(process.execPath, ['server.mjs'], { env: { ...process.env, FOX_DATA_DIR: data, PORT: '14231', HOST: '127.0.0.1' }, stdio: ['ignore', 'pipe', 'pipe'] });
+let browser;
+try {
+  await once(server.stdout, 'data');
+  const response = await fetch(`${base}/api/instances`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: '首条消息', simulation: true, settings: { model: 'simulation', reasoningEffort: 'high', autoResize: false, autoCompact: true, threshold: 67, trustAllTools: false } }) });
+  assert.ok(response.ok);
+  browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
+  const page = await browser.newPage(), errors = [], prompts = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.route('**/prompt', async route => { prompts.push(route.request().postDataJSON()); await route.continue(); });
+  // Failure must preserve the draft and permit a retry.
+  await page.route('**/sessions', route => route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: '创建失败测试' }) }));
+  await page.goto(base);
+  await page.waitForFunction(() => document.querySelector('#status-chip').textContent.includes('已连接'));
+  let snapshot = await (await fetch(`${base}/api/state`)).json();
+  assert.equal(snapshot.instances[0].conversations.length, 0, 'connecting a profile must not create an empty session');
+  const otherResponse = await fetch(`${base}/api/instances`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: '切换配置', simulation: true }) });
+  const other = (await otherResponse.json()).instance;
+  await page.reload();
+  await page.locator(`#instance-list [data-id="${other.id}"]`).click();
+  await page.waitForFunction(() => document.querySelector('#top-instance').textContent === '切换配置' && document.querySelector('#status-chip').textContent.includes('已连接'));
+  snapshot = await (await fetch(`${base}/api/state`)).json();
+  assert.equal(snapshot.instances.find(item => item.id === other.id).conversations.length, 0);
+  await page.locator(`#instance-list [data-id="${snapshot.instances[0].id}"]`).click();
+  await page.waitForFunction(() => document.querySelector('#top-instance').textContent === '首条消息' && document.querySelector('#status-chip').textContent.includes('已连接'));
+  await page.locator('#prompt-input').fill('自动创建后直接发送');
+  await page.locator('#prompt-input').press('Enter');
+  await page.waitForFunction(() => document.body.textContent.includes('自动创建会话失败'));
+  assert.equal(await page.locator('#prompt-input').evaluate(element => element.value), '自动创建后直接发送');
+  await page.unroute('**/sessions');
+  let creation;
+  await page.route('**/sessions', async route => {
+    creation = route.request().postDataJSON();
+    const response = await route.fetch();
+    // Let the SSE status arrive before the creation acknowledgement.
+    await new Promise(resolve => setTimeout(resolve, 400));
+    assert.equal(await page.locator('#prompt-input').evaluate(element => element.value), '自动创建后直接发送');
+    await route.fulfill({ response });
+  });
+  await page.locator('#prompt-input').press('Enter');
+  await page.waitForFunction(() => document.querySelector('#messages').textContent.includes('自动创建后直接发送'));
+  await page.waitForResponse(response => response.url().endsWith('/prompt'));
+  assert.equal(prompts.length, 1);
+  assert.equal(creation.settings.model, 'simulation');
+  assert.equal(creation.settings.reasoningEffort, 'high');
+  const state = await (await fetch(`${base}/api/state`)).json();
+  const entry = state.instances[0].conversations[0];
+  assert.equal(prompts[0].sessionId, entry.sessionId);
+  assert.equal(entry.session.configOptions.find(o => o.id === 'reasoning_effort').currentValue, 'high');
+  assert.equal(entry.workState.autoResize, false);
+  assert.equal(entry.workState.autoCompact, true);
+  assert.equal(entry.workState.threshold, 67);
+  assert.equal(entry.trustAllTools, false);
+  assert.equal(await page.locator('#auto-resize').isChecked(), false);
+  assert.equal(await page.locator('#auto-compact').isChecked(), true);
+  assert.equal(await page.locator('#compact-threshold').inputValue(), '67');
+  assert.equal(await page.locator('#prompt-input').evaluate(element => element.value), '');
+  await page.unroute('**/sessions');
+  // Dialog creation must submit the same full snapshot as automatic creation.
+  const automaticRequest = creation;
+  await page.route('**/sessions', async route => { creation = route.request().postDataJSON(); await route.continue(); });
+  await page.locator('#new-chat').click();
+  await page.locator('#session-create').click();
+  await page.waitForFunction(() => document.querySelector('#session-modal').classList.contains('hidden'));
+  assert.deepEqual(creation, automaticRequest);
+  let current = await (await fetch(`${base}/api/state`)).json();
+  assert.deepEqual(current.instances[0].conversations[1].settings, entry.settings);
+
+  // Empty template choices remain CLI defaults in both paths, rather than
+  // automatic creation borrowing model/effort from the connected runtime.
+  await page.locator(`#instance-list [data-id="${other.id}"]`).click();
+  await page.waitForFunction(() => document.querySelector('#top-instance').textContent === '切换配置' && document.querySelector('#status-chip').textContent.includes('已连接'));
+  await page.locator('#prompt-input').fill('默认参数一致性');
+  const sent = page.waitForResponse(response => response.url().endsWith('/prompt'));
+  await page.locator('#prompt-input').press('Enter');
+  await sent;
+  const defaultAutomatic = creation;
+  assert.equal(defaultAutomatic.settings.model, '');
+  assert.equal(defaultAutomatic.settings.reasoningEffort, '');
+  await page.locator('#new-chat').click();
+  await page.locator('#session-create').click();
+  await page.waitForFunction(() => document.querySelector('#session-modal').classList.contains('hidden'));
+  assert.deepEqual(creation, defaultAutomatic);
+  current = await (await fetch(`${base}/api/state`)).json();
+  const defaults = current.instances.find(item => item.id === other.id).conversations;
+  assert.deepEqual(defaults[0].settings, defaults[1].settings);
+  await page.locator('#add-instance').click();
+  await page.locator('#field-name').fill('新建配置自动连接');
+  await page.locator('#field-simulation').check();
+  await page.locator('#modal-save').click();
+  await page.waitForFunction(() => document.querySelector('#top-instance').textContent === '新建配置自动连接' && document.querySelector('#status-chip').textContent.includes('已连接'));
+  const createdProfile = (await (await fetch(`${base}/api/state`)).json()).instances.find(item => item.name === '新建配置自动连接');
+  assert.equal(createdProfile.conversations.length, 0);
+  assert.deepEqual(errors, []);
+  console.log('PASS browser: empty profiles connect on selection without creating sessions; failed creation preserves draft; SSE before acknowledgement still sends first message once with displayed settings; automatic and dialog creation agree for explicit and CLI-default templates');
+} finally {
+  await browser?.close(); server.kill(); await once(server, 'exit'); await fs.rm(data, { recursive: true, force: true });
+}

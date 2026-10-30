@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { codexContext } from '../public/modules/context-usage/codex.js';
-import { readContextUpdate, readContextResult, contextTooltip } from '../public/modules/context-usage/index.js';
-import { modelWindow } from '../public/modules/context-usage/model-windows.js';
+import { codexContext } from '../shared/policies/context-usage/codex.js';
+import { readContextUpdate, readContextResult, contextTooltip } from '../shared/policies/context-usage/index.js';
+import { modelWindow } from '../shared/policies/context-usage/model-windows.js';
 const native = readContextUpdate({sessionUpdate:'usage_update',used:53000,size:200000},{provider:'kiro',model:'claude-opus-5'});
 assert.deepEqual([native.used,native.remaining,native.size,native.percentage],[53000,147000,200000,26.5]);
 assert.equal(native.sizeSource,'native');assert.equal(native.countsEstimated,false);

@@ -1,5 +1,5 @@
 import net from 'node:net';
-export { parseProxy } from '../public/modules/proxy-config.js';
+export { parseProxy } from '../shared/policies/proxy-config.js';
 export function waitForPort(port, timeoutMs = 5000) {
   return new Promise((resolve, reject) => {
     const deadline = Date.now() + timeoutMs;

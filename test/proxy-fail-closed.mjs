@@ -2,7 +2,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawn, execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import http from 'node:http';
+const run = promisify(execFile);
 import { once } from 'node:events';
 const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'fox-proxy-guard-'));
 const proxy = path.join(dir, 'proxy.cjs'), cli = path.join(dir, 'cli.cjs');
@@ -11,7 +14,7 @@ const fs=require('fs'),net=require('net');
 if(process.argv[2]==='check') process.exit(0);
 const config=JSON.parse(fs.readFileSync(process.argv[4]));
 fs.writeFileSync(process.env.HOME+'/proxy-pid',String(process.pid));
-net.createServer(s=>s.destroy()).listen(config.inbounds[0].listen_port,'127.0.0.1');
+net.createServer(s=>{fs.appendFileSync(process.env.HOME+'/proxy-connections','connected\\n');s.destroy();}).listen(config.inbounds[0].listen_port,'127.0.0.1');
 `, { mode: 0o700 });
 await fs.writeFile(cli, `#!/usr/bin/env node
 const fs=require('fs');
@@ -43,8 +46,20 @@ try {
   assert.deepEqual(config.outbounds.map(o => o.tag), ['proxy-out'], 'no direct outbound exists');
   assert.equal(config.route.final, 'proxy-out');
   const env = JSON.parse(await fs.readFile(path.join(instance.home, 'cli-env')));
-  assert.equal(env.NO_PROXY, ''); assert.equal(env.no_proxy, '');
+  assert.equal(env.NO_PROXY, 'localhost,127.0.0.1,::1,[::1]'); assert.equal(env.no_proxy, env.NO_PROXY);
+  assert.ok(!env.NO_PROXY.includes('*'), 'host wildcard bypass is discarded');
   for (const name of ['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'http_proxy', 'https_proxy', 'all_proxy']) assert.equal(env[name], env.HTTP_PROXY);
+  const local = http.createServer((req, res) => res.end('local-control-ok'));
+  local.listen(0, '127.0.0.1'); await once(local, 'listening');
+  const connections = () => fs.readFile(path.join(instance.home, 'proxy-connections'), 'utf8');
+  try {
+    const before = await connections();
+    const response = await run('curl', ['--silent', '--show-error', '--fail', '--max-time', '2', `http://127.0.0.1:${local.address().port}/`], { env });
+    assert.equal(response.stdout, 'local-control-ok');
+    assert.equal(await connections(), before, 'local control requests do not enter the remote proxy');
+    await assert.rejects(run('curl', ['--silent', '--show-error', '--fail', '--max-time', '2', 'http://fox-proxy-test.invalid/'], { env }));
+    assert.ok((await connections()).length > before.length, 'external requests still enter the proxy and cannot fall back');
+  } finally { local.close(); }
   const prompt = api(route + '/prompt', { text: 'keep running' });
   await until(async () => (await api('state')).data.instances[0].activeSessionIds.length === 1);
   const pid = Number(await fs.readFile(path.join(instance.home, 'proxy-pid')));
@@ -67,5 +82,5 @@ try {
   assert.ok((await api(route + '/start', {})).ok);
   const current = JSON.parse(await fs.readFile(path.join(instance.home, 'sing-box.json'))).inbounds[0].listen_port;
   assert.notEqual(current, old, 'reconnection uses a fresh OS-assigned port');
-  console.log('PASS: proxy-only outbound, cleared bypass lists, shared proxy environment, failure aborts replies, paused proxy blocks login/start/exit lookup and reconnect recovery');
+  console.log('PASS: proxy-only outbound, loopback-only bypass lists, shared proxy environment, failure aborts replies, paused proxy blocks login/start/exit lookup and reconnect recovery');
 } finally { server.kill(); await once(server, 'exit'); await fs.rm(dir, { recursive: true, force: true }); }

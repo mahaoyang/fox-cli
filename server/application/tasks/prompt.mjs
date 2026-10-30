@@ -1,0 +1,44 @@
+import { TRANSFER_PROTOCOL_VERSION, transferHistoryBlocks } from '../../../shared/contracts/session-transfer.js';
+import { transferReferences } from '../sessions/transfer-references.mjs';
+import { buildTransferContext, preparePendingTransfer } from '../sessions/transfer-context.mjs';
+import { ApplicationError } from '../../../shared/contracts/errors.js';
+import { promptBlocks } from '../../prompt-files.mjs';
+
+export function createPromptService({ runner, conversations, lifecycle, initializations, reconnectSession, rpc, saveConversations, cancellingPrompts, publish }) {
+  function start(item, sessionId, data) {
+    const id = item.id, entry = conversations.get(id)?.get(sessionId), content = String(data.text || '').trim();
+    if (!sessionId) throw new ApplicationError('请先创建会话');
+    if (!content) throw new ApplicationError('请输入内容', { code: 'invalid_input', status: 400 });
+    if (!entry || entry.archivedAt || lifecycle.isLocked(id, sessionId)) throw new ApplicationError('会话不可用或正在处理');
+    return runner.start(id, sessionId, 'prompt', async () => {
+      try {
+        if (entry.disconnected) await reconnectSession(id, entry);
+        if (entry.continuation) {
+          const references = await transferReferences(entry);
+          preparePendingTransfer(entry, references);
+          const plan = buildTransferContext({ ...entry, transferReferences: references });
+          Object.assign(entry, { continuation: plan.context, continuationVersion: TRANSFER_PROTOCOL_VERSION, transferSeed: plan.seed, transferReferences: references, transferContextInfo: plan.info });
+        }
+        const capabilities = { ...(initializations.get(id)?.agentCapabilities?.promptCapabilities || { image: false }), provider: item.provider };
+        const blocks = await promptBlocks(content, entry, capabilities);
+        if (cancellingPrompts.has(`${id}:${sessionId}`)) return { stopReason: 'cancelled' };
+        const packet = { sessionId, update: { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: content } } };
+        entry.events.push(packet);
+        publish(id, 'acp-update', packet);
+        entry.workState = { ...entry.workState, compactionBlocked: false };
+        data.onAccepted?.();
+        entry.lastActivityAt = new Date().toISOString();
+        saveConversations();
+        const context = transferHistoryBlocks(entry);
+        if (cancellingPrompts.has(`${id}:${sessionId}`)) return { stopReason: 'cancelled' };
+        const result = await rpc(id, 'session/prompt', { sessionId, prompt: [...context, ...blocks], ...(item.simulation ? { queued: data.queued === true } : {}) });
+        delete entry.continuation;
+        return result;
+      } finally {
+        cancellingPrompts.delete(`${id}:${sessionId}`);
+        saveConversations();
+      }
+    }, data.requestId ? { taskId: data.requestId } : {});
+  }
+  return { start };
+}

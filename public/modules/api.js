@@ -1,10 +1,13 @@
+import { captureNotificationScope, scopedNotificationError } from './notifications.js';
 // Local service transport: coalesce reads and retry only safe queries.
 const readRequests = new Map();
 export function api(url, method = 'GET', data, { timeout, retry = true } = {}) {
+  const scope = captureNotificationScope();
+  const scoped = pending => pending.catch(error => { throw scopedNotificationError(error, scope); });
   method = method.toUpperCase();
   const readOnly = method === 'GET' || (method === 'POST' && /\/(?:context|usage|app-update\/check)(?:\?|$)/.test(url));
   const body = data ? JSON.stringify(data) : undefined;
-  const key = JSON.stringify([url, method, body, timeout, retry]);
+  const key = JSON.stringify([url, method, body, timeout, retry, scope]);
   if (readOnly && readRequests.has(key)) return readRequests.get(key);
   const run = async () => {
     for (let attempt = 0; ; attempt++) {
@@ -25,7 +28,7 @@ export function api(url, method = 'GET', data, { timeout, retry = true } = {}) {
       return value;
     }
   };
-  const pending = run();
+  const pending = scoped(run());
   if (!readOnly) return pending;
   readRequests.set(key, pending);
   const clear = () => { if (readRequests.get(key) === pending) readRequests.delete(key); };

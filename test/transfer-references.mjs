@@ -1,0 +1,45 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { transferReferences, referenceFormatter, MAX_TRANSFER_PATH_BYTES } from '../server/application/sessions/transfer-references.mjs';
+import { transferredWorkState } from '../server/application/sessions/transfer-settings.mjs';
+import { buildTransferContext } from '../server/application/sessions/transfer-context.mjs';
+const root=await fs.mkdtemp(path.join(os.tmpdir(),'fox-transfer-refs-'));
+const event=(role,text)=>({update:{sessionUpdate:role==='user'?'user_message_chunk':'agent_message_chunk',content:{type:'text',text}}});
+try{
+ const old=path.join(root,'old','report.txt'), current=path.join(root,'new','report.txt');
+ await fs.mkdir(path.dirname(current),{recursive:true});await fs.writeFile(current,'DO NOT EMBED FILE BODY');
+ const entry={cwd:path.join(root,'old'),files:{'⟦report.txt⟧':{name:'report.txt',path:old,local:true},'⟦deleted.png⟧':{name:'deleted.png',path:path.join(root,'old','deleted.png')},'⟦no-path.pdf⟧':{name:'no-path.pdf'}},events:[event('user','review ⟦report.txt⟧ and ⟦deleted.png⟧ and ⟦no-path.pdf⟧'),event('assistant','done')]};
+ const files={'⟦report.txt⟧':{name:'report.txt',path:current,local:true},'⟦deleted.png⟧':{name:'deleted.png',path:path.join(root,'new','deleted.png')},'⟦no-path.pdf⟧':{name:'no-path.pdf'}};
+ const refs=await transferReferences(entry,files,path.join(root,'new'));
+ const formatted=referenceFormatter(refs).format(entry.events[0].update.content.text).text;
+ assert.match(formatted,/report.txt/);assert.ok(formatted.includes(current));assert.doesNotMatch(formatted,/⟦|old\/report|DO NOT EMBED/);assert.match(formatted,/deleted.png|no-path.pdf/);
+ const projectedWork=transferredWorkState({draft:'draft ⟦report.txt⟧',queue:[{id:'q',text:'queued ⟦report.txt⟧'}]}, {}, text=>referenceFormatter(refs).format(text).text);
+ assert.ok(projectedWork.draft.includes(current));assert.ok(projectedWork.queue[0].text.includes(current));assert.doesNotMatch(JSON.stringify(projectedWork),/⟦/);
+ assert.equal(referenceFormatter(refs).format(old+'.backup').text,old+'.backup');
+ const embedded=`before <file name="report.txt" path=${JSON.stringify(old)} uri="file:///old/report.txt">SECRET ATTACHMENT BODY</file> after`;
+ const projected=referenceFormatter(refs).format(embedded).text;
+ assert.ok(projected.includes(current));assert.doesNotMatch(projected,/SECRET|<file/);
+ const tricky=referenceFormatter(refs).format(embedded.replace('SECRET ATTACHMENT BODY',"code contains '</file>' and SECRET TAIL")).text;
+ assert.doesNotMatch(tricky,/code contains|SECRET TAIL/);
+ // A second hop replaces the old quoted path once, without nested wrappers.
+ const returned=path.join(root,'returned','report.txt');await fs.mkdir(path.dirname(returned),{recursive:true});await fs.rename(current,returned);
+ const next=await transferReferences({...entry,files,transferReferences:refs},{...files,'⟦report.txt⟧':{name:'report.txt',path:returned,local:true}},path.join(root,'returned'));
+ assert.equal(referenceFormatter(next).format(JSON.stringify(current)).text,JSON.stringify(returned));
+ const longPath='/'+'long/'.repeat(250)+'image.png';assert.ok(Buffer.byteLength(longPath)>MAX_TRANSFER_PATH_BYTES);
+ const longRef={'⟦image.png⟧':{token:'⟦image.png⟧',name:'image.png',path:longPath}};
+ assert.equal(referenceFormatter(longRef).format('⟦image.png⟧').text,'image.png');
+ const mediumPath='/'+'segment/'.repeat(80)+'report.txt';
+ const boundedRefs={'⟦report.txt⟧':{token:'⟦report.txt⟧',name:'report.txt',path:mediumPath}};
+ const small={events:[event('user','review ⟦report.txt⟧'),event('assistant','done')]};
+ const plan=buildTransferContext(small,{maxBytes:1024,references:boundedRefs});
+ assert.ok(Buffer.byteLength(plan.context)<=1024);assert.match(plan.context,/report.txt/);assert.doesNotMatch(plan.context,/segment/,'a path that cannot fit falls back completely to its name');
+ const huge={events:[event('user','review ⟦report.txt⟧ '+'long body '.repeat(10000)),event('assistant','answer belongs to the huge user message')]};
+ const omitted=buildTransferContext(huge,{references:next});
+ assert.doesNotMatch(omitted.context,/long body|answer belongs/);assert.match(omitted.context,/report.txt/);assert.equal(omitted.info.recentMessages,0);assert.equal(omitted.info.omittedTurns,1);
+ await fs.unlink(returned);
+ const cleared=await transferReferences({...entry,files:{...files,'⟦report.txt⟧':{name:'report.txt',path:returned,local:true}}});
+ assert.equal(referenceFormatter(cleared).format('⟦report.txt⟧').text,'report.txt');
+ console.log('PASS: old attachments become relocated existing paths, missing/cleaned/pathless files become names, no embedded bodies, atomic budget fallback, whole-turn omission and round-trip path rewriting');
+}finally{await fs.rm(root,{recursive:true,force:true});}

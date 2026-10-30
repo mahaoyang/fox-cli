@@ -1,11 +1,43 @@
 import { positionHoverCard } from './hover-cards.js';
-import { sessionImageResize } from './setting-schema.js';
+import { sessionImageResize } from '../../shared/policies/settings.js';
 import { resizeInlineImage } from './image-resize.js';
 import { $, toast } from './ui.js';
 import { api } from './api.js';
-import { attachmentMode, PATH_FALLBACK_UPLOAD_BYTES } from './attachment-adapters/index.js';
+import { attachmentMode, PATH_FALLBACK_UPLOAD_BYTES } from '../../shared/policies/attachment-adapters/index.js';
+
+function nativeFilePath(file) {
+  try { return window.foxDesktop?.pathForFile(file) || file?.path || ''; }
+  catch { return ''; }
+}
+
+function readBase64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(',')[1]);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+}
+
+async function uploadFile(endpoint, { file, nativePath }, provider, resizeEnabled) {
+  const mode = attachmentMode(provider, { name: file.name, size: file.size, native: !!nativePath });
+  if (nativePath && mode === 'path') return `⟦路径:${encodeURIComponent(nativePath)}⟧`;
+  if (mode === 'path' && file.size > PATH_FALLBACK_UPLOAD_BYTES) {
+    throw new Error('无法获取原始本机路径；请在桌面版粘贴或拖入此文件，不会上传或复制');
+  }
+  const inlineFile = mode === 'image' ? await resizeInlineImage(file, provider, resizeEnabled) : file;
+  const bytes = await inlineFile.arrayBuffer();
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  const hash = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
+  const cached = await api(endpoint, 'POST', { name: file.name, hash });
+  if (cached.token) return cached.token;
+  const data = await readBase64(inlineFile);
+  const result = await api(endpoint, 'POST', { name: file.name, data, hash });
+  return result.token;
+}
+
 // Atomic chips serialize to ordinary tokens for drafts, queues and session persistence.
-export function initPromptFiles({ selected, ensureSession, imageResizeEnabled = sessionImageResize }) {
+export function initPromptFiles({ selected, ensureSession, insertAttachment, imageResizeEnabled = sessionImageResize }) {
   const input = $('#prompt-input'), wrap = $('.composer-input');
   const preview = document.createElement('div'); preview.className = 'hover-card file-preview hidden'; preview.setAttribute('role','tooltip'); document.body.append(preview);
   let hover = null, previewTimer, previewRequest = 0;
@@ -14,11 +46,11 @@ export function initPromptFiles({ selected, ensureSession, imageResizeEnabled = 
     const chip = event.target.closest('.prompt-file'); if (!chip || chip === hover) return;
     hidePreview(); hover = chip;
     if (chip.dataset.kind === 'folder') return;
-    const item = selected(), context = `${item?.id}:${item?.sessionId}`, request = ++previewRequest;
+    const item = selected(), sid = item?.sessionId, context = `${item?.id}:${sid}`, request = ++previewRequest;
     if (!item?.sessionId) return;
     previewTimer = setTimeout(async () => {
       try {
-        const data = await api(`/api/instances/${item.id}/files?sessionId=${encodeURIComponent(item.sessionId)}&preview=${encodeURIComponent(chip.dataset.token)}`);
+        const data = await api(`/api/instances/${item.id}/files?sessionId=${encodeURIComponent(sid)}&preview=${encodeURIComponent(chip.dataset.token)}`);
         if (request !== previewRequest || !chip.isConnected || context !== `${selected()?.id}:${selected()?.sessionId}` || !['image','text'].includes(data.kind)) return;
         const header = document.createElement('div'); header.className = 'file-preview-header';
         const name = document.createElement('b'); name.textContent = data.name;
@@ -47,30 +79,27 @@ export function initPromptFiles({ selected, ensureSession, imageResizeEnabled = 
     input.setRangeText(token,start,stop,'end'); input.dispatchEvent(new Event('input',{bubbles:true})); input.focus();
   }
   async function upload(files) {
-    const start = input.selectionStart, stop = input.selectionEnd, item = selected();
-    if (!item || !await ensureSession(item)) return;
-    const sid = item.sessionId, tokens = [];
+    const start = input.selectionStart, stop = input.selectionEnd, before = input.value, item = selected();
+    if (!item) return;
+    // Existing drafts need file storage only, never an ACP connection or selection.
+    let sid = item.sessionId;
+    const capturedFiles = files.map(file => ({ file, nativePath: nativeFilePath(file) }));
+    if (!sid) {
+      if (!await ensureSession(item)) return;
+      sid = item.sessionId;
+    }
+    const target = { profileId: item.id, sessionId: sid, before, start, stop }, tokens = [];
     const resizeEnabled = imageResizeEnabled(item);
     try {
-      for (const file of files) {
-        let nativePath='';
-        try { nativePath=window.foxDesktop?.pathForFile(file) || file.path || ''; } catch {}
-        const mode=attachmentMode(item.provider,{name:file.name,size:file.size,native:!!nativePath});
-        if(nativePath && mode==='path') {
-          tokens.push(`⟦路径:${encodeURIComponent(nativePath)}⟧`); continue;
-        }
-        if (mode==='path' && file.size>PATH_FALLBACK_UPLOAD_BYTES) throw new Error('无法获取原始本机路径；请在桌面版粘贴或拖入此文件，不会上传或复制');
-        const inlineFile = mode === 'image' ? await resizeInlineImage(file, item.provider, resizeEnabled) : file;
-        const bytes = await inlineFile.arrayBuffer();
-        const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map(byte => byte.toString(16).padStart(2,'0')).join('');
-        const endpoint = `/api/instances/${item.id}/files?sessionId=${encodeURIComponent(sid)}`;
-        const cached = await api(endpoint,'POST',{name:file.name,hash});
-        if (cached.token) { tokens.push(cached.token); continue; }
-        const data = await new Promise((resolve,reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result).split(',')[1]); reader.onerror=reject; reader.readAsDataURL(inlineFile); });
-        const result = await api(endpoint,'POST',{name:file.name,data,hash}); tokens.push(result.token);
+      const endpoint = `/api/instances/${item.id}/files?sessionId=${encodeURIComponent(sid)}`;
+      for (const file of capturedFiles) {
+        tokens.push(await uploadFile(endpoint, file, item.provider, resizeEnabled));
       }
-      if (selected()?.id === item.id && selected()?.sessionId === sid) insert(tokens.join(' '),start,stop);
-    } catch(error) { toast(error.message); }
+    } catch (error) {
+      toast(error);
+    } finally {
+      if (tokens.length) insertAttachment(target, tokens.join(' '));
+    }
   }
   input.addEventListener('paste',e => { const files=[...e.clipboardData.files]; if(files.length) {e.preventDefault(); void upload(files);} });
   wrap.addEventListener('dragover',e => {if(e.dataTransfer.types.includes('Files')) {e.preventDefault(); e.dataTransfer.dropEffect='copy';}});
@@ -84,8 +113,7 @@ export function initPromptFiles({ selected, ensureSession, imageResizeEnabled = 
       if(item.kind!=='file') continue;
       const entry=item.webkitGetAsEntry?.(), file=item.getAsFile();
       if(entry?.isDirectory) {
-        let path='';
-        try { path=window.foxDesktop?.pathForFile(file) || file?.path || ''; } catch {}
+        const path = nativeFilePath(file);
         if(path) directories.push(`⟦目录:${encodeURIComponent(path)}⟧`);
         else toast('浏览器无法获取目录完整路径，请在桌面版中拖入目录');
       } else if(file) files.push(file);
@@ -95,10 +123,21 @@ export function initPromptFiles({ selected, ensureSession, imageResizeEnabled = 
   });
   function close() { ++ticket; menu.classList.add('hidden'); candidates=[]; }
   async function choose(index) {
-    const file = candidates[index], item=selected(); if(!file || !item) return;
-    if(searchContext !== `${item.id}:${item.sessionId}`) return close();
-    const start=anchor, stop=end, sid=item.sessionId; close();
-    try { const r=await api(`/api/instances/${item.id}/files?sessionId=${encodeURIComponent(sid)}`,'POST',{path:file}); if(selected()?.id===item.id && selected()?.sessionId===sid) insert(r.token,start,stop); } catch(error) {toast(error.message);}
+    const file = candidates[index], item = selected();
+    if (!file || !item) return;
+    if (searchContext !== `${item.id}:${item.sessionId}`) return close();
+    const target = {
+      profileId: item.id, sessionId: item.sessionId,
+      before: input.value, start: anchor, stop: end,
+    };
+    close();
+    try {
+      const endpoint = `/api/instances/${target.profileId}/files?sessionId=${encodeURIComponent(target.sessionId)}`;
+      const result = await api(endpoint, 'POST', { path: file });
+      insertAttachment(target, result.token);
+    } catch (error) {
+      toast(error);
+    }
   }
   function paint() {
     menu.replaceChildren();
@@ -114,7 +153,7 @@ export function initPromptFiles({ selected, ensureSession, imageResizeEnabled = 
     searchContext=`${item.id}:${item.sessionId}`;
     anchor=input.selectionStart-m[1].length-1; end=input.selectionStart;
     const request=++ticket, sid=item.sessionId;
-    timer=setTimeout(async()=>{try { const r=await api(`/api/instances/${item.id}/files?sessionId=${encodeURIComponent(sid)}&q=${encodeURIComponent(m[1])}`); if(request!==ticket || selected()?.id!==item.id || selected()?.sessionId!==sid) return; candidates=r.files; active=0; paint(); } catch(error) {if(request===ticket) {close();toast(error.message);}}},140);
+    timer=setTimeout(async()=>{try { const r=await api(`/api/instances/${item.id}/files?sessionId=${encodeURIComponent(sid)}&q=${encodeURIComponent(m[1])}`); if(request!==ticket || selected()?.id!==item.id || selected()?.sessionId!==sid) return; candidates=r.files; active=0; paint(); } catch(error) {if(request===ticket) {close();toast(error);}}},140);
   });
   input.addEventListener('keydown',e => {
     if(menu.classList.contains('hidden') || e.isComposing) return;

@@ -1,21 +1,26 @@
-const { app, BrowserWindow, ipcMain, dialog, shell, Menu } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, Menu, nativeTheme } = require('electron');
 const { spawn } = require('node:child_process');
 const path = require('node:path');
 const fs = require('node:fs');
 const { discoverWsl, chooseRuntime, wslLaunch } = require('./runtime.cjs');
-let backend, window, origin, quitting = false, runtimeInfo;
+let backend, window, origin, quitting = false, runtimeInfo, windowRevealed = false;
 const startedAt = performance.now();
 const logStartup = message => {
   const file = path.join(app.getPath('userData'), 'startup.log');
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.appendFileSync(file, `${new Date().toISOString()} +${Math.round(performance.now() - startedAt)}ms ${message}\n`);
 };
+const themeFile = () => path.join(app.getPath('userData'), 'theme.json');
+const themePolicy = require('../shared/theme-policy.cjs');
+let themePreference = null;
+try { themePreference = themePolicy.preference(JSON.parse(fs.readFileSync(themeFile(), 'utf8')).tone); } catch {}
+const currentTone = () => themePolicy.resolve(themePreference, nativeTheme.shouldUseDarkColors);
 const runtimeFile = () => path.join(app.getPath('userData'), 'runtime.json');
 async function startBackend() {
   Menu.setApplicationMenu(null);
   const root = app.isPackaged ? path.join(process.resourcesPath, 'backend') : path.resolve(__dirname, '..');
   // Show a local startup surface while the backend and WSL initialize.
-  window = new BrowserWindow({ frame: false, autoHideMenuBar: true, width: 1280, height: 850, minWidth: 620, minHeight: 480, backgroundColor: '#0d0e0a', icon: path.join(root, 'public', 'fox.png'), webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, partition: 'persist:fox-cli' } });
+  window = new BrowserWindow({ show: false, frame: false, autoHideMenuBar: true, width: 1280, height: 850, minWidth: 620, minHeight: 480, backgroundColor: themePolicy.background(currentTone()), icon: path.join(root, 'public', 'fox.png'), webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, partition: 'persist:fox-cli' } });
   window.removeMenu();
   const sendWindowState = () => {
     if (!window.isDestroyed()) window.webContents.send('window:state', { maximized: window.isMaximized() });
@@ -68,6 +73,11 @@ async function startBackend() {
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on('second-instance', () => { window?.restore(); window?.focus(); });
+  ipcMain.on('window:chrome-ready', event => {
+    if (event.sender !== window?.webContents || quitting || window.isDestroyed() || windowRevealed) return;
+    windowRevealed = true;
+    window.show();
+  });
   ipcMain.handle('window:state', event => {
     if (event.sender !== window?.webContents) throw new Error('无效请求');
     return { maximized: window.isMaximized() };
@@ -109,11 +119,20 @@ else {
     fs.writeFileSync(runtimeFile(), JSON.stringify({mode:value.mode,distro:value.distro || null}));
     app.relaunch(); app.quit(); return true;
   });
-  ipcMain.on('window:set-tone', (event, tone) => {
+  ipcMain.on('window:get-tone', event => {
+    if (event.sender === window?.webContents) event.returnValue = themePreference;
+  });
+  ipcMain.on('window:set-tone', (event, tone, preference) => {
     if (event.sender !== window?.webContents || !['light', 'dark'].includes(tone)) return;
     // Windows can briefly expose the native BrowserWindow surface while restoring
     // from minimize. Keep that surface in sync with the renderer theme.
-    window.setBackgroundColor(tone === 'dark' ? '#0d0e0a' : '#eee7d9');
+    window.setBackgroundColor(themePolicy.background(tone));
+    preference = themePolicy.preference(preference);
+    if (themePreference !== preference) {
+      themePreference = preference;
+      try { fs.mkdirSync(path.dirname(themeFile()), { recursive: true }); fs.writeFileSync(themeFile(), JSON.stringify({ tone: preference })); }
+      catch (error) { logStartup(`theme save failed: ${error.message}`); }
+    }
   });
   ipcMain.handle('directory:choose', async event => {
     if (event.sender !== window?.webContents) throw new Error('无效请求');

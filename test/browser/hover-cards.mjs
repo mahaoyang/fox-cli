@@ -1,3 +1,4 @@
+import { readPublicAsset } from './fixture-files.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 const {chromium}=await import(process.env.FOX_PLAYWRIGHT_PATH || 'playwright');
@@ -6,7 +7,7 @@ try {
  const page=await browser.newPage({viewport:{width:500,height:400}});
  await page.route('http://fox.test/**',async route=>{
   const path=new URL(route.request().url()).pathname;
-  return route.fulfill(path==='/' ? {contentType:'text/html',body:'<meta charset="utf-8"><link rel="stylesheet" href="/ui/index.css"><button id="target" title="全局提示">Hover</button><div id="dynamic"></div>'} : {contentType:path.endsWith('.css')?'text/css':'text/javascript',body:await fs.readFile('public'+path)});
+  return route.fulfill(path==='/' ? {contentType:'text/html',body:'<meta charset="utf-8"><link rel="stylesheet" href="/ui/index.css"><button id="target" title="全局提示">Hover</button><div id="dynamic"></div>'} : {contentType:path.endsWith('.css')?'text/css':'text/javascript',body:await readPublicAsset(path)});
  });
  await page.goto('http://fox.test/');await page.evaluate(async()=>{const {initTooltips}=await import('/modules/hover-cards.js');initTooltips();});
  const target=page.locator('#target'),tip=page.locator('#app-tooltip');

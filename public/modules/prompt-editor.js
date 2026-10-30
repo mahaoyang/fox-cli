@@ -1,3 +1,4 @@
+import { createPromptLayout } from '../features/composer/prompt-layout.js';
 // Keep persisted drafts as tokens while exposing atomic inline attachments to the editor.
 const pattern = /⟦[^⟧\n]+⟧/g;
 // Bound full-text undo snapshots; evict oldest first without truncating the draft.
@@ -8,6 +9,7 @@ export function initPromptEditor() {
   input.id = old.id; input.className = 'prompt-editor'; input.contentEditable = 'true';
   input.setAttribute('role','textbox'); input.setAttribute('aria-multiline','true'); input.setAttribute('aria-label','输入消息'); input.spellcheck = false;
   old.replaceWith(input);
+  const layout = createPromptLayout(input);
   const read = node => node.nodeType === 3 ? node.data : node.dataset?.token || (node.dataset?.editorEnd ? '' : node.nodeName === 'BR' ? '\n' : [...node.childNodes].map(read).join(''));
   const value = () => [...input.childNodes].map(read).join('');
   function offset(node, pos) {
@@ -45,7 +47,10 @@ export function initPromptEditor() {
     }
     nodes.push(document.createTextNode(text.slice(end))); if(text.endsWith('\n')) {const br=document.createElement('br');br.dataset.editorEnd='true';nodes.push(br);}
     input.replaceChildren(...nodes); input.classList.toggle('is-empty',!text);
-    if(caret) setSelection(...caret);
+    if(caret) {
+      setSelection(...caret);
+      layout.revealCaret(text, caret);
+    }
   }
   let disabled=false, restoring=false, history=[], historyIndex=-1;
   function trimHistory() {
@@ -66,9 +71,9 @@ export function initPromptEditor() {
     historyIndex=next; restoring=true; render(history[next].text,history[next].caret); changed(redo?'historyRedo':'historyUndo'); restoring=false;
   }
   Object.defineProperties(input,{
-    value:{get:value,set:text=>{text=String(text ?? '');render(text);resetHistory(text);input.dispatchEvent(new Event('promptchange'));}},
+    value:{get:value,set:text=>{text=String(text ?? '');if(text===value()) return;render(text);resetHistory(text);input.dispatchEvent(new Event('promptchange'));}},
     selectionStart:{get:()=>selection()[0]}, selectionEnd:{get:()=>selection()[1]},
-    disabled:{get:()=>disabled,set:v=>{disabled=!!v;input.contentEditable=String(!disabled);input.setAttribute('aria-disabled',String(disabled));}}
+    disabled:{get:()=>disabled,set:v=>{v=!!v;if(v===disabled) return;disabled=v;input.contentEditable=String(!disabled);input.setAttribute('aria-disabled',String(disabled));}}
   });
   input.setSelectionRange=setSelection;
   input.setRangeText=(text,start=selection()[0],end=selection()[1],mode='end')=>{
@@ -76,11 +81,12 @@ export function initPromptEditor() {
     const before=value(); render(before.slice(0,start)+text+before.slice(end),mode==='select'?[start,start+text.length]:[start+text.length,start+text.length]);
   };
   input.addEventListener('input',e=>{
+    input.classList.toggle('is-empty', !value());
     if(e.isComposing) return;
     const text=value(), caret=selection(); render(text,caret);
     if (!restoring && history[historyIndex]?.text !== text) {history.splice(historyIndex+1);history.push({text,caret});trimHistory();}
   });
-  input.addEventListener('compositionstart',rememberSelection);
+  input.addEventListener('compositionstart',()=>{rememberSelection();input.classList.remove('is-empty');});
   input.addEventListener('compositionend',()=>{const caret=selection();render(value(),caret);});
   function changed(type) {input.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:type || 'insertText'}));}
   input.addEventListener('beforeinput',e=>{

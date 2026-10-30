@@ -20,7 +20,7 @@ export function rememberSwitch(name, checked) {
   if (!formDefaults.has(name)) throw new Error(`未知表单默认值: ${name}`);
   defaults[name] = Boolean(checked);
   const patch = { [name]: Boolean(checked) };
-  writes = writes.then(() => api('/api/defaults', 'PATCH', patch)).catch(error => toast(`默认选项保存失败：${error.message}`));
+  writes = writes.then(() => api('/api/defaults', 'PATCH', patch)).catch(error => toast(error, { prefix: '默认选项保存失败：', suffix: '' }));
   return writes;
 }
 
