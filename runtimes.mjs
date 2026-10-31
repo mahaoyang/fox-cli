@@ -70,8 +70,8 @@ export class RuntimeManager {
     const available = new Set((record.versions || []).map(v => v.version));
     const unique = values => [...new Set(values.filter(v => available.has(v)))];
     const groups = {
-      validated: unique(record.validatedVersions || [record.validatedVersion, ...(!record.userVersion ? (record.versions || []).map(v => v.version).reverse() : [])]).slice(0, 2),
-      user: unique(record.userVersions || [record.userVersion]).slice(0, 2)
+      validated: unique(record.validatedVersions || []).slice(0, 2),
+      user: unique(record.userVersions || []).slice(0, 2)
     };
     if (available.has(record.current) && ![...groups.validated, ...groups.user].includes(record.current)) {
       groups.user = [record.current, ...groups.user].slice(0, 2);
@@ -108,7 +108,7 @@ export class RuntimeManager {
     const old = record.versions || [];
     const groups = this.versionGroups(record);
     const keep = history === 0 ? new Set([record.current]) : new Set([...groups.validated, ...groups.user]);
-    // An active selection must survive migration from older retention records.
+    // The active selection is never pruned.
     if (record.current) keep.add(record.current);
     record.validatedVersions = groups.validated.filter(v => keep.has(v));
     record.userVersions = groups.user.filter(v => keep.has(v));

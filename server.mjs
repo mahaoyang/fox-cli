@@ -18,7 +18,7 @@ import { lockStore } from './server/lock.mjs';
 import { readJson, writeJson, createCheckpointWriter } from './server/storage.mjs';
 import { createLoginManager } from './server/login.mjs';
 import { createSessionLifecycle } from './server/session-lifecycle.mjs';
-import { copySettings, migrateCreationSettings } from './server/creation-settings.mjs';
+import { copySettings, normalizeCreationSettings } from './server/creation-settings.mjs';
 import { createProfileStore } from './server/profiles.mjs';
 import { createProxyManager } from './server/proxy-manager.mjs';
 import { createAcpTransport } from './server/acp.mjs';
@@ -115,7 +115,7 @@ function conversationSnapshot() {
   return [...conversations].filter(([id]) => instances.has(id)).map(([id, entries]) => [id, [...entries.values()].map(({ restoring, ...entry }) => entry), sessions.get(id)]);
 }
 function saveConversations() { chatWriter.save(conversationSnapshot()); }
-migrateCreationSettings(appSettings, instances, conversations);
+normalizeCreationSettings(appSettings, instances);
 const formDefaults = appSettings.creationDefaults;
 writeJson(SETTINGS_STORE, appSettings); save(); saveConversations();
 let chatSaveTimer;

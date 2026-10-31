@@ -46,9 +46,9 @@
 - `transcript.css` / `composer.css` / `queue.css`：消息、输入框、任务队列。
 - `commands.css` / `models.css`：命令与模型选择。
 - `attachments.css` / `hover.css`：原子附件与全局提示/预览。
-- `foundation.css` / `motion.css` / `welcome.css`：页面基础、动画定义、欢迎页。
+- `foundation.css` / `motion.css` / `start.css`：页面基础、动画定义、无会话时的初始页。
 
-级联顺序固定为 `structure → paper → semantics → welcome`：结构、纸张主题、语义状态、独立欢迎视图。组件横向拆分后，主题和状态仍通过层级覆盖，不靠不断提高选择器权重。根 token 不属于这些组件层。功能样式必须放入对应层；示例页自身的展示布局独立于应用。
+级联顺序固定为 `structure → paper → semantics → start`：结构、纸张主题、语义状态、无会话初始页。组件横向拆分后，主题和状态仍通过层级覆盖，不靠不断提高选择器权重。根 token 不属于这些组件层。功能样式必须放入对应层；示例页自身的展示布局独立于应用。
 
 桌面标题栏在 Electron Shadow DOM 内，保留样式未加载时的回退；已加载时继承同一组主题变量。
 

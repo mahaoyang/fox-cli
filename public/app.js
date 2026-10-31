@@ -173,7 +173,8 @@ const { renderList, renderAccount, renderAccountStats } = createAccountPanel({ s
 function render() {
   if ($('#credit-usage').dataset.profile !== (state.selected || '')) renderCreditPlaceholder();
   renderList(); renderAccount(); const item = selected();
-  $('#welcome').classList.toggle('hidden', !!item); $('#workspace').classList.toggle('hidden', !item);
+  $('#start-page').classList.toggle('hidden', !!item);
+  $('#workspace').classList.toggle('hidden', !item);
   if (!item) { $('#top-instance').textContent = '选择配置'; return; }
   $('#top-instance').textContent = item.name; setStatus(item.status);
   renderSessions(); renderMessages(); renderUsage(); renderCancelReply();

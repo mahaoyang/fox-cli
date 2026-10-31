@@ -23,7 +23,7 @@ try {
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(base);
   await page.locator('#chat-fullscreen').waitFor();
-  const hiddenChrome = ['.workspace-head', '.topbar', '.app-shell > .sidebar', '.session-sidebar'];
+  const hiddenChrome = ['.workspace-head', '.topbar', '.app-shell > .sidebar'];
   for (const width of [1400, 760]) {
     await page.setViewportSize({ width, height: 800 });
     await page.locator('#resource-settings > summary').click();

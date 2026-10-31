@@ -34,7 +34,7 @@
 - `server/proxy-manager.mjs`：代理配置校验、sing-box 进程启动及环境注入。
 - `server/proxy.mjs`：代理 URI 解析与端口探测，不管理应用状态。
 - `server/providers/`、`server/acp.mjs`：CLI 协议适配与传输。
-- `server/creation-settings.mjs`：创建时复制设置及旧数据迁移；读取局部设置不级联父级。
+- `server/creation-settings.mjs`：创建时复制设置，启动时规范化 CLI 模板与账号设置；读取局部设置不级联父级。
 - `server/session-lifecycle.mjs`、`session-transfer.mjs`：会话归档、删除、垃圾回收与迁移。
 
 旧数据迁移代码不等同于无效代码：保留仍被旧配置使用的读取兼容，清理重复实现。新增模块随目录一起进入桌面后端打包，不单独维护文件白名单。

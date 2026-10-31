@@ -51,7 +51,7 @@ assert.equal(outgoing.length,2);assert.match(outgoing[0].text,/old-image-29/);as
 console.log('PASS: transferred historical attachment references remain inert and cannot bypass the bounded context or re-upload missing files');
 
 const {preparePendingTransfer}=await import('../server/application/sessions/transfer-context.mjs');
-const legacy={events:[],continuationVersion:1,continuation:JSON.stringify({role:'summary',text:huge})+'\n'+JSON.stringify({role:'user',text:'legacy recent'})};
+const legacy={events:[],continuationVersion:1,continuation:'old',transferSeed:{summary:huge,messages:[{role:'user',text:'legacy recent'}],eventIndex:0}};
 preparePendingTransfer(legacy);
 assert.equal(legacy.continuationVersion,3);assert.ok(Buffer.byteLength(legacy.continuation)<=24000);assert.match(legacy.continuation,/legacy recent/);assert.equal(legacy.transferSeed.summary,huge);
 console.log('PASS: pending legacy transfer upgrades retain the full summary while enforcing the same byte budget');

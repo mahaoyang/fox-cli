@@ -112,12 +112,7 @@
 .theme-select-label .provider-icon { width: 14px; height: 14px; }
 :root .instance-icon { background: transparent; border: 0px; box-shadow: none; }
 :root .active .instance-icon { background: transparent; border: 0px; box-shadow: none; }
-.kiro-icon { display: block; width: 20px; height: 20px; flex: 0 0 auto; border-radius: var(--radius-4); filter: saturate(0.35) contrast(0.85); opacity: 0.88; }
-[data-tone="dark"] .kiro-icon { filter: saturate(0.4) brightness(0.82) contrast(0.9); opacity: 0.9; }
 .provider-icon { display: block; width: var(--icon-size-provider); height: var(--icon-size-provider); flex: 0 0 auto; object-fit: contain; }
-.codex-icon { border: 0px; border-radius: 0px; background: transparent; filter: none; opacity: 1; }
-[data-tone="dark"] .codex-icon { filter: saturate(0.2) brightness(1.8); opacity: 0.88; }
-:root:not([data-tone="dark"]) .instance-item.active .codex-icon { filter: brightness(0) invert(1); }
 }
 @layer structure {
 .instance-title-input { box-sizing: border-box; width: 100%; min-width: 0px; padding: 3px 7px; border: 1px solid var(--line); border-radius: var(--radius-5); background: var(--panel); color: var(--text); font: inherit; letter-spacing: inherit; outline: none; }

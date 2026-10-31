@@ -1,5 +1,5 @@
 /* The only application stylesheet entry. Order of layers is a public contract. */
-@layer structure, paper, semantics, welcome;
+@layer structure, paper, semantics, start;
 @import url('./palette.css');
 @import url('./colors.css');
 @import url('./sizes.css');
@@ -18,5 +18,5 @@
 @import url('./attachments.css');
 @import url('./hover.css');
 @import url('./models.css');
-@import url('./welcome.css');
+@import url('./start.css');
 @import url('./motion.css');

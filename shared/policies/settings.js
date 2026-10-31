@@ -1,19 +1,18 @@
 // Single catalog for durable settings. Lower levels take creation snapshots;
 // they never read a live parent. UI preferences have a separate global owner.
 export const SETTING_SCHEMA = Object.freeze({
-  trustAllTools: Object.freeze({label:'跳过审核', default:true, legacyDefault:true, legacyInherit:true, levels:['cli','profile','session'], live:false}),
-  autoResize: Object.freeze({label:'自动缩图', default:true, legacyDefault:true, levels:['cli','profile','session'], live:true}),
-  autoCompact: Object.freeze({label:'自动压缩', default:false, legacyDefault:false, legacyInherit:true, levels:['cli','profile','session'], live:true}),
+  trustAllTools: Object.freeze({label:'跳过审核', default:true, levels:['cli','profile','session'], live:false}),
+  autoResize: Object.freeze({label:'自动缩图', default:true, levels:['cli','profile','session'], live:true}),
+  autoCompact: Object.freeze({label:'自动压缩', default:false, levels:['cli','profile','session'], live:true}),
 });
 export const SWITCH_KEYS = Object.freeze(Object.keys(SETTING_SCHEMA));
 export function switchDefaults() {
   return Object.fromEntries(SWITCH_KEYS.map(key => [key, SETTING_SCHEMA[key].default]));
 }
-// Read-time normalization for persisted/older payloads. Explicit booleans win;
-// missing/null/invalid legacy values use the field's documented legacy default.
-export function persistedSwitches(value = {}, parent = {}) {
+// Read-time normalization. Explicit booleans win; anything else uses the field default.
+export function persistedSwitches(value = {}) {
   const input = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
-  return Object.fromEntries(SWITCH_KEYS.map(key => [key, typeof input[key] === 'boolean' ? input[key] : SETTING_SCHEMA[key].legacyInherit && typeof parent?.[key] === 'boolean' ? parent[key] : SETTING_SCHEMA[key].legacyDefault]));
+  return Object.fromEntries(SWITCH_KEYS.map(key => [key, typeof input[key] === 'boolean' ? input[key] : SETTING_SCHEMA[key].default]));
 }
 export function liveSettingPatch(value = {}) {
   return Object.fromEntries(SWITCH_KEYS.filter(key => SETTING_SCHEMA[key].live && typeof value[key] === 'boolean').map(key => [key,value[key]]));

@@ -1,22 +1,18 @@
 import assert from 'node:assert/strict';
-import { copySettings, migrateCreationSettings } from '../server/creation-settings.mjs';
+import { copySettings, normalizeCreationSettings } from '../server/creation-settings.mjs';
 const app = { tools: { kiro: { autoCompact: true, threshold: 72, trustAllTools: false } } };
 const profiles = new Map([['a', { id: 'a', provider: 'kiro' }]]);
-const conversations = new Map([['a', new Map([['s', { workState: { autoCompact: false, threshold: 31, draft: 'keep', compactionBlocked: true }, trustAllTools: true }]])]]);
-migrateCreationSettings(app, profiles, conversations);
-const profile = profiles.get('a'), entry = conversations.get('a').get('s');
+normalizeCreationSettings(app, profiles);
+const profile = profiles.get('a');
 assert.equal(profile.settings.threshold, 72);
-assert.deepEqual(entry.settings, { model: '', reasoningEffort: '', autoResize: true, autoCompact: false, threshold: 31, trustAllTools: true });
-assert.equal(entry.workState.draft, 'keep');
-assert.equal(entry.workState.compactionBlocked, true);
+assert.equal(profile.settingsSource, 'remembered');
 app.tools.kiro.threshold = 95;
 profile.settings.threshold = 63;
-migrateCreationSettings(app, profiles, conversations);
+normalizeCreationSettings(app, profiles);
 assert.equal(profile.settings.threshold, 63);
-assert.equal(entry.settings.threshold, 31);
-const snapshot = JSON.stringify([app, profile, entry]);
-migrateCreationSettings(app, profiles, conversations);
-assert.equal(JSON.stringify([app, profile, entry]), snapshot);
+const snapshot = JSON.stringify([app, profile]);
+normalizeCreationSettings(app, profiles);
+assert.equal(JSON.stringify([app, profile]), snapshot);
 assert.throws(() => copySettings({}, { threshold: 0 }));
 assert.throws(() => copySettings({}, { autoCompact: null }));
 assert.throws(() => copySettings({}, null));
@@ -56,42 +52,24 @@ assert.deepEqual(liveSettingPatch({autoResize:false,trustAllTools:true,autoCompa
 assert.equal(sessionImageResize({sessionId:'one',settings:{autoResize:true},conversations:[{sessionId:'one',settings:ownedSession}]}),false);
 assert.equal(sessionImageResize({sessionId:'one',conversations:[{sessionId:'one',settings:ownedSession}]},{autoResize:true}),true);
 assert.ok(settingSwitches(ownedSession,{level:'cli',dataSetting:true}).includes('data-setting="autoResize"'));
-const migrationApp={tools:{codex:{autoResize:true}}}, migrationProfiles=new Map([['p',{id:'p',provider:'codex',settings:ownedProfile}]]), migrationSessions=new Map([['p',new Map([['s',{settings:ownedSession,workState:{autoResize:false}}]])]]);
-migrateCreationSettings(migrationApp,migrationProfiles,migrationSessions);
-assert.equal(migrationSessions.get('p').get('s').settings.autoResize,false);
-assert.equal(migrationSessions.get('p').get('s').workState.autoResize,false);
-
-// A newly introduced switch has an explicit legacy default, independent of
-// a parent's subsequently changed template. Corrupt old values cannot block boot.
-const oldApp={tools:{codex:{autoResize:false}}};
-const oldProfiles=new Map([['old',{id:'old',provider:'codex',settings:{autoCompact:false,trustAllTools:false}}],['explicit',{id:'explicit',provider:'codex',settings:{autoResize:false}}]]);
-const oldChats=new Map([['old',new Map([['archived',{archivedAt:'2020-01-01',settings:{autoResize:null},workState:{draft:'keep',autoResize:false}}],['missing',{settings:{autoResize:'false'},workState:{queue:[]}}]])]]);
-migrateCreationSettings(oldApp,oldProfiles,oldChats);
-assert.equal(oldProfiles.get('old').settings.autoResize,true);
-assert.equal(oldProfiles.get('old').settings.trustAllTools,false);
-assert.equal(oldProfiles.get('explicit').settings.autoResize,false);
-assert.equal(oldChats.get('old').get('archived').settings.autoResize,false);
-assert.equal(oldChats.get('old').get('archived').workState.draft,'keep');
-assert.equal(oldChats.get('old').get('missing').settings.autoResize,true);
-const persisted=JSON.stringify([oldApp,[...oldProfiles],[...oldChats].map(([id,map])=>[id,[...map]])]);
-migrateCreationSettings(oldApp,oldProfiles,oldChats);
-assert.equal(JSON.stringify([oldApp,[...oldProfiles],[...oldChats].map(([id,map])=>[id,[...map]])]),persisted);
-assert.equal(oldApp.schemaVersion,2);
+const normApp={tools:{codex:{autoResize:false}}};
+const normProfiles=new Map([['old',{id:'old',provider:'codex',settings:{autoCompact:false,trustAllTools:false}}],['explicit',{id:'explicit',provider:'codex',settings:{autoResize:false}}]]);
+normalizeCreationSettings(normApp,normProfiles);
+assert.equal(normProfiles.get('old').settings.autoResize,true);
+assert.equal(normProfiles.get('old').settings.trustAllTools,false);
+assert.equal(normProfiles.get('explicit').settings.autoResize,false);
 const {persistedSwitches}=await import('../shared/policies/settings.js');
 assert.equal(persistedSwitches(null).autoResize,true);
 assert.equal(persistedSwitches({autoResize:false}).autoResize,false);
+assert.equal(persistedSwitches({autoResize:'false'}).autoResize,true);
 assert.equal(sessionWorkSettings({}).autoResize,true);
 assert.equal(sessionImageResize({conversations:[]},{autoResize:'false'}),true);
 const {SETTING_SCHEMA}=await import('../shared/policies/settings.js');
 for(const [key,field] of Object.entries(SETTING_SCHEMA)) {
- assert.equal(typeof field.default,'boolean',`${key}: declare new-record default`);
- assert.equal(typeof field.legacyDefault,'boolean',`${key}: declare old-record fallback`);
+ assert.equal(typeof field.default,'boolean',`${key}: declare default`);
  assert.equal(typeof field.live,'boolean',`${key}: declare session mutability`);
  assert.ok(field.levels.length,`${key}: declare ownership`);
 }
-oldApp.schemaVersion=99;
-migrateCreationSettings(oldApp,oldProfiles,oldChats);
-assert.equal(oldApp.schemaVersion,99,'migration must not downgrade a later schema');
 
 // Uncreated composers follow the latest template, even with legacy work values.
 const {composerWorkSettings}=await import('../shared/policies/settings.js');

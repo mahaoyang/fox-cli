@@ -230,6 +230,7 @@ export function createHistoryController({ openSessionTab, state, selected, conve
   }
   $('#history-close').onclick = () => { historyScope.invalidate(); $('#history-modal').classList.add('hidden'); };
   $('#delete-chat').onclick = openHistory;
+  $('#start-history').onclick = openHistory;
   $('#trash-clean').onclick = async () => {
     const button = $('#trash-clean'); button.disabled = true;
     try {

@@ -115,11 +115,7 @@ export function buildTransferContext(entry, { maxBytes = TRANSFER_CONTEXT_BYTES,
 
 export function preparePendingTransfer(entry, references = entry.transferReferences) {
   if (!entry.continuation || entry.continuationVersion >= TRANSFER_PROTOCOL_VERSION) return;
-  const rows = [];
-  for (const line of entry.continuation.split('\n')) {
-    try { const row = JSON.parse(line); if (typeof row.text === 'string' && ['summary','user','assistant'].includes(row.role)) rows.push(row); } catch { /* Non-JSON legacy content falls back to the saved history. */ }
-  }
-  const seed = entry.transferSeed || (rows.length ? { summary: rows.filter(row=>row.role==='summary').at(-1)?.text || '', messages: rows.filter(row=>row.role!=='summary'), eventIndex: entry.events?.length || 0 } : null);
+  const seed = entry.transferSeed;
   const plan = buildTransferContext({ ...entry, ...(seed ? {transferSeed:seed} : {}), ...(references ? {transferReferences:references} : {}) });
   Object.assign(entry, {continuation:plan.context,continuationVersion:TRANSFER_PROTOCOL_VERSION,transferContextInfo:plan.info,transferSeed:plan.seed});
 }
