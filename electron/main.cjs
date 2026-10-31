@@ -19,7 +19,7 @@ const runtimeFile = () => path.join(app.getPath('userData'), 'runtime.json');
 async function startBackend() {
   Menu.setApplicationMenu(null);
   const root = app.isPackaged ? path.join(process.resourcesPath, 'backend') : path.resolve(__dirname, '..');
-  // Show a local startup surface while the backend and WSL initialize.
+  // The window stays hidden until the application chrome reports ready (see window:chrome-ready).
   window = new BrowserWindow({ show: false, frame: false, autoHideMenuBar: true, width: 1280, height: 850, minWidth: 620, minHeight: 480, backgroundColor: themePolicy.background(currentTone()), icon: path.join(root, 'public', 'fox.png'), webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, partition: 'persist:fox-cli' } });
   window.removeMenu();
   const sendWindowState = () => {
@@ -29,8 +29,6 @@ async function startBackend() {
   window.on('unmaximize', sendWindowState);
   window.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:\/\//i.test(url)) void shell.openExternal(url); return { action: 'deny' }; });
   window.webContents.on('will-navigate', (event, url) => { if (origin && new URL(url).origin !== origin) event.preventDefault(); });
-  const startupSurface = window.loadFile(path.join(__dirname, 'startup.html'));
-  startupSurface.then(() => logStartup('window shown'), () => {});
   logStartup('runtime detection started');
   let launch = { command: process.execPath, args: [path.join(root, 'server.mjs')] };
   if (process.platform === 'win32') {
@@ -65,8 +63,6 @@ async function startBackend() {
   logStartup(`ready port=${port}`);
   origin = `http://127.0.0.1:${port}`;
   if (quitting || window.isDestroyed()) return;
-  // Complete the local navigation before replacing it with the application.
-  await startupSurface;
   await window.loadURL(origin);
   logStartup('interface loaded');
 }
