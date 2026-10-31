@@ -126,7 +126,7 @@ window.addEventListener('DOMContentLoaded', () => {
       :host { color:var(--muted,#716d5c); font:12px system-ui,sans-serif; }
       header { height:36px; display:flex; align-items:center; background:transparent; user-select:none; }
       .label { flex:1; display:flex; align-items:center; gap:6px; height:100%; min-width:0; margin-right:148px; padding-left:14px; pointer-events:auto; -webkit-app-region:drag; }
-      .label img { width:14px; height:14px; flex:none; display:block; margin-top:-1px; }
+      .label img { width:12px; height:12px; flex:none; display:block; margin-top:-1px; }
       .label b { font:600 13px/1 system-ui,sans-serif; letter-spacing:.2px; color:var(--text,#292b23); white-space:nowrap; }
       nav { display:flex; height:100%; pointer-events:auto; -webkit-app-region:no-drag; }
       button { display:grid; place-items:center; width:46px; height:100%; padding:0; border:0; border-radius:0; color:inherit; background:transparent; cursor:default; }
@@ -153,10 +153,9 @@ window.addEventListener('DOMContentLoaded', () => {
   };
   ipcRenderer.on('window:state', (_event, state) => update(state));
   ipcRenderer.invoke('window:state').then(update).catch(() => {});
-  document.body.append(host);
-  // The drag region must stop where the page's title-bar buttons start, otherwise it swallows their clicks.
-  const label = shadow.querySelector('.label'), actions = document.querySelector('.top-actions');
-  if (actions) new ResizeObserver(() => { label.style.marginRight = `${148 + Math.ceil(actions.getBoundingClientRect().width) + 8}px`; }).observe(actions);
+  // Drag across the whole bar. Chromium applies drag/no-drag regions in DOM order and later ones win,
+  // so the host goes first and the page's no-drag .top-actions (later in the DOM) cuts out the buttons.
+  document.body.prepend(host);
   // First paint can precede DOMContentLoaded. Reveal the window only once its
   // draggable title bar and controls have actually been mounted.
   ipcRenderer.send('window:chrome-ready');

@@ -4,7 +4,7 @@ import { createTranscriptViewport } from './transcript-viewport.js';
 import { $ } from './ui.js';
 
 // Own transcript rendering and scroll-window behavior; message data stays in the app state.
-export function createConversationView({ state, selected, renderQueue, isCompacting, compactElapsed, aiMarker, icon, esc }) {
+export function createConversationView({ quiet = () => false, state, selected, renderQueue, isCompacting, compactElapsed, aiMarker, icon, esc }) {
   const transcriptWindow = createTranscriptWindow();
   let replayingHistory = false;
   let loadingEarlier = null, historyRequest = null, owner, source;
@@ -143,7 +143,7 @@ export function createConversationView({ state, selected, renderQueue, isCompact
     const detail = status === 'compacting' ? `<span id="compact-elapsed">${compactElapsed()}</span>` : esc(tail.length > 180 ? '…' + tail.slice(-180).join('') : latestLine);
     const activity = `<div class="message assistant receiving-preview" data-live-status="${status}" role="status" aria-live="off" aria-label="${label}">${aiMarker('activity')}<div class="reply-activity"><span class="reply-activity-label">${label}</span><span class="receiving-text" dir="auto"><span class="reply-tail">${detail}</span></span></div></div>`;
     updateTranscript(box, state.messages, historyStart, {
-      busy: state.busy, owner: currentOwner(),
+      busy: state.busy, owner: currentOwner(), quiet: quiet(),
       pending: receiving || pending ? activity : '',
     });
     viewport.end();

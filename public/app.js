@@ -199,11 +199,13 @@ function renderSessions() {
   $('#prompt-placeholder').textContent = item?.sessionId ? '输入消息，/ 查看命令' : '输入消息将自动连接并新建会话';
   renderCancelReply();
 }
-const { sessionLoads, hasSessionLoad, loadSession, selectInstance } = createSessionLoading({ acceptInit, acceptSession, applyPendingModelOptions: (...args) => applyPendingModelOptions(...args), connectEvents: (...args) => connectEvents(...args), conversationScope, drainQueue: (...args) => drainQueue(...args), ensureConnected, historyScope, persistChatWork: (...args) => persistChatWork(...args), refreshCredits: (...args) => refreshCredits(...args), refreshContext: (...args) => refreshContext(...args), rememberActiveTab, render, renderCreditPlaceholder: (...args) => renderCreditPlaceholder(...args), renderMessages: (...args) => renderMessages(...args), renderSessions, renderUsage, replayHistory, resetLogin, resources, restoreLogin, selected, setConfigOptions, setContextUsage, setStatus, showHistoryLoading: () => conversationView.showHistoryLoading(), closeSlashSearch: () => slashSearch.close(), state, syncFocusEvents });
+const { sessionLoads, hasSessionLoad, loadSession, selectInstance } = createSessionLoading({ acceptInit, acceptSession, applyPendingModelOptions: (...args) => applyPendingModelOptions(...args), connectEvents: (...args) => connectEvents(...args), conversationScope, drainQueue: (...args) => drainQueue(...args), ensureConnected, historyScope, persistChatWork: (...args) => persistChatWork(...args), refreshCredits: (...args) => refreshCredits(...args), refreshContext: (...args) => refreshContext(...args), refreshProfileModels: (...args) => refreshProfileModels(...args), rememberActiveTab, render, renderCreditPlaceholder: (...args) => renderCreditPlaceholder(...args), renderMessages: (...args) => renderMessages(...args), renderSessions, renderUsage, replayHistory, resetLogin, resources, restoreLogin, selected, setConfigOptions, setContextUsage, setStatus, showHistoryLoading: () => conversationView.showHistoryLoading(), closeSlashSearch: () => slashSearch.close(), state, syncFocusEvents });
 async function refreshProfileModels(item) {
   void refreshCliDefault(item);
-  if (item?.simulation || item.status !== 'running' || item.sessionId) return;
-  try { const data = await api(`/api/instances/${item.id}/model-options?model=${encodeURIComponent(item.settings.model || '')}`); if (state.selected === item.id && !item.sessionId) { if (data.configOptions?.some(o => o.id === 'model' && o.options?.length)) { setConfigOptions(data.configOptions); rebuildCommands(); if (!$('#model-modal').classList.contains('hidden')) openModels(); } } } catch {}
+  const hasModels = () => state.configOptions.some(o => o.id === 'model' && o.options?.length);
+  // A saved session whose options have not loaded yet still needs the profile catalog, so the model is switchable at once.
+  if (item?.simulation || item.status !== 'running' || (item.sessionId && hasModels())) return;
+  try { const data = await api(`/api/instances/${item.id}/model-options?model=${encodeURIComponent(item.settings.model || '')}`); if (state.selected === item.id && (!item.sessionId || !hasModels())) { if (data.configOptions?.some(o => o.id === 'model' && o.options?.length)) { setConfigOptions(data.configOptions); rebuildCommands(); if (!$('#model-modal').classList.contains('hidden')) openModels(); } } } catch {}
 }
 function rebuildCommands() {
   state.commands = cliCommands({ provider: selected()?.provider, compact: supports('compact'), modes: state.modes, advertised: state.advertisedCommands });
@@ -323,7 +325,9 @@ async function refreshContext() {
   }
   catch (e) { if (isCurrent()) $('#context-usage').title = e.message; }
 }
+let quietMode = browserPreference('quiet') === 'true';
 const conversationView = createConversationView({
+  quiet: () => quietMode,
   state,
   selected,
   renderQueue: () => renderQueue(),
@@ -334,6 +338,18 @@ const conversationView = createConversationView({
   esc,
 });
 const { renderMessages, scheduleMessageRender } = conversationView;
+function syncQuietToggle() {
+  const button = $('#quiet-toggle');
+  const label = quietMode ? '关闭安静模式' : '开启安静模式';
+  button.title = label;
+  button.setAttribute('aria-label', label);
+  button.setAttribute('aria-pressed', String(quietMode));
+  button.querySelector('use').setAttribute('href', '/icons.svg#' + (quietMode ? 'bell-off' : 'bell'));
+}
+syncQuietToggle();
+$('#quiet-toggle').onclick = () => {
+  quietMode = !quietMode; rememberBrowserPreference('quiet', quietMode); syncQuietToggle(); renderMessages();
+};
 function replayHistory(events) { conversationView.replayHistory(events, handleUpdate); }
 function renderCommands() { $('#command-options').innerHTML = state.commands.map(c => `<button class="command-option" data-command="${esc(c.name)}"><b class="command-name">${esc(c.name)}</b><span class="command-description" title="${esc(c.description || '')}">${esc(c.description || '')}</span></button>`).join(''); $('#command-options').querySelectorAll('.command-option').forEach(b => b.onclick = () => { if (b.dataset.command === '/model') { $('#command-menu').classList.add('hidden'); openModels(); return; } $('#prompt-input').value = b.dataset.command + ' '; $('#prompt-input').dispatchEvent(new Event('input', { bubbles: true })); $('#prompt-input').focus(); $('#command-menu').classList.add('hidden'); }); }
 const { showPermission, showExternalUrl } = createAgentRequests();

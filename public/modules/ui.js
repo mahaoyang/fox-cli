@@ -3,10 +3,11 @@ export const icon = name => `<svg class="lucide" aria-hidden="true"><use href="/
 export const $ = s => document.querySelector(s);
 export const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let toastTimer, lastToast = '', lastToastAt = 0;
+// Every notice shows in one slot (#toast) in the title bar, right of the window title.
 export function dismissToast() {
   clearTimeout(toastTimer);
-  $('#toast')?.classList.add('hidden');
-  document.querySelectorAll('.inline-feedback').forEach(el => el.remove());
+  const el = $('#toast');
+  if (el) { el.classList.add('hidden'); el.replaceChildren(); }
 }
 export function toast(value, action) {
   if (value?.feedbackHandled || !notificationIsCurrent(value?.notificationScope)) return;
@@ -15,18 +16,11 @@ export function toast(value, action) {
   if (!text || document.hidden) return;
   const now = Date.now();
   if (text === lastToast && now - lastToastAt < 8000) return;
-  // Keep one visible notice stable rather than continuously replacing it.
-  const host = document.querySelector('.modal:not(.hidden) .modal-card, .modal:not(.hidden) .modal-content') || document.querySelector('.composer-wrap');
-  const el = host ? document.createElement('div') : $('#toast');
+  const el = $('#toast');
   if (!el) return;
-  if (host) {
-    host.querySelector('.inline-feedback')?.remove();
-    el.className = 'inline-feedback settings-note';
-    host.append(el);
-  } else if (!el.classList.contains('hidden')) return;
   lastToast = text; lastToastAt = now;
-  el.textContent = text;
-  el.setAttribute('role', 'status');
+  clearTimeout(toastTimer);
+  el.replaceChildren(text);
   if (action?.run) {
     const scope = captureNotificationScope();
     const button = document.createElement('button'); button.className = 'text-button'; button.textContent = action.label;
@@ -39,9 +33,7 @@ export function toast(value, action) {
     el.append(button);
   }
   el.classList.remove('hidden');
-  if (host) {
-    const close = document.createElement('button'); close.className = 'text-button'; close.textContent = '关闭'; close.onclick = () => el.remove(); el.append(close);
-  } else toastTimer = setTimeout(dismissToast, action?.run ? 7000 : 4000);
+  toastTimer = setTimeout(dismissToast, action?.run ? 7000 : 4000);
 }
 
 // Serialize confirmations so simultaneous ACP requests never overwrite each other.

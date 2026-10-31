@@ -3,7 +3,7 @@ import { $, toast } from '../../modules/ui.js';
 import { api } from '../../modules/api.js';
 
 // Opening a session: restores its history and work state, connects the CLI, and keeps overlapping loads from racing each other.
-export function createSessionLoading({ acceptInit, acceptSession, applyPendingModelOptions, connectEvents, conversationScope, drainQueue, ensureConnected, historyScope, persistChatWork, refreshCredits, refreshContext, rememberActiveTab, render, renderCreditPlaceholder, renderMessages, renderSessions, renderUsage, replayHistory, resetLogin, resources, restoreLogin, selected, setConfigOptions, setContextUsage, setStatus, showHistoryLoading, closeSlashSearch, state, syncFocusEvents }) {
+export function createSessionLoading({ acceptInit, acceptSession, applyPendingModelOptions, connectEvents, conversationScope, drainQueue, ensureConnected, historyScope, persistChatWork, refreshCredits, refreshContext, refreshProfileModels, rememberActiveTab, render, renderCreditPlaceholder, renderMessages, renderSessions, renderUsage, replayHistory, resetLogin, resources, restoreLogin, selected, setConfigOptions, setContextUsage, setStatus, showHistoryLoading, closeSlashSearch, state, syncFocusEvents }) {
   const sessionLoads = new Map();
   function hasSessionLoad(profileId) { return [...sessionLoads.keys()].some(key => key.startsWith(`${profileId}:`)); }
   function loadSession(sessionId, { connect = true } = {}) {
@@ -50,6 +50,7 @@ export function createSessionLoading({ acceptInit, acceptSession, applyPendingMo
     if (!isCurrent()) return;
     resources.accept(`${profileId}:${sessionId}`, entry.workState || {});
     selected().sessionId = sessionId; rememberActiveTab(); state.messages = []; if (entry.init) acceptInit(entry.init); acceptSession(entry.session);
+    void refreshProfileModels(selected());
     replayHistory(entry.events);
     renderSessions(); renderMessages(); finishHistoryLoading();
     if (!connect) return;

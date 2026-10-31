@@ -52,7 +52,7 @@
   --layer-fullscreen: 9;
   --layer-dialog: 10;
   --layer-history-preview: 11;
-  --layer-toast: 20;
+  --layer-toast: calc(var(--layer-drag) + 1);
   --layer-composer-menu: 25;
   --layer-confirmation: 30;
   --layer-select: 100;

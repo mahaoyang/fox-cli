@@ -54,6 +54,8 @@
 .chat-transcript .messages { padding: var(--space-20) var(--space-20) var(--space-24) calc(var(--chat-indent) + 22px); min-width: 0px; max-height: none; min-height: 0px; }
 .messages .message { display: grid; grid-template-columns: 14px minmax(0px, 1fr); align-items: start; justify-content: start; gap: var(--space-8); max-width: none; margin: 0px 0px 22px; }
 .messages .message.user { display: grid; grid-template-columns: 14px minmax(0px, 1fr); align-items: start; justify-content: start; gap: var(--space-8); max-width: none; margin: 0px 0px 22px; }
+/* Faint tint behind user rows, derived from the text color so it works in light and dark tones. */
+.messages .message.user { background: color-mix(in srgb, var(--text) 5%, transparent); border-radius: 6px; padding: 8px 10px; margin: 0px -10px 22px; }
 .messages .message-bubble { padding: 0px; border: 0px; border-radius: 0px; background: transparent; color: var(--text); max-width: none; min-width: 0px; font-size: var(--font-size-12); line-height: 1.85; overflow-wrap: anywhere; text-align: left; }
 .messages .user .message-bubble { padding: 0px; border: 0px; border-radius: 0px; background: transparent; color: var(--text); max-width: none; min-width: 0px; font-size: var(--font-size-12); line-height: 1.85; overflow-wrap: anywhere; text-align: left; }
 [data-tone="dark"] .messages .user .message-bubble { padding: 0px; border: 0px; border-radius: 0px; background: transparent; color: var(--text); max-width: none; min-width: 0px; font-size: var(--font-size-12); line-height: 1.85; overflow-wrap: anywhere; text-align: left; }
@@ -146,3 +148,21 @@
 .tool-card > summary .tool-status { font-size: 11px; opacity: .85; }
 
 .transcript-status { color: var(--muted); font-size: 12px; padding: 10px 0; }
+
+/* Quiet mode: earlier tool/thought rows fold into the last step of their run. */
+@layer paper {
+  .messages .quiet-hidden { display: none; }
+  .quiet-rep > summary { position: relative; }
+  .quiet-more { margin-left: var(--space-6); padding: 0px 7px; border: 0px; border-radius: 999px; background: transparent; color: var(--muted); font: inherit; font-size: 11px; line-height: 1; min-height: 18px; cursor: pointer; flex: 0 0 auto; }
+  .quiet-more { display: inline-flex; align-items: center; gap: 3px; }
+  .quiet-more > .lucide { width: 10px; height: 10px; flex: 0 0 10px; color: currentcolor; stroke-width: 2.4; display: block; }
+  .quiet-more[aria-expanded="true"] > .lucide { transform: rotate(90deg); }
+  .quiet-more:hover { color: var(--green); }
+  .tool-card.quiet-rep > summary .tool-status { margin-left: auto; }
+  .quiet-rep > summary .quiet-more { order: -1; margin: 0px var(--space-6) 0px 0px; min-width: 22px; height: 20px; min-height: 0px; padding: 0px 8px; justify-content: center; border-radius: 4px; background: color-mix(in srgb, var(--text) 10%, transparent); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; width: auto; white-space: nowrap; flex: 0 0 auto; }
+  .quiet-rep > summary .quiet-more:hover, .quiet-rep > summary .quiet-more[aria-expanded="true"] { background: color-mix(in srgb, var(--green) 18%, transparent); color: var(--green); }
+  .quiet-rep > summary .tool-status { order: 2; }
+  .quiet-count { margin: 0px 0px 0px 6px; min-width: 22px; height: 20px; min-height: 0px; padding: 0px 8px; justify-content: center; vertical-align: middle; border-radius: 4px; background: color-mix(in srgb, var(--text) 10%, transparent); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; width: auto; white-space: nowrap; flex: 0 0 auto; }
+  .quiet-count:hover, .quiet-count[aria-expanded="true"] { background: color-mix(in srgb, var(--green) 18%, transparent); color: var(--green); }
+  .messages > .quiet-summary { display: flex; margin: 2px 0px 6px 22px; }
+}

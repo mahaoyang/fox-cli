@@ -4,7 +4,7 @@ import { settingSwitches } from './setting-schema.js';
 import { templateModels } from './template-models.js';
 import { providerFor } from '../../shared/policies/providers.js';
 import { loadingRegion, reconcileRows } from './loading.js';
-import { $, esc, confirmAction } from './ui.js';
+import { $, esc, confirmAction, toast } from './ui.js';
 import { api } from './api.js';
 import { cleanupItems, runCleanup } from './cleanup.js';
 
@@ -29,10 +29,8 @@ function runtimeOptions(runtime, selected) {
 export function initSettings({ onProfilesImported = () => {} } = {}) {
   initAppUpdate();
   function settingsNotice(value, options, scope = value?.notificationScope) {
-    if ($('#runtime-modal').classList.contains('hidden') || !notificationIsCurrent(scope)) return;
-    const el = $('#settings-feedback');
-    el.textContent = `${options?.prefix || ''}${value instanceof Error ? value.message : value}${options?.suffix || ''}`;
-    el.classList.remove('hidden');
+    if (!notificationIsCurrent(scope)) return;
+    toast(value, options);
   }
   const transferButtons = ['#profiles-import', '#profiles-export'];
   const transferBusy = busy => transferButtons.forEach(id => $(id).disabled = busy);
@@ -130,7 +128,7 @@ export function initSettings({ onProfilesImported = () => {} } = {}) {
     catch (e) { settingsNotice(e); }
     finally { button.disabled = false; button.textContent = '检查更新'; }
   };
-  $('#runtime-open').onclick = () => { $('#runtime-modal').classList.remove('hidden'); $('#settings-feedback').classList.add('hidden'); desktopRuntime(); refreshRuntimes(); void renderTemplates(); };
+  $('#runtime-open').onclick = () => { $('#runtime-modal').classList.remove('hidden'); desktopRuntime(); refreshRuntimes(); void renderTemplates(); };
   function closeRuntimes() { $('#runtime-modal').classList.add('hidden'); clearTimeout(runtimeTimer); }
   $('#runtime-close').onclick = closeRuntimes;
   $('#runtime-modal .modal-backdrop').onclick = closeRuntimes;
