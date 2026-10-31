@@ -2,10 +2,20 @@ import { sendJson, body, mime } from '../http.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import crypto from 'node:crypto';
 import { createSessionsRoutes } from './sessions.mjs';
 import { createTasksRoutes } from './tasks.mjs';
 import { createProfilesRoutes } from './profiles.mjs';
 import { createApplicationRoutes } from './application.mjs';
+
+// Stable per-machine seed for pool ordering; only a hash ever leaves the server.
+function machineSeed() {
+  let raw = '';
+  try { raw = fs.readFileSync('/etc/machine-id', 'utf8').trim(); } catch {}
+  if (!raw) raw = [os.hostname(), os.userInfo().username, os.platform(), os.homedir()].join('|');
+  return crypto.createHash('sha256').update('fox-cli-pool:' + raw).digest('hex').slice(0, 32);
+}
+const MACHINE_ID = machineSeed();
 
 export function createHttpHandler(deps) {
   const { ROOT, instances, save, streams, acpProcesses, sessions, activeSessionIds, formDefaults, DATA, sanitize, runtimeResources, lifecycle, importingProfiles, compaction, runner, queueService } = deps;
@@ -29,7 +39,7 @@ return async (req, res) => {
       return sendJson(res, 200, { ok: true });
     } catch (error) { return sendJson(res, 400, { error: error.message || String(error) }); }
   }
-  if (req.method === 'GET' && url.pathname === '/api/state') return sendJson(res, 200, { instances: [...instances.values()].filter(item => !item.archived).map(sanitize), formDefaults, dataDir: DATA, defaultImportPath: os.homedir() });
+  if (req.method === 'GET' && url.pathname === '/api/state') return sendJson(res, 200, { instances: [...instances.values()].filter(item => !item.archived).map(sanitize), formDefaults, dataDir: DATA, defaultImportPath: os.homedir(), machineId: MACHINE_ID });
   if (req.method === 'GET' && url.pathname.startsWith('/api/events/')) {
     const id = url.pathname.split('/').pop(); if (!instances.has(id)) return sendJson(res, 404, { error: '实例不存在' });
     req.socket.setNoDelay(true);

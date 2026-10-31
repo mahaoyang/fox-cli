@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 
-export function createProfilesRoutes({ proxyDiagnostics, forgetProxyDiagnostics, runner, queueService, instances, streams, loginProcesses, proxyProcesses, acpProcesses, importingProfiles, instanceHome, save, lifecycle, runtimeResources, importProfile, conversations, sessions, saveConversations, sanitize, startAcp, kiroModelRefreshes, kiroModels, hasActivePrompt, markDisconnected, publish, stopAcpAndWait, compactWaiters, starts, codexLogin, checkProxyConfig, startLogin, stopChild, initializations, diagnostics, proxyDefaults, startProxy, appSettings }) {
+export function createProfilesRoutes({ DATA, managedWorkspace, proxyDiagnostics, forgetProxyDiagnostics, runner, queueService, instances, streams, loginProcesses, proxyProcesses, acpProcesses, importingProfiles, instanceHome, save, lifecycle, runtimeResources, importProfile, conversations, sessions, saveConversations, sanitize, startAcp, kiroModelRefreshes, kiroModels, hasActivePrompt, markDisconnected, publish, stopAcpAndWait, compactWaiters, starts, codexLogin, checkProxyConfig, startLogin, stopChild, initializations, diagnostics, proxyDefaults, startProxy, appSettings }) {
   return async ({ req, res, url, id, action, item }) => {
       if (req.method === 'GET' && action === 'session-defaults') return sendJson(res, 200, { settings: item.settings, settingsSource: item.settingsSource });
       if (req.method === 'PATCH' && action === 'session-defaults') {
@@ -76,6 +76,14 @@ export function createProfilesRoutes({ proxyDiagnostics, forgetProxyDiagnostics,
         if (fs.existsSync(home) && (fs.lstatSync(home).isSymbolicLink() || fs.realpathSync(home) !== path.resolve(home))) return sendJson(res, 403, { error: '配置目录路径已改变，禁止删除' });
         await Promise.all([stopAcpAndWait(id), stopAcpAndWait(id, proxyProcesses), stopAcpAndWait(id, loginProcesses)]);
         await fs.promises.rm(instanceHome(id), { recursive: true, force: true });
+        // Session directories sit in the shared root, so they outlive the home folder; remove the ones nothing else uses.
+        const within = (a, b) => { const r = path.relative(path.resolve(a), path.resolve(b)); return r === '' || (!r.startsWith('..' + path.sep) && r !== '..' && !path.isAbsolute(r)); };
+        for (const entry of conversations.get(id)?.values() || []) {
+          await fs.promises.rm(path.join(DATA, 'attachments', encodeURIComponent(entry.sessionId).replace(/\./g, '%2E')), { recursive: true, force: true });
+          if (entry.source === 'imported' || !entry.cwd || !managedWorkspace(entry.cwd)) continue;
+          const used = [...conversations].some(([other, rows]) => other !== id && [...rows.values()].some(row => row.cwd && (within(entry.cwd, row.cwd) || within(row.cwd, entry.cwd))));
+          if (!used) await fs.promises.rm(entry.cwd, { recursive: true, force: true });
+        }
         forgetProxyDiagnostics(id); runtimeResources.forget(id); runner.forget(id); queueService.forget(id); kiroModels.delete(id); kiroModelRefreshes.delete(id);
         lifecycle.forgetProfile(id); instances.delete(id); sessions.delete(id); conversations.delete(id); initializations.delete(id); diagnostics.delete(id); proxyDefaults.delete(id); save(); saveConversations();
         for (const response of streams.get(id) || []) response.end(); streams.delete(id);

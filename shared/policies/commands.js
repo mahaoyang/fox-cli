@@ -21,7 +21,7 @@ apps|管理应用连接
 plugins|浏览和管理插件
 hooks|管理执行钩子
 rename|重命名会话
-archive|归档会话
+archive|关闭会话
 delete|删除会话
 compact|压缩上下文
 diff|查看代码差异
@@ -129,7 +129,7 @@ export function cliCommands({ provider = 'kiro', compact = false, modes = [], ad
   };
   [
     { name: '/help', description: '查看命令' },
-    { name: '/clear', description: '归档当前对话并新建会话' },
+    { name: '/clear', description: '清空当前对话' },
     { name: '/model', description: '切换模型' },
     ...(catalogs[provider] || []),
     ...(compact ? [{ name: '/compact', description: '压缩上下文' }] : []),

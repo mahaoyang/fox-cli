@@ -4,13 +4,13 @@ import { previewMessages } from '../../../shared/policies/history-preview.js';
 import { updateMetadata } from '../../../shared/policies/providers.js';
 import { referenceFormatter } from './transfer-references.mjs';
 
-export const TRANSFER_CONTEXT_BYTES = TRANSFER_CONTEXT_MAX_BYTES;
+const TRANSFER_CONTEXT_BYTES = TRANSFER_CONTEXT_MAX_BYTES;
 const SUMMARY_BYTES = 12000, MAX_MESSAGES = 16;
 const bytes = value => Buffer.byteLength(value, 'utf8');
 const encode = (role, text) => JSON.stringify({ role, text });
 const OMIT_SUMMARY = '[摘要超出迁移预算的段落已省略；原摘要保留在本地历史中]';
 
-export function portableCheckpoint(entry) {
+function portableCheckpoint(entry) {
   let checkpoint = entry.transferCheckpoint;
   for (const [index, packet] of (entry.events || []).entries()) {
     const meta = updateMetadata(packet.update || packet);

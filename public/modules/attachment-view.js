@@ -1,5 +1,5 @@
 import { esc } from './ui.js';
-export function fileKind(name) {
+function fileKind(name) {
   const ext = name.replace(/ \(\d+\)(?=\.[^.]+$|$)/, '').split('.').pop().toLowerCase();
   if (/^(png|jpe?g|gif|webp|bmp|avif|svg|ico)$/.test(ext)) return 'image';
   if (/^(js|mjs|cjs|ts|tsx|jsx|py|rs|go|java|c|cpp|h|css|html|sh|sql|vue|svelte)$/.test(ext)) return 'code';
@@ -21,7 +21,7 @@ const paths = {
   audio:'M9 18V5l12-2v13 M9 8l12-2 M9 18a3 3 0 1 1-3-3h3 M21 16a3 3 0 1 1-3-3h3',
   video:'M3 5h13v14H3z M16 10l5-3v10l-5-3'
 };
-export function attachmentLabel(token) {
+function attachmentLabel(token) {
   const raw = token.slice(1, -1);
   if (raw.startsWith('目录:') || raw.startsWith('路径:')) {
     try {

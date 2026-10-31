@@ -1,0 +1,49 @@
+import { $, esc, toast } from '../../modules/ui.js';
+import { browserPreference, rememberBrowserPreference } from '../../modules/preferences.js';
+// Browser-style session tab strip: one ordered list across accounts, kept in a browser preference.
+export function createSessionTabs({ state, selectInstance, loadSession, archiveSessionTab }) {
+  const tabKey = (profileId, sessionId) => `${profileId}:${sessionId}`;
+  function tabOrder() { try { const value = JSON.parse(browserPreference('tab-order', '[]')); return Array.isArray(value) ? value : []; } catch { return []; } }
+  const saveTabOrder = keys => rememberBrowserPreference('tab-order', JSON.stringify(keys));
+  function renderSessionTabs() {
+    const box = $('#session-tabs');
+    if (box.querySelector('input')) { box._html = null; return; } // rename in progress; force a rebuild afterwards
+    const tabs = [];
+    for (const profile of state.instances) {
+      if (profile.archived) continue;
+      for (const session of profile.conversations || []) tabs.push({ profile, session });
+    }
+    // Tab order is one browser-style list across accounts; keys follow a session when it moves to another account.
+    const order = tabOrder(), rank = new Map(order.map((key, i) => [key, i]));
+    tabs.sort((a, b) => (rank.get(tabKey(a.profile.id, a.session.sessionId)) ?? order.length) - (rank.get(tabKey(b.profile.id, b.session.sessionId)) ?? order.length));
+    const html = tabs.map(({ profile, session }) => {
+      const active = profile.id === state.selected && session.sessionId === profile.sessionId;
+      const running = profile.activeSessionIds?.includes(session.sessionId);
+      const name = esc(session.title || '会话');
+      return `<div class="session-tab ${active ? 'active' : ''}" role="tab" data-key="${esc(tabKey(profile.id, session.sessionId))}" aria-selected="${active}" data-profile="${esc(profile.id)}" data-tab-session="${esc(session.sessionId)}" title="${name} · ${esc(profile.name)}"><span class="tab-dot" data-state="${running ? 'running' : 'idle'}"></span><span class="tab-label">${name}</span><button class="tab-close" type="button" data-close-session="${esc(session.sessionId)}" aria-label="关闭会话"><svg class="lucide" aria-hidden="true"><use href="/icons.svg#x"></use></svg></button></div>`;
+    }).join('');
+    if (box._html === html) return; // unchanged: keep the DOM, scroll position and hover state
+    box._html = html; box.innerHTML = html;
+    box.querySelectorAll('.session-tab').forEach(tab => {
+      tab.onclick = event => {
+        if (event.target.closest('.tab-close')) return;
+        if (tab.classList.contains('active')) return;
+        openSessionTab(tab.dataset.profile, tab.dataset.tabSession);
+      };
+      tab.querySelector('.tab-close').onclick = event => { event.stopPropagation(); void archiveSessionTab(tab.dataset.profile, tab.dataset.tabSession); };
+      tab.onauxclick = event => { if (event.button === 1) { event.preventDefault(); void archiveSessionTab(tab.dataset.profile, tab.dataset.tabSession); } };
+    });
+    box.querySelector('.session-tab.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+  function openSessionTab(profileId, sessionId) {
+    if (profileId !== state.selected) {
+      const target = state.instances.find(x => x.id === profileId);
+      if (!target) return;
+      target.sessionId = sessionId; // selectInstance loads the profile's current session
+      selectInstance(profileId);
+      return;
+    }
+    loadSession(sessionId).catch(e => toast(e));
+  }
+  return { tabKey, tabOrder, saveTabOrder, renderSessionTabs, openSessionTab };
+}

@@ -4,13 +4,14 @@ import { buildTransferContext, preparePendingTransfer } from '../sessions/transf
 import { ApplicationError } from '../../../shared/contracts/errors.js';
 import { promptBlocks } from '../../prompt-files.mjs';
 
-export function createPromptService({ runner, conversations, lifecycle, initializations, reconnectSession, rpc, saveConversations, cancellingPrompts, publish }) {
+export function createPromptService({ creditMeter = null, runner, conversations, lifecycle, initializations, reconnectSession, rpc, saveConversations, cancellingPrompts, publish }) {
   function start(item, sessionId, data) {
     const id = item.id, entry = conversations.get(id)?.get(sessionId), content = String(data.text || '').trim();
     if (!sessionId) throw new ApplicationError('请先创建会话');
     if (!content) throw new ApplicationError('请输入内容', { code: 'invalid_input', status: 400 });
     if (!entry || entry.archivedAt || lifecycle.isLocked(id, sessionId)) throw new ApplicationError('会话不可用或正在处理');
     return runner.start(id, sessionId, 'prompt', async () => {
+      let meter = null, from = 0;
       try {
         if (entry.disconnected) await reconnectSession(id, entry);
         if (entry.continuation) {
@@ -31,10 +32,13 @@ export function createPromptService({ runner, conversations, lifecycle, initiali
         saveConversations();
         const context = transferHistoryBlocks(entry);
         if (cancellingPrompts.has(`${id}:${sessionId}`)) return { stopReason: 'cancelled' };
+        meter = creditMeter?.begin(id); from = entry.events.length;
         const result = await rpc(id, 'session/prompt', { sessionId, prompt: [...context, ...blocks], ...(item.simulation ? { queued: data.queued === true } : {}) });
         delete entry.continuation;
         return result;
       } finally {
+        // Normal turns carry the CLI's own figure; only turns without one are measured.
+        if (meter) creditMeter.measure(meter, id, sessionId, entry, 'turn', creditMeter.turnReported(entry, from));
         cancellingPrompts.delete(`${id}:${sessionId}`);
         saveConversations();
       }

@@ -6,6 +6,7 @@ import { createModelService } from './server/application/tasks/model.mjs';
 import { createCompactService } from './server/application/tasks/compact.mjs';
 import { createSessionRunner } from './server/application/tasks/session-runner.mjs';
 import { createPromptService } from './server/application/tasks/prompt.mjs';
+import { createCreditMeter } from './server/application/tasks/credit-meter.mjs';
 import { createHttpHandler } from './server/transport/index.mjs';
 import { createCompactionManager } from './server/compaction.mjs';
 import { sessionWorkSettings } from './shared/policies/settings.js';
@@ -74,7 +75,7 @@ const proxyDefaults = new Map();
 const kiroModels = new Map();
 const kiroModelRefreshes = new Map();
 const importingProfiles = new Set();
-const { instanceHome, ensureProfile, importProfile, sessionRegistry, saveSessionRegistry, managedWorkspace, cleanupWorkspace } = createProfileStore(DATA, importingProfiles);
+const { instanceHome, sharedWorkspace, newWorkspace, ensureProfile, importProfile, sessionRegistry, saveSessionRegistry, managedWorkspace, cleanupWorkspace } = createProfileStore(DATA, importingProfiles);
 const { rpc, notify, answerPermission, handleAcpLine, rejectPending, settleCancelledPrompt } = createAcpTransport({ acpProcesses, pending, permissionRequests, cancellingPrompts, compactWaiters, conversations, publish });
 const compaction = createCompactionManager({ waiters: compactWaiters, rpc, operation });
 
@@ -99,8 +100,6 @@ function operation(id, name) {
 
 fs.mkdirSync(DATA, { recursive: true, mode: 0o700 });
 try { for (const item of JSON.parse(fs.readFileSync(STORE, 'utf8'))) instances.set(item.id, item); } catch {}
-const DEFAULTS_STORE = path.join(DATA, 'defaults.json');
-const legacyDefaults = readJson(DEFAULTS_STORE, {});
 const SETTINGS_STORE = path.join(DATA, 'settings.json');
 const appSettings = readJson(SETTINGS_STORE, {});
 const CHAT_STORE = path.join(DATA, 'sessions.json');
@@ -116,10 +115,9 @@ function conversationSnapshot() {
   return [...conversations].filter(([id]) => instances.has(id)).map(([id, entries]) => [id, [...entries.values()].map(({ restoring, ...entry }) => entry), sessions.get(id)]);
 }
 function saveConversations() { chatWriter.save(conversationSnapshot()); }
-migrateCreationSettings(appSettings, instances, conversations, legacyDefaults);
+migrateCreationSettings(appSettings, instances, conversations);
 const formDefaults = appSettings.creationDefaults;
 writeJson(SETTINGS_STORE, appSettings); save(); saveConversations();
-if (fs.existsSync(DEFAULTS_STORE)) fs.rmSync(DEFAULTS_STORE);
 let chatSaveTimer;
 
 
@@ -139,7 +137,7 @@ function publish(id, event, data) {
 function sanitize(item) {
   return { ...item, provider: providerFor(item).id, resolvedCliPath: item.provider === 'codex' ? (item.codexPath !== 'codex' ? item.codexPath : runtimes.records.codex?.current ? runtimes.binary('codex') : null) : null, platform: process.platform, resolvedKiroPath: item.kiroPath && item.kiroPath !== 'kiro-cli' ? item.kiroPath : (runtimes.records['kiro-cli']?.current ? runtimes.binary('kiro-cli') : null), home: instanceHome(item.id), proxyUri: '', proxyConfigured: Boolean(item.proxyUri), proxyType: item.proxyUri?.includes('"hysteria2"') || item.proxyUri?.startsWith('hy2:') || item.proxyUri?.startsWith('hysteria2:') ? 'Hysteria2' : item.proxyUri ? 'Shadowsocks' : '',
     loginPending: loginProcesses.has(item.id), status: acpProcesses.has(item.id) ? 'running' : loginProcesses.has(item.id) ? 'login' : 'stopped',
-    sessionId: sessions.get(item.id) || null, activeSessionIds: activeSessionIds(item.id), tasks: runner.list(item.id), queues: queueService?.list(item.id) || [], conversations: [...(conversations.get(item.id)?.values() || [])].filter(entry => !entry.archivedAt).map(({ events, continuation, ...entry }) => ({ ...entry, canCleanWorkspace: managedWorkspace(item.id, entry.cwd) })) };
+    sessionId: sessions.get(item.id) || null, activeSessionIds: activeSessionIds(item.id), tasks: runner.list(item.id), queues: queueService?.list(item.id) || [], conversations: [...(conversations.get(item.id)?.values() || [])].filter(entry => !entry.archivedAt).map(({ events, continuation, ...entry }) => ({ ...entry, canCleanWorkspace: managedWorkspace(entry.cwd) })) };
 }
 function stopChild(map, id, signal = 'SIGTERM') { if (map === acpProcesses) rejectPending(id, new Error('Kiro ACP 已断开')); const child = map.get(id); if (child) { child.kill(signal); map.delete(id); } }
 function rememberModelCatalog(provider, data) {
@@ -150,9 +148,15 @@ function rememberModelCatalog(provider, data) {
   appSettings.modelCatalogs[provider] = options;
   writeJson(SETTINGS_STORE, appSettings);
 }
+// Default names continue one global sequence, across every CLI and account.
+function nextSessionTitle() {
+  let max = 0;
+  for (const rows of conversations.values()) for (const row of rows.values()) max = Math.max(max, Number(/^会话 (\d+)$/.exec(row.title || '')?.[1]) || 0);
+  return `会话 ${max + 1}`;
+}
 function rememberSession(id, created) {
   if (!conversations.has(id)) conversations.set(id, new Map());
-  const entry = { sessionId: created.sessionId, title: `会话 ${conversations.get(id).size + 1}`, cwd: created.cwd, createdAt: new Date().toISOString(), lastActivityAt: new Date().toISOString(), session: created, events: [], settings: copySettings(instances.get(id).settings), workState: sessionWorkSettings(instances.get(id).settings) };
+  const entry = { sessionId: created.sessionId, title: nextSessionTitle(), cwd: created.cwd, createdAt: new Date().toISOString(), lastActivityAt: new Date().toISOString(), session: created, events: [], settings: copySettings(instances.get(id).settings), workState: sessionWorkSettings(instances.get(id).settings) };
   conversations.get(id).set(created.sessionId, entry);
   sessions.set(id, created.sessionId);
   publish(id, 'conversations', sanitize(instances.get(id)));
@@ -197,19 +201,18 @@ const lifecycle = createSessionLifecycle({
   onArchived: (id, sid) => queueService?.pause(id, sid),
   onRemoved: (id, sid) => queueService?.forget(id, sid),
 });
-const sessionService = createSessionService({ lifecycle, startAcp, kiroModelRefreshes, conversations, sessions, instanceHome, kiroModels, rpc, sessionRegistry, saveSessionRegistry, rememberSession, saveConversations, publish });
+const sessionService = createSessionService({ newWorkspace, lifecycle, startAcp, kiroModelRefreshes, conversations, sessions, kiroModels, rpc, sessionRegistry, saveSessionRegistry, rememberSession, saveConversations, publish });
 const modelService = createModelService({ runner, conversations, acpProcesses, rpc, save, kiroModelRefreshes, kiroModels, publish, lifecycle, reconnectSession, saveConversations });
-const compactService = createCompactService({ runner, conversations, lifecycle, reconnectSession, initializations, operation, compaction, saveConversations, publish });
-const promptService = createPromptService({ runner, conversations, lifecycle, initializations, reconnectSession, rpc, saveConversations, cancellingPrompts, publish });
+const creditMeter = createCreditMeter({ rpc, operation, instances, saveConversations, publish });
+const compactService = createCompactService({ creditMeter, runner, conversations, lifecycle, reconnectSession, initializations, operation, compaction, saveConversations, publish });
+const promptService = createPromptService({ creditMeter, runner, conversations, lifecycle, initializations, reconnectSession, rpc, saveConversations, cancellingPrompts, publish });
 queueService = createQueueService({ runner, instances, conversations, lifecycle, modelService, compactService, promptService, sessionService, rpc, operation, initializations, saveConversations, publish, reconnectSession, startAcp });
 function cleanupAttachments() {
   const result = { cleaned: 0, bytes: 0, errors: [] };
-  for (const id of instances.keys()) {
-    try {
-      const next = collectAttachments(instanceHome(id), conversations.get(id)?.values() || []);
-      result.cleaned += next.cleaned; result.bytes += next.bytes; result.errors.push(...next.errors);
-    } catch (error) { result.errors.push(error.message); }
-  }
+  try {
+    const next = collectAttachments(DATA, [...conversations.values()].flatMap(rows => [...rows.values()]));
+    result.cleaned += next.cleaned; result.bytes += next.bytes; result.errors.push(...next.errors);
+  } catch (error) { result.errors.push(error.message); }
   if (result.cleaned) saveConversations();
   return result;
 }
@@ -239,7 +242,7 @@ const runtimeMaintenance = setInterval(() => {
 }, 30000);
 runtimeMaintenance.unref();
 const server = http.createServer(createHttpHandler({
-  ROOT, DATA, instances, streams, loginProcesses, proxyProcesses, acpProcesses, activeSessionIds, formDefaults, importingProfiles, instanceHome, ensureProfile, initializeKiroCredentials, save, appSettings, SETTINGS_STORE, lifecycle, runtimeResources, runtimes, prepareKiro, cleanupAttachments, importProfile, conversations, sessions, saveConversations, sanitize, startAcp, kiroModelRefreshes, kiroModels, rpc, hasActivePrompt, markDisconnected, publish, rememberSession, sessionRegistry, saveSessionRegistry, stopAcpAndWait, compactWaiters, starts, codexLogin, checkProxyConfig, startLogin, stopChild, initializations, reconnectSession, operation, promptKey, cancellingPrompts, notify, settleCancelledPrompt, permissionRequests, answerPermission, compaction, refreshKiroModels, diagnostics, proxyDefaults, startProxy, managedWorkspace, cleanupWorkspace, runner, promptService, modelService, compactService, sessionService, queueService, proxyDiagnostics, forgetProxyDiagnostics
+  ROOT, DATA, sharedWorkspace, newWorkspace, instances, streams, loginProcesses, proxyProcesses, acpProcesses, activeSessionIds, formDefaults, importingProfiles, instanceHome, ensureProfile, initializeKiroCredentials, save, appSettings, SETTINGS_STORE, lifecycle, runtimeResources, runtimes, prepareKiro, cleanupAttachments, importProfile, conversations, sessions, saveConversations, sanitize, startAcp, kiroModelRefreshes, kiroModels, rpc, hasActivePrompt, markDisconnected, publish, rememberSession, sessionRegistry, saveSessionRegistry, stopAcpAndWait, compactWaiters, starts, codexLogin, checkProxyConfig, startLogin, stopChild, initializations, reconnectSession, operation, promptKey, cancellingPrompts, notify, settleCancelledPrompt, permissionRequests, answerPermission, compaction, refreshKiroModels, diagnostics, proxyDefaults, startProxy, managedWorkspace, cleanupWorkspace, runner, promptService, modelService, compactService, sessionService, queueService, proxyDiagnostics, forgetProxyDiagnostics
 }));
 const HOST = process.env.HOST || '0.0.0.0';
 server.listen(PORT, HOST, () => console.log(`FOX_READY:${server.address().port}`));

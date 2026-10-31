@@ -4,54 +4,36 @@ import { contentText } from '../../shared/policies/content.js';
 import { transferSettings, applyTransferSettings, transferredWorkState } from '../application/sessions/transfer-settings.mjs';
 import { mergeQueue } from '../../shared/policies/queue.js';
 import { openInFileManager } from '../file-manager.mjs';
-import { liveSettingPatch, sessionWorkSettings } from '../../shared/policies/settings.js';
+import { liveSettingPatch } from '../../shared/policies/settings.js';
 import { transferContextPlan, moveTransferFiles } from '../session-transfer.mjs';
 import { addFile, searchFiles, previewFile } from '../prompt-files.mjs';
 import { previewMessages } from '../../shared/policies/history-preview.js';
-import { providers } from '../../shared/policies/providers.js';
 import { sendJson, body } from '../http.mjs';
 import { copySettings } from '../creation-settings.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
-import { randomUUID } from 'node:crypto';
 
-export function createSessionsRoutes({ sessionService, instances, instanceHome, save, lifecycle, conversations, sessions, saveConversations, sanitize, startAcp, kiroModelRefreshes, kiroModels, rpc, hasActivePrompt, markDisconnected, publish, rememberSession, sessionRegistry, saveSessionRegistry, stopAcpAndWait, initializations }) {
+export function createSessionsRoutes({ DATA, sessionService, instances, instanceHome, save, lifecycle, conversations, sessions, saveConversations, sanitize, startAcp, kiroModelRefreshes, kiroModels, rpc, hasActivePrompt, publish, rememberSession, sessionRegistry, saveSessionRegistry, initializations }) {
   return async ({ req, res, url, id, action, item }) => {
-      if (req.method === 'PUT' && action === 'session-order') {
-        const { ids } = await body(req);
-        const entries = conversations.get(id) || new Map();
-        const visible = [...entries.values()].filter(entry => !entry.archivedAt);
-        if (!Array.isArray(ids) || ids.length !== visible.length || new Set(ids).size !== ids.length || ids.some(sessionId => !visible.some(entry => entry.sessionId === sessionId))) return sendJson(res, 400, { error: '会话排序数据无效' });
-        const ordered = [...ids.map(sessionId => entries.get(sessionId)), ...[...entries.values()].filter(entry => entry.archivedAt)];
-        conversations.set(id, new Map(ordered.map(entry => [entry.sessionId, entry])));
-        saveConversations(); // chat-store.json entry order is the durable per-profile session order.
-        return sendJson(res, 200, { ok: true });
-      }
-
       if (req.method === 'POST' && action === 'transfer') {
         const data = await body(req), target = instances.get(data.targetId);
         if (!target || target.archived || target.id === id) throw new Error('请选择另一份可用配置');
-        const ids = [id, target.id].sort();
-        return await lifecycle.exclusive(ids[0], () => lifecycle.exclusive(ids[1], async () => {
+        // Session-level: only the migrating session must be idle. Other sessions of either account keep running.
+        const lockSource = fn => lifecycle.exclusive(id, fn, { sessionId: data.sessionId });
+        const lockTarget = fn => lifecycle.exclusive(target.id, fn, { allowBusy: true });
+        const [first, second] = id < target.id ? [lockSource, lockTarget] : [lockTarget, lockSource];
+        return await first(() => second(async () => {
           const original = conversations.get(id)?.get(data.sessionId);
           if (!original || original.archivedAt) throw new Error('当前会话不可迁移');
           await startAcp(target);
           if (target.provider !== 'codex' && !target.simulation) await kiroModelRefreshes.get(target.id);
           let settings = transferSettings(item, target, original);
-          const cwd = path.join(instanceHome(target.id), 'workspace', 'projects', randomUUID());
+          const cwd = original.cwd;
           let created, entry, transfer, committed = false;
           try {
-            const overlaps = (a, b) => { const r = path.relative(path.resolve(a), path.resolve(b)); return r === '' || (!r.startsWith('..' + path.sep) && r !== '..' && !path.isAbsolute(r)); };
-            const ownedRoot = path.join(instanceHome(id), 'workspace');
-            const shared = [...conversations.values()].some(rows => [...rows.values()].some(row => row !== original && row.cwd && (overlaps(original.cwd, row.cwd) || overlaps(row.cwd, original.cwd))));
-            if (original.source === 'imported' || !overlaps(ownedRoot, original.cwd) || shared) throw new Error('共享或外部目录不能直接移动，请先使用独立的项目会话目录');
-            if (hasActivePrompt(id) || hasActivePrompt(target.id)) throw new Error('请先停止回复，再迁移会话');
+            if (hasActivePrompt(id, data.sessionId)) throw new Error('请先停止回复，再迁移会话');
             await lifecycle.closeRuntime(id, original);
-            // Some providers have no session/close; wait for the entire source runtime
-            // to exit so Windows cwd/file handles are released before rename.
-            await stopAcpAndWait(id);
-            markDisconnected(id); publish(id, 'status', { status: 'stopped' });
-            transfer = await moveTransferFiles(original, instanceHome(id), instanceHome(target.id), cwd);
+            transfer = await moveTransferFiles(original, DATA);
             created = { ...await rpc(target.id, 'session/new', { cwd, model: target.provider === 'codex' ? target.settings.model || undefined : undefined, mcpServers: [], _meta: { kiro: { ...(settings.trustAllTools ? { policyPreset: ['allow-all'] } : {}), ...(target.provider !== 'codex' && kiroModels.get(target.id)?.configOptions?.find(o => o.id === 'model')?.options?.some(o => o.value === target.settings.model) ? { modelId: target.settings.model } : {}) } } }), cwd };
             const files = await transfer.finalize(created.sessionId);
             settings = await applyTransferSettings(created, settings, target.settings, (configId, value) => rpc(target.id, 'session/set_config_option', { sessionId: created.sessionId, configId, value }));
@@ -59,12 +41,12 @@ export function createSessionsRoutes({ sessionService, instances, instanceHome, 
             const formatter = referenceFormatter(references);
             const contextPlan = await transferContextPlan(original, instanceHome(id), item.provider, references);
             entry = rememberSession(target.id, created);
-            Object.assign(entry, { source: 'project', title: original.title, settings, trustAllTools: settings.trustAllTools, files,
+            Object.assign(entry, { source: original.source === 'imported' ? 'imported' : 'project', title: original.title, settings, trustAllTools: settings.trustAllTools, files,
               events: structuredClone(original.events).map(event => ({ ...event, ...((event.update || event).sessionUpdate === 'user_message_chunk' ? { historyText: formatter.format(contentText((event.update || event).content)).text } : {}), historyOnly: true, historyOrigin: event.historyOrigin || `${id}:${original.sessionId}`, historyProvider: event.historyProvider || item.provider, sessionId: created.sessionId })),
               workState: transferredWorkState(original.workState, settings, text => formatter.format(text).text),
               transferReferences: references, transferSeed: contextPlan.seed,
               continuation: contextPlan.context, continuationVersion: TRANSFER_PROTOCOL_VERSION, transferContextInfo: contextPlan.info, transferHops: (original.transferHops || 0) + 1, transferredFrom: { provider: item.provider, cwd: original.cwd } });
-            const registry = sessionRegistry(target.id); registry[created.sessionId] = cwd; saveSessionRegistry(target.id, registry);
+            const registry = sessionRegistry(); registry[created.sessionId] = cwd; saveSessionRegistry(registry);
             saveConversations(); committed = true;
             lifecycle.retireTransferred(id, original);
             publish(target.id, 'conversations', sanitize(target));
@@ -72,13 +54,8 @@ export function createSessionsRoutes({ sessionService, instances, instanceHome, 
           } catch (error) {
             if (!committed) {
               if (entry) conversations.get(target.id)?.delete(entry.sessionId);
-              if (transfer) {
-                await stopAcpAndWait(target.id);
-                markDisconnected(target.id); publish(target.id, 'status', { status: 'stopped' });
-              }
               await transfer?.rollback();
-              fs.rmSync(cwd, { recursive: true, force: true });
-              if (created) fs.rmSync(path.join(instanceHome(target.id), 'attachments', encodeURIComponent(created.sessionId).replace(/\./g, '%2E')), { recursive: true, force: true });
+              if (created) fs.rmSync(path.join(DATA, 'attachments', encodeURIComponent(created.sessionId).replace(/\./g, '%2E')), { recursive: true, force: true });
             }
             throw error;
           }
@@ -95,7 +72,7 @@ export function createSessionsRoutes({ sessionService, instances, instanceHome, 
           if (conversations.get(id)?.get(entry.sessionId) !== entry || entry.archivedAt) {
             return sendJson(res, 409, { error: '会话已更改，请重试' });
           }
-          const result = await addFile(entry, instanceHome(id), data, item.provider);
+          const result = await addFile(entry, DATA, data, item.provider);
           saveConversations();
           return sendJson(res, 201, result);
         });
@@ -118,6 +95,42 @@ export function createSessionsRoutes({ sessionService, instances, instanceHome, 
           rows += 2 + [m.text, m.input, m.output].filter(Boolean).join('\n').split('\n').reduce((n, line) => n + Math.max(1, Math.ceil(line.length / columns)), 0);
         }
         return sendJson(res, 200, { title: entry.title, messages: messages.slice(start, end), before: start });
+      }
+
+      // Open sessions and history of one profile as plain data, for the client to merge across profiles.
+      if (req.method === 'GET' && action === 'export-sessions') {
+        const sessionsOut = [...(conversations.get(id)?.values() || [])].map(entry => ({
+          sessionId: entry.sessionId, title: entry.title, state: entry.archivedAt ? 'history' : 'open',
+          keep: Boolean(entry.keep), createdAt: entry.createdAt, lastActivityAt: entry.lastActivityAt, archivedAt: entry.archivedAt,
+          cwd: entry.cwd, settings: entry.settings ? { model: entry.settings.model } : undefined,
+          messages: previewMessages(entry.events).map(({ role, text, title, status, input, output, credits }) => ({ role, text, title, status, input, output, credits })),
+        }));
+        return sendJson(res, 200, { profile: { id, name: item.name, provider: item.provider }, sessions: sessionsOut });
+      }
+
+      // History body search is bounded: newest sessions first, a time budget and a text cap per session.
+      // `scanned` lets the client continue with `skip` instead of the server ever scanning everything in one request.
+      if (req.method === 'GET' && action === 'history-search') {
+        const query = (url.searchParams.get('q') || '').trim().toLowerCase().slice(0, 100);
+        if (query.length < 2) return sendJson(res, 200, { keys: [], scanned: 0, total: 0 });
+        const skip = Math.max(0, Number(url.searchParams.get('skip')) || 0);
+        const archived = [...(conversations.get(id)?.values() || [])].filter(e => e.archivedAt).sort((a, b) => b.archivedAt.localeCompare(a.archivedAt));
+        const BUDGET_MS = 150, MAX_SESSIONS = 300, TEXT_CAP = 400_000;
+        const started = performance.now(), keys = [];
+        let scanned = skip;
+        for (const entry of archived.slice(skip, skip + MAX_SESSIONS)) {
+          if (performance.now() - started > BUDGET_MS) break;
+          scanned++;
+          let text = '';
+          for (const packet of entry.events || []) {
+            const u = packet.update || packet, kind = u.sessionUpdate;
+            if (kind !== 'user_message_chunk' && kind !== 'agent_message_chunk') continue;
+            text += contentText(packet.historyText ?? u.content);
+            if (text.length > TEXT_CAP) break;
+          }
+          if (text.toLowerCase().includes(query)) keys.push(entry.sessionId);
+        }
+        return sendJson(res, 200, { keys, scanned, total: archived.length });
       }
 
       if (req.method === 'PATCH' && action === 'session-title') {
@@ -191,7 +204,7 @@ export function createSessionsRoutes({ sessionService, instances, instanceHome, 
         return sendJson(res, 200, await lifecycle.keep(id, data.sessionId, data.keep));
       }
 
-      if (req.method === 'POST' && ['archive-session', 'end-session'].includes(action)) {
+      if (req.method === 'POST' && action === 'archive-session') {
         const data = await body(req);
         return sendJson(res, 200, await lifecycle.archive(id, data.sessionId || sessions.get(id)));
       }

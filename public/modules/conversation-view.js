@@ -113,22 +113,15 @@ export function createConversationView({ state, selected, renderQueue, isCompact
     syncSource();
     renderQueue();
     const item = selected();
-    const transferInfo = item?.conversations?.find(entry => entry.sessionId === item.sessionId)?.transferContextInfo;
-    const transferNote = $('#transfer-context-note');
-    transferNote.classList.toggle('hidden', !transferInfo);
-    if (transferInfo) {
-      const context = transferInfo.hasSummary ? `压缩摘要${transferInfo.recentMessages ? '与完整近期轮次' : ''}` : transferInfo.recentMessages ? '完整近期轮次' : '省略说明（没有预算内可用的完整对话）';
-      transferNote.textContent = `迁移的原始历史已保留。模型接续使用${context}${transferInfo.truncated ? '，超出预算的内容已省略' : ''}${transferInfo.opaqueCompact ? '；原生摘要无法跨会话复用' : ''}。旧附件仅引用路径或名称。`;
-    }
-
 
     const sessionCredits = $('#session-credits');
     const showCredits = item?.provider === 'kiro' && !!item.sessionId;
     sessionCredits.classList.toggle('hidden', !showCredits);
     if (showCredits) {
-      const total = state.messages.reduce((sum, message) => sum + (message.role === 'assistant' && !message.historyOnly && Number.isFinite(message.credits) ? message.credits : 0), 0);
-      sessionCredits.textContent = `已用 ${total.toFixed(2)} 积分`;
-      sessionCredits.title = '当前会话累计积分，以 CLI 已上报的用量为准';
+      const counted = state.messages.filter(message => ['assistant', 'status'].includes(message.role) && !message.historyOnly && Number.isFinite(message.credits));
+      const total = counted.reduce((sum, message) => sum + message.credits, 0), estimated = counted.some(message => message.creditsEstimated);
+      sessionCredits.textContent = `已用 ${estimated ? '约 ' : ''}${total.toFixed(2)} 积分`;
+      sessionCredits.title = estimated ? '当前会话累计积分。含中断回复和压缩的估算值，按账户已用积分的变化推算，同账户其他任务同时运行时不估算' : '当前会话累计积分，以 CLI 已上报的用量为准';
     }
 
     const box = $('#messages');

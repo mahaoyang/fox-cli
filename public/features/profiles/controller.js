@@ -5,7 +5,7 @@ import { $, icon, esc, toast, confirmAction } from '../../modules/ui.js';
 import { api } from '../../modules/api.js';
 import { switchPreference, rememberSwitch, browserPreference, rememberBrowserPreference } from '../../modules/preferences.js';
 
-export function createProfilesController({ state, selected, resources, selectInstance, render, clearChatWork, refresh }) {
+export function createProfilesController({ state, selected, focusAccount, resources, selectInstance, render, clearChatWork, refresh }) {
   function openCreate(item, importOnly = false) {
     $('#modal-delete').classList.toggle('hidden', !item || importOnly);
     const rememberedProvider = browserPreference('creation-provider', 'kiro');
@@ -48,7 +48,7 @@ export function createProfilesController({ state, selected, resources, selectIns
       const index = state.instances.findIndex(item => item.id === result.instance.id);
       if (index < 0) state.instances.push(result.instance); else Object.assign(state.instances[index], result.instance);
       resources.hydrate();
-      if (!id) selectInstance(result.instance.id);
+      if (!id) { if (state.selected) focusAccount(result.instance.id); else selectInstance(result.instance.id); }
       closeCreate(); render();
       if (data.importPath && result.loginImported === false && providerFor(result.instance).id === 'kiro') toast('设置已导入，但未找到 Kiro CLI 登录凭据；请用此配置的代理登录');
 
@@ -66,6 +66,7 @@ export function createProfilesController({ state, selected, resources, selectIns
       const nextId = previousAfterDeletion(state.instances, id);
       await api(`/api/instances/${id}`, 'DELETE');
       clearChatWork(id);
+      if (state.focus === id) focusAccount(null);
       if (state.selected === id) {
         state.source?.close(); state.source = null; state.selected = nextId;
         state.messages = []; state.commands = []; state.initialized = null; state.busy = false;
@@ -75,7 +76,7 @@ export function createProfilesController({ state, selected, resources, selectIns
     } catch (e) { toast(e); }
     finally { $('#modal-delete').disabled = false; $('#modal-save').disabled = false; }
   };
-  $('#add-instance').onclick = () => openCreate(); $('#hero-create').onclick = () => openCreate(); $('#modal-close').onclick = closeCreate; $('#modal-cancel').onclick = closeCreate; $('#modal-save').onclick = saveInstance; $('#edit-instance').onclick = () => openCreate(selected());
+  $('#add-instance').onclick = () => openCreate(); $('#hero-create').onclick = () => openCreate(); $('#hero-session').onclick = () => { const first = state.instances[0]; if (!first) { openCreate(); return; } selectInstance(first.id); render(); $('#session-tab-new').click(); }; $('#hero-history').onclick = () => $('#delete-chat').click(); $('#modal-close').onclick = closeCreate; $('#modal-cancel').onclick = closeCreate; $('#modal-save').onclick = saveInstance; $('#edit-instance').onclick = () => openCreate(selected());
   $('#login-provider').onchange = () => $('#login-org-fields').classList.toggle('hidden', $('#login-provider').value !== 'organization');
   $('#login-button').onclick = async () => { try { const item = selected(); $('#login-card').classList.remove('hidden'); $('#login-instructions').textContent = '获取中…'; $('#login-link-wrap').classList.add('hidden'); $('#login-code-wrap').classList.add('hidden'); $('#login-fields').classList.add('hidden'); const data = { provider: $('#login-provider').value, identityProvider: $('#login-start-url').value.trim(), region: $('#login-region').value.trim() }; await api(`/api/instances/${item.id}/login`, 'POST', data); } catch (e) { $('#login-instructions').textContent = e.message; } };
   $('#login-send-response').onclick = async () => { try { const text = $('#login-response').value; await api(`/api/instances/${selected().id}/login-input`, 'POST', { text }); $('#login-response').value = ''; } catch (e) { toast(e); } };

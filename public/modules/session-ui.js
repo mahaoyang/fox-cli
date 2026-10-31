@@ -38,11 +38,12 @@ export function initHistoryPreview() {
 }
 
 export function initSessionRename({ selected, renderSessions }) {
-  const title = $('#active-session-title');
-  title.ondblclick = () => {
+  $('#session-tabs').ondblclick = event => {
+    const title = event.target.closest('.session-tab.active .tab-label');
+    if (!title) return;
     const item = selected(), entry = item?.conversations?.find(c => c.sessionId === item.sessionId);
     if (!entry || title.querySelector('input')) return;
-    const input = document.createElement('input'); input.className = 'session-title-input';
+    const input = document.createElement('input'); input.className = 'session-title-input tab-label-input';
     input.dataset.sessionId = entry.sessionId; input.value = entry.title; input.maxLength = 80; input.autocomplete = 'off'; input.setAttribute('aria-label', '会话名称');
     title.replaceChildren(input); input.focus(); input.select();
     let finished = false;

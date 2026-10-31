@@ -1,6 +1,6 @@
 // Keep drag mechanics in the dedicated sortable library. The app only owns
 // persistence, while list markup and click behavior stay in app.js.
-export function bindSortable(listSelector, itemSelector, onCommit) {
+export function bindSortable(listSelector, itemSelector, onCommit, { handle = '.sort-handle', idOf = item => item.dataset.id || item.dataset.session || item.dataset.key } = {}) {
   const list = document.querySelector(listSelector);
   const Sortable = window.Sortable;
   if (!list || !Sortable) return;
@@ -10,14 +10,14 @@ export function bindSortable(listSelector, itemSelector, onCommit) {
   let dragging = false;
   let releaseTimer;
   list.addEventListener('click', event => {
-    if (!dragging && !event.target.closest('.sort-handle')) return;
+    if (!dragging && !(handle && event.target.closest(handle))) return;
     event.preventDefault();
     event.stopImmediatePropagation();
   }, true);
 
   Sortable.create(list, {
     draggable: itemSelector,
-    handle: '.sort-handle',
+    ...(handle ? { handle } : {}),
     animation: 180,
     easing: 'cubic-bezier(.2,.75,.25,1)',
     // Use the item's midpoint as the insertion boundary. Inverted swap zones
@@ -27,18 +27,14 @@ export function bindSortable(listSelector, itemSelector, onCommit) {
     forceFallback: true,
     fallbackOnBody: true,
     fallbackTolerance: 6,
-    delay: 120,
+    delay: handle ? 120 : 0,
     delayOnTouchOnly: true,
+    filter: '.tab-close, input',
+    preventOnFilter: false,
     touchStartThreshold: 4,
     ghostClass: 'sortable-ghost',
     chosenClass: 'sortable-chosen',
     dragClass: 'sortable-drag',
-    onChoose(event) {
-      event.item.classList.toggle('collapsed-sort-item', !!list.closest('.profiles-collapsed, .sessions-collapsed'));
-    },
-    onUnchoose(event) {
-      event.item.classList.remove('collapsed-sort-item');
-    },
     onStart() {
       clearTimeout(releaseTimer);
       dragging = true;
@@ -47,7 +43,7 @@ export function bindSortable(listSelector, itemSelector, onCommit) {
       // Keep the release click from selecting the row, including no-op drops.
       releaseTimer = setTimeout(() => { dragging = false; }, 0);
       if (event.oldIndex === event.newIndex) return;
-      const ids = [...list.querySelectorAll(itemSelector)].map(item => item.dataset.id || item.dataset.session);
+      const ids = [...list.querySelectorAll(itemSelector)].map(idOf);
       Promise.resolve().then(() => onCommit(ids)).catch(error => console.error('排序保存失败', error));
     }
   });

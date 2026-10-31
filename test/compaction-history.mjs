@@ -15,6 +15,6 @@ await service.run({ id: 'p' }, 's');
 assert.equal(saved, 2);
 assert.equal(published[0][1], 'acp-update');
 assert.deepEqual(previewMessages(JSON.parse(JSON.stringify(entry.events))), [
-  { role: 'user', text: '之前的消息' }, { role: 'status', text: '上下文已压缩' },
+  { role: 'user', text: '之前的消息' }, { role: 'status', text: '上下文已压缩', compaction: true },
 ]);
 console.log('PASS: compaction preserves dialogue and persists a replayable status record');

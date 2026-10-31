@@ -84,21 +84,3 @@ export function createResourceState({ instances, report, settled = () => {} }) {
   window.addEventListener('pagehide', () => { void flush(); });
   return { hydrate, accept, get, set, remove, records, flush };
 }
-
-// Import only existing resource IDs. Server data wins; removed resources stay removed.
-export async function migrateLegacyWork(resources) {
-  try {
-    let legacy;
-    try { legacy = JSON.parse(localStorage.getItem('fox-chat-work-v1') || '{}'); } catch { legacy = {}; }
-    for (const [key, current] of resources.records) {
-      const patch = {};
-      if (current.draft === undefined && typeof legacy.drafts?.[key] === 'string') patch.draft = legacy.drafts[key];
-      if (current.queue === undefined && Array.isArray(legacy.queues?.[key])) patch.queue = legacy.queues[key].filter(entry => entry && typeof entry.id === 'string' && typeof entry.text === 'string').map(({ editing, ...entry }) => entry);
-      if (current.compactionBlocked === undefined && localStorage.getItem(`fox-compaction:${key}`) === 'blocked') patch.compactionBlocked = true;
-      if (Object.keys(patch).length) resources.set(key, patch);
-    }
-    if (!await resources.flush()) return;
-    // Global compression settings had no reliable owner: use the new per-session defaults.
-    for (const key of Object.keys(localStorage)) if (key === 'fox-chat-work-v1' || key === 'fox-auto-compact' || key === 'fox-compact-threshold' || key.startsWith('fox-compaction:') || key.startsWith('fox-switch:proxy')) localStorage.removeItem(key);
-  } catch { /* Browser storage can be unavailable; server persistence still works. */ }
-}

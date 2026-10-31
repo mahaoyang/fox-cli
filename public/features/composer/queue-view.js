@@ -1,6 +1,7 @@
 import { renderUserText } from '../../modules/attachment-view.js';
 import { $, icon } from '../../modules/ui.js';
 import { browserPreference, rememberBrowserPreference } from '../../modules/preferences.js';
+import { bindSortable } from '../../modules/sortable.js';
 
 export function createQueueView({ state, selected, activeQueue, saveDraft, persistChatWork, beginEdit, activityFor }) {
   let queueCollapsed = false;
@@ -67,6 +68,7 @@ export function createQueueView({ state, selected, activeQueue, saveDraft, persi
     notice.textContent = message; notice.classList.toggle('hidden', !message || !entries.length);
     panel.classList.toggle('hidden', !entries.length);
     panel.classList.toggle('is-collapsed', queueCollapsed);
+    panel.classList.toggle('is-single', entries.length < 2);
     const collapse = $('#queue-collapse');
     collapse.setAttribute('aria-expanded', String(!queueCollapsed));
     collapse.title = queueCollapsed ? '展开队列' : '折叠队列';
@@ -86,7 +88,9 @@ export function createQueueView({ state, selected, activeQueue, saveDraft, persi
         row = document.createElement('div'); row.className = 'queue-row'; row.dataset.queueId = entry.id;
         const edit = document.createElement('button'); edit.className = 'queue-edit';
         const cancel = document.createElement('button'); cancel.className = 'queue-cancel'; cancel.setAttribute('aria-label', '取消此条队列'); cancel.innerHTML = icon('x');
-        row.append(edit, cancel);
+        const grip = document.createElement('span'); grip.className = 'queue-grip'; grip.title = '拖动排序'; grip.setAttribute('aria-hidden', 'true');
+        grip.innerHTML = '<svg viewBox="0 0 12 16"><circle cx="4" cy="3" r="1"/><circle cx="8" cy="3" r="1"/><circle cx="4" cy="8" r="1"/><circle cx="8" cy="8" r="1"/><circle cx="4" cy="13" r="1"/><circle cx="8" cy="13" r="1"/></svg>';
+        row.append(grip, edit, cancel);
         cancel.onclick = () => {
           if (activeQueueEditor?.entry === entry) activeQueueEditor.finish(false, false);
           const current = activeQueue(), i = current.findIndex(row => row.id === entry.id); if (i !== -1) current.splice(i, 1); renderQueue();
@@ -122,6 +126,19 @@ export function createQueueView({ state, selected, activeQueue, saveDraft, persi
     try { rememberBrowserPreference('queue-collapsed', String(queueCollapsed)); } catch {}
     renderQueue();
   };
+
+  // Drag a row by its grip to reorder. The server queue is paused around the change, like a text edit.
+  bindSortable('#prompt-queue', '.queue-row', async ids => {
+    const fifo = $('.chat-body').classList.contains('queue-right') ? [...ids].reverse() : ids;
+    const order = new Map(fifo.map((id, index) => [id, index]));
+    const finishEdit = await beginEdit();
+    const entries = activeQueue(); // read after the pause: the server snapshot may have replaced the list
+    const next = [...entries].sort((a, b) => (order.get(a.id) ?? entries.length) - (order.get(b.id) ?? entries.length));
+    entries.splice(0, entries.length, ...next);
+    renderQueue();
+    persistChatWork();
+    finishEdit?.();
+  }, { handle: '.queue-grip', idOf: row => row.dataset.queueId });
 
   return { renderQueue, getEditor: () => activeQueueEditor, clearEditor: () => { activeQueueEditor = null; } };
 }

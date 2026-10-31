@@ -1,9 +1,13 @@
 // Choose the unit from exact remaining time; truncate only the displayed value.
+export function billingResetSeconds(value) {
+  if (value == null || value === '') return NaN;
+  const numeric = typeof value === 'number' || /^\d+(\.\d+)?$/.test(value) ? Number(value) : NaN;
+  return Number.isFinite(numeric) ? (numeric >= 1e12 ? numeric / 1000 : numeric) : Date.parse(value) / 1000;
+}
+
 export function billingResetCountdown(value, now = Date.now()) {
   if (value == null || value === '') return '';
-  const numeric = typeof value === 'number' || /^\d+(\.\d+)?$/.test(value) ? Number(value) : NaN;
-  const seconds = Number.isFinite(numeric) ? (numeric >= 1e12 ? numeric / 1000 : numeric) : Date.parse(value) / 1000;
-  return resetCountdown(seconds, now);
+  return resetCountdown(billingResetSeconds(value), now);
 }
 
 export function resetCountdown(resetsAt, now = Date.now()) {

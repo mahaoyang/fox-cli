@@ -59,7 +59,6 @@ try{
  const state=(await api('/api/state')).instances;
  const target=state.find(item=>item.id===b.id),moved=target.conversations.find(entry=>entry.sessionId!==unrelated.sessionId);
  assert.ok(moved);assert.equal(target.sessionId,moved.sessionId);assert.equal(moved.workState.pendingModelOptions,null);
- assert.equal(await page.locator('#transfer-context-note').isVisible(),true);
  // Model-dependent effort choices must also work before the first session.
  let fixture=await fs.readFile('test/fixtures/codex.mjs','utf8');
  fixture=fixture.replace("displayName:'Model A',isDefault:true", "displayName:'Model A',isDefault:true,defaultReasoningEffort:'high',supportedReasoningEfforts:[{reasoningEffort:'low'},{reasoningEffort:'high'}]").replace("displayName:'Model B'", "displayName:'Model B',defaultReasoningEffort:'low',supportedReasoningEfforts:[{reasoningEffort:'low'}]");

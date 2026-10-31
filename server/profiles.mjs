@@ -3,16 +3,21 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { DatabaseSync } from 'node:sqlite';
+import { randomUUID } from 'node:crypto';
 import { normalizeDirectory } from '../shared/paths.mjs';
 import { readJson, writeJson } from './storage.mjs';
 
 // All destructive workspace operations share this sandbox boundary.
 export function createProfileStore(DATA, importingProfiles) {
   function instanceHome(id) { return path.join(DATA, 'profiles', id); }
+  // Session directories live in one shared root, so switching a session to another
+  // account never moves files: only the account that serves the session changes.
+  const sharedWorkspace = path.join(DATA, 'workspace');
+  function newWorkspace() { return path.join(sharedWorkspace, 'projects', randomUUID()); }
   function ensureProfile(id) {
     const home = instanceHome(id); fs.mkdirSync(home, { recursive: true, mode: 0o700 });
     const env = { ...process.env, HOME: home, USERPROFILE: home, APPDATA: path.join(home, 'AppData', 'Roaming'), LOCALAPPDATA: path.join(home, 'AppData', 'Local'), KIRO_HOME: path.join(home, '.kiro'), CODEX_HOME: path.join(home, '.codex'), XDG_CONFIG_HOME: path.join(home, '.config'), XDG_DATA_HOME: path.join(home, '.local', 'share') };
-    for (const dir of [env.APPDATA, env.LOCALAPPDATA, env.KIRO_HOME, env.CODEX_HOME, env.XDG_CONFIG_HOME, env.XDG_DATA_HOME, path.join(home, 'workspace')]) fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    for (const dir of [env.APPDATA, env.LOCALAPPDATA, env.KIRO_HOME, env.CODEX_HOME, env.XDG_CONFIG_HOME, env.XDG_DATA_HOME]) fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     return env;
   }
   async function importProfile(source, id, provider = 'kiro') {
@@ -62,20 +67,18 @@ export function createProfileStore(DATA, importingProfiles) {
     } finally { importingProfiles.delete(id); }
   }
 
-  function sessionRegistry(id) {
-    return readJson(path.join(instanceHome(id), 'session-workspaces.json'), {});
-  }
-  function saveSessionRegistry(id, registry) {
-    writeJson(path.join(instanceHome(id), 'session-workspaces.json'), registry);
-  }
+  // One registry for every session directory (DATA/session-workspaces.json); sessions do not belong to an account home.
+  const registryFile = path.join(DATA, 'session-workspaces.json');
+  function sessionRegistry() { return readJson(registryFile, {}); }
+  function saveSessionRegistry(registry) { writeJson(registryFile, registry); }
   // Projects own directories; multiple conversations may share one project.
-  // Keep the old sessions subtree supported without moving existing user files.
   // Configuration, the workspace root, and all external paths are outside this area.
-  function managedWorkspace(id, cwd) {
+  function managedWorkspace(cwd) {
     if (typeof cwd !== 'string' || !path.isAbsolute(cwd)) return false;
     const target = path.resolve(cwd);
-    const inside = ['projects', 'sessions'].some(area => {
-      const relative = path.relative(path.resolve(instanceHome(id), 'workspace', area), target);
+    const roots = [path.resolve(sharedWorkspace, 'projects')];
+    const inside = roots.some(root => {
+      const relative = path.relative(root, target);
       return relative && relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative);
     });
     if (!inside) return false;
@@ -89,15 +92,15 @@ export function createProfileStore(DATA, importingProfiles) {
       return path.relative(fs.realpathSync(ancestor), ancestor) === '';
     } catch { return false; }
   }
-  function cleanupWorkspace(id, sessionId, cwd) {
-    if (!managedWorkspace(id, cwd)) throw new Error('管理区域外的目录禁止删除');
+  function cleanupWorkspace(sessionId, cwd) {
+    if (!managedWorkspace(cwd)) throw new Error('管理区域外的目录禁止删除');
     fs.rmSync(cwd, { recursive: true, force: true });
-    const registry = sessionRegistry(id); delete registry[sessionId]; saveSessionRegistry(id, registry);
+    const registry = sessionRegistry(); delete registry[sessionId]; saveSessionRegistry(registry);
     return true;
   }
 
 
-  return { instanceHome, ensureProfile, importProfile, sessionRegistry, saveSessionRegistry, managedWorkspace, cleanupWorkspace };
+  return { instanceHome, sharedWorkspace, newWorkspace, ensureProfile, importProfile, sessionRegistry, saveSessionRegistry, managedWorkspace, cleanupWorkspace };
 }
 
 // The Kiro IDE's ~/.kiro folder is not the Kiro CLI account database. Only

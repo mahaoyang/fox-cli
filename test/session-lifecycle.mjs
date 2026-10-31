@@ -22,9 +22,9 @@ const deps = {
   startAcp: async () => { starts++; connect(); }, reconnectSession: async () => { if (reconnectGate) await reconnectGate; },
   rpc: async (id, method, params) => { calls.push({ method, params }); if (method === 'session/close' && failClose) throw new Error('close failed'); if (method === 'session/delete' && failDelete) throw new Error('delete failed'); return {}; },
   listSavedSessions: async () => native, saveConversations: () => { saves++; }, publish: () => {},
-  managedWorkspace: (id, cwd) => typeof cwd === 'string' && cwd.startsWith(path.join(DATA, 'projects') + path.sep),
-  cleanupWorkspace: (id, sid, cwd) => { removed.push(cwd); return true; },
-  sessionRegistry: () => ({ ...registry }), saveSessionRegistry: (id, next) => { for (const key of Object.keys(registry)) delete registry[key]; Object.assign(registry, next); },
+  managedWorkspace: (cwd) => typeof cwd === 'string' && cwd.startsWith(path.join(DATA, 'projects') + path.sep),
+  cleanupWorkspace: (sid, cwd) => { removed.push(cwd); return true; },
+  sessionRegistry: () => ({ ...registry }), saveSessionRegistry: (next) => { for (const key of Object.keys(registry)) delete registry[key]; Object.assign(registry, next); },
   retention: () => policy,
 };
 try {
@@ -47,7 +47,7 @@ try {
   assert.equal(restored.archivedAt, undefined);
   await lifecycle.select('p', 'b'); assert.equal(starts, 0, 'local selection does not connect');
   inProgress = true; await assert.rejects(lifecycle.archive('p', 'b'), /停止/); inProgress = false;
-  await assert.rejects(lifecycle.remove('p', 'b'), /先归档/);
+  await assert.rejects(lifecycle.remove('p', 'b'), /先关闭会话/);
   await lifecycle.archive('p', 'b');
   await assert.rejects(lifecycle.select('p', 'b'), /先从历史恢复/);
   connect();

@@ -19,8 +19,6 @@
 .proxy-copy small { font-size: var(--font-size-10); color: var(--palette-neutral-20); }
 .proxy-kind { font: var(--font-size-9) var(--mono); color: var(--palette-neutral-23); border: 1px solid var(--palette-neutral-57); border-radius: var(--radius-4); padding: var(--space-4) var(--space-6); }
 .proxy-bar .text-button { margin-left: var(--space-8); }
-.proxy-hint { display: flex; gap: var(--space-8); border: 1px solid var(--palette-olive-87); background: var(--palette-olive-72); color: var(--palette-neutral-33); border-radius: 7px; padding: var(--space-10); font-size: var(--font-size-9); line-height: 1.5; }
-.proxy-hint span:first-child { color: var(--green); font-size: var(--font-size-13); }
 @media (max-width: 850px) {
 .login-card { flex-wrap: wrap; }
 .login-copy { min-width: 65%; }
@@ -169,3 +167,34 @@
 .runtime-row small { min-block-size: 18px; }
 #desktop-runtime-current { font-weight: 400; margin-inline-start: 8px; }
 }
+
+/* Account page: its own dialog, opened from the title bar. */
+#accounts-modal .modal-card { width: min(960px, 100%); height: min(680px, calc(100dvh - 40px)); display: flex; flex-direction: column; }
+.account-panel { flex: 1 1 auto; min-height: 0px; display: grid; grid-template-columns: minmax(0px, 1fr); grid-template-rows: auto minmax(0px, 1fr); gap: var(--space-12); padding: var(--space-12) var(--space-20) var(--space-20); }
+/* Profiles run as one horizontal card strip above the detail pane: the tool row first, then the cards. */
+.account-panel > .sidebar { display: flex !important; flex-flow: row wrap; align-items: center; gap: var(--space-4) var(--space-12); min-height: 0px; height: auto; padding: var(--space-10) var(--space-12); border: 0px; border-radius: var(--radius-5); overflow: visible; background: color-mix(in srgb, var(--text) 5%, transparent); }
+.account-panel > .sidebar .sidebar-label { display: flex; flex: 0 0 auto; padding: 0px; }
+.account-panel > .sidebar .pool-tools { flex: 1 1 auto; justify-content: flex-end; gap: var(--space-16); padding: 0px; }
+.account-panel > .sidebar .instance-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); flex: 1 0 100%; gap: var(--space-8); max-height: 188px; overflow-x: hidden; overflow-y: auto; padding-bottom: var(--space-4); scrollbar-width: thin; }
+.account-panel > .sidebar .instance-list > .instance-item { flex: none; width: auto; min-width: 0px; max-width: none; margin: 0px; padding-block: var(--space-10); }
+.account-detail { min-width: 0px; min-height: 0px; overflow: auto; }
+.account-main { display: flex; flex-direction: column; gap: var(--space-12); }
+.account-main.hidden { display: none; }
+.account-main .workspace-head { margin: 0px; flex-wrap: wrap; justify-content: flex-start; gap: var(--space-8); }
+.account-main .workspace-head h1 { margin: 0px; font-size: var(--font-size-21, 21px); }
+.account-main .head-actions { margin-left: auto; }
+.account-main .resource-settings { flex: 1 0 100%; order: 10; }
+.account-main .resource-settings > summary { display: none; }
+.account-main .resource-body { display: block; }
+#modal, #proxy-modal { z-index: calc(var(--layer-dialog) + 1); }
+.account-main .resource-settings { position: static; margin: 0px; overflow: visible; }
+.account-main .resource-body { position: static; width: auto; max-height: none; overflow: visible; padding: var(--space-12) var(--space-16); border: 0px; border-radius: var(--radius-5); box-shadow: none; background: color-mix(in srgb, var(--text) 5%, transparent); }
+.account-main .resource-body .login-card { margin-bottom: var(--space-12); }
+
+.pool-tools { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 var(--space-10) 8px; font-size: var(--font-size-12, 12px); color: var(--muted, inherit); }
+.pool-auto { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; white-space: nowrap; }
+
+.account-stats { display: grid; gap: var(--space-4); margin-top: var(--space-12); padding-top: var(--space-12); border-top: 1px solid var(--line); }
+.account-stats b { font-size: var(--font-size-12); font-weight: 600; color: var(--text); }
+.account-stats small { font-size: var(--font-size-11); color: var(--muted); }
+.account-stat-value { color: var(--text); font-variant-numeric: tabular-nums; }

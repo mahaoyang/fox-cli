@@ -11,7 +11,7 @@ export function copySettings(source = {}, patch = {}) {
   if (typeof model !== 'string' || model.length > 160 || /[\x00-\x1f]/.test(model)) throw new Error('模型格式错误');
   return { model, reasoningEffort, ...Object.fromEntries(SWITCH_KEYS.map(key => [key, value[key]])), threshold: value.threshold };
 }
-export function migrateCreationSettings(app, profiles, conversations, defaults) {
+export function migrateCreationSettings(app, profiles, conversations) {
   app.tools = Object.fromEntries(['kiro', 'codex'].map(provider => [provider, copySettings({ ...app.tools?.[provider], ...persistedSwitches(app.tools?.[provider]) })]));
   for (const profile of profiles.values()) {
     profile.settings = copySettings(app.tools[profile.provider || 'kiro'], { model: profile.defaultModel || '', ...profile.settings, ...persistedSwitches(profile.settings, app.tools[profile.provider || 'kiro']) });
@@ -28,6 +28,6 @@ export function migrateCreationSettings(app, profiles, conversations, defaults) 
       entry.workState = { ...previous, ...sessionWorkSettings(entry.settings) };
     }
   }
-  app.creationDefaults = { ...defaults, ...app.creationDefaults };
+  app.creationDefaults = { ...app.creationDefaults };
   app.schemaVersion = Math.max(2, Number(app.schemaVersion) || 0);
 }

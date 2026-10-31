@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createResourceState, migrateLegacyWork } from '../public/modules/resource-state.js';
+import { createResourceState } from '../public/modules/resource-state.js';
 const values = new Map();
 globalThis.localStorage = {
   getItem: key => values.get(key) ?? null,
@@ -17,17 +17,6 @@ globalThis.fetch = async (url, options) => {
 };
 const resources = createResourceState({ instances: () => profiles, report: e => errors.push(e) });
 resources.hydrate();
-localStorage.setItem('fox-chat-work-v1', JSON.stringify({ drafts: { 'p:s': 'old', 'p:t': 'migrate', 'gone:s': 'orphan' }, queues: { 'p:s': [null, { id: 'q', text: 'queued', editing: true }] } }));
-localStorage.setItem('fox-auto-compact', 'true');
-localStorage.setItem('fox-compaction:p:s', 'blocked');
-await migrateLegacyWork(resources);
-assert.equal(resources.get('p:s').draft, 'server');
-assert.equal(resources.get('p:t').draft, 'migrate');
-assert.equal(resources.get('p:s').compactionBlocked, true);
-assert.equal(resources.get('p:s').autoCompact, undefined);
-assert.equal(resources.get('p:s').queue[0].editing, undefined);
-assert(!requests.some(r => r.url.includes('gone')));
-assert.equal(localStorage.getItem('fox-chat-work-v1'), null);
 resources.set('p:s', { threshold: 90 });
 resources.set('p:s', { autoCompact: false });
 await resources.flush();

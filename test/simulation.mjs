@@ -45,7 +45,7 @@ try {
   const selected = await call(route + '/select-session', { sessionId });
   assert.match(selected.events.filter(e => e.update.sessionUpdate === 'agent_message_chunk').map(e => e.update.content.text).join(''), /模拟/);
   assert.equal((await call(route + '/history', undefined, 'GET')).sessions.length, 0);
-  await call(route + '/end-session');
+  await call(route + '/archive-session');
   await call(route + '/resume-session', { sessionId });
   await call(route + '/select-session', { sessionId });
   const compactStarted = Date.now();

@@ -5,29 +5,13 @@ export function initLayout() {
   initComposerFooter();
 
   // Management menus dismiss without taking space from the conversation.
-  const managementMenus = [...document.querySelectorAll('.directory-menu, #resource-settings')];
+  const managementMenus = [...document.querySelectorAll('.directory-menu')];
   document.addEventListener('click', event => {
     for (const menu of managementMenus) if (!menu.contains(event.target) || (menu.matches('.directory-menu') && event.target.closest('button'))) menu.open = false;
   });
   document.addEventListener('keydown', event => {
     if (event.key === 'Escape') for (const menu of managementMenus) menu.open = false;
   });
-
-  function toggleSidebar(kind) {
-    const profiles = kind === 'profiles';
-    const container = profiles ? $('.app-shell') : $('.session-layout');
-    const collapsed = container.classList.toggle(profiles ? 'profiles-collapsed' : 'sessions-collapsed');
-    const button = $(profiles ? '#collapse-profiles' : '#toggle-sessions');
-    button.setAttribute('aria-expanded', String(!collapsed));
-    button.title = `${collapsed ? '展开' : '收起'}${profiles ? '配置' : '会话'}栏`;
-    button.setAttribute('aria-label', button.title);
-    try { rememberBrowserPreference(`${kind}-collapsed`, String(collapsed)); } catch {}
-  }
-  $('#collapse-profiles').onclick = () => toggleSidebar('profiles');
-  $('#toggle-sessions').onclick = () => toggleSidebar('sessions');
-  for (const kind of ['profiles', 'sessions']) {
-    try { if (browserPreference(`${kind}-collapsed`) === 'true') toggleSidebar(kind); } catch {}
-  }
 
   function setChatFullscreen(enabled) {
     $('.app-shell').classList.toggle('chat-is-fullscreen', enabled);

@@ -4,7 +4,7 @@ import { api } from '../../modules/api.js';
 import { effortNames, effortChoices, effortOption } from '../../../shared/policies/reasoning.js';
 import { codexModelRate, codexModelPrice, formatDollarPrice } from '../../modules/model-pricing.js';
 
-export function createModelsController({ state, selected, resources, queueKey, activityFor, renderUsage, setConfigOptions, rebuildCommands, modelChoices, refreshProfileModels, ensureSession, rememberDefaults }) {
+export function createModelsController({ state, selected, resources, queueKey, activityFor, renderUsage, setConfigOptions, rebuildCommands, modelChoices, refreshProfileModels, ensureSession, rememberDefaults, refreshContext }) {
   function modelRate(model) {
     if (selected()?.provider === 'codex') return codexModelRate(model, modelChoices());
     const rate = model?._meta?.kiro?.rateMultiplier;
@@ -37,6 +37,8 @@ export function createModelsController({ state, selected, resources, queueKey, a
       resources.set(key, { pendingModelOptions: null });
       if (!await resources.flush()) { resources.set(key, { pendingModelOptions: pending }); throw new Error('无法保存切换结果'); }
       if (queueKey() === key) rebuildCommands();
+      // setConfigOptions clears the context snapshot when the model changes, so query it again for the new model.
+      if (queueKey() === key && state.contextUsage == null) void refreshContext();
       return true;
     } catch (error) {
       activity.queueMayContinue = false;

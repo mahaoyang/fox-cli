@@ -6,16 +6,12 @@ input { font: inherit; }
 textarea { font: inherit; }
 .small { padding: 9px 13px; font-size: var(--font-size-10); }
 .hidden { display: none !important; }
-.advanced-settings { border-top: 1px solid var(--palette-neutral-50); padding-top: var(--space-12); color: var(--palette-neutral-29); font-size: var(--font-size-10); }
-.advanced-settings summary { cursor: pointer; margin-bottom: var(--space-12); }
-.advanced-settings[open] { display: grid; gap: var(--space-12); }
 body { font-size: var(--font-size-14); }
 .small { font-size: var(--font-size-12); padding: var(--space-10) 14px; }
 summary:focus-visible { outline: 2px solid var(--green); outline-offset: 3px; }
 .small { padding: var(--space-6) var(--space-10); font-size: var(--font-size-11); }
 #import-path-label.drag-active input { outline: 2px solid var(--accent,var(--palette-blue-02)); outline-offset: 2px; }
 #session-path-label.drag-active input { outline: 2px solid var(--accent,var(--palette-blue-02)); outline-offset: 2px; }
-.app-confirm { z-index: var(--layer-confirmation); }
 
 .session-title-input { appearance: none; font-style: inherit; font-variant: inherit; font-weight: inherit; font-stretch: inherit; font-size: inherit; font-family: inherit; font-optical-sizing: inherit; font-size-adjust: inherit; font-kerning: inherit; font-feature-settings: inherit; font-variation-settings: inherit; font-language-override: inherit; line-height: 20px; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-3); width: clamp(90px, 20vw, 260px); max-width: 100%; padding: var(--space-2) var(--space-6); min-height: 0px; height: 28px; outline: none; }
 .session-title-input:focus { border-color: var(--green); box-shadow: 0 0 0 2px color-mix(in srgb,var(--green) 15%,transparent); }
@@ -46,7 +42,6 @@ summary:focus-visible { outline-color: var(--green); }
 #add-instance { border: 0px; background: transparent; }
 #add-instance:hover { background: var(--panel2); }
 .prompt-queue { position: absolute; z-index: var(--layer-queue); left: 16px; bottom: calc(var(--composer-height, 138px) + 12px); width: calc(var(--chat-indent) - 32px); max-height: min(85%,calc(100% - var(--composer-height, 138px) - 24px)); overflow: auto; display: flex; flex-direction: column; gap: var(--space-6); padding: 0px 0px var(--space-4); background: var(--panel); }
-.compact-progress { color: var(--green); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .session-credits { font-size: var(--font-size-12); opacity: 0.65; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .session-credits::after { content: "·"; margin-left: var(--space-10); }
 }

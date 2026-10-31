@@ -144,7 +144,7 @@ try {
  await page.waitForFunction(()=>document.querySelector('#cancel-reply').classList.contains('hidden'));
  assert.equal((await api('state')).instances[0].sessionId,sessionId);
  await page.locator('#delete-chat').click();await page.waitForFunction(()=>document.querySelectorAll('.session-item').length===0);
- assert.match(await page.locator('#toast').textContent(),/已归档/);
+ assert.match(await page.locator('#toast').textContent(),/已关闭|撤销/);
  await page.locator('#toast button').click();await page.waitForFunction(()=>document.querySelectorAll('.session-item').length===1);
  await page.locator('#delete-chat').click();await page.waitForFunction(()=>document.querySelectorAll('.session-item').length===0);
  await page.locator('#history-open').click();await page.locator('[data-keep]').check();

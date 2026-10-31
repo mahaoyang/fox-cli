@@ -14,3 +14,31 @@ export function turnCredits(update) {
   const credits = summaries.filter(s => s.unit === 'credit' && typeof s.usage === 'number' && Number.isFinite(s.usage) && s.usage >= 0);
   return credits.length ? credits.reduce((sum, s) => sum + s.usage, 0) : undefined;
 }
+
+// Credits the CLI did not report (interrupted turns, compaction) are measured by the server as the
+// change in the account's used balance. They are tagged as estimates and never mixed with CLI figures.
+export function creditEstimate(update) {
+  const meta = updateMetadata(update);
+  if (meta.kind !== 'credit_estimate' || !['turn', 'compaction'].includes(meta.target)) return undefined;
+  return Number.isFinite(meta.credits) && meta.credits > 0 ? { target: meta.target, credits: meta.credits } : undefined;
+}
+
+// Attach an estimate to the turn or compaction notice it belongs to. Returns whether it was applied.
+export function applyCreditEstimate(messages, { target, credits }, { create = false } = {}) {
+  if (target === 'compaction') {
+    const notice = [...messages].reverse().find(m => m.role === 'status' && m.compaction);
+    if (!notice || notice.credits !== undefined) return false;
+    Object.assign(notice, { credits, creditsEstimated: true });
+    return true;
+  }
+  const lastUser = messages.map(m => m.role).lastIndexOf('user');
+  const reply = [...messages.slice(lastUser + 1)].reverse().find(m => m.role === 'assistant');
+  if (reply) {
+    if (reply.credits !== undefined) return false;
+    Object.assign(reply, { credits, creditsEstimated: true });
+    return true;
+  }
+  if (!create) return false;
+  messages.push({ role: 'status', text: '已中断', credits, creditsEstimated: true });
+  return true;
+}

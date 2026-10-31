@@ -6,9 +6,6 @@ import { updateMetadata } from '../shared/policies/providers.js';
 import { transferReferences } from './application/sessions/transfer-references.mjs';
 import { buildTransferContext, preparePendingTransfer } from './application/sessions/transfer-context.mjs';
 
-// Compatibility helper: callers needing status use transferContextPlan.
-export function continuationContext(entry) { return buildTransferContext(entry).context; }
-export async function transferContext(entry, home, provider) { return (await transferContextPlan(entry, home, provider)).context; }
 // Read only this profile's matching rollout. Never copy native/encrypted compaction
 // state into another provider, and never interpret developer instructions as a summary.
 export async function transferContextPlan(entry, home, provider, references) {
@@ -61,19 +58,18 @@ export async function transferContextPlan(entry, home, provider, references) {
   plan.seed.eventIndex = entry.events?.length || 0;
   return plan;
 }
-// Directory and attachment moves are reversible and never fall back to copying.
-export async function moveTransferFiles(entry, sourceHome, targetHome, cwd) {
+// Only the attachment folder moves (to the new session id); session directories stay where they are.
+// The move is reversible and never falls back to copying.
+export async function moveTransferFiles(entry, data) {
   const inside = (root, file) => { const relative = path.relative(root, file); return relative === '' || (!relative.startsWith('..' + path.sep) && relative !== '..' && !path.isAbsolute(relative)); };
-  const sourceRoot = await fs.realpath(entry.cwd);
-  if (inside(sourceRoot, path.resolve(cwd))) throw new Error('目标目录位于源目录内，无法安全迁移');
-  if ((await fs.lstat(entry.cwd)).isSymbolicLink()) throw new Error('会话根目录为符号链接，无法安全迁移');
-  const sourceAttachments = path.join(sourceHome, 'attachments', encodeURIComponent(entry.sessionId).replace(/\./g, '%2E'));
+  const attachmentsOf = sessionId => path.join(data, 'attachments', encodeURIComponent(sessionId).replace(/\./g, '%2E'));
+  const sourceAttachments = attachmentsOf(entry.sessionId);
   const files = structuredClone(entry.files || {});
   for (const file of Object.values(files)) {
     if (typeof file.path !== 'string' || !file.path) continue;
     if (!inside(file.local ? entry.cwd : sourceAttachments, file.path)) throw new Error('附件路径不属于当前会话，请移除后重试');
   }
-  let moved = false, attachmentTarget;
+  let attachmentTarget;
   const rename = async (source, target) => {
     await fs.mkdir(path.dirname(target), { recursive: true, mode: 0o700 });
     try { await fs.rename(source, target); }
@@ -82,20 +78,17 @@ export async function moveTransferFiles(entry, sourceHome, targetHome, cwd) {
       throw error;
     }
   };
-  await rename(entry.cwd, cwd); moved = true;
   return {
-    moved,
     async finalize(sessionId) {
-      const targetAttachments = path.join(targetHome, 'attachments', encodeURIComponent(sessionId).replace(/\./g, '%2E'));
+      const targetAttachments = attachmentsOf(sessionId);
       if (await fs.lstat(sourceAttachments).then(() => true, error => { if (error.code === 'ENOENT') return false; throw error; })) {
         await rename(sourceAttachments, targetAttachments); attachmentTarget = targetAttachments;
       }
-      for (const file of Object.values(files)) if (typeof file.path === 'string' && file.path) file.path = path.join(file.local ? cwd : targetAttachments, path.relative(file.local ? entry.cwd : sourceAttachments, file.path));
+      for (const file of Object.values(files)) if (typeof file.path === 'string' && file.path && !file.local) file.path = path.join(targetAttachments, path.relative(sourceAttachments, file.path));
       return files;
     },
     async rollback() {
       if (attachmentTarget) { await rename(attachmentTarget, sourceAttachments); attachmentTarget = undefined; }
-      if (moved) { await rename(cwd, entry.cwd); moved = false; }
     }
   };
 }

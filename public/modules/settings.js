@@ -6,6 +6,7 @@ import { providerFor } from '../../shared/policies/providers.js';
 import { loadingRegion, reconcileRows } from './loading.js';
 import { $, esc, confirmAction } from './ui.js';
 import { api } from './api.js';
+import { cleanupItems, runCleanup } from './cleanup.js';
 
 function versionAction(current, target) {
   const order = target.localeCompare(current || '', undefined, { numeric: true });
@@ -133,7 +134,7 @@ export function initSettings({ onProfilesImported = () => {} } = {}) {
   function closeRuntimes() { $('#runtime-modal').classList.add('hidden'); clearTimeout(runtimeTimer); }
   $('#runtime-close').onclick = closeRuntimes;
   $('#runtime-modal .modal-backdrop').onclick = closeRuntimes;
-  document.addEventListener('keydown', e => { if (e.key === 'Escape') closeRuntimes(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !document.querySelector('.modal:not(.hidden):not(#runtime-modal)')) closeRuntimes(); });
 
   async function renderTemplates() {
     try {
@@ -173,7 +174,7 @@ export function initSettings({ onProfilesImported = () => {} } = {}) {
     try {
       if (enabled && (!retention.enabled || days < retention.days)) {
         const preview = await api(`/api/history-cleanup?days=${days}`);
-        const accepted = await confirmAction({ title: '历史自动清理', danger: true, confirmLabel: '开启清理', body: `<p>归档超过 ${days} 天的会话将被永久删除，无法恢复。</p><p>当前符合条件：${preview.expired} 条。保留项目文件及标记保留的会话。</p>` });
+        const accepted = await confirmAction({ title: '历史自动清理', danger: true, confirmLabel: '开启清理', body: `<p>历史超过 ${days} 天的会话将被永久删除，无法恢复。</p><p>当前符合条件：${preview.expired} 条。保留项目文件及标记保留的会话。</p>` });
         if (!accepted) return;
       }
       const { settings } = await api('/api/settings', 'PATCH', { historyRetention: { enabled, days } });
@@ -189,7 +190,7 @@ export function initSettings({ onProfilesImported = () => {} } = {}) {
     try {
       const preview = await api('/api/history-cleanup');
       if (!preview.expired) return settingsNotice('没有已过期历史', undefined, feedbackScope);
-      if (!await confirmAction({ title: '清理已过期历史', danger: true, confirmLabel: '永久删除', body: `<p>永久删除 ${preview.expired} 条过期归档会话，保留项目文件。</p><p>未连接或正在运行的配置跳过，不会自动连接。</p>` })) return;
+      if (!await confirmAction({ title: '清理已过期历史', danger: true, confirmLabel: '永久删除', body: `<p>永久删除 ${preview.expired} 条过期历史会话，保留项目文件。</p><p>账号正在登录、导入或删除时跳过；删除时会按需启动 CLI 回收其原生会话资源。</p>` })) return;
       const result = await api('/api/history-cleanup', 'POST', {});
       settingsNotice(`已删除 ${result.deleted} · 跳过 ${result.skipped} · 失败 ${result.failed}`, undefined, feedbackScope);
     } catch (error) { settingsNotice(error); } finally { renderRetention(); }
@@ -199,22 +200,16 @@ export function initSettings({ onProfilesImported = () => {} } = {}) {
     const button = $('#history-clear-all'); button.disabled = true;
     try {
       const preview = await api('/api/history-clear');
-      if (!preview.archived) return settingsNotice('没有归档历史', undefined, feedbackScope);
-      const scope = `<div class="delete-scope"><p>将永久删除 <b>${preview.archived} 条归档会话</b>，包括标记保留项。</p><div><b>会话与附件副本</b><p>全部删除。</p></div><div><b>本项目会话目录</b><p>没有其他会话引用时删除；共享目录保留。</p></div><div><b>导入及外部目录</b><p>保留，不删除。</p></div></div>`;
-      if (!await confirmAction({ title: '清空归档历史', danger: true, confirmLabel: '永久删除', body: scope })) return;
+      if (!preview.archived) return settingsNotice('没有历史会话', undefined, feedbackScope);
+      const scope = `<div class="delete-scope"><p>将永久删除 <b>${preview.archived} 条历史会话</b>，包括标记保留项。</p><div><b>会话与附件副本</b><p>全部删除。</p></div><div><b>本项目会话目录</b><p>没有其他会话引用时删除；仍被引用的目录保留。</p></div><div><b>导入及外部目录</b><p>保留，不删除。</p></div></div>`;
+      if (!await confirmAction({ title: '清空历史会话', danger: true, confirmLabel: '永久删除', body: scope })) return;
       const result = await api('/api/history-clear', 'POST', {});
       const pending = result.pendingNative ? ` · CLI 资源待回收 ${result.pendingNative}` : '';
-      const retained = result.workspaceRetained ? ` · 共享目录保留 ${result.workspaceRetained}` : '';
+      const retained = result.workspaceRetained ? ` · 被引用目录保留 ${result.workspaceRetained}` : '';
       settingsNotice(`已删除 ${result.deleted} · 跳过 ${result.skipped} · 失败 ${result.failed}${retained}${pending}`, undefined, feedbackScope);
     } catch (error) { settingsNotice(error); } finally { button.disabled = false; }
   };
 
-  const cleanupItems = [
-    { kind: 'attachments', name: '未使用附件', detail: '清理超过 24 小时且未被对话、草稿、队列引用的上传副本；保留本地源文件', enabled: true },
-    { kind: 'packages', name: '安装包缓存', detail: '删除下载、解压残留', enabled: true },
-    { kind: 'orphans', name: '配置与会话残留', detail: '删除已移除配置、已永久删除会话的遗留目录；保留归档、共享及外部目录', enabled: true },
-    { kind: 'versions', name: '非当前版本', detail: '删除历史及已校验版本，仅保留当前版本；运行中的组件跳过', enabled: false },
-  ];
   function renderCleanup() {
     const selected = cleanupItems.filter(item => item.enabled);
     $('#cleanup-summary').textContent = selected.length ? '删除：' + selected.map(item => item.name).join('、') : '请设置清理内容';
@@ -254,20 +249,8 @@ export function initSettings({ onProfilesImported = () => {} } = {}) {
     const selected = cleanupItems.filter(item => item.enabled);
     button.disabled = true; button.textContent = '清理中…';
     $('#cleanup-settings').disabled = true;
-    let cleaned = 0, skipped = 0;
-    const errors = [];
     try {
-      for (const item of selected) {
-        try {
-          const result = item.kind === 'orphans'
-            ? await api('/api/cleanup', 'POST', {})
-            : item.kind === 'attachments' ? await api('/api/attachments/cleanup', 'POST', {})
-            : await api('/api/runtimes/cleanup', 'POST', { kind: item.kind });
-          cleaned += result.cleaned || 0;
-          skipped += result.skipped || 0;
-          errors.push(...(result.errors || []));
-        } catch (error) { errors.push(`${item.name}：${error.message}`); }
-      }
+      const { cleaned, skipped, errors } = await runCleanup(selected.map(item => item.kind));
       settingsNotice(`已清理 ${cleaned} 项${skipped ? `，跳过 ${skipped} 项暂不可清理的残留或使用中的组件` : ''}${errors.length ? '；' + errors.join('；') : ''}`, undefined, feedbackScope);
       await refreshRuntimes();
     } finally {

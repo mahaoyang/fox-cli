@@ -21,7 +21,8 @@ try {
   browser = await chromium.launch({ headless: true, ...(process.env.FOX_CHROMIUM_PATH ? { executablePath: process.env.FOX_CHROMIUM_PATH } : {}), args: ['--no-sandbox'] });
   const page = await browser.newPage({ viewport: { width: 1200, height: 900 } });
   await page.goto(base);
-  await page.waitForSelector('#session-list .session-item');
+  await page.locator('#account-open').click();
+  await page.waitForSelector('#instance-list .instance-item');
   async function reorder(selector, attribute, saveRoute) {
     const rows = page.locator(`${selector} > button`);
     const before = await rows.evaluateAll((items, attr) => items.map(item => item.getAttribute(attr)), attribute);
@@ -36,36 +37,21 @@ try {
     await page.mouse.down();
     await page.mouse.move(handle.x + handle.width / 2, target.y + target.height / 2, { steps: 30 });
     await page.waitForTimeout(300);
-    const collapsed = await page.locator(selector).evaluate(list => !!list.closest('.profiles-collapsed, .sessions-collapsed'));
-    if (collapsed) {
-      assert.equal(await page.locator('.sortable-fallback.collapsed-sort-item').count(), 1, 'floating copy retains collapsed layout');
-      assert.equal(await page.locator('.sortable-fallback .instance-item-copy, .sortable-fallback .session-copy').isVisible(), false, 'floating copy hides expanded labels');
-    }
     await page.mouse.up();
     assert.equal((await saved).status(), 200);
     assert.equal(await page.locator(`${selector} > .active`).getAttribute(attribute), selectedBefore, 'dropping never changes selection');
     const expected = [...before.slice(1), before[0]];
     assert.deepEqual(await rows.evaluateAll((items, attr) => items.map(item => item.getAttribute(attr)), attribute), expected);
     await page.reload();
+    await page.locator('#account-open').click();
     await page.waitForSelector(`${selector} > button`);
     assert.deepEqual(await rows.evaluateAll((items, attr) => items.map(item => item.getAttribute(attr)), attribute), expected, 'order survives reload');
   }
-  await reorder('#session-list', 'data-session', '/session-order');
-  await reorder('#instance-list', 'data-id', '/api/order/instances');
-  await page.locator('#toggle-sessions').click();
-  await page.locator('#collapse-profiles').click();
-  for (const [selector, icon] of [['#session-list', '.session-icon'], ['#instance-list', '.instance-icon']]) {
-    const row = page.locator(`${selector} > button`).first();
-    const gripBox = await row.locator('.sort-handle').boundingBox();
-    const iconBox = await row.locator(icon).boundingBox();
-    assert.ok(gripBox.y >= iconBox.y + iconBox.height, 'collapsed grip does not overlap the selection icon');
-  }
-  await reorder('#session-list', 'data-session', '/session-order');
   await reorder('#instance-list', 'data-id', '/api/order/instances');
   // The icon still selects normally after a drag and reload.
   await page.locator('#instance-list > button').last().locator('.instance-icon').click();
   await page.waitForFunction(() => document.querySelector('#instance-list > button:last-child').classList.contains('active'));
-  console.log('Profile and session handles reorder with real mouse input and persist after reload');
+  console.log('Account handles reorder with real mouse input and persist after reload');
 } finally {
   await browser?.close(); server.kill(); await once(server, 'exit'); await fs.rm(dir, { recursive: true, force: true });
 }

@@ -34,3 +34,22 @@
 .effort-option .model-default-badge { margin-inline-start: 0; }
 .effort-selected-badge { margin-inline-start: auto; color: var(--green); font-size: var(--font-size-11); white-space: nowrap; }
 }
+
+@layer semantics {
+.chat-target { gap: var(--space-6); }
+.chat-target #cli-select { display: inline-flex; align-items: center; }
+.chat-target .provider-icon { width: 14px; height: 14px; }
+}
+#target-menu .command-option { display: flex; align-items: center; gap: var(--space-6); }
+#target-menu .provider-icon { width: 14px; height: 14px; }
+#target-menu .command-option:disabled { opacity: .45; cursor: not-allowed; }
+#target-menu .command-option:disabled:hover { background: transparent; color: inherit; }
+#target-menu .target-hint { margin-inline-start: auto; padding-inline-start: var(--space-12); color: var(--muted); font-size: var(--font-size-11); white-space: nowrap; }
+#target-menu .target-note { padding: var(--space-6) var(--space-8) var(--space-2); color: var(--muted); font-size: var(--font-size-11); border-top: 1px solid var(--line); margin-top: var(--space-4); }
+#cli-select::after { content: "·"; margin-inline-start: var(--space-6); color: var(--muted); }
+#cli-select.is-switching::after { content: none; }
+#cli-select.is-switching, #account-select.is-switching, #clear-chat.is-working { pointer-events: none; cursor: progress; filter: grayscale(1); animation: switch-breathe 1.2s ease-in-out infinite; }
+@keyframes switch-breathe { 0%, 100% { opacity: .75; } 50% { opacity: .3; } }
+@media (prefers-reduced-motion: reduce) { #cli-select.is-switching, #account-select.is-switching, #clear-chat.is-working { animation: none; opacity: .5; } }
+.chat-target .switch-icon { width: 12px; height: 12px; margin-inline-start: var(--space-4); vertical-align: -2px; color: var(--muted); }
+#cli-select .switch-icon { display: inline-block; }

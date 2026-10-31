@@ -4,10 +4,9 @@ import { effortOption, effortChoices } from '../../../shared/policies/reasoning.
 import { normalizeDirectory } from '../../../shared/paths.mjs';
 import { copySettings } from '../../creation-settings.mjs';
 import fs from 'node:fs';
-import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 
-export function createSessionService({ lifecycle, startAcp, kiroModelRefreshes, conversations, sessions, instanceHome, kiroModels, rpc, sessionRegistry, saveSessionRegistry, rememberSession, saveConversations, publish }) {
+export function createSessionService({ newWorkspace, lifecycle, startAcp, kiroModelRefreshes, conversations, sessions, kiroModels, rpc, sessionRegistry, saveSessionRegistry, rememberSession, saveConversations, publish }) {
   async function create(item, data, { clear = false, sessionId } = {}) {
     const id = item.id, action = clear ? 'clear' : 'sessions';
     const previousId = clear ? sessionId || sessions.get(id) : undefined;
@@ -28,7 +27,7 @@ export function createSessionService({ lifecycle, startAcp, kiroModelRefreshes, 
         if (item.provider !== 'codex' && !item.simulation && sessionSettings.model) await kiroModelRefreshes.get(id);
         const requestedCwd = action === 'clear' ? previous?.cwd || item.cwd : data.cwd;
         const automatic = !String(requestedCwd || '').trim();
-        const cwd = automatic ? path.join(instanceHome(id), 'workspace', 'projects', randomUUID()) : normalizeDirectory(requestedCwd);
+        const cwd = automatic ? newWorkspace() : normalizeDirectory(requestedCwd);
         if (automatic) fs.mkdirSync(cwd, { recursive: true, mode: 0o700 });
         if (!fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) throw new ApplicationError('工作目录不存在', { status: 400, code: 'invalid_input' });
         if (action === 'clear' && previous) await lifecycle.closeRuntime(id, previous);
@@ -48,9 +47,11 @@ export function createSessionService({ lifecycle, startAcp, kiroModelRefreshes, 
         }
         sessionSettings.reasoningEffort = effortOption(created.configOptions)?.currentValue || '';
         // A workspace can own multiple conversations (/clear keeps the same cwd).
-        { const registry = sessionRegistry(id); registry[created.sessionId] = cwd; saveSessionRegistry(id, registry); }
-        if (action === 'clear' && previous) { previous.archivedAt = new Date().toISOString(); previous.disconnected = true; }
-        const entry = rememberSession(id, created); entry.source = 'project'; entry.settings = sessionSettings; entry.workState = sessionWorkSettings(sessionSettings); entry.trustAllTools = sessionSettings.trustAllTools; saveConversations(); publish(id, 'status', { status: 'running', sessionId: created.sessionId, session: created }); return { sessionId: created.sessionId, session: created, entry }; }, { allowBusy: action === 'sessions', sessionId: previousId || `@create:${randomUUID()}` });
+        { const registry = sessionRegistry(); registry[created.sessionId] = cwd; saveSessionRegistry(registry); }
+        const entry = rememberSession(id, created); entry.source = previous?.source === 'imported' && action === 'clear' ? 'imported' : 'project';
+        // Clearing really clears: the old conversation is deleted (not archived) and the new one takes its title.
+        if (action === 'clear' && previous) { entry.title = previous.title || entry.title; lifecycle.retireTransferred(id, previous, { keepCwd: true }); }
+         entry.settings = sessionSettings; entry.workState = sessionWorkSettings(sessionSettings); entry.trustAllTools = sessionSettings.trustAllTools; saveConversations(); publish(id, 'status', { status: 'running', sessionId: created.sessionId, session: created }); return { sessionId: created.sessionId, session: created, entry }; }, { allowBusy: action === 'sessions', sessionId: previousId || `@create:${randomUUID()}` });
   }
   return { create };
 }

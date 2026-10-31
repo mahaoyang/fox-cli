@@ -47,7 +47,6 @@ button:focus-visible { outline: 2px solid var(--green); outline-offset: 3px; }
 }
 .lucide { width: var(--icon-size-md); height: var(--icon-size-md); display: inline-block; vertical-align: middle; fill: none; stroke: currentcolor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; pointer-events: none; }
 .icon-button { display: inline-flex; align-items: center; justify-content: center; }
-.brand-mark > .lucide { width: 22px; height: 22px; }
 .primary-button > .lucide { margin-left: var(--space-8); }
 .workspace-head > .text-button { font-size: var(--font-size-11); }
 .status-chip { border: 0px; padding: var(--space-4); font-size: var(--font-size-10); margin: 0px; }
@@ -65,7 +64,6 @@ button:focus-visible { outline: 2px solid var(--green); outline-offset: 3px; }
 .setting-switches > .checkbox-label { display: flex; align-items: center; gap: 7px; min-height: 30px; margin: 0px; white-space: nowrap; font-size: var(--font-size-12); }
 }
 @layer paper {
-.brand-mark > .lucide { width: 25px; height: 25px; stroke-width: 1.4; }
 .live-dot { background: var(--palette-olive-23); box-shadow: none; }
 .icon-button { background: transparent; border-color: var(--line); border-radius: var(--radius-3); color: var(--muted); width: var(--control-size-sm); height: var(--control-size-sm); }
 .icon-button:hover { background: var(--surface-row-hover); border-color: var(--border-action-hover); color: var(--text); }
@@ -110,9 +108,6 @@ button:focus-visible { outline-color: var(--green); }
 .head-actions #status-chip { font-size: 0px; gap: 0px; }
 }
 .sidebar-toggle .lucide { width: 15px; height: 15px; flex: 0 0 auto; }
-.session-sidebar-head > button { display: inline-flex; align-items: center; justify-content: center; width: var(--control-size-sm); height: var(--control-size-sm); min-height: var(--control-size-sm); padding: 0px; flex: 0 0 var(--control-size-sm); border: 0px; border-radius: var(--radius-3); background: transparent; color: var(--muted); line-height: 1; }
-.session-sidebar-head > button:hover { background: color-mix(in srgb,var(--text) 7%,transparent); color: var(--text); }
-.session-sidebar-head > button .lucide { display: block; width: var(--icon-size-md); height: var(--icon-size-md); stroke-width: 1.5; }
 .checkbox-label { align-items: center; cursor: pointer; }
 .checkbox-label.is-disabled { opacity: 0.5; cursor: not-allowed; }
 .checkbox-label input:disabled { cursor: not-allowed; }
@@ -178,7 +173,6 @@ input[role="switch"]::after { transition: none; }
 .directory-shortcut:active:not(:disabled) { transform: none; }
 }
 .chat-tools > .tool-button { box-sizing: border-box; height: var(--control-size-md); min-height: var(--control-size-md); display: inline-flex; align-items: center; justify-content: center; font-size: var(--font-size-11); font-weight: 400; line-height: 20px; padding-block: 0px; flex-shrink: 0; }
-.chat-tools > #delete-chat > .lucide { width: var(--icon-size-sm); height: var(--icon-size-sm); flex: 0 0 auto; }
 }
 @layer structure {
 .setting-switches { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-12) var(--space-24); }

@@ -13,7 +13,7 @@ import { randomUUID } from 'node:crypto';
 import { writeJson } from '../storage.mjs';
 import { validateRetention } from '../session-lifecycle.mjs';
 
-export function createApplicationRoutes({ DATA, instances, loginProcesses, proxyProcesses, acpProcesses, formDefaults, importingProfiles, instanceHome, ensureProfile, initializeKiroCredentials, save, appSettings, SETTINGS_STORE, lifecycle, runtimeResources, runtimes, prepareKiro, cleanupAttachments, importProfile, sanitize, publish }) {
+export function createApplicationRoutes({ DATA, sharedWorkspace, instances, loginProcesses, proxyProcesses, acpProcesses, formDefaults, importingProfiles, instanceHome, ensureProfile, initializeKiroCredentials, save, appSettings, SETTINGS_STORE, lifecycle, runtimeResources, runtimes, prepareKiro, cleanupAttachments, importProfile, sanitize, publish }) {
   return async ({ req, res, url, id, action, item }) => {
     if (url.pathname === '/api/profile-transfer' && req.method === 'GET') {
       const profiles = [...instances.values()].filter(item => !item.archived);
@@ -27,7 +27,7 @@ export function createApplicationRoutes({ DATA, instances, loginProcesses, proxy
       try {
         for (const profile of profiles) {
           const id = randomUUID().slice(0, 8);
-          const item = { id, name: uniqueProfileName(profile.name, [...instances.values(), ...created]), provider: profile.provider, settings: profile.settings, settingsSource: profile.settingsSource,  proxyUri: profile.proxyUri, proxyEnabled: profile.proxyEnabled, codexPath: 'codex', kiroPath: 'kiro-cli', singboxPath: 'sing-box', simulation: false, cwd: path.join(instanceHome(id), 'workspace') };
+          const item = { id, name: uniqueProfileName(profile.name, [...instances.values(), ...created]), provider: profile.provider, settings: profile.settings, settingsSource: profile.settingsSource,  proxyUri: profile.proxyUri, proxyEnabled: profile.proxyEnabled, codexPath: 'codex', kiroPath: 'kiro-cli', singboxPath: 'sing-box', simulation: false, cwd: sharedWorkspace };
           created.push(item);
           ensureProfile(id); await restoreProfile(profile, instanceHome(id), stage => initializeKiroCredentials(item, stage));
         }
@@ -102,6 +102,7 @@ export function createApplicationRoutes({ DATA, instances, loginProcesses, proxy
       const provider = providerFor(item);
       return sendJson(res, 200, { binary: await runtimes.resolve(provider.binary, item[provider.pathKey]) });
     }
+    if (req.method === 'POST' && url.pathname === '/api/projects/cleanup') return sendJson(res, 200, lifecycle.cleanupOrphanProjects());
     if (req.method === 'POST' && url.pathname === '/api/attachments/cleanup') return sendJson(res, 200, cleanupAttachments());
     if (req.method === 'POST' && url.pathname === '/api/cleanup') {
       const root = path.join(DATA, 'profiles');
@@ -127,7 +128,7 @@ export function createApplicationRoutes({ DATA, instances, loginProcesses, proxy
       const data = await body(req);
       if (data.provider && !providers[data.provider]) throw new Error('不支持的 CLI 类型');
       const id = randomUUID().slice(0, 8);
-      const cwd = path.join(instanceHome(id), 'workspace');
+      const cwd = sharedWorkspace;
       fs.mkdirSync(cwd, { recursive: true, mode: 0o700 });
       if (!fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) return sendJson(res, 400, { error: '工作目录不存在' });
       const item = { id, settingsSource: data.settings ? 'remembered' : 'global', settings: copySettings(appSettings.tools[data.provider || 'kiro'], data.settings), provider: data.provider || 'kiro', codexPath: data.codexPath || 'codex', simulation: data.simulation === true, name: String(data.name?.trim() || defaultProfileName(data.provider, instances.values())).slice(0, 48), cwd, kiroPath: data.kiroPath || 'kiro-cli', singboxPath: data.singboxPath || 'sing-box', proxyUri: '', proxyEnabled: true };

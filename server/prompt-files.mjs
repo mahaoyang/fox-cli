@@ -36,7 +36,7 @@ export async function searchFiles(cwd, query = '') {
   }
   return { files: found.sort((a,b) => a.length - b.length || a.localeCompare(b)).slice(0,40), truncated: count >= 5000 };
 }
-export async function addFile(entry, home, data, provider) {
+export async function addFile(entry, root, data, provider) {
   const key = randomUUID(); let file, name, hash;
   if (data.path == null) {
     if (data.hash != null && !/^[a-f0-9]{64}$/.test(data.hash)) throw new Error('附件哈希无效');
@@ -67,7 +67,7 @@ export async function addFile(entry, home, data, provider) {
     const bytes = Buffer.from(encoded, 'base64');
     if (bytes.length > FILE_LIMIT) throw new Error('大文件请直接引用本机路径，不上传或复制');
     if (attachmentMode(provider,{name,size:bytes.length}) === 'path' && bytes.length > PATH_FALLBACK_UPLOAD_BYTES) throw new Error('该文件应直接引用本机路径，不上传或复制');
-    const dir = path.join(home, 'attachments', encodeURIComponent(entry.sessionId).replace(/\./g,'%2E')); await fs.mkdir(dir,{recursive:true,mode:0o700});
+    const dir = path.join(root, 'attachments', encodeURIComponent(entry.sessionId).replace(/\./g,'%2E')); await fs.mkdir(dir,{recursive:true,mode:0o700});
     file = path.join(dir, key + path.extname(name)); await fs.writeFile(file,bytes,{mode:0o600});
   }
   // Validate before exposing a token; unsupported binary files never become prompts.
@@ -178,10 +178,10 @@ export async function promptBlocks(text, entry, caps = {}) {
   return blocks;
 }
 
-// A grace period protects uploads whose draft has not reached the server yet.
+// Attachments live in one global folder, DATA/attachments/<sessionId>.
 // Never scan local references or follow replaced attachment directories.
-export function collectAttachments(home, entries, now = Date.now()) {
-  const root = path.join(home, 'attachments');
+export function collectAttachments(data, entries) {
+  const root = path.join(data, 'attachments');
   const result = { cleaned: 0, bytes: 0, errors: [] };
   if (!syncFs.existsSync(root)) return result;
   if (syncFs.lstatSync(root).isSymbolicLink() || syncFs.realpathSync(root) !== path.resolve(root)) throw new Error('附件目录路径已改变，未清理');
@@ -189,6 +189,8 @@ export function collectAttachments(home, entries, now = Date.now()) {
   for (const dir of syncFs.readdirSync(root, { withFileTypes: true })) {
     if (!dir.isDirectory() || dir.isSymbolicLink()) continue;
     const entry = sessions.get(dir.name), folder = path.join(root, dir.name);
+    // Reference counting is per session: any live session, archived included, keeps its folder. Only deleted sessions lose it.
+    if (entry?.archivedAt) continue;
     const text = JSON.stringify({ events: entry?.events, workState: entry?.workState, session: entry?.session });
     const referenced = new Set(Object.values(entry?.transferReferences || {}).filter(ref => typeof ref.path === 'string').map(ref => path.resolve(ref.path)));
     for (const [token, ref] of Object.entries(entry?.files || {})) {
@@ -199,7 +201,7 @@ export function collectAttachments(home, entries, now = Date.now()) {
       const target = path.join(folder, file.name);
       try {
         const stat = syncFs.statSync(target);
-        if (referenced.has(target) || now - stat.mtimeMs < 86400000) continue;
+        if (referenced.has(target)) continue;
         syncFs.unlinkSync(target); result.cleaned++; result.bytes += stat.size;
         if (entry?.files) for (const [token, ref] of Object.entries(entry.files)) {
           if (!ref.local && typeof ref.path === 'string' && path.resolve(ref.path) === target) delete entry.files[token];

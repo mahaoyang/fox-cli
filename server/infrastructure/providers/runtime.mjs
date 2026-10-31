@@ -105,6 +105,7 @@ async function refreshKiroModels(item, env, processRef) {
       const child = spawn(binary, ['chat', '--list-models', '--format', 'json', '--agent-engine', 'v3'], { cwd: item.cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
       let output = '', error = '';
       const timer = setTimeout(() => { child.kill('SIGTERM'); reject(new Error('模型列表查询超时')); }, 20000);
+      child.stdout.setEncoding('utf8');
       child.stdout.on('data', chunk => { output += chunk; });
       child.stderr.on('data', chunk => { error = (error + chunk).slice(-2000); });
       child.once('error', e => { clearTimeout(timer); reject(e); });

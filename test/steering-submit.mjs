@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 
-const source = fs.readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+const source = fs.readFileSync(new URL('../public/features/composer/prompting.js', import.meta.url), 'utf8');
 const implementation = source.slice(source.indexOf('const steeringRequests = new Set();'), source.indexOf('async function sendPrompt()'));
 let current = { id: 'a', sessionId: 'one' }, finish, calls = 0, drafts = 0;
 const input = { value: '补充要求', style: {} }, notices = [];

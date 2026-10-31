@@ -3,15 +3,37 @@
 .history-row { display: flex; align-items: center; gap: var(--space-12); padding: var(--space-12) 0px; border-bottom: 1px solid var(--line); }
 .history-row > .history-info { flex: 1 1 0%; min-width: 0px; }
 .history-row small { display: block; color: var(--muted); margin-top: var(--space-4); }
-.history-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.history-cli { flex: 0 0 auto; display: grid; place-items: center; width: 36px; height: 36px; border-radius: var(--radius-3); background: color-mix(in oklch, var(--bg), var(--text) 7%); }
+.history-cli .provider-icon { width: 20px; height: 20px; }
+.history-row { padding-inline: var(--space-8); border-radius: var(--radius-3); transition: background var(--motion-fast); }
+.history-row:hover { background: color-mix(in oklch, transparent, var(--text) 5%); }
+.history-info > small { display: flex; flex-wrap: wrap; gap: 0 var(--space-8); margin-top: var(--space-2); font-size: var(--font-size-12); }
+.history-info > small > span + span::before { content: "·"; margin-inline-end: var(--space-8); }
+.history-empty small { display: block; margin-top: var(--space-6); }
 .history-info > b { display: block; overflow-wrap: anywhere; font-size: var(--font-size-13); font-weight: 600; }
 .history-actions { display: flex; align-items: center; gap: 14px; flex: 0 0 auto; flex-wrap: wrap; }
 .history-empty { padding: 28px 0px; text-align: center; color: var(--muted); }
 #history-list { min-width: 0px; }
 #history-list { max-height: 55vh; overflow: auto; }
 .history-row > label { flex-shrink: 0; }
+.history-group + .history-group { margin-top: var(--space-12); }
+.history-group-title { display: flex; align-items: center; gap: var(--space-6); margin: 0px 0px var(--space-4); padding-inline: var(--space-8); font-size: var(--font-size-12); font-weight: 600; color: var(--muted); }
+.history-group-title > span { font-weight: 400; }
+.history-group.is-keep { padding: var(--space-8) 0px; border-radius: var(--radius-3); background: color-mix(in oklch, var(--bg), var(--green) 8%); }
+.history-group.is-keep .history-row:last-child, .history-group-list > .history-row:last-child { border-bottom-color: transparent; }
+.history-grip { flex: 0 0 auto; display: grid; place-items: center; width: 14px; height: 24px; margin-inline-end: calc(var(--space-6) * -1); color: var(--muted); opacity: .45; cursor: grab; touch-action: none; }
+.history-grip svg { display: block; width: 10px; height: 14px; fill: currentcolor; }
+.history-row:hover .history-grip, .history-row.sortable-chosen .history-grip { opacity: 1; color: var(--text); }
+.history-grip:active { cursor: grabbing; }
+.history-search { display: flex; align-items: center; gap: var(--space-12); margin: 0px 0px var(--space-8); }
+.history-search > input { flex: 1 1 0%; min-width: 0px; }
+.history-search > .settings-note { flex: 0 1 auto; white-space: nowrap; }
+.history-search > .settings-note .text-button { padding: 0px var(--space-4); }
+#history-list.is-searching .history-grip { display: none; }
+.history-actions .text-button:disabled { opacity: .4; cursor: not-allowed; }
 @media (max-width: 600px) {
 .history-row { flex-wrap: wrap; }
+.history-info { flex-basis: calc(100% - 52px) !important; }
 }
 @media (max-width: 600px) {
 .history-row > .history-info { flex-basis: 100%; }
@@ -21,7 +43,6 @@
 }
 .history-preview-status { flex: 0 0 auto; min-height: 24px; padding: var(--space-4) var(--space-24); font-size: var(--font-size-11); color: var(--muted); }
 .history-preview-status.is-loading { animation: 1.2s ease-in-out 0s infinite normal none running cli-pulse; }
-.session-sidebar-head #history-open { margin-left: auto; }
 #history-modal .settings-action { flex-wrap: wrap; }
 #history-preview-messages { overflow: auto; min-height: 0px; max-height: none; min-width: 0px; flex: 1 1 0%; padding: var(--space-12) var(--space-24) var(--space-24); scrollbar-gutter: stable; }
 .history-preview-messages > .message { margin-bottom: 26px; }
@@ -38,7 +59,6 @@
 }
 @layer paper {
 .history-row small { color: var(--muted); }
-.sessions-collapsed #history-open { display: none; }
 }
 @layer semantics {
 .history-loading { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: var(--layer-popover); display: flex; align-items: center; gap: 7px; padding: 5px 9px; border: 1px solid var(--line); border-radius: var(--radius-3); background: var(--panel); color: var(--muted); font-size: var(--font-size-12); pointer-events: none; }

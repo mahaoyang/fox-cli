@@ -4,8 +4,10 @@ import { renderUserText } from './attachment-view.js';
 import { aiMarker } from './indicators.js';
 import { renderMarkdown, foldOutput } from '../output.js';
 
+const creditsLabel = m => `已用 ${m.creditsEstimated ? '约 ' : ''}${m.credits.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} 积分`;
+
 export function renderTranscriptMessage(m, index, { openDetails = new Set(), streaming = false } = {}) {
-  if (m.role === 'status') return `<div class="transcript-status" role="note">${esc(m.text)}</div>`;
+  if (m.role === 'status') return `<div class="transcript-status" role="note">${esc(m.text)}${Number.isFinite(m.credits) ? ` · ${creditsLabel(m)}` : ''}</div>`;
   if (m.role === 'tool') {
     const labels = { pending: '等待', in_progress: '执行中', completed: '完成', failed: '失败', cancelled: '已停止' };
     return `<details class="tool-card output-detail" data-detail="${index}" ${openDetails.has(String(index)) ? 'open' : ''}><summary>${icon('chevron-right')} <span class="tool-title">${esc(m.title)}</span> <span class="tool-status" data-status="${esc(m.status)}">${esc(labels[m.status] || m.status)}</span></summary>${m.input ? `<pre class="tool-input">${esc(m.input)}</pre>` : ''}${m.output ? `<pre>${esc(m.output)}</pre>` : ''}</details>`;
@@ -13,7 +15,7 @@ export function renderTranscriptMessage(m, index, { openDetails = new Set(), str
   if (m.role === 'thought') return `<details class="output-detail thought-card" data-detail="${index}" ${openDetails.has(String(index)) ? 'open' : ''}><summary>${icon('chevron-right')}思考过程</summary><div class="markdown-output" data-output-index="${index}">${renderMarkdown(m.text)}</div></details>`;
   const status = m.error ? 'error' : streaming && !m.final ? 'streaming' : 'done';
   const marker = m.role === 'user' ? '<span class="user-marker" aria-label="用户">&gt;</span>' : aiMarker(status);
-  const credits = m.role === 'assistant' && m.final && Number.isFinite(m.credits) ? `<div class="turn-credits">已用 ${m.credits.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} 积分</div>` : '';
+  const credits = m.role === 'assistant' && m.final && Number.isFinite(m.credits) ? `<div class="turn-credits"${m.creditsEstimated ? ' title="CLI 未返回本轮用量，按账户已用积分的变化估算"' : ''}>${creditsLabel(m)}</div>` : '';
   return `<div class="message ${m.role}">${marker}<div data-output-index="${index}" class="message-bubble ${m.role === 'assistant' ? 'markdown-output' : ''}">${m.role === 'assistant' ? renderMarkdown(m.text) : m.role === 'user' ? renderUserText(m.text) : esc(m.text)}${credits}</div></div>`;
 }
 

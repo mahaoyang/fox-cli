@@ -3,7 +3,7 @@ import { copySettings, migrateCreationSettings } from '../server/creation-settin
 const app = { tools: { kiro: { autoCompact: true, threshold: 72, trustAllTools: false } } };
 const profiles = new Map([['a', { id: 'a', provider: 'kiro' }]]);
 const conversations = new Map([['a', new Map([['s', { workState: { autoCompact: false, threshold: 31, draft: 'keep', compactionBlocked: true }, trustAllTools: true }]])]]);
-migrateCreationSettings(app, profiles, conversations, { simulation: false });
+migrateCreationSettings(app, profiles, conversations);
 const profile = profiles.get('a'), entry = conversations.get('a').get('s');
 assert.equal(profile.settings.threshold, 72);
 assert.deepEqual(entry.settings, { model: '', reasoningEffort: '', autoResize: true, autoCompact: false, threshold: 31, trustAllTools: true });
@@ -11,11 +11,11 @@ assert.equal(entry.workState.draft, 'keep');
 assert.equal(entry.workState.compactionBlocked, true);
 app.tools.kiro.threshold = 95;
 profile.settings.threshold = 63;
-migrateCreationSettings(app, profiles, conversations, {});
+migrateCreationSettings(app, profiles, conversations);
 assert.equal(profile.settings.threshold, 63);
 assert.equal(entry.settings.threshold, 31);
 const snapshot = JSON.stringify([app, profile, entry]);
-migrateCreationSettings(app, profiles, conversations, {});
+migrateCreationSettings(app, profiles, conversations);
 assert.equal(JSON.stringify([app, profile, entry]), snapshot);
 assert.throws(() => copySettings({}, { threshold: 0 }));
 assert.throws(() => copySettings({}, { autoCompact: null }));
@@ -57,7 +57,7 @@ assert.equal(sessionImageResize({sessionId:'one',settings:{autoResize:true},conv
 assert.equal(sessionImageResize({sessionId:'one',conversations:[{sessionId:'one',settings:ownedSession}]},{autoResize:true}),true);
 assert.ok(settingSwitches(ownedSession,{level:'cli',dataSetting:true}).includes('data-setting="autoResize"'));
 const migrationApp={tools:{codex:{autoResize:true}}}, migrationProfiles=new Map([['p',{id:'p',provider:'codex',settings:ownedProfile}]]), migrationSessions=new Map([['p',new Map([['s',{settings:ownedSession,workState:{autoResize:false}}]])]]);
-migrateCreationSettings(migrationApp,migrationProfiles,migrationSessions,{});
+migrateCreationSettings(migrationApp,migrationProfiles,migrationSessions);
 assert.equal(migrationSessions.get('p').get('s').settings.autoResize,false);
 assert.equal(migrationSessions.get('p').get('s').workState.autoResize,false);
 
@@ -66,7 +66,7 @@ assert.equal(migrationSessions.get('p').get('s').workState.autoResize,false);
 const oldApp={tools:{codex:{autoResize:false}}};
 const oldProfiles=new Map([['old',{id:'old',provider:'codex',settings:{autoCompact:false,trustAllTools:false}}],['explicit',{id:'explicit',provider:'codex',settings:{autoResize:false}}]]);
 const oldChats=new Map([['old',new Map([['archived',{archivedAt:'2020-01-01',settings:{autoResize:null},workState:{draft:'keep',autoResize:false}}],['missing',{settings:{autoResize:'false'},workState:{queue:[]}}]])]]);
-migrateCreationSettings(oldApp,oldProfiles,oldChats,{});
+migrateCreationSettings(oldApp,oldProfiles,oldChats);
 assert.equal(oldProfiles.get('old').settings.autoResize,true);
 assert.equal(oldProfiles.get('old').settings.trustAllTools,false);
 assert.equal(oldProfiles.get('explicit').settings.autoResize,false);
@@ -74,7 +74,7 @@ assert.equal(oldChats.get('old').get('archived').settings.autoResize,false);
 assert.equal(oldChats.get('old').get('archived').workState.draft,'keep');
 assert.equal(oldChats.get('old').get('missing').settings.autoResize,true);
 const persisted=JSON.stringify([oldApp,[...oldProfiles],[...oldChats].map(([id,map])=>[id,[...map]])]);
-migrateCreationSettings(oldApp,oldProfiles,oldChats,{});
+migrateCreationSettings(oldApp,oldProfiles,oldChats);
 assert.equal(JSON.stringify([oldApp,[...oldProfiles],[...oldChats].map(([id,map])=>[id,[...map]])]),persisted);
 assert.equal(oldApp.schemaVersion,2);
 const {persistedSwitches}=await import('../shared/policies/settings.js');
@@ -90,7 +90,7 @@ for(const [key,field] of Object.entries(SETTING_SCHEMA)) {
  assert.ok(field.levels.length,`${key}: declare ownership`);
 }
 oldApp.schemaVersion=99;
-migrateCreationSettings(oldApp,oldProfiles,oldChats,{});
+migrateCreationSettings(oldApp,oldProfiles,oldChats);
 assert.equal(oldApp.schemaVersion,99,'migration must not downgrade a later schema');
 
 // Uncreated composers follow the latest template, even with legacy work values.

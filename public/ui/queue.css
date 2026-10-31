@@ -10,12 +10,20 @@
 .queue-resume .lucide { width: 13px; height: 13px; fill: currentcolor; stroke-width: 1; }
 .queue-header .lucide { width: 13px; height: 13px; flex: 0 0 auto; }
 .prompt-queue.is-collapsed .queue-row { display: none; }
-.queue-row { display: flex; align-items: flex-start; gap: var(--space-6); flex: 0 0 auto; min-width: 0px; }
+.queue-row { position: relative; display: flex; align-items: flex-start; gap: var(--space-6); flex: 0 0 auto; min-width: 0px; }
 .queue-edit { flex: 1 1 0%; min-width: 0px; text-align: left; border: 0px; background: transparent; color: var(--muted); font-size: var(--font-size-12); line-height: 1.7; padding: var(--space-4) var(--space-6) var(--space-4) 23px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .queue-edit:hover { color: var(--text); background: var(--panel2); }
 .queue-cancel { flex: 0 0 auto; display: grid; place-items: center; border: 0px; background: transparent; color: var(--muted); padding: var(--space-6) var(--space-2); }
 .queue-cancel .lucide { width: var(--icon-size-sm); height: var(--icon-size-sm); }
 .queue-row textarea { flex: 1 1 0%; width: 0px; min-width: 0px; max-height: 65vh; resize: none; overflow-x: hidden; background: var(--panel); color: var(--text); border: 1px solid var(--line); font: var(--font-size-12)/1.7 var(--sans); padding: var(--space-4); box-sizing: border-box; }
+.queue-grip { position: absolute; z-index: 1; left: 3px; top: 7px; display: grid; place-items: center; width: 14px; height: 20px; color: var(--muted); opacity: .45; cursor: grab; touch-action: none; }
+.queue-grip svg { display: block; width: 10px; height: 14px; fill: currentcolor; }
+.queue-row:hover .queue-grip, .queue-row.sortable-chosen .queue-grip { opacity: 1; color: var(--text); }
+.queue-grip:active { cursor: grabbing; }
+.prompt-queue.is-single .queue-grip { display: none; }
+/* The editor sits where the grip is; hide the handle while a row is being edited so it does not overprint the text. */
+.queue-row:has(textarea) .queue-grip { display: none; }
+.queue-row.sortable-ghost { opacity: .4; }
 .queue-edit:disabled { opacity: 1; color: var(--accent, var(--palette-olive-13)); cursor: default; }
 }
 @layer semantics {

@@ -144,10 +144,11 @@ try {
  for(const ref of Object.values(entry.files)) if(!ref.local) await fs.utimes(ref.path,old,old);
  const recent=await addFile(entry,home,{name:'recent.txt',data:Buffer.from('recent').toString('base64')});
  const abandonedPath=entry.files[abandoned.token].path;
- const result=collectAttachments(home,[entry]);assert.equal(result.cleaned,1);
+ const result=collectAttachments(home,[entry]);assert.equal(result.cleaned,2);
  await assert.rejects(fs.stat(abandonedPath),/ENOENT/);
+ await assert.rejects(fs.stat(entry.files[recent.token]?.path||'/nonexistent'),/ENOENT/);
  assert.ok(!entry.files[abandoned.token]);
- for(const token of [upload.token,png.token,queued.token,recent.token]) await fs.stat(entry.files[token].path);
+ for(const token of [upload.token,png.token,queued.token]) await fs.stat(entry.files[token].path);
  await fs.stat(path.join(cwd,'hello world.txt'));
  assert.equal(collectAttachments(home,[entry]).cleaned,0);
  console.log('PASS: ordered text/image inputs, Codex conversion, persisted tokens, local search, capability checks, binary rejection and symlink boundaries');

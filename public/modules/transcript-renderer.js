@@ -16,7 +16,7 @@ export function createTranscriptRenderer() {
     for (let index = start; index < messages.length; index++) {
       const message = messages[index];
       const key = String(message.id ?? message.messageId ?? index);
-      const values = [message.role, message.text, message.title, message.status, message.input, message.output, message.error, message.final, message.credits, busy && index === messages.length - 1];
+      const values = [message.role, message.text, message.title, message.status, message.input, message.output, message.error, message.final, message.credits, message.creditsEstimated, busy && index === messages.length - 1];
       let record = records.get(key);
       if (!record || values.some((value, i) => value !== record.values[i])) {
         const openDetails = new Set([...record?.node.querySelectorAll('details[data-detail][open]') || []].map(node => node.dataset.detail));
