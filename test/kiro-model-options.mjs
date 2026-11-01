@@ -79,7 +79,7 @@ const source = await readFile(new URL('../public/app.js', import.meta.url), 'utf
 const start = source.indexOf('  const depth = effortOption(state.configOptions);', source.indexOf('function renderUsage()'));
 const end = source.indexOf("  $('#current-model').disabled", start);
 const render = new Function('$', 'state', 'selected', 'value', 'pending', 'option', 'hasSession', 'effortOption', 'effortChoices', 'effortNames', source.slice(start, end));
-for (const [value, effort, label, disabled] of [['auto', '', /思考强度：自动/, true], ['reasoner', 'low', /低/, false]]) {
+for (const [value, effort, label, disabled] of [['auto', '', null, null], ['reasoner', 'low', /低/, false]]) {
   const nodes = new Map();
   const $ = id => {
     if (!nodes.has(id)) nodes.set(id, { classList: { toggle(name, on) { this[name] = on; } } });
@@ -87,8 +87,11 @@ for (const [value, effort, label, disabled] of [['auto', '', /思考强度：自
   };
   const configOptions = select(value, effort).configOptions;
   render($, { configOptions }, () => ({ provider: 'kiro', status: 'running', settings: { model: value, reasoningEffort: effort } }), value, null, configOptions[0], false, effortOption, effortChoices, effortNames);
-  assert.equal($('#current-effort').classList.hidden, false);
-  assert.match($('#current-effort').textContent, label);
-  assert.equal($('#current-effort').disabled, disabled);
+  // auto has no manual effort levels, so the composer effort control is hidden. Its explanation appears in the model dialog.
+  assert.equal($('#current-effort').classList.hidden, label === null);
+  if (label) {
+    assert.match($('#current-effort').textContent, label);
+    assert.equal($('#current-effort').disabled, disabled);
+  }
 }
-console.log('PASS: empty-session composer shows manual effort for supported models and automatic effort for auto');
+console.log('PASS: empty-session composer shows manual effort for supported models and hides it for auto');

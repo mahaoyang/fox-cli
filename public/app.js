@@ -203,7 +203,7 @@ async function refreshProfileModels(item) {
   const hasModels = () => state.configOptions.some(o => o.id === 'model' && o.options?.length);
   // A saved session whose options have not loaded yet still needs the profile catalog, so the model is switchable at once.
   if (item?.simulation || item.status !== 'running' || (item.sessionId && hasModels())) return;
-  try { const data = await api(`/api/instances/${item.id}/model-options?model=${encodeURIComponent(item.settings.model || '')}`); if (state.selected === item.id && (!item.sessionId || !hasModels())) { if (data.configOptions?.some(o => o.id === 'model' && o.options?.length)) { setConfigOptions(data.configOptions); rebuildCommands(); if (!$('#model-modal').classList.contains('hidden')) openModels(); } } } catch {}
+  try { const data = await api(`/api/instances/${item.id}/model-options?model=${encodeURIComponent(item.settings.model || '')}`); if (state.selected === item.id && (!item.sessionId || !hasModels())) { if (data.configOptions?.some(o => o.id === 'model' && o.options?.length)) { setConfigOptions(data.configOptions); rebuildCommands(); if (!$('#model-modal').classList.contains('hidden')) openModels(); } } } catch (error) { if (state.selected === item.id) toast(error, { prefix: '模型列表加载失败：', suffix: '' }); }
 }
 function rebuildCommands() {
   state.commands = cliCommands({ provider: selected()?.provider, compact: supports('compact'), modes: state.modes, advertised: state.advertisedCommands });
@@ -304,7 +304,8 @@ function renderUsage() {
   $('#current-effort').textContent = `· ${effortNames[depthValue] || (depthValue && depthValue !== 'default' ? depthValue : '深度待确认')}`;
   $('#current-effort').title = pending?.effort ? '待当前任务结束后生效' : '选择思维深度';
   $('#current-effort').disabled = (state.busy && !state.replyPending && !state.compacting) || (!hasSession && selected()?.status !== 'running');
-  $('#current-model').disabled = !hasSession && !(selected()?.status === 'running' && modelChoices().length);
+  // Without a session the list comes from the profile catalog. A running profile can open the picker, which re-requests the catalog when the list is still empty.
+  $('#current-model').disabled = !hasSession && selected()?.status !== 'running';
   $('#compact-button').disabled = !hasSession || selected()?.status !== 'running' || !supports('compact');
   const percentage = hasSession ? state.contextUsage : null;
   $('#context-usage').innerHTML = percentage == null ? '上下文 —' : `上下文 <strong class="context-percentage">${state.contextDetails?.percentageEstimated ? '≈' : ''}${percentage.toFixed(1)}%</strong>`;
