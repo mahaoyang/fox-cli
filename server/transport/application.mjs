@@ -10,6 +10,7 @@ import { parseProxy } from '../proxy.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { agentEnv } from '../agent-env.mjs';
 import { writeJson } from '../storage.mjs';
 import { validateRetention } from '../session-lifecycle.mjs';
 
@@ -100,7 +101,8 @@ export function createApplicationRoutes({ DATA, sharedWorkspace, instances, logi
       if (!item) return sendJson(res, 404, { error: '配置不存在' });
       if (item.provider !== 'codex') await prepareKiro(item, ensureProfile(item.id));
       const provider = providerFor(item);
-      return sendJson(res, 200, { binary: await runtimes.resolve(provider.binary, item[provider.pathKey]) });
+      const env = agentEnv(instanceHome(item.id), {});
+      return sendJson(res, 200, { binary: await runtimes.resolve(provider.binary, item[provider.pathKey]), env: Object.fromEntries(['HOME', 'USERPROFILE', 'KIRO_HOME', 'CODEX_HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_STATE_HOME', 'APPDATA', 'LOCALAPPDATA'].map(key => [key, env[key]])) });
     }
     if (req.method === 'POST' && url.pathname === '/api/projects/cleanup') return sendJson(res, 200, lifecycle.cleanupOrphanProjects());
     if (req.method === 'POST' && url.pathname === '/api/attachments/cleanup') return sendJson(res, 200, cleanupAttachments());

@@ -9,7 +9,7 @@ export function createSessionProcesses({ spawn, initialize, dispatch, retired, l
   function worker() {
     if (stopped) throw new Error('会话运行器已停止');
     const child = spawn(), pending = new Map();
-    const w = { child, pending, touched: Date.now(), sessions: new Map(), closed: false };
+    const w = { child, pending, touched: Date.now(), sessions: new Map(), lifecycle: Promise.resolve(), closed: false };
     all.add(w);
     const write = packet => {
       if (w.closed) throw new Error('会话进程已断开');
@@ -68,8 +68,15 @@ export function createSessionProcesses({ spawn, initialize, dispatch, retired, l
     if (method === 'initialize') return w.ready;
     await w.ready;
     if (method === 'session/cancel') { w.write({ method, params }); return {}; }
-    // No process-wide request queue: ACP routes concurrent requests by ID and sessionId.
-    const result = await w.call(method, params);
+    // ACP request IDs and session IDs route simultaneous prompts independently.
+    // Keep session lifecycle transitions ordered within the shared ACP process.
+    const lifecycleMethod = ['session/new', 'session/load', 'session/close', 'session/delete'].includes(method);
+    let result;
+    if (lifecycleMethod) {
+      const operation = w.lifecycle.then(() => w.call(method, params));
+      w.lifecycle = operation.catch(() => {});
+      result = await operation;
+    } else result = await w.call(method, params);
     if (method === 'session/new' || method === 'session/load') {
       const sid = result.sessionId || params.sessionId;
       w.sessions.set(sid, result); workers.set(sid, w);

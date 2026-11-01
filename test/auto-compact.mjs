@@ -37,3 +37,19 @@ release(); await setImmediate();
   box.dispatchEvent(new Event('input')); assert.equal(reads, 0, 'blank input: no expensive lookups');
 }
 console.log('PASS: edit-only automatic compression, idle gating, draft restoration, IME and duplicate suppression');
+{
+  // Usage trigger: a live percentage notification compacts without any input, under the same gates.
+  const box = new EventTarget(); box.value = '';
+  let runs = 0;
+  const s = { key: 'p:s', enabled: true, busy: false, queued: false, blocked: false, supported: true, running: true, usage: 90, threshold: 80 };
+  const { usageChanged } = bindAutoCompact({ input: box, snapshot: () => s, compact: async () => { runs++; } });
+  await usageChanged(); assert.equal(runs, 1, 'usage at threshold compacts with an empty composer');
+  s.blocked = true; await usageChanged(); assert.equal(runs, 1, 'already compacted this turn: no repeat');
+  s.blocked = false; s.usage = 79.9; await usageChanged(); assert.equal(runs, 1, 'below threshold');
+  s.usage = 90; s.enabled = false; await usageChanged(); assert.equal(runs, 1, 'disabled');
+  s.enabled = true; s.queued = true; await usageChanged(); assert.equal(runs, 1, 'queued compaction/work blocks');
+  s.queued = false; s.busy = true; await usageChanged(); assert.equal(runs, 1, 'compaction running');
+  s.busy = false; s.usage = null; await usageChanged(); assert.equal(runs, 1, 'unknown usage');
+  s.usage = 90; await usageChanged(); assert.equal(runs, 2, 'eligible again');
+}
+console.log('PASS: usage-percentage trigger shares the per-turn lock and idle gates');

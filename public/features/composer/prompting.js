@@ -249,7 +249,7 @@ export function createPrompting({ state, selected, activityFor, resources, compo
   $('#cancel-reply').onclick = cancelReply;
   // The contenteditable grows intrinsically; CSS caps its height and enables scrolling.
   $('#prompt-input').addEventListener('input', () => { saveDraft(); });
-  bindAutoCompact({
+  const autoCompact = bindAutoCompact({
     input: $('#prompt-input'),
     // Getters, so the per-keystroke check only pays for the lookups it actually reaches.
     snapshot: () => ({
@@ -277,5 +277,5 @@ export function createPrompting({ state, selected, activityFor, resources, compo
     $('#session-modal').classList.remove('hidden'); $('#session-cwd').focus();
   };
   $('#session-close').onclick = $('#session-cancel').onclick = () => { sessionDialogScope.invalidate(); $('#session-modal').classList.add('hidden'); };
-  return { executePrompt, saveDraft, syncDraft, persistChatWork, clearChatWork, migrateNewDraft, insertAttachment, queueKey, renderQueue, ensureSession, acceptQueueSnapshot, drainQueue };
+  return { executePrompt, saveDraft, syncDraft, persistChatWork, clearChatWork, migrateNewDraft, insertAttachment, queueKey, renderQueue, ensureSession, acceptQueueSnapshot, drainQueue, usageChanged: autoCompact.usageChanged };
 }

@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { agentEnv, agentDirectories } from './agent-env.mjs';
 
 // Credentials are staged and only committed after a successful login.
 export function createLoginManager({ loginProcesses, acpProcesses, sessions, instanceHome, prepareKiro, applyProxy, assertProxy = () => {}, runtimes, publish, spawn }) {
@@ -16,8 +17,8 @@ export function createLoginManager({ loginProcesses, acpProcesses, sessions, ins
     } else args.push('--license', 'free');
     const home = instanceHome(item.id);
     const stage = fs.mkdtempSync(path.join(home, '.login-'));
-    env = { ...process.env, HOME: stage, USERPROFILE: stage, APPDATA: path.join(stage, 'AppData', 'Roaming'), LOCALAPPDATA: path.join(stage, 'AppData', 'Local'), KIRO_HOME: path.join(stage, '.kiro'), XDG_CONFIG_HOME: path.join(stage, '.config'), XDG_DATA_HOME: path.join(stage, '.local/share') };
-    for (const dir of [env.APPDATA, env.LOCALAPPDATA, env.KIRO_HOME, env.XDG_CONFIG_HOME, env.XDG_DATA_HOME]) fs.mkdirSync(dir, { recursive: true });
+    env = agentEnv(stage);
+    for (const dir of agentDirectories(env)) fs.mkdirSync(dir, { recursive: true });
     const cleanup = () => fs.rmSync(stage, { recursive: true, force: true });
     try { await applyProxy(item, env); await prepareKiro(item, env); }
     catch (error) { cleanup(); throw error; }

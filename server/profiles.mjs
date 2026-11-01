@@ -6,6 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
 import { normalizeDirectory } from '../shared/paths.mjs';
 import { readJson, writeJson } from './storage.mjs';
+import { agentEnv, agentDirectories } from './agent-env.mjs';
 
 // All destructive workspace operations share this sandbox boundary.
 export function createProfileStore(DATA, importingProfiles) {
@@ -13,11 +14,14 @@ export function createProfileStore(DATA, importingProfiles) {
   // Session directories live in one shared root, so switching a session to another
   // account never moves files: only the account that serves the session changes.
   const sharedWorkspace = path.join(DATA, 'workspace');
+  // Profiles use this as their default CLI cwd. Recreate it if it was removed
+  // externally; otherwise child_process reports a misleading ENOENT for the CLI.
+  fs.mkdirSync(sharedWorkspace, { recursive: true, mode: 0o700 });
   function newWorkspace() { return path.join(sharedWorkspace, 'projects', randomUUID()); }
   function ensureProfile(id) {
     const home = instanceHome(id); fs.mkdirSync(home, { recursive: true, mode: 0o700 });
-    const env = { ...process.env, HOME: home, USERPROFILE: home, APPDATA: path.join(home, 'AppData', 'Roaming'), LOCALAPPDATA: path.join(home, 'AppData', 'Local'), KIRO_HOME: path.join(home, '.kiro'), CODEX_HOME: path.join(home, '.codex'), XDG_CONFIG_HOME: path.join(home, '.config'), XDG_DATA_HOME: path.join(home, '.local', 'share') };
-    for (const dir of [env.APPDATA, env.LOCALAPPDATA, env.KIRO_HOME, env.CODEX_HOME, env.XDG_CONFIG_HOME, env.XDG_DATA_HOME]) fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const env = agentEnv(home);
+    for (const dir of agentDirectories(env)) fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     return env;
   }
   async function importProfile(source, id, provider = 'kiro') {

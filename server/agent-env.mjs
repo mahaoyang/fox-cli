@@ -1,0 +1,26 @@
+import os from 'node:os';
+import path from 'node:path';
+
+// Account isolation does not need a fake HOME: Kiro CLI keeps its state under KIRO_HOME and
+// XDG_DATA_HOME/XDG_CONFIG_HOME, and Codex under CODEX_HOME. Pointing HOME at the account
+// directory only hides the real user's toolchain (~/.cargo, ~/.nvm, ~/.gitconfig, ~/.wine, ...)
+// from the agent. Where the CLIs honor those variables (Linux/WSL), HOME stays the real user's home.
+// macOS (Library/Application Support) and Windows (Known Folders) ignore them, so HOME stays isolated there.
+// FOX_HOME_MODE=isolated forces the old behavior.
+export function realUserHome() {
+  try { return os.userInfo().homedir || os.homedir(); } catch { return os.homedir(); }
+}
+export function usesRealHome() {
+  return process.platform === 'linux' && process.env.FOX_HOME_MODE !== 'isolated';
+}
+export function agentEnv(home, base = process.env) {
+  const userHome = usesRealHome() ? realUserHome() : home;
+  return {
+    ...base,
+    HOME: userHome, USERPROFILE: userHome,
+    APPDATA: path.join(home, 'AppData', 'Roaming'), LOCALAPPDATA: path.join(home, 'AppData', 'Local'),
+    KIRO_HOME: path.join(home, '.kiro'), CODEX_HOME: path.join(home, '.codex'),
+    XDG_CONFIG_HOME: path.join(home, '.config'), XDG_DATA_HOME: path.join(home, '.local', 'share'), XDG_STATE_HOME: path.join(home, '.local', 'state'),
+  };
+}
+export const agentDirectories = env => [env.APPDATA, env.LOCALAPPDATA, env.KIRO_HOME, env.CODEX_HOME, env.XDG_CONFIG_HOME, env.XDG_DATA_HOME, env.XDG_STATE_HOME];

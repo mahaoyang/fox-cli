@@ -173,8 +173,6 @@ const { renderList, renderAccount, renderAccountStats } = createAccountPanel({ s
 function render() {
   if ($('#credit-usage').dataset.profile !== (state.selected || '')) renderCreditPlaceholder();
   renderList(); renderAccount(); const item = selected();
-  $('#start-page').classList.toggle('hidden', !!item);
-  $('#workspace').classList.toggle('hidden', !item);
   if (!item) { $('#top-instance').textContent = '选择配置'; return; }
   $('#top-instance').textContent = item.name; setStatus(item.status);
   renderSessions(); renderMessages(); renderUsage(); renderCancelReply();
@@ -251,6 +249,8 @@ function handleUpdate(packet) {
   const context = readContextUpdate(u, { provider: selected()?.provider, model: state.configOptions.find(o => o.id === 'model')?.currentValue });
   if (context !== undefined && !packet.historyOnly) {
     setContextUsage(context); renderUsage();
+    // Usage trigger runs ahead of the edit trigger; the per-turn lock still prevents repeat compaction.
+    void usageChanged();
   }
   if (kind === 'available_commands_update' && !packet.historyOnly) { state.advertisedCommands = u.availableCommands || []; rebuildCommands(); }
   if (kind === 'config_option_update' && !conversationView.isReplayingHistory) { setConfigOptions(u.configOptions || []); const entry = selected()?.conversations?.find(c => c.sessionId === selected()?.sessionId); if (entry) entry.session = { ...entry.session, configOptions: state.configOptions }; rebuildCommands(); if (!$('#model-modal').classList.contains('hidden') && !state.busy) openModels(); }
@@ -410,7 +410,7 @@ $('#composer-defaults').onclick = async () => {
 };
 
 
-const { executePrompt, saveDraft, syncDraft, persistChatWork, clearChatWork, migrateNewDraft, insertAttachment, queueKey, renderQueue, ensureSession, acceptQueueSnapshot, drainQueue } = createPrompting({ state, selected, activityFor, resources, composerDefaults, compression, acceptInit, acceptSession, cancelReply, changeModel, compressionKey, compressionLocked, lockCompression, openModels, refreshCredits, replayHistory, sessionDialogScope, sessionLoads, renderMessages, renderUsage, renderSaveStatus, renderCancelReply, refreshContext, applyPendingModelOptions, ensureConnected, supports, focusPromptInput, applyCreatedSession, renderSessions, conversationScope });
+const { executePrompt, saveDraft, syncDraft, persistChatWork, clearChatWork, migrateNewDraft, insertAttachment, queueKey, renderQueue, ensureSession, acceptQueueSnapshot, drainQueue, usageChanged } = createPrompting({ state, selected, activityFor, resources, composerDefaults, compression, acceptInit, acceptSession, cancelReply, changeModel, compressionKey, compressionLocked, lockCompression, openModels, refreshCredits, replayHistory, sessionDialogScope, sessionLoads, renderMessages, renderUsage, renderSaveStatus, renderCancelReply, refreshContext, applyPendingModelOptions, ensureConnected, supports, focusPromptInput, applyCreatedSession, renderSessions, conversationScope });
 const { connectEvents } = createSessionEvents({ acceptInit, acceptQueueSnapshot, acceptSession, activityFor, applyCreatedSession, composerDefaults, focused, handleUpdate, hasSessionLoad, loginInfo, openModels, queueKey, rebuildCommands, refreshProfileModels, rememberActiveTab, renderCancelReply, renderCreditPlaceholder, renderList, renderMessages, renderQueue, renderSessions, resetLogin, resources, sessionActivity, setConfigOptions, setContextUsage, setStatus, showExternalUrl, showLogin, showPermission, state });
 function applyCreatedSession(item, data, activate = true) {
   const entry = data.entry || { sessionId: data.sessionId, title: `会话 ${1 + Math.max(0, ...state.instances.flatMap(profile => (profile.conversations || []).map(row => Number(/^会话 (\d+)$/.exec(row.title || '')?.[1]) || 0)))}`, cwd: data.session.cwd, createdAt: new Date().toISOString(), session: data.session };
@@ -481,15 +481,15 @@ for (const [button, target, chat] of [['#open-workspace', 'workspace'], ['#works
 }
 $('#copy-cli').onclick = async () => {
   const item = focused();
-  const home = item.home;
   const cwd = item.conversations?.find(c => c.sessionId === item.sessionId)?.cwd || item.cwd;
   const quote = value => "'" + value.replaceAll("'", "'\\''") + "'";
-  const env = { HOME: home, USERPROFILE: home, KIRO_HOME: home + '/.kiro', CODEX_HOME: home + '/.codex', XDG_CONFIG_HOME: home + '/.config', XDG_DATA_HOME: home + '/.local/share' };
   try {
-  const { binary } = await api('/api/cli-command', 'POST', { id: item.id });
+  const { binary, env: serverEnv } = await api('/api/cli-command', 'POST', { id: item.id });
+  // The server decides whether HOME is the real user home or the account directory.
+  const { APPDATA, LOCALAPPDATA, ...env } = serverEnv;
   if (item.platform === 'win32') {
     const ps = value => "'" + value.replaceAll("'", "''") + "'";
-    const windowsEnv = { ...env, APPDATA: home + '/AppData/Roaming', LOCALAPPDATA: home + '/AppData/Local' };
+    const windowsEnv = { ...env, APPDATA, LOCALAPPDATA };
     copyText(`Set-Location -LiteralPath ${ps(cwd)}; ${Object.entries(windowsEnv).map(([k,v]) => `$env:${k}=${ps(v)}`).join('; ')}; $env:PATH=${ps(binary.slice(0, Math.max(binary.lastIndexOf('\\'), binary.lastIndexOf('/'))))}+[IO.Path]::PathSeparator+$env:PATH; & ${ps(binary)}`);
     return;
   }

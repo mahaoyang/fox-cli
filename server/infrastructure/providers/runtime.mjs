@@ -6,13 +6,14 @@ import appInfo from '../../../shared/app-info.cjs';
 import { readCliLogs } from '../../cli-logs.mjs';
 import { createCodexAdapter } from '../../providers/codex.mjs';
 import { createSimulation } from '../../../simulation.mjs';
+import { agentEnv, agentDirectories } from '../../agent-env.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 
 export function createProviderRuntime({ ensureProfile, runtimes, spawn, importingProfiles, acpProcesses, proxyProcesses, loginProcesses, sessions, conversations, initializations, diagnostics, kiroModels, kiroModelRefreshes, applyProxy, assertProxy, stopChild, markDisconnected, handleAcpLine, permissionRequests, compactWaiters, rpc, publish, rejectPending, rememberModelCatalog, requireSessionCapability }) {
 async function initializeKiroCredentials(item, home) {
-  const env = { ...ensureProfile(item.id), HOME: home, USERPROFILE: home, APPDATA: path.join(home, 'AppData/Roaming'), LOCALAPPDATA: path.join(home, 'AppData/Local'), KIRO_HOME: path.join(home, '.kiro'), XDG_CONFIG_HOME: path.join(home, '.config'), XDG_DATA_HOME: path.join(home, '.local/share') };
-  for (const dir of [env.APPDATA, env.LOCALAPPDATA, env.KIRO_HOME, env.XDG_CONFIG_HOME, env.XDG_DATA_HOME]) fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const env = agentEnv(home, ensureProfile(item.id));
+  for (const dir of agentDirectories(env)) fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   await prepareKiro(item, env, true);
 }
 async function prepareKiro(item, env, initialize = false) {

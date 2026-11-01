@@ -6,7 +6,7 @@
 
 - `public/app.js`：当前配置与会话的界面编排、状态投影和事件订阅。
 - `features/profiles/`、`features/history/`、`features/models/`：账户配置、历史生命周期和模型选择控制器。
-- `features/composer/auto-compact.js`：仅由空闲会话的输入编辑触发自动压缩，集中资格判断与请求去重。
+- `features/composer/auto-compact.js`：自动压缩的两个入口（实时用量百分比、输入编辑）共用资格判断与请求去重。
 - `features/composer/queue-view.js`：队列展示、编辑及折叠，不消费任务。
 - `core/queue-client.js`：保存编辑缓冲、提交队列意图，接收服务端快照。
 - `shared/policies/`：提供商目录、设置、模型、上下文、附件、路径、代理解析、消息折叠及命令纯规则；服务端不得依赖 public。
@@ -99,3 +99,5 @@ architecture 测试检查生产依赖图、跨端规则及缺失导入；session
 会话跨助手迁移的格式、过滤规则、发送和失败边界见 [迁移协议](session-transfer-protocol.md)。公共定义位于 `shared/contracts/session-transfer.js`。
 
 会话创建时序、Kiro/Codex 进程差异及排查边界见 [创建协议](session-creation-protocol.md)。
+
+- `server/agent-env.mjs`：构造 CLI 子进程环境。账号状态由 KIRO_HOME/CODEX_HOME/XDG_* 隔离；Linux/WSL 下 HOME 保持真实用户目录，使 agent 能用到本机工具链。`FOX_HOME_MODE=isolated` 恢复 HOME 隔离（测试使用）。
