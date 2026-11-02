@@ -50,8 +50,9 @@ export function createSessionService({ newWorkspace, lifecycle, startAcp, kiroMo
         { const registry = sessionRegistry(); registry[created.sessionId] = cwd; saveSessionRegistry(registry); }
         const entry = rememberSession(id, created); entry.source = previous?.source === 'imported' && action === 'clear' ? 'imported' : 'project';
         // Clearing really clears: the old conversation is deleted (not archived) and the new one takes its title.
-        if (action === 'clear' && previous) { entry.title = previous.title || entry.title; lifecycle.retireTransferred(id, previous, { keepCwd: true }); }
-         entry.settings = sessionSettings; entry.workState = sessionWorkSettings(sessionSettings); entry.trustAllTools = sessionSettings.trustAllTools; saveConversations(); publish(id, 'status', { status: 'running', sessionId: created.sessionId, session: created }); return { sessionId: created.sessionId, session: created, entry }; }, { allowBusy: action === 'sessions', sessionId: previousId || `@create:${randomUUID()}` });
+        let retirement = {};
+        if (action === 'clear' && previous) { entry.title = previous.title || entry.title; retirement = await lifecycle.retireTransferred(id, previous, { keepCwd: true }); }
+         entry.settings = sessionSettings; entry.workState = sessionWorkSettings(sessionSettings); entry.trustAllTools = sessionSettings.trustAllTools; saveConversations(); publish(id, 'status', { status: 'running', sessionId: created.sessionId, session: created }); return { sessionId: created.sessionId, session: created, entry, ...retirement }; }, { allowBusy: action === 'sessions', sessionId: previousId || `@create:${randomUUID()}` });
   }
   return { create };
 }

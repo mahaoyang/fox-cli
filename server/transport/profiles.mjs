@@ -67,7 +67,7 @@ export function createProfilesRoutes({ DATA, managedWorkspace, proxyDiagnostics,
 
       if (req.method === 'POST' && action === 'login-input') { const data = await body(req); const proc = loginProcesses.get(id); if (!proc) return sendJson(res, 409, { error: '登录流程未运行' }); proc.stdin.write(`${String(data.text || '').slice(0, 120)}\n`); return sendJson(res, 200, { ok: true }); }
 
-      if (req.method === 'POST' && action === 'start') { const data = await body(req); const target = data.sessionId || sessions.get(id); const result = target ? { init: initializations.get(id), entry: await lifecycle.select(id, target, true) } : await startAcp(item); setTimeout(() => { void lifecycle.cleanup().catch(() => {}); }, 1000).unref(); return sendJson(res, 200, { ...result, init: initializations.get(id), session: target ? conversations.get(id)?.get(target)?.session : undefined }); }
+      if (req.method === 'POST' && action === 'start') { const data = await body(req); const target = data.sessionId || sessions.get(id); const result = target ? { init: initializations.get(id), entry: await lifecycle.select(id, target, true) } : await startAcp(item); setTimeout(() => { void lifecycle.cleanup().then(() => lifecycle.cleanupDeletedWorkspaces()).catch(() => {}); }, 1000).unref(); return sendJson(res, 200, { ...result, init: initializations.get(id), session: target ? conversations.get(id)?.get(target)?.session : undefined }); }
 
       if (req.method === 'POST' && action === 'stop') { await stopAcpAndWait(id); stopChild(proxyProcesses, id); stopChild(loginProcesses, id); markDisconnected(id); publish(id, 'status', { status: 'stopped' }); return sendJson(res, 200, { ok: true }); }
 

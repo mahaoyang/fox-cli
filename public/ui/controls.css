@@ -193,3 +193,5 @@ input[role="switch"]::after { transition: none; }
 :root .percentage-input-inline { font: inherit; }
 :root .percentage-input-inline:has(> input.hidden) { display: none; }
 }
+
+#profiles-transfer.drag-active { background: color-mix(in oklch, var(--green) 12%, var(--bg)); outline: 2px dashed var(--green); outline-offset: -2px; border-radius: 8px; }

@@ -1,3 +1,5 @@
+import { appendStoredAcpEvent } from './tool-history.mjs';
+
 const COMPACTION_STATUS = Object.freeze({
   summarization_completed: 'completed',
   summarization_failed: 'failed',
@@ -5,13 +7,17 @@ const COMPACTION_STATUS = Object.freeze({
 });
 
 // JSON-RPC transport and ACP notification dispatch; lifecycle stays in the server.
-export function createAcpTransport({ acpProcesses, pending, permissionRequests, cancellingPrompts, compactWaiters, conversations, publish }) {
+export function createAcpTransport({ acpProcesses, pending, permissionRequests, cancellingPrompts, compactWaiters, conversations, publish, logRuntime = () => {} }) {
   function rpc(id, method, params, timeout = 120000) {
     const proc = acpProcesses.get(id); if (!proc) return Promise.reject(new Error('Kiro ACP 未运行'));
     if (proc.call) return proc.call(method, params);
     const callId = `${id}-${Date.now()}-${Math.random().toString(16).slice(2)}`;
     return new Promise((resolve, reject) => {
-      const timer = method === 'session/prompt' ? null : setTimeout(() => { pending.delete(callId); reject(new Error(`${method} 超时`)); }, timeout);
+      const timer = method === 'session/prompt' ? null : setTimeout(() => {
+        pending.delete(callId);
+        logRuntime({ source: 'acp', profileId: id, event: 'rpc-timeout', method, timeoutMs: timeout });
+        reject(new Error(`${method} 超时`));
+      }, timeout);
       pending.set(callId, { resolve: v => { clearTimeout(timer); resolve(v); }, reject: e => { clearTimeout(timer); reject(e); }, instanceId: id, method, sessionId: params?.sessionId });
       proc.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: callId, method, params }) + '\n');
     });
@@ -30,7 +36,13 @@ export function createAcpTransport({ acpProcesses, pending, permissionRequests, 
   function handleAcpLine(id, line) {
     let msg; try { msg = JSON.parse(line); } catch { return; }
     if (msg.id != null && (msg.result !== undefined || msg.error)) {
-      const p = pending.get(String(msg.id)); if (p) { pending.delete(String(msg.id)); msg.error ? p.reject(new Error(msg.error.message || 'ACP 错误')) : p.resolve(msg.result); }
+      const p = pending.get(String(msg.id)); if (p) {
+        pending.delete(String(msg.id));
+        if (msg.error) {
+          logRuntime({ source: 'acp', profileId: id, event: 'rpc-error', method: p.method, code: msg.error.code, error: msg.error.message || 'ACP 错误' });
+          p.reject(new Error(msg.error.message || 'ACP 错误'));
+        } else p.resolve(msg.result);
+      }
       return;
     }
     if (msg.method === 'session/update') {
@@ -45,7 +57,7 @@ export function createAcpTransport({ acpProcesses, pending, permissionRequests, 
       }
       const entry = conversations.get(id)?.get(packet.sessionId);
       if (!entry || entry.archivedAt) return;
-      entry.events.push(packet);
+      appendStoredAcpEvent(entry.events, packet);
       if (!meta?.replay && meta?.kind === 'summarization_completed' && typeof meta.conversationSummary === 'string' && meta.conversationSummary.trim()) {
         entry.transferCheckpoint = { summary: meta.conversationSummary, eventIndex: entry.events.length };
       }

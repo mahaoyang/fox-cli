@@ -31,6 +31,7 @@
 - `server/infrastructure/providers/runtime.mjs`：CLI 启动、发现和恢复，Kiro 在同配置内复用 ACP 进程、不同配置隔离；Codex 原生线程复用。
 - `server/infrastructure/processes/resources.mjs`：账户资源租约、订阅保活、回收去重与释放前复查。
 - `server/infrastructure/network/proxy-diagnostics.mjs`：代理日志分类、计数与有界诊断记录。
+- `server/runtime-log.mjs`：异步批量写入 ACP 与 sing-box stderr、进程生命周期和 ACP 请求错误到 `DATA/logs/fox-runtime.log`；单文件 2 MiB，最多保留 3 个旧文件，按最旧优先的 FIFO 顺序清理，并过滤常见凭据格式。
 - `server/proxy-manager.mjs`：代理配置校验、sing-box 进程启动及环境注入。
 - `server/proxy.mjs`：代理 URI 解析与端口探测，不管理应用状态。
 - `server/providers/`、`server/acp.mjs`：CLI 协议适配与传输。

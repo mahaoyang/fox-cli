@@ -101,3 +101,6 @@
   --model-selected-hover: var(--palette-semantic-02);
   --composer-tint: 16%;
 }
+
+/* Codex logo is black in light tone. Invert it to white in dark tone (black -> white, oklch(0 0 0) -> oklch(1 0 0)). */
+:root[data-tone="dark"] img[src$="codex.svg"] { filter: invert(1); }

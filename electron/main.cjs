@@ -1,8 +1,7 @@
-const { app, BrowserWindow, ipcMain, dialog, shell, Menu, nativeTheme } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, Menu, nativeTheme, nativeImage } = require('electron');
 const { spawn } = require('node:child_process');
 const path = require('node:path');
 const fs = require('node:fs');
-const { discoverWsl, chooseRuntime, wslLaunch } = require('./runtime.cjs');
 let backend, window, origin, quitting = false, runtimeInfo, windowRevealed = false;
 const startedAt = performance.now();
 const logStartup = message => {
@@ -20,7 +19,7 @@ async function startBackend() {
   Menu.setApplicationMenu(null);
   const root = app.isPackaged ? path.join(process.resourcesPath, 'backend') : path.resolve(__dirname, '..');
   // The window stays hidden until the application chrome reports ready (see window:chrome-ready).
-  window = new BrowserWindow({ show: false, frame: false, autoHideMenuBar: true, width: 1280, height: 850, minWidth: 620, minHeight: 480, backgroundColor: themePolicy.background(currentTone()), icon: path.join(root, 'public', 'fox.png'), webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, partition: 'persist:fox-cli' } });
+  window = new BrowserWindow({ show: false, frame: false, autoHideMenuBar: true, width: 1280, height: 850, minWidth: 620, minHeight: 480, backgroundColor: themePolicy.background(currentTone()), icon: nativeImage.createFromPath(path.join(root, 'public', 'fox.png')).resize({ width: 256, height: 256 }), webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, partition: 'persist:fox-cli' } });
   window.removeMenu();
   const sendWindowState = () => {
     if (!window.isDestroyed()) window.webContents.send('window:state', { maximized: window.isMaximized() });
@@ -29,9 +28,10 @@ async function startBackend() {
   window.on('unmaximize', sendWindowState);
   window.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:\/\//i.test(url)) void shell.openExternal(url); return { action: 'deny' }; });
   window.webContents.on('will-navigate', (event, url) => { if (origin && new URL(url).origin !== origin) event.preventDefault(); });
-  logStartup('runtime detection started');
   let launch = { command: process.execPath, args: [path.join(root, 'server.mjs')] };
   if (process.platform === 'win32') {
+    const { discoverWsl, chooseRuntime, wslLaunch } = require('./runtime.cjs');
+    logStartup('runtime detection started');
     const detected = await discoverWsl();
     logStartup('runtime detection finished');
     let saved; try { saved = JSON.parse(fs.readFileSync(runtimeFile(), 'utf8')); } catch {}
@@ -46,7 +46,7 @@ async function startBackend() {
   logStartup(`runtime=${runtimeInfo.mode} distro=${runtimeInfo.distro || '-'} command=${launch.command} args=${JSON.stringify(launch.args)}`);
   backend = spawn(launch.command, launch.args, {
     windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'],
-    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', HOST: '127.0.0.1', PORT: '41877', FOX_DESKTOP: '1' }
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', HOST: '127.0.0.1', PORT: runtimeInfo.mode === 'native' ? '0' : '41877', FOX_DESKTOP: '1' }
   });
   let errors = '';
   backend.stderr.on('data', data => { errors = (errors + data).slice(-8000); });
@@ -73,6 +73,7 @@ else {
     if (event.sender !== window?.webContents || quitting || window.isDestroyed() || windowRevealed) return;
     windowRevealed = true;
     window.show();
+    logStartup('window shown');
   });
   ipcMain.handle('window:state', event => {
     if (event.sender !== window?.webContents) throw new Error('无效请求');

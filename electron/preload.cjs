@@ -119,13 +119,13 @@ window.addEventListener('DOMContentLoaded', () => {
   `;
   document.head.append(style);
   const host = document.createElement('div');
-  host.style.cssText = 'position:fixed;inset:0 0 auto;height:36px;z-index:1000;pointer-events:none;';
+  host.style.cssText = 'position:fixed;inset:0 0 auto;height:36px;z-index:1000;pointer-events:auto;-webkit-app-region:drag;';
   const shadow = host.attachShadow({ mode: 'closed' });
   shadow.innerHTML = `
     <style>
       :host { color:var(--muted,#716d5c); font:12px system-ui,sans-serif; }
       header { height:36px; display:flex; align-items:center; background:transparent; user-select:none; }
-      .label { flex:1; display:flex; align-items:center; gap:6px; height:100%; min-width:0; margin-right:148px; padding-left:14px; pointer-events:auto; -webkit-app-region:drag; }
+      .label { flex:1; display:flex; align-items:center; gap:6px; height:100%; min-width:0; padding-left:14px; pointer-events:auto; -webkit-app-region:drag; }
       .label img { width:12px; height:12px; flex:none; display:block; margin-top:-1px; }
       .label b { font:600 13px/1 system-ui,sans-serif; letter-spacing:.2px; color:var(--text,#292b23); white-space:nowrap; }
       nav { display:flex; height:100%; pointer-events:auto; -webkit-app-region:no-drag; }
@@ -153,7 +153,8 @@ window.addEventListener('DOMContentLoaded', () => {
   };
   ipcRenderer.on('window:state', (_event, state) => update(state));
   ipcRenderer.invoke('window:state').then(update).catch(() => {});
-  // Drag across the whole bar. Chromium applies drag/no-drag regions in DOM order and later ones win,
+  // The host provides a continuous native drag region, including the empty space before controls.
+  // Chromium applies drag/no-drag regions in DOM order and later ones win,
   // so the host goes first and the page's no-drag .top-actions (later in the DOM) cuts out the buttons.
   document.body.prepend(host);
   // First paint can precede DOMContentLoaded. Reveal the window only once its

@@ -77,6 +77,7 @@ export function createPrompting({ state, selected, activityFor, resources, compo
         const data = await api(`/api/instances/${item.id}/clear`, 'POST', { sessionId: previousId, trustAllTools: item.conversations?.find(entry => entry.sessionId === previousId)?.trustAllTools !== false });
         item.conversations = (item.conversations || []).filter(entry => entry.sessionId !== previousId);
         applyCreatedSession(item, { ...data, previousSessionId: previousId }, isCurrent());
+        if (data.warning) toast(data.warning);
       } catch (e) { toast(e); }
       finally { activity.busy = false; renderCancelReply(); renderQueue(); focusPromptInput(); }
       return;

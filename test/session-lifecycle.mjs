@@ -151,7 +151,7 @@ try {
   // A migrated Codex native thread must stay removed even if list reports its
   // physical ID rather than its local alias after a later sync/restart.
   const movedAlias=add('moved-alias',{session:{sessionId:'moved-alias',nativeSessionId:'native-moved'}});
-  lifecycle.retireTransferred('p',movedAlias);
+  await lifecycle.retireTransferred('p',movedAlias);
   native.push({sessionId:'native-moved'});
   deps.listSavedSessions = async () => native;
   lifecycle=createSessionLifecycle(deps);

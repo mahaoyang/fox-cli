@@ -4,7 +4,7 @@ import { buildTransferContext, preparePendingTransfer } from '../sessions/transf
 import { ApplicationError } from '../../../shared/contracts/errors.js';
 import { promptBlocks } from '../../prompt-files.mjs';
 
-export function createPromptService({ creditMeter = null, runner, conversations, lifecycle, initializations, reconnectSession, rpc, saveConversations, cancellingPrompts, publish }) {
+export function createPromptService({ creditMeter = null, runner, conversations, lifecycle, initializations, reconnectSession, rpc, saveConversations, checkpointConversations = saveConversations, cancellingPrompts, publish }) {
   function start(item, sessionId, data) {
     const id = item.id, entry = conversations.get(id)?.get(sessionId), content = String(data.text || '').trim();
     if (!sessionId) throw new ApplicationError('请先创建会话');
@@ -29,7 +29,6 @@ export function createPromptService({ creditMeter = null, runner, conversations,
         entry.workState = { ...entry.workState, compactionBlocked: false };
         data.onAccepted?.();
         entry.lastActivityAt = new Date().toISOString();
-        saveConversations();
         const context = transferHistoryBlocks(entry);
         if (cancellingPrompts.has(`${id}:${sessionId}`)) return { stopReason: 'cancelled' };
         meter = creditMeter?.begin(id); from = entry.events.length;
@@ -40,7 +39,7 @@ export function createPromptService({ creditMeter = null, runner, conversations,
         // Normal turns carry the CLI's own figure; only turns without one are measured.
         if (meter) creditMeter.measure(meter, id, sessionId, entry, 'turn', creditMeter.turnReported(entry, from));
         cancellingPrompts.delete(`${id}:${sessionId}`);
-        saveConversations();
+        checkpointConversations();
       }
     }, data.requestId ? { taskId: data.requestId } : {});
   }

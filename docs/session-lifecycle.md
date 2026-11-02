@@ -64,7 +64,7 @@
 - GET history / PATCH history：查看归档列表、修改单条 keep 状态。
 - POST history-sync：按需连接并导入原生历史，不覆盖本地记录。
 - POST delete-session：仅接受已归档会话；删除本项目记录，cleanWorkspace 受沙箱与本项目目录引用限制。
-- GET/POST /api/history-cleanup：过期预览/执行；GET 可用 days 查询参数预览尚未启用的保留策略。
+- GET/POST /api/history-cleanup：过期预览/执行；GET 可用 days 查询参数预览尚未启用的保留策略。执行会同时重试已删除会话的 CLI 原生资源回收，并在响应中返回未完成的 CLI 清理错误。
 - PATCH /api/settings 的 historyRetention：系统全局 enabled、days，立即写入服务端设置。
 
 旧 sessions.json 原地兼容：没有 archivedAt 的旧记录视为未归档，不搬动目录、不重新复制会话设置。删除墓碑保存于 session-tombstones.json，配置删除时同步移除该配置的墓碑。

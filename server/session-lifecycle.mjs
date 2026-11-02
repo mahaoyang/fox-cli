@@ -273,17 +273,24 @@ export function createSessionLifecycle(deps) {
     })().finally(() => { cleaning = null; });
     return cleaning;
   }
-  // Called under both profile locks, only after the target has been durably saved.
-  function retireTransferred(id, e, { keepCwd = false } = {}) {
+  // Called after a replacement session is created; transfers save the target first.
+  async function retireTransferred(id, e, { keepCwd = false } = {}) {
     deps.onRemoved?.(id, e.sessionId);
     tombstones[id] ||= {};
     tombstones[id][e.sessionId] = { deletedAt: now(), cwd: e.source === 'imported' || keepCwd ? undefined : e.cwd, nativeSessionId: e.session?.nativeSessionId, nativePending: ownsNative(e) };
     writeJson(file, tombstones);
+    // Clear and transfer retire a local conversation just like permanent delete:
+    // collect an owned CLI session now, and leave the durable tombstone for retry
+    // if the CLI is unavailable or deletion fails.
+    await collectNative(id, e.sessionId, tombstones[id][e.sessionId]);
     conversations.get(id).delete(e.sessionId);
     if (sessions.get(id) === e.sessionId) sessions.delete(id);
     const registry = sessionRegistry(); delete registry[e.sessionId]; saveSessionRegistry(registry);
     save(id);
     fs.rmSync(path.join(DATA, 'attachments', encodeURIComponent(e.sessionId).replace(/\./g, '%2E')), { recursive: true, force: true });
+    return tombstones[id][e.sessionId].nativePending
+      ? { warning: `CLI 会话资源待回收：${tombstones[id][e.sessionId].nativeError}` }
+      : {};
   }
   function forgetProfile(id) { if (tombstones[id]) { delete tombstones[id]; writeJson(file, tombstones); } }
   return { retireTransferred, closeRuntime, cleanupDeletedWorkspaces, cleanupOrphanProjects, history, select, archive, restore, keep, sync, remove, cleanup, expirationPreview, archivedPreview, clearArchived, forgetProfile, exclusive: locked, isLocked, isProfileLocked, writeSession };

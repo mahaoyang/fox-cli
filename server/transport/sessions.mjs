@@ -48,7 +48,7 @@ export function createSessionsRoutes({ DATA, sessionService, instances, instance
               continuation: contextPlan.context, continuationVersion: TRANSFER_PROTOCOL_VERSION, transferContextInfo: contextPlan.info, transferHops: (original.transferHops || 0) + 1, transferredFrom: { provider: item.provider, cwd: original.cwd } });
             const registry = sessionRegistry(); registry[created.sessionId] = cwd; saveSessionRegistry(registry);
             saveConversations(); committed = true;
-            lifecycle.retireTransferred(id, original);
+            await lifecycle.retireTransferred(id, original);
             publish(target.id, 'conversations', sanitize(target));
             return sendJson(res, 200, { targetId: target.id, sessionId: created.sessionId });
           } catch (error) {

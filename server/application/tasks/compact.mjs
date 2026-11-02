@@ -1,5 +1,7 @@
 import { ApplicationError } from '../../../shared/contracts/errors.js';
 import { extensions } from '../../../shared/policies/providers.js';
+import { buildTransferContext } from '../sessions/transfer-context.mjs';
+import { transferReferences } from '../sessions/transfer-references.mjs';
 
 export function createCompactService({ creditMeter = null, runner, conversations, lifecycle, reconnectSession, initializations, operation, compaction, saveConversations, publish = () => {} }) {
   async function run(item, sessionId, data = {}) {
@@ -17,6 +19,16 @@ export function createCompactService({ creditMeter = null, runner, conversations
       const meter = creditMeter?.begin(id);
       let outcome;
       try { outcome = await compaction.prepare(id, sessionId)(); } catch (error) { creditMeter?.discard(meter); throw error; }
+      if (outcome.status === 'completed') {
+        const references = await transferReferences(entry);
+        const checkpoint = buildTransferContext({ ...entry, transferReferences: references });
+        entry.continuation = checkpoint.context;
+        entry.continuationVersion = checkpoint.info.version;
+        entry.continuationKind = 'compaction';
+        entry.transferSeed = checkpoint.seed;
+        entry.transferReferences = references;
+        entry.transferContextInfo = checkpoint.info;
+      }
       const packet = { sessionId, update: { sessionUpdate: 'fox_compaction', status: outcome.status, error: outcome.error } };
       (entry.events ||= []).push(packet);
       saveConversations();

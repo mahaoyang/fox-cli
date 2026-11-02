@@ -14,6 +14,9 @@ const service = createCompactService({
 await service.run({ id: 'p' }, 's');
 assert.equal(saved, 2);
 assert.equal(published[0][1], 'acp-update');
+assert.equal(entry.continuationKind, 'compaction');
+assert.match(entry.continuation, /之前的消息/, 'the next prompt gets a bounded snapshot of the preserved dialogue');
+assert.ok(Buffer.byteLength(entry.continuation) <= 24000);
 assert.deepEqual(previewMessages(JSON.parse(JSON.stringify(entry.events))), [
   { role: 'user', text: '之前的消息' }, { role: 'status', text: '上下文已压缩', compaction: true },
 ]);

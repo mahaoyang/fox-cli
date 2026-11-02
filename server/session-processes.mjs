@@ -3,7 +3,7 @@ import { createInterface } from 'node:readline';
 
 // One manager belongs to one profile. Sessions share its ACP process, while
 // RPC IDs, permissions and session state retain their own routing boundaries.
-export function createSessionProcesses({ spawn, initialize, dispatch, retired, log, idleMs = 600000 }) {
+export function createSessionProcesses({ spawn, initialize, dispatch, retired, log, diagnose = () => {}, idleMs = 600000 }) {
   const pool = new EventEmitter(), workers = new Map(), all = new Set(), permissions = new Map(), loads = new Map();
   let sequence = 0, stopped = false, control;
   function worker() {
@@ -28,7 +28,9 @@ export function createSessionProcesses({ spawn, initialize, dispatch, retired, l
     w.call = (method, params = {}) => new Promise((resolve, reject) => {
       const id = `fox-${++sequence}`;
       const timer = method === 'session/prompt' ? null : setTimeout(() => {
-        pending.delete(id); reject(new Error(`${method} 超时`));
+        pending.delete(id);
+        diagnose({ event: 'rpc-timeout', method, timeoutMs: 120000 });
+        reject(new Error(`${method} 超时`));
       }, 120000);
       pending.set(id, { resolve, reject, timer, method, sessionId: params.sessionId }); w.touched = Date.now();
       try { write({ id, method, params }); }
@@ -41,7 +43,10 @@ export function createSessionProcesses({ spawn, initialize, dispatch, retired, l
       if (packet.id != null && (packet.result !== undefined || packet.error)) {
         if (!p) return; // Ignore late responses to locally settled requests.
         pending.delete(String(packet.id)); clearTimeout(p.timer); w.touched = Date.now();
-        packet.error ? p.reject(new Error(packet.error.message || 'ACP 错误')) : p.resolve(packet.result);
+        if (packet.error) {
+          diagnose({ event: 'rpc-error', method: p.method, code: packet.error.code, error: packet.error.message || 'ACP 错误' });
+          p.reject(new Error(packet.error.message || 'ACP 错误'));
+        } else p.resolve(packet.result);
       } else if (packet.id != null) {
         if (packet.method === 'session/request_permission') {
           const key = `permission-${++sequence}`;

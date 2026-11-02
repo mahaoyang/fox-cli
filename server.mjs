@@ -22,6 +22,8 @@ import { copySettings, normalizeCreationSettings } from './server/creation-setti
 import { createProfileStore } from './server/profiles.mjs';
 import { createProxyManager } from './server/proxy-manager.mjs';
 import { createAcpTransport } from './server/acp.mjs';
+import { createRuntimeLog } from './server/runtime-log.mjs';
+import { compactToolHistory } from './server/tool-history.mjs';
 import http from 'node:http';
 import { RuntimeManager } from './runtimes.mjs';
 import fs from 'node:fs';
@@ -38,6 +40,8 @@ const DATA = process.env.FOX_DATA_DIR || path.join(os.homedir(), '.fox-cli-manag
 lockStore(DATA);
 const processes = createProcessManager(DATA);
 const spawn = processes.spawn;
+const logRuntime = createRuntimeLog(DATA);
+logRuntime({ source: 'backend', event: 'started', pid: process.pid });
 const runtimes = new RuntimeManager(DATA);
 const STORE = path.join(DATA, 'instances.json');
 const PORT = Number(process.env.PORT ?? 4177);
@@ -50,7 +54,6 @@ runtimes.inUse = name => [acpProcesses, loginProcesses, proxyProcesses].some(gro
   const binary = child.spawnfile || child.spawnargs?.[0] || '';
   return binary.startsWith(path.join(runtimes.root, name) + path.sep);
 }));
-for (const { name } of runtimes.status()) runtimes.prune(name);
 const pending = new Map();
 const promptKey = (id, sid) => `${id}:${sid}`;
 const activeSessionIds = id => runner.list(id).filter(task => task.kind === 'prompt').map(task => task.sessionId);
@@ -76,10 +79,10 @@ const kiroModels = new Map();
 const kiroModelRefreshes = new Map();
 const importingProfiles = new Set();
 const { instanceHome, sharedWorkspace, newWorkspace, ensureProfile, importProfile, sessionRegistry, saveSessionRegistry, managedWorkspace, cleanupWorkspace } = createProfileStore(DATA, importingProfiles);
-const { rpc, notify, answerPermission, handleAcpLine, rejectPending, settleCancelledPrompt } = createAcpTransport({ acpProcesses, pending, permissionRequests, cancellingPrompts, compactWaiters, conversations, publish });
+const { rpc, notify, answerPermission, handleAcpLine, rejectPending, settleCancelledPrompt } = createAcpTransport({ acpProcesses, pending, permissionRequests, cancellingPrompts, compactWaiters, conversations, publish, logRuntime });
 const compaction = createCompactionManager({ waiters: compactWaiters, rpc, operation });
 
-const { checkProxyConfig, startProxy, applyProxy, assertProxy, proxyDiagnostics, forgetProxyDiagnostics } = createProxyManager({ dataDirectory: DATA, runtimes, spawn, ensureProfile, proxyProcesses, proxyDefaults, publish,
+const { checkProxyConfig, startProxy, applyProxy, assertProxy, proxyDiagnostics, forgetProxyDiagnostics } = createProxyManager({ dataDirectory: DATA, runtimes, spawn, ensureProfile, proxyProcesses, proxyDefaults, publish, logRuntime,
   onFailure: (id, error) => {
     stopChild(acpProcesses, id, 'SIGKILL'); stopChild(loginProcesses, id, 'SIGKILL');
     markDisconnected(id);
@@ -88,7 +91,7 @@ const { checkProxyConfig, startProxy, applyProxy, assertProxy, proxyDiagnostics,
   },
 });
 
-const { initializeKiroCredentials, prepareKiro, startAcp, refreshKiroModels, reconnectSession, starts } = createProviderRuntime({ ensureProfile, runtimes, spawn, importingProfiles, acpProcesses, proxyProcesses, loginProcesses, sessions, conversations, initializations, diagnostics, kiroModels, kiroModelRefreshes, applyProxy, assertProxy, stopChild, markDisconnected, handleAcpLine, permissionRequests, compactWaiters, rpc, publish, rejectPending, rememberModelCatalog, requireSessionCapability });
+const { initializeKiroCredentials, prepareKiro, startAcp, refreshKiroModels, reconnectSession, starts } = createProviderRuntime({ ensureProfile, runtimes, spawn, importingProfiles, acpProcesses, proxyProcesses, loginProcesses, sessions, conversations, initializations, diagnostics, kiroModels, kiroModelRefreshes, applyProxy, assertProxy, stopChild, markDisconnected, handleAcpLine, permissionRequests, compactWaiters, rpc, publish, rejectPending, rememberModelCatalog, requireSessionCapability, logRuntime });
 
 const { startLogin: startKiroLogin } = createLoginManager({ loginProcesses, acpProcesses, sessions, instanceHome, prepareKiro, applyProxy, assertProxy, runtimes, publish, spawn });
 
@@ -106,7 +109,7 @@ const CHAT_STORE = path.join(DATA, 'sessions.json');
 try {
   for (const [id, entries, active] of JSON.parse(fs.readFileSync(CHAT_STORE, 'utf8'))) {
     if (!instances.has(id)) continue;
-    conversations.set(id, new Map(entries.map(entry => [entry.sessionId, { ...entry, disconnected: true }])));
+    conversations.set(id, new Map(entries.map(entry => [entry.sessionId, { ...entry, events: compactToolHistory(entry.events || []), disconnected: true }])));
     if (active && conversations.get(id).has(active) && !conversations.get(id).get(active).archivedAt) sessions.set(id, active);
   }
 } catch {}
@@ -119,11 +122,16 @@ normalizeCreationSettings(appSettings, instances);
 const formDefaults = appSettings.creationDefaults;
 writeJson(SETTINGS_STORE, appSettings); save(); saveConversations();
 let chatSaveTimer;
+function checkpointConversations() {
+  if (chatSaveTimer) return;
+  chatSaveTimer = setTimeout(() => { chatSaveTimer = null; void chatWriter.checkpoint(conversationSnapshot()); }, 500);
+  chatSaveTimer.unref();
+}
 
 
 function save() { writeJson(STORE, [...instances.values()]); }
 function publish(id, event, data) {
-  if (['acp-update', 'conversations', 'status'].includes(event) && !chatSaveTimer) { chatSaveTimer = setTimeout(() => { chatSaveTimer = null; void chatWriter.checkpoint(conversationSnapshot()); }, 200); chatSaveTimer.unref(); }
+  if (['acp-update', 'conversations', 'status'].includes(event)) checkpointConversations();
   const listeners = streams.get(id);
   if (!listeners?.size) return;
   const packet = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
@@ -205,7 +213,7 @@ const sessionService = createSessionService({ newWorkspace, lifecycle, startAcp,
 const modelService = createModelService({ runner, conversations, acpProcesses, rpc, save, kiroModelRefreshes, kiroModels, publish, lifecycle, reconnectSession, saveConversations });
 const creditMeter = createCreditMeter({ rpc, operation, instances, saveConversations, publish });
 const compactService = createCompactService({ creditMeter, runner, conversations, lifecycle, reconnectSession, initializations, operation, compaction, saveConversations, publish });
-const promptService = createPromptService({ creditMeter, runner, conversations, lifecycle, initializations, reconnectSession, rpc, saveConversations, cancellingPrompts, publish });
+const promptService = createPromptService({ creditMeter, runner, conversations, lifecycle, initializations, reconnectSession, rpc, saveConversations, checkpointConversations, cancellingPrompts, publish });
 queueService = createQueueService({ runner, instances, conversations, lifecycle, modelService, compactService, promptService, sessionService, rpc, operation, initializations, saveConversations, publish, reconnectSession, startAcp });
 function cleanupAttachments() {
   const result = { cleaned: 0, bytes: 0, errors: [] };
@@ -234,11 +242,13 @@ const runtimeResources = createRuntimeResources({
   idleMs: Number(process.env.FOX_IDLE_MS || 60000),
   graceMs: Number(process.env.FOX_GRACE_MS || 30000),
 });
+let initialRuntimeMaintenance = true;
 const runtimeMaintenance = setInterval(() => {
   for (const { name, versions, busy } of runtimes.status()) {
-    if (busy || runtimes.repairs.has(name) || versions.length <= 4) continue;
+    if (busy || runtimes.repairs.has(name) || (!initialRuntimeMaintenance && versions.length <= 4)) continue;
     try { runtimes.prune(name); } catch (error) { console.error('版本清理失败：' + error.message); }
   }
+  initialRuntimeMaintenance = false;
 }, 30000);
 runtimeMaintenance.unref();
 const server = http.createServer(createHttpHandler({
@@ -254,9 +264,11 @@ if (process.env.FOX_DESKTOP === '1') {
 let shuttingDown = false;
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, async () => {
   if (shuttingDown) return; shuttingDown = true;
+  logRuntime({ source: 'backend', event: 'stopping', signal });
   runtimeResources.dispose(); clearInterval(runtimeMaintenance); clearInterval(historyMaintenance); clearTimeout(chatSaveTimer); saveConversations();
   for (const map of [acpProcesses, proxyProcesses, loginProcesses]) for (const id of map.keys()) stopChild(map, id);
   server.close();
   await processes.shutdown();
+  await logRuntime.flush();
   process.exit(0);
 });

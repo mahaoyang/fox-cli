@@ -10,7 +10,7 @@ import { agentEnv, agentDirectories } from '../../agent-env.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 
-export function createProviderRuntime({ ensureProfile, runtimes, spawn, importingProfiles, acpProcesses, proxyProcesses, loginProcesses, sessions, conversations, initializations, diagnostics, kiroModels, kiroModelRefreshes, applyProxy, assertProxy, stopChild, markDisconnected, handleAcpLine, permissionRequests, compactWaiters, rpc, publish, rejectPending, rememberModelCatalog, requireSessionCapability }) {
+export function createProviderRuntime({ ensureProfile, runtimes, spawn, importingProfiles, acpProcesses, proxyProcesses, loginProcesses, sessions, conversations, initializations, diagnostics, kiroModels, kiroModelRefreshes, applyProxy, assertProxy, stopChild, markDisconnected, handleAcpLine, permissionRequests, compactWaiters, rpc, publish, rejectPending, rememberModelCatalog, requireSessionCapability, logRuntime = () => {} }) {
 async function initializeKiroCredentials(item, home) {
   const env = agentEnv(home, ensureProfile(item.id));
   for (const dir of agentDirectories(env)) fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -76,7 +76,17 @@ async function startAcpOnce(item) {
       for (const [key, request] of permissionRequests) if (request.instanceId === item.id && request.sessionId === sid) permissionRequests.delete(key);
       compactWaiters.get(`${item.id}:${sid}`)?.({ status: 'failed', error: '会话进程已断开' });
     },
-    log: child => readCliLogs(child.stderr, text => { diagnostics.set(item.id, text.slice(-4000)); publish(item.id, 'log', { text }); }),
+    diagnose: details => logRuntime({ source: 'acp', profileId: item.id, provider: item.provider, ...details }),
+    log: child => {
+      logRuntime({ source: 'acp', profileId: item.id, provider: item.provider, event: 'started', pid: child.pid, executable: path.basename(binary) });
+      child.once('error', error => logRuntime({ source: 'acp', profileId: item.id, provider: item.provider, event: 'process-error', error: error.message }));
+      child.once('exit', (code, signal) => logRuntime({ source: 'acp', profileId: item.id, provider: item.provider, event: 'exited', code, signal }));
+      readCliLogs(child.stderr, text => {
+        diagnostics.set(item.id, text.slice(-4000));
+        logRuntime({ source: 'acp', profileId: item.id, provider: item.provider, event: 'stderr', text });
+        publish(item.id, 'log', { text });
+      });
+    },
   });
   p.modelEnvironment = env; p.spawnfile = binary;
   acpProcesses.set(item.id, p);

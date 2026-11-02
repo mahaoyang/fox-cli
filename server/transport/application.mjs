@@ -72,7 +72,11 @@ export function createApplicationRoutes({ DATA, sharedWorkspace, instances, logi
       }
     }
     if (req.method === 'GET' && url.pathname === '/api/history-cleanup') return sendJson(res, 200, lifecycle.expirationPreview(url.searchParams.has('days') ? validateRetention({ enabled: true, days: Number(url.searchParams.get('days')) }) : undefined));
-    if (req.method === 'POST' && url.pathname === '/api/history-cleanup') return sendJson(res, 200, await lifecycle.cleanup());
+    if (req.method === 'POST' && url.pathname === '/api/history-cleanup') {
+      const result = await lifecycle.cleanup();
+      const native = await lifecycle.cleanupDeletedWorkspaces();
+      return sendJson(res, 200, { ...result, nativeCleaned: native.cleaned, nativeSkipped: native.skipped, nativeErrors: native.errors });
+    }
     if (req.method === 'GET' && url.pathname === '/api/history-clear') return sendJson(res, 200, lifecycle.archivedPreview());
     if (req.method === 'POST' && url.pathname === '/api/history-clear') return sendJson(res, 200, await lifecycle.clearArchived());
     if (req.method === 'PATCH' && url.pathname === '/api/defaults') {

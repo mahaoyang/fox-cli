@@ -6,7 +6,7 @@ import { stripVTControlCharacters } from 'node:util';
 import { parseProxy, waitForPort } from './proxy.mjs';
 
 // Own proxy validation, process startup and environment injection in one place.
-export function createProxyManager({ dataDirectory: DATA, runtimes, spawn, ensureProfile, proxyProcesses, proxyDefaults, publish, onFailure = () => {} }) {
+export function createProxyManager({ dataDirectory: DATA, runtimes, spawn, ensureProfile, proxyProcesses, proxyDefaults, publish, onFailure = () => {}, logRuntime = () => {} }) {
   async function checkProxyConfig(item, outbound) {
     const directory = fs.mkdtempSync(path.join(DATA, '.proxy-check-'));
     const file = path.join(directory, 'config.json');
@@ -47,11 +47,13 @@ export function createProxyManager({ dataDirectory: DATA, runtimes, spawn, ensur
     fs.mkdirSync(path.dirname(configPath), { recursive: true, mode: 0o700 });
     fs.writeFileSync(configPath, JSON.stringify(config), { mode: 0o600 });
     const p = spawn(await runtimes.resolve('sing-box', item.singboxPath), ['run', '-c', configPath], { stdio: ['ignore', 'ignore', 'pipe'], env: ensureProfile(item.id) });
+    logRuntime({ source: 'proxy', profileId: item.id, event: 'started', pid: p.pid, executable: 'sing-box' });
     let pendingLog = '';
     const emitLog = line => {
       const note = stripVTControlCharacters(line).trim().slice(-8192);
       if (!note) return;
       const sanitized = outbound.password ? note.replaceAll(outbound.password, '***') : note;
+      logRuntime({ source: 'proxy', profileId: item.id, event: 'stderr', text: sanitized });
       publish(item.id, 'log', diagnostics.record(item.id, sanitized));
     };
     p.stderr.on('data', chunk => {
@@ -67,8 +69,14 @@ export function createProxyManager({ dataDirectory: DATA, runtimes, spawn, ensur
       publish(item.id, 'proxy', { running: false, error: error.message });
       onFailure(item.id, error);
     };
-    p.on('exit', code => failed(new Error(`代理进程已退出 (${code})，已阻止直连，请重连`)));
-    p.once('error', error => failed(new Error(`代理无法启动：${error.message}，已阻止直连`)));
+    p.on('exit', (code, signal) => {
+      logRuntime({ source: 'proxy', profileId: item.id, event: 'exited', code, signal });
+      failed(new Error(`代理进程已退出 (${code})，已阻止直连，请重连`));
+    });
+    p.once('error', error => {
+      logRuntime({ source: 'proxy', profileId: item.id, event: 'process-error', error: error.message });
+      failed(new Error(`代理无法启动：${error.message}，已阻止直连`));
+    });
     p.proxyUri = item.proxyUri;
     proxyProcesses.set(item.id, p);
     proxyDefaults.set(item.id, `http://127.0.0.1:${listen_port}`);

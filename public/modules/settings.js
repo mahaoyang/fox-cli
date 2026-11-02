@@ -33,7 +33,8 @@ export function initSettings({ onProfilesImported = () => {} } = {}) {
     toast(value, options);
   }
   const transferButtons = ['#profiles-import', '#profiles-export'];
-  const transferBusy = busy => transferButtons.forEach(id => $(id).disabled = busy);
+  let transferInProgress = false;
+  const transferBusy = busy => { transferInProgress = busy; transferButtons.forEach(id => $(id).disabled = busy); };
   $('#profiles-export').onclick = async () => {
     transferBusy(true);
     try {
@@ -48,10 +49,9 @@ export function initSettings({ onProfilesImported = () => {} } = {}) {
     finally { transferBusy(false); }
   };
   $('#profiles-import').onclick = () => $('#profiles-import-file').click();
-  $('#profiles-import-file').onchange = async event => {
+  async function importProfilesFile(file) {
+    if (!file || transferInProgress) return;
     const feedbackScope = captureNotificationScope();
-    const file = event.target.files[0]; event.target.value = '';
-    if (!file) return;
     transferBusy(true);
     try {
       if (file.size > 20000000) throw new Error('配置文件不能超过 20 MB');
@@ -61,7 +61,30 @@ export function initSettings({ onProfilesImported = () => {} } = {}) {
       settingsNotice(`已导入 ${result.imported} 个配置`, undefined, feedbackScope);
     } catch (error) { settingsNotice(error); }
     finally { transferBusy(false); }
+  }
+  $('#profiles-import-file').onchange = event => {
+    const file = event.target.files[0]; event.target.value = '';
+    void importProfilesFile(file);
   };
+  const transferZone = $('#profiles-transfer');
+  transferZone.addEventListener('dragover', event => {
+    if (!Array.from(event.dataTransfer.types).includes('Files')) return;
+    event.preventDefault(); event.stopPropagation();
+    event.dataTransfer.dropEffect = transferInProgress ? 'none' : 'copy';
+    if (!transferInProgress) transferZone.classList.add('drag-active');
+  });
+  transferZone.addEventListener('dragleave', event => {
+    if (!transferZone.contains(event.relatedTarget)) transferZone.classList.remove('drag-active');
+  });
+  transferZone.addEventListener('drop', event => {
+    event.preventDefault(); event.stopPropagation(); transferZone.classList.remove('drag-active');
+    if (transferInProgress) return;
+    const files = Array.from(event.dataTransfer.files);
+    if (files.length !== 1) return settingsNotice('请一次拖入一个 JSON 配置文件');
+    const entry = event.dataTransfer.items[0]?.webkitGetAsEntry?.();
+    if (entry?.isDirectory || !/\.json$/i.test(files[0].name)) return settingsNotice('请拖入导出的 JSON 配置文件');
+    void importProfilesFile(files[0]);
+  });
 
   async function desktopRuntime() {
     if (window.foxDesktop?.platform !== 'win32' || !window.foxDesktop?.runtime) return;
@@ -190,7 +213,8 @@ export function initSettings({ onProfilesImported = () => {} } = {}) {
       if (!preview.expired) return settingsNotice('没有已过期历史', undefined, feedbackScope);
       if (!await confirmAction({ title: '清理已过期历史', danger: true, confirmLabel: '永久删除', body: `<p>永久删除 ${preview.expired} 条过期历史会话，保留项目文件。</p><p>账号正在登录、导入或删除时跳过；删除时会按需启动 CLI 回收其原生会话资源。</p>` })) return;
       const result = await api('/api/history-cleanup', 'POST', {});
-      settingsNotice(`已删除 ${result.deleted} · 跳过 ${result.skipped} · 失败 ${result.failed}`, undefined, feedbackScope);
+      const nativeFailure = result.nativeErrors?.length ? ` · CLI 资源待回收 ${result.nativeErrors.length}` : '';
+      settingsNotice(`已删除 ${result.deleted} · 跳过 ${result.skipped} · 失败 ${result.failed}${nativeFailure}`, undefined, feedbackScope);
     } catch (error) { settingsNotice(error); } finally { renderRetention(); }
   };
   $('#history-clear-all').onclick = async () => {
