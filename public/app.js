@@ -17,6 +17,7 @@ import { createAccountPanel } from './features/accounts/panel.js';
 import { createViewScope } from './modules/view-scope.js';
 import { finishCompactionActivity, createSessionActivity } from './modules/session-activity.js';
 import { bindLocalPaths } from './modules/local-paths.js';
+import { bindTranscriptCopy } from './modules/prompt-clipboard.js';
 import { readContextUpdate, readContextResult, contextTooltip } from '../shared/policies/context-usage/index.js';
 import { initTooltips } from './modules/hover-cards.js';
 import { sessionImageResize, sessionCreationSettings } from '../shared/policies/settings.js';
@@ -120,6 +121,7 @@ function syncFocusEvents() {
   on('login-exit', e => { const d = JSON.parse(e.data); target.loginPending = false; loginInfo.delete(target.id); resetLogin(d.cancelled ? '已取消' : d.code === 0 ? '登录完成' : (d.text || '登录已结束，保留旧登录')); });
 }
 bindLocalPaths({ selected, api, toast });
+bindTranscriptCopy();
 function renderCancelReply() { const button = $('#cancel-reply'); button.classList.toggle('hidden', !state.replyPending || selected()?.status !== 'running'); button.disabled = state.cancelRequested; button.title = state.cancelRequested ? '正在停止…' : '停止回复'; }
 async function cancelReply() {
   const item = selected();

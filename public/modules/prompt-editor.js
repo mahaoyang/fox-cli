@@ -4,6 +4,7 @@ const pattern = /⟦[^⟧\n]+⟧/g;
 // Bound full-text undo snapshots; evict oldest first without truncating the draft.
 const HISTORY_LIMIT = 100, HISTORY_BYTES = 2 * 1024 * 1024;
 import { renderAttachment } from './attachment-view.js';
+import { readPromptClipboard, writePromptClipboard } from './prompt-clipboard.js';
 export function initPromptEditor() {
   const old = document.querySelector('#prompt-input'), input = document.createElement('div');
   input.id = old.id; input.className = 'prompt-editor'; input.contentEditable = 'true';
@@ -104,10 +105,10 @@ export function initPromptEditor() {
   });
   input.addEventListener('paste',e=>{
     if(e.clipboardData.files.length) return;
-    e.preventDefault();input.setRangeText(e.clipboardData.getData('text/plain'));changed('insertFromPaste');
+    e.preventDefault();input.setRangeText(readPromptClipboard(e.clipboardData));changed('insertFromPaste');
   });
   input.addEventListener('keydown',e=>{if(!e.isComposing && (e.ctrlKey||e.metaKey) && ['z','y'].includes(e.key.toLowerCase())) {e.preventDefault();undo(e.key.toLowerCase()==='y'||e.shiftKey);}},true);
-  input.addEventListener('copy',e=>{const [a,b]=selection();if(a!==b){e.preventDefault();e.clipboardData.setData('text/plain',value().slice(a,b));}});
-  input.addEventListener('cut',e=>{const [a,b]=selection();if(a!==b){e.preventDefault();e.clipboardData.setData('text/plain',value().slice(a,b));input.setRangeText('',a,b);changed();}});
+  input.addEventListener('copy',e=>{const [a,b]=selection();if(a!==b){e.preventDefault();writePromptClipboard(e.clipboardData,value().slice(a,b));}});
+  input.addEventListener('cut',e=>{const [a,b]=selection();if(a!==b){e.preventDefault();writePromptClipboard(e.clipboardData,value().slice(a,b));input.setRangeText('',a,b);changed();}});
   render(old.value || ''); resetHistory(old.value || ''); return input;
 }

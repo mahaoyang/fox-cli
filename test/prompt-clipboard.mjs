@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import { PROMPT_MIME, plainText, writePromptClipboard, readPromptClipboard } from '../public/modules/prompt-clipboard.js';
+const store = () => { const m = new Map(); return { setData: (k, v) => m.set(k, v), getData: k => m.get(k) || '', m }; };
+const text = `看 ⟦路径:${encodeURIComponent('/home/a b/dist/Fox CLI Setup.exe')}⟧ 和 ⟦目录:${encodeURIComponent('/tmp/日志')}⟧ 与 ⟦note.md⟧`;
+assert.equal(plainText(text), '看 /home/a b/dist/Fox CLI Setup.exe 和 /tmp/日志 与 note.md');
+const a = store(); writePromptClipboard(a, text);
+assert.equal(a.getData('text/plain'), plainText(text));
+assert.equal(readPromptClipboard(a), text, 'custom format restores tokens');
+const b = store(); b.setData('text/plain', a.getData('text/plain'));
+assert.equal(readPromptClipboard(b), text, 'plain-only clipboard written by this app restores tokens');
+const c = store(); c.setData('text/plain', 'other text');
+assert.equal(readPromptClipboard(c), 'other text', 'foreign text is untouched');
+const d = store(); writePromptClipboard(d, 'plain only');
+assert.equal(d.m.has(PROMPT_MIME), false, 'text without tokens adds no private format');
+const e = store(); writePromptClipboard(e, 'plain only'); e.setData('text/plain', plainText(text));
+assert.equal(readPromptClipboard(e), plainText(text), 'cleared fallback after plain copy');
+console.log('PASS: clipboard keeps readable paths, restores attachment tokens, ignores foreign text');
