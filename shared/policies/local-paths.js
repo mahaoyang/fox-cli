@@ -16,7 +16,9 @@ export function localPath(value, { inline = false } = {}) {
     if (/^[#?]/.test(text)) return null;
     // Inline code must clearly denote a path; ordinary code remains selectable text.
     const explicit = /^(?:\/(?!\/)|~[\\/]|\.{1,2}[\\/]|[a-z]:[\\/]|\\\\wsl)/i.test(text);
-    if (!explicit && (inline || !/^(?:[^<>:*?"|]+[\\/])+[^<>:*?"|]*$|^[^\s<>:*?"|]+\.[a-z\d]+(?::\d+(?::\d+)?)?(?:#L\d+(?:C\d+)?)?$/i.test(text))) return null;
+    // Relative inline paths (spaces allowed) need a directory separator and a file extension or trailing slash.
+    const relativeInline = inline && /^[^\s<>:*?"|\\/][^<>:*?"|]*[\\/](?:[^<>:*?"|\\/]*\.[a-z\d]+(?::\d+(?::\d+)?)?(?:#L\d+(?:C\d+)?)?|)$/i.test(text);
+    if (!explicit && !relativeInline && (inline || !/^(?:[^<>:*?"|]+[\\/])+[^<>:*?"|]*$|^[^\s<>:*?"|]+\.[a-z\d]+(?::\d+(?::\d+)?)?(?:#L\d+(?:C\d+)?)?$/i.test(text))) return null;
     try { text = decodeURIComponent(text); } catch { return null; }
     text = text.replace(/#L\d+(?:C\d+)?(?:-L?\d+(?:C\d+)?)?$/i, '');
   }
