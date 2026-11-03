@@ -26,7 +26,10 @@ export function createLogin({ focused }) {
       $('#login-link-wrap').classList.remove('hidden'); $('#login-link').href = link; $('#login-link').textContent = link;
       $('#login-instructions').textContent = '在浏览器中打开链接';
       if (data.code && !link.includes(data.code)) { $('#login-code-wrap').classList.remove('hidden'); $('#login-code').textContent = data.code; }
-    } else $('#login-instructions').textContent = /无法启动|错误|error:/i.test(data.text || '') ? data.text.slice(-250) : '获取中…';
+    } else {
+      const output = String(data.text || '').replace(/[\r\0]/g, '').trim();
+      $('#login-instructions').textContent = output ? output.slice(-500) : '获取中…';
+    }
   }
   return { loginInfo, restoreLogin, resetLogin, showLogin };
 }
