@@ -130,10 +130,10 @@
 .session-tab:not(.active):hover { background: color-mix(in oklch, var(--bg), var(--text) 5%); color: var(--text); }
 .session-tab.active { background: color-mix(in oklch, var(--bg), var(--text) 9%); color: var(--text); }
 .session-tab .tab-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1 1 auto; text-align: left; }
-.session-tab .tab-dot { display: none; box-sizing: border-box; flex: 0 0 6px; width: 6px; min-width: 6px; max-width: 6px; height: 6px; min-height: 6px; max-height: 6px; aspect-ratio: 1 / 1; padding: 0; border-radius: 50%; background: var(--dot-selected-connected); }
+.session-tab .tab-dot { display: none; box-sizing: border-box; flex: 0 0 4px; width: 4px; min-width: 4px; max-width: 4px; height: 4px; min-height: 4px; max-height: 4px; aspect-ratio: 1 / 1; padding: 0; border-radius: 50%; background: var(--dot-selected-connected); }
 .session-tab .tab-dot[data-state="running"] { display: block; animation: tab-dot-breathe 2.2s ease-in-out infinite; }
 @keyframes tab-dot-breathe {
-  0%, 100% { opacity: 1; box-shadow: 0 0 6px 2px color-mix(in oklch, var(--dot-selected-connected) 65%, transparent); }
+  0%, 100% { opacity: 1; box-shadow: 0 0 4px 1px color-mix(in oklch, var(--dot-selected-connected) 65%, transparent); }
   50% { opacity: .3; box-shadow: 0 0 0 0 color-mix(in oklch, var(--dot-selected-connected) 0%, transparent); }
 }
 @media (prefers-reduced-motion: reduce) { .session-tab .tab-dot[data-state="running"] { animation: none; box-shadow: 0 0 5px 1px color-mix(in oklch, var(--dot-selected-connected) 55%, transparent); } }
