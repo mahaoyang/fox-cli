@@ -61,12 +61,16 @@
 [data-tone="dark"] .messages .user .message-bubble { padding: 0px; border: 0px; border-radius: 0px; background: transparent; color: var(--text); max-width: none; min-width: 0px; font-size: var(--font-size-12); line-height: 1.85; overflow-wrap: anywhere; text-align: left; }
 .ai-marker { display: block; width: 12px; height: 12px; min-width: 12px; max-width: 12px; min-height: 12px; max-height: 12px; aspect-ratio: 1 / 1; flex: 0 0 auto; justify-self: center; margin-top: 5px; overflow: visible; stroke: none; color: var(--dot-selected-connected); }
 .user-marker { font: var(--font-size-12)/1.85 var(--mono); font-weight: 700; text-align: center; }
-.ai-marker.waiting { color: var(--dot-selected-connected); animation: 1.4s ease-in-out 0s infinite normal none running cli-pulse; }
-.ai-marker.streaming { animation: 0.85s ease-in-out 0s infinite normal none running cli-pulse; }
+.ai-marker.waiting { color: var(--dot-selected-connected); animation: 1.4s ease-in-out 0s infinite normal none running ai-marker-glow; }
+.ai-marker.streaming { animation: 0.85s ease-in-out 0s infinite normal none running ai-marker-glow; }
+@keyframes ai-marker-glow {
+  0%, 100% { opacity: 1; filter: drop-shadow(0 0 3px color-mix(in oklch, var(--dot-selected-connected) 65%, transparent)); }
+  50% { opacity: 0.3; filter: drop-shadow(0 0 0 transparent); }
+}
 .messages .tool-card { border: 0px; background: transparent; border-radius: 0px; margin: 0px 0px 14px 22px; padding: 0px; font-size: var(--font-size-12); line-height: 1.85; color: var(--muted); overflow-wrap: anywhere; }
 @media (prefers-reduced-motion: reduce) {
-.ai-marker.waiting { animation: auto ease 0s 1 normal none running none; }
-.ai-marker.streaming { animation: auto ease 0s 1 normal none running none; }
+.ai-marker.waiting { animation: auto ease 0s 1 normal none running none; filter: drop-shadow(0 0 3px color-mix(in oklch, var(--dot-selected-connected) 65%, transparent)); }
+.ai-marker.streaming { animation: auto ease 0s 1 normal none running none; filter: drop-shadow(0 0 3px color-mix(in oklch, var(--dot-selected-connected) 65%, transparent)); }
 }
 .messages .markdown-output { white-space: normal; }
 .markdown-output > :first-child { margin-top: 0px; }
