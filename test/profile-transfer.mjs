@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { exportProfile, validateProfileBundle, restoreProfile } from '../server/profile-transfer.mjs';
+import { exportProfile, validateProfileBundle, restoreProfile } from '../server/infrastructure/files/profile-transfer.mjs';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'fox-profile-transfer-'));
 const relative = '.local/share/kiro-cli/data.sqlite3';

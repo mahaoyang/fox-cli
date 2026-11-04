@@ -1,0 +1,32 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { createConversationPersistence } from '../server/infrastructure/persistence/conversations.mjs';
+const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'fox-migration-'));
+const file = path.join(directory, 'sessions.json');
+const original = JSON.stringify([['p', [{ sessionId: 's', events: [{ text: 'must survive' }] }], 's']]);
+await fs.writeFile(file, original);
+const options = () => ({ file, instances: new Map([['p', {}]]), conversations: new Map(), sessions: new Map(), maxIdleHistories: 0 });
+let configuration = options(), store = createConversationPersistence(configuration);
+try {
+  const db = new DatabaseSync(store.databaseFile);
+  db.exec("CREATE TRIGGER fail_migration BEFORE INSERT ON conversations BEGIN SELECT RAISE(ABORT, 'injected migration failure'); END;");
+  await assert.rejects(store.save(), /injected migration failure/);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM profiles').get().n, 0, 'profile writes roll back with history');
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM conversations').get().n, 0);
+  assert.equal(db.prepare("SELECT value FROM store_info WHERE key='initialized'").get(), undefined);
+  assert.equal(await fs.readFile(file, 'utf8'), original);
+  db.exec('DROP TRIGGER fail_migration'); db.close();
+  await store.close();
+  configuration = options(); store = createConversationPersistence(configuration);
+  assert.deepEqual(configuration.conversations.get('p').get('s').events, [{ text: 'must survive' }]);
+  await store.save();
+  const external = new DatabaseSync(store.databaseFile);
+  external.prepare('UPDATE conversations SET events=?').run(JSON.stringify([{ text: 'read after eviction' }]));
+  external.close();
+  assert.deepEqual(configuration.conversations.get('p').get('s').events, [{ text: 'read after eviction' }], 'idle cache reloads from committed storage');
+  await store.save();
+  console.log('PASS: failed migration rolls back all tables, preserves source, retries after restart and evicts idle histories');
+} finally { await store.close(); await fs.rm(directory, { recursive: true, force: true }); }

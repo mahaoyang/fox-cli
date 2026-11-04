@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { createAcpTransport } from '../server/acp.mjs';
-import { createSessionProcesses } from '../server/session-processes.mjs';
+import { createAcpTransport } from '../server/bootstrap/acp.mjs';
+import { createSessionProcesses } from '../server/infrastructure/processes/sessions.mjs';
 
 // Match the measured Kiro behavior: independent in-flight ACP requests.
 const fixture = `

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { probeRuntime } from '../server/runtime-probe.mjs';
+import { probeRuntime } from '../server/infrastructure/providers/runtime-probe.mjs';
 const root = await fs.mkdtemp(path.join(os.tmpdir(), 'fox-probe-test-'));
 const binary = path.join(root, 'cli');
 try {

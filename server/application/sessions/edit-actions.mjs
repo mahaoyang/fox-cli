@@ -1,0 +1,55 @@
+import { mergeQueue } from '../../../shared/policies/queue.js';
+import { liveSettingPatch } from '../../../shared/policies/settings.js';
+import { actionResult } from '../result.mjs';
+import { copySettings } from '../../domain/creation-settings.mjs';
+
+export function createSessionEditActions({ save, lifecycle, conversations, saveConversations, sanitize, publish }) {
+  return async ({ operation: command, input = {}, query = new URLSearchParams(), id, variant, item }) => {
+      if (command === 'session-title') {
+        const data = input, entry = conversations.get(id)?.get(data.sessionId);
+        if (!entry) return actionResult( 404, { error: '会话不存在' });
+        const title = typeof data.title === 'string' ? data.title.trim() : '';
+        if (!title || title.length > 80) return actionResult( 400, { error: '名称需为 1–80 个字符' });
+        entry.title = title; await saveConversations(); publish(id, 'conversations', sanitize(item));
+        return actionResult( 200, { title });
+      }
+
+      if (command === 'work-state') {
+        const { sessionId, value } = input;
+        if (sessionId === '@new' ? lifecycle.isProfileLocked(id) : lifecycle.isLocked(id, sessionId)) return actionResult( 409, { error: '会话正在处理，请稍后重试' });
+        const target = sessionId === '@new' ? item : conversations.get(id)?.get(sessionId);
+        if (!target) return actionResult( 404, { error: '会话不存在' });
+        if (!value || typeof value !== 'object' || Array.isArray(value)) return actionResult( 400, { error: '状态格式错误' });
+        const clean = {};
+        if (typeof value.draft === 'string') clean.draft = value.draft.slice(0, 200000);
+        if (Array.isArray(value.queue)) {
+          const normalize = entries => entries.slice(0, 500).filter(e => e && typeof e.id === 'string' && typeof e.text === 'string').map(({ editing, ...entry }) => ({ ...entry, text: entry.text.slice(0, 200000) }));
+          const desired = normalize(value.queue);
+          clean.queue = Array.isArray(value.queueBase)
+            ? mergeQueue(normalize(value.queueBase), desired, target.workState?.queue, target.workState?.queueConsumed)
+            : desired.filter(entry => !target.workState?.queueConsumed?.includes(entry.id));
+          clean.queue = clean.queue.slice(0, 500);
+        }
+        // @new owns content only; its controls preview the current profile template.
+        if (sessionId !== '@new') Object.assign(clean, liveSettingPatch(value));
+        if (sessionId !== '@new' && Number.isFinite(value.threshold)) clean.threshold = Math.min(100, Math.max(1, Math.round(value.threshold)));
+        if (typeof value.compactionBlocked === 'boolean') clean.compactionBlocked = value.compactionBlocked;
+        if (value.pendingModelOptions === null) clean.pendingModelOptions = null;
+        else if (value.pendingModelOptions && typeof value.pendingModelOptions === 'object' && !Array.isArray(value.pendingModelOptions)) {
+          const pending = value.pendingModelOptions;
+          clean.pendingModelOptions = {};
+          if (typeof pending.model === 'string' && pending.model.length <= 256) clean.pendingModelOptions.model = pending.model;
+          if (typeof pending.effortId === 'string' && pending.effortId.length <= 256 && typeof pending.effort === 'string' && pending.effort.length <= 256) {
+            clean.pendingModelOptions.effortId = pending.effortId; clean.pendingModelOptions.effort = pending.effort;
+          }
+        }
+        target.workState = { ...target.workState, ...clean, revision: (target.workState?.revision || 0) + 1 };
+        if (sessionId !== '@new') target.settings = copySettings(target.settings, {
+          ...liveSettingPatch(clean),
+          ...(clean.threshold !== undefined ? { threshold: clean.threshold } : {}) });
+        if (sessionId === '@new') save(); else await saveConversations();
+        return actionResult( 200, { ok: true, workState: target.workState });
+      }
+
+  };
+}

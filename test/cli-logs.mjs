@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { PassThrough } from 'node:stream';
-import { readCliLogs } from '../server/cli-logs.mjs';
+import { readCliLogs } from '../server/infrastructure/logging/cli.mjs';
 
 const stream = new PassThrough();
 const lines = [];

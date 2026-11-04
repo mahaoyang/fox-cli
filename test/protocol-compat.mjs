@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
-import { createJsonLines } from '../server/providers/json-lines.mjs';
-import { createAcpTransport } from '../server/acp.mjs';
+import { createJsonLines } from '../server/infrastructure/rpc/json-lines.mjs';
+import { createAcpTransport } from '../server/bootstrap/acp.mjs';
 import { contentText } from '../shared/policies/content.js';
 
 // Replay fragmented UTF-8 JSONL, multiple messages per read and unknown extensions.

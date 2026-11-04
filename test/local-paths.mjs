@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import { localPath } from '../shared/policies/local-paths.js';
-import { openInFileManager } from '../server/file-manager.mjs';
+import { openInFileManager } from '../server/infrastructure/files/file-manager.mjs';
 for (const [value, expected] of [
   ['/tmp/file.txt:12:3', '/tmp/file.txt'], ['file:///tmp/my%20file.md#L12', '/tmp/my file.md'],
   ['C:\\Projects\\file.js:12', 'C:\\Projects\\file.js'], ['file:///C:/Projects/file.js', 'C:/Projects/file.js'],

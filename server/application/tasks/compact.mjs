@@ -1,3 +1,4 @@
+import { appendHistory } from '../../domain/history.mjs';
 import { ApplicationError } from '../../../shared/contracts/errors.js';
 import { extensions } from '../../../shared/policies/providers.js';
 import { buildTransferContext } from '../sessions/transfer-context.mjs';
@@ -15,7 +16,7 @@ export function createCompactService({ creditMeter = null, runner, conversations
       if (entry.disconnected) await reconnectSession(id, entry);
       if (!extensions(initializations.get(id)).includes(operation(id, 'compact'))) throw new ApplicationError('当前 CLI 未提供压缩功能');
       entry.workState = { ...entry.workState, compactionBlocked: true };
-      saveConversations();
+      await saveConversations();
       const meter = creditMeter?.begin(id);
       let outcome;
       try { outcome = await compaction.prepare(id, sessionId)(); } catch (error) { creditMeter?.discard(meter); throw error; }
@@ -30,8 +31,8 @@ export function createCompactService({ creditMeter = null, runner, conversations
         entry.transferContextInfo = checkpoint.info;
       }
       const packet = { sessionId, update: { sessionUpdate: 'fox_compaction', status: outcome.status, error: outcome.error } };
-      (entry.events ||= []).push(packet);
-      saveConversations();
+      appendHistory(entry, packet);
+      await saveConversations();
       publish(id, 'acp-update', packet);
       creditMeter?.measure(meter, id, sessionId, entry, 'compaction');
       return outcome;

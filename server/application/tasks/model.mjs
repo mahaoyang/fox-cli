@@ -50,7 +50,7 @@ export function createModelService({ runner, conversations, acpProcesses, rpc, s
       if (result.configOptions) entry.session.configOptions = result.configOptions;
       if (configId === 'model') entry.settings.model = entry.session.configOptions?.find(o => o.id === 'model')?.currentValue || data.value;
       if (configId !== 'model' && effortOption(entry.session.configOptions)?.id === configId) entry.settings.reasoningEffort = data.value;
-      saveConversations();
+      await saveConversations();
       return { result, session: entry.session };
     }).promise;
   }

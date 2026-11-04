@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { copySettings } from '../server/creation-settings.mjs';
+import { copySettings } from '../server/domain/creation-settings.mjs';
 import { transferSettings, applyTransferSettings, transferredWorkState } from '../server/application/sessions/transfer-settings.mjs';
 const source={provider:'kiro'}, target={provider:'codex',settings:copySettings({}, {model:'target-model',reasoningEffort:'low',trustAllTools:false})};
 const entry={settings:copySettings({}, {model:'foreign-model',reasoningEffort:'ultra',threshold:63,autoResize:false}),workState:{draft:'keep',queue:[{id:'q',text:'keep',editing:true}],pendingModelOptions:{model:'foreign-pending',effort:'ultra',effortId:'foreign-id'},compactionBlocked:true,queueConsumed:['q'],revision:999}};

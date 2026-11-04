@@ -1,11 +1,12 @@
+import { DatabaseSync } from 'node:sqlite';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { addFile } from '../server/prompt-files.mjs';
-import { moveTransferFiles, transferContextPlan } from '../server/session-transfer.mjs';
+import { addFile } from '../server/infrastructure/files/attachments.mjs';
+import { moveTransferFiles, transferContextPlan } from '../server/application/sessions/transfer-files.mjs';
 import { buildTransferContext } from '../server/application/sessions/transfer-context.mjs';
 const continuationContext = entry => buildTransferContext(entry).context;
 const transferContext = async (entry, home, provider) => (await transferContextPlan(entry, home, provider)).context;
@@ -87,7 +88,8 @@ try {
   assert.ok(historicUser.historyText.includes(result.files[historyFile.token].path));
   assert.doesNotMatch(historicUser.historyText,/⟦/);
   assert.match(continuationContext(loaded), /迁移测试/);
-  const stored = JSON.parse(await fs.readFile(path.join(data, 'sessions.json'), 'utf8'));
+  const readStored = () => { const db = new DatabaseSync(path.join(data, 'sessions.sqlite')); try { return db.prepare('SELECT metadata FROM conversations').all(); } finally { db.close(); } };
+  const stored = readStored();
   assert.match(JSON.stringify(stored), /continuation/);
   await api(`/api/instances/${b.id}/prompt`, { text: '继续' });
   const bad = await fetch(`http://127.0.0.1:${port}/api/instances/${b.id}/transfer`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sessionId: transferred.sessionId, targetId: 'missing' }) });
@@ -109,7 +111,7 @@ try {
   assert.deepEqual(after.map(item=>[item.id,item.settings]),beforeDefaults,'neither migration changes account defaults');
   const returnLoaded=await api(`/api/instances/${a.id}/select-session`,{sessionId:back.sessionId,connect:false});
   assert.equal(returnLoaded.events.filter(packet=>(packet.update||packet).sessionUpdate==='user_message_chunk').length,2,'round trip copies original history once, including new B work');
-  const savedAfter=JSON.parse(await fs.readFile(path.join(data,'sessions.json'),'utf8'));
+  const savedAfter=readStored();
   const storedReturned=JSON.stringify(savedAfter);
   assert.match(storedReturned,/transferSeed/);
   console.log('PASS: transfer files, uploads, local paths, symlinks, cross-provider session, draft/queue, source removal, target selection and failure preservation');

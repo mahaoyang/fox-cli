@@ -4,7 +4,7 @@ import { once } from 'node:events';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { createSessionLifecycle } from '../server/session-lifecycle.mjs';
+import { createSessionLifecycle } from '../server/application/sessions/lifecycle.mjs';
 const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'fox-attachment-races-'));
 const server = spawn(process.execPath, ['server.mjs'], { env: { ...process.env, FOX_DATA_DIR: directory, PORT: '0', HOST: '127.0.0.1' }, stdio: ['ignore', 'pipe', 'pipe'] });
 try {

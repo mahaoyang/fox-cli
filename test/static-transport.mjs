@@ -1,0 +1,33 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import http from 'node:http';
+import { createStaticHandler } from '../server/transport/static.mjs';
+const root = await fs.mkdtemp(path.join(os.tmpdir(), 'fox-static-'));
+await fs.mkdir(path.join(root, 'public'));
+const content = Buffer.alloc(2 * 1024 * 1024, 'x');
+await fs.writeFile(path.join(root, 'public', 'large.txt'), content);
+const serve = createStaticHandler(root);
+const server = http.createServer((req, res) => { void serve(req, res, new URL(req.url, 'http://localhost')).catch(error => { res.statusCode = 500; res.end(error.message); }); });
+await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+const base = `http://127.0.0.1:${server.address().port}`;
+try {
+  const first = await fetch(base + '/large.txt');
+  assert.equal(first.status, 200);
+  assert.deepEqual(Buffer.from(await first.arrayBuffer()), content);
+  const etag = first.headers.get('etag');
+  const cached = await fetch(base + '/large.txt', { headers: { 'if-none-match': etag } });
+  assert.equal(cached.status, 304);
+  assert.equal(await cached.text(), '');
+  const head = await fetch(base + '/large.txt', { method: 'HEAD' });
+  assert.equal(head.headers.get('content-length'), String(content.length));
+  assert.equal(await head.text(), '');
+  assert.equal((await fetch(base + '/absent')).status, 404);
+  assert.equal((await fetch(base + '/%2e%2e%2fpackage.json')).status, 403);
+  await fs.writeFile(path.join(root, 'public', 'large.txt'), 'updated');
+  const changed = await fetch(base + '/large.txt', { headers: { 'if-none-match': etag } });
+  assert.equal(changed.status, 200);
+  assert.equal(await changed.text(), 'updated');
+  console.log('PASS: streamed large assets, conditional requests, HEAD, invalidation, missing files and traversal');
+} finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); await fs.rm(root, { recursive: true, force: true }); }

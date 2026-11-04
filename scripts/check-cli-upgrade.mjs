@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { RuntimeManager } from '../runtimes.mjs';
-import { probeRuntime } from '../server/runtime-probe.mjs';
+import { probeRuntime } from '../server/infrastructure/providers/runtime-probe.mjs';
 
 const data = process.env.FOX_DATA_DIR || path.join(os.homedir(), '.fox-cli-manager');
 const manager = new RuntimeManager(data);

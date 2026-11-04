@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createSessionRunner } from '../server/application/tasks/session-runner.mjs';
+import { createSessionRunner } from '../server/foundation/task-runner.mjs';
 let time = 0, release;
 const transitions = [], runner = createSessionRunner({ now: () => time, retentionMs: 100, maxResults: 2, onChange: task => transitions.push(task) });
 const gate = new Promise(resolve => { release = resolve; });
@@ -25,3 +25,22 @@ assert.equal(runner.list().length, 0);
 assert.throws(() => runner.start('p', 'a', 'prompt', () => {}, { taskId: {} }), /无效任务/);
 assert.equal(transitions.filter(task => task.status === 'running').length, 3);
 console.log('PASS: per-session reservation, concurrent sessions, request deduplication, cancellation, failure and bounded results');
+// Profile queries must remain isolated under concurrent account activity.
+const multi = createSessionRunner();
+const gates = [];
+for (let i = 0; i < 200; i++) {
+  let finish;
+  const wait = new Promise(resolve => { finish = resolve; });
+  const task = multi.start(`p${i}`, 'same-session', 'prompt', () => wait);
+  gates.push({ task, finish });
+}
+assert.equal(multi.list('p42').length, 1);
+assert.equal(multi.list('missing').length, 0);
+assert.equal(multi.busy('p42'), true);
+gates[42].finish(); await gates[42].task.promise;
+assert.equal(multi.busy('p42'), false);
+assert.equal(multi.list('p42').length, 0);
+assert.equal(multi.list().length, 199);
+for (const gate of gates) gate.finish();
+await Promise.all(gates.map(gate => gate.task.promise));
+assert.equal(multi.list().length, 0);

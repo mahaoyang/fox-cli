@@ -1,0 +1,139 @@
+import { ApplicationError } from '../../shared/contracts/errors.js';
+import { createApplicationActions } from '../application/management/actions.mjs';
+import { createSessionActions } from '../application/sessions/actions.mjs';
+import { createTaskActions } from '../application/tasks/actions.mjs';
+import { createProfileActions } from '../application/profiles/actions.mjs';
+
+export function createBackendActions(deps) {
+  const application = createApplicationActions({
+    profileState: deps.profileState,
+    conversationState: deps.conversationState,
+    DATA: deps.DATA,
+    sharedWorkspace: deps.sharedWorkspace,
+    instances: deps.instances,
+    loginProcesses: deps.loginProcesses,
+    proxyProcesses: deps.proxyProcesses,
+    acpProcesses: deps.acpProcesses,
+    formDefaults: deps.formDefaults,
+    importingProfiles: deps.importingProfiles,
+    instanceHome: deps.instanceHome,
+    ensureProfile: deps.ensureProfile,
+    initializeKiroCredentials: deps.initializeKiroCredentials,
+    save: deps.save,
+    appSettings: deps.appSettings,
+    SETTINGS_STORE: deps.SETTINGS_STORE,
+    lifecycle: deps.lifecycle,
+    runtimeResources: deps.runtimeResources,
+    runtimes: deps.runtimes,
+    prepareKiro: deps.prepareKiro,
+    cleanupAttachments: deps.cleanupAttachments,
+    importProfile: deps.importProfile,
+    sanitize: deps.sanitize,
+    publish: deps.publish,
+  });
+  const profiles = [createSessionActions({
+    profileState: deps.profileState,
+    conversationState: deps.conversationState,
+    DATA: deps.DATA,
+    sessionService: deps.sessionService,
+    instances: deps.instances,
+    instanceHome: deps.instanceHome,
+    save: deps.save,
+    lifecycle: deps.lifecycle,
+    conversations: deps.conversations,
+    sessions: deps.sessions,
+    saveConversations: deps.saveConversations,
+    sanitize: deps.sanitize,
+    startAcp: deps.startAcp,
+    kiroModelRefreshes: deps.kiroModelRefreshes,
+    kiroModels: deps.kiroModels,
+    rpc: deps.rpc,
+    hasActivePrompt: deps.hasActivePrompt,
+    publish: deps.publish,
+    rememberSession: deps.rememberSession,
+    sessionRegistry: deps.sessionRegistry,
+    saveSessionRegistry: deps.saveSessionRegistry,
+    initializations: deps.initializations,
+  }), createTaskActions({
+    profileState: deps.profileState,
+    conversationState: deps.conversationState,
+    runner: deps.runner,
+    queueService: deps.queueService,
+    promptService: deps.promptService,
+    modelService: deps.modelService,
+    compactService: deps.compactService,
+    acpProcesses: deps.acpProcesses,
+    conversations: deps.conversations,
+    sessions: deps.sessions,
+    kiroModelRefreshes: deps.kiroModelRefreshes,
+    kiroModels: deps.kiroModels,
+    rpc: deps.rpc,
+    initializations: deps.initializations,
+    reconnectSession: deps.reconnectSession,
+    operation: deps.operation,
+    hasActivePrompt: deps.hasActivePrompt,
+    promptKey: deps.promptKey,
+    cancellingPrompts: deps.cancellingPrompts,
+    notify: deps.notify,
+    settleCancelledPrompt: deps.settleCancelledPrompt,
+    permissionRequests: deps.permissionRequests,
+    answerPermission: deps.answerPermission,
+    refreshKiroModels: deps.refreshKiroModels,
+  }), createProfileActions({
+    profileState: deps.profileState,
+    conversationState: deps.conversationState,
+    DATA: deps.DATA,
+    managedWorkspace: deps.managedWorkspace,
+    proxyDiagnostics: deps.proxyDiagnostics,
+    forgetProxyDiagnostics: deps.forgetProxyDiagnostics,
+    runner: deps.runner,
+    queueService: deps.queueService,
+    instances: deps.instances,
+    closeStreams: deps.closeStreams,
+    loginProcesses: deps.loginProcesses,
+    proxyProcesses: deps.proxyProcesses,
+    acpProcesses: deps.acpProcesses,
+    importingProfiles: deps.importingProfiles,
+    instanceHome: deps.instanceHome,
+    save: deps.save,
+    lifecycle: deps.lifecycle,
+    runtimeResources: deps.runtimeResources,
+    importProfile: deps.importProfile,
+    conversations: deps.conversations,
+    sessions: deps.sessions,
+    saveConversations: deps.saveConversations,
+    sanitize: deps.sanitize,
+    startAcp: deps.startAcp,
+    kiroModelRefreshes: deps.kiroModelRefreshes,
+    kiroModels: deps.kiroModels,
+    hasActivePrompt: deps.hasActivePrompt,
+    markDisconnected: deps.markDisconnected,
+    publish: deps.publish,
+    stopAcpAndWait: deps.stopAcpAndWait,
+    compactWaiters: deps.compactWaiters,
+    starts: deps.starts,
+    codexLogin: deps.codexLogin,
+    checkProxyConfig: deps.checkProxyConfig,
+    startLogin: deps.startLogin,
+    stopChild: deps.stopChild,
+    initializations: deps.initializations,
+    diagnostics: deps.diagnostics,
+    proxyDefaults: deps.proxyDefaults,
+    startProxy: deps.startProxy,
+    appSettings: deps.appSettings,
+  })];
+  function guarded(execute, group) {
+    const readOnly = new Set(['get-task', 'model-options', 'get-defaults', 'proxy-diagnostics', 'proxy-exit', 'search-files', 'preview-file', 'session-preview', 'export-sessions', 'history-search', 'history']);
+    return async request => {
+      const { id, operation } = request, item = deps.instances.get(id);
+      if (!item) throw new ApplicationError('实例不存在', { status: 404 });
+      if (group === 'profiles' && ['delete', 'stop', 'login', 'update'].includes(operation) && deps.lifecycle.isLocked(id)) throw new ApplicationError('会话正在处理，请稍后重试');
+      if (!readOnly.has(operation)) {
+        if (deps.lifecycle.isProfileLocked(id) && !['cancel', 'permission'].includes(operation)) throw new ApplicationError('配置正在处理，请稍后重试');
+        if (deps.importingProfiles.has(id)) throw new ApplicationError('配置正在导入，请稍后重试');
+      }
+      return execute({ ...request, item });
+    };
+  }
+  return { application, sessions: guarded(profiles[0], 'sessions'), tasks: guarded(profiles[1], 'tasks'), profiles: guarded(profiles[2], 'profiles') };
+}

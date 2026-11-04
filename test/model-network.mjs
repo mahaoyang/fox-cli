@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { createInterface } from 'node:readline';
-import { createCodexAdapter } from '../server/providers/codex.mjs';
+import { createCodexAdapter } from '../server/infrastructure/providers/codex.mjs';
 
 const child = new EventEmitter();
 child.stdin = new PassThrough(); child.stdout = new PassThrough();

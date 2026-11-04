@@ -1,3 +1,4 @@
+import { appendHistory } from '../../domain/history.mjs';
 import { turnCredits } from '../../../shared/policies/providers.js';
 
 const READ_TIMEOUT = 8000;
@@ -57,17 +58,17 @@ export function createCreditMeter({ rpc, operation, instances, saveConversations
   const turnReported = (entry, from) => () => (entry.events || []).slice(from).some(packet => turnCredits(packet.update || packet) !== undefined);
 
   // Persist the estimate with the conversation so a reload or history view shows the same figure.
-  function report(id, sessionId, entry, target, credits) {
+  async function report(id, sessionId, entry, target, credits) {
     const packet = { sessionId, update: { sessionUpdate: 'session_info_update', _meta: { fox: { kind: 'credit_estimate', target, credits, basis: 'balance-delta' } } } };
-    (entry.events ||= []).push(packet);
-    saveConversations();
+    appendHistory(entry, packet);
+    await saveConversations();
     publish(id, 'acp-update', packet);
   }
 
   // Fire-and-forget: the session lock is released without waiting for the balance to settle.
   function measure(token, id, sessionId, entry, target, reported) {
     if (!token) return;
-    void settle(token, reported).then(credits => { if (credits !== undefined) report(id, sessionId, entry, target, credits); }, () => {});
+    void settle(token, reported).then(credits => credits === undefined ? undefined : report(id, sessionId, entry, target, credits)).catch(error => { publish(id, 'log', { text: `用量保存失败：${error.message}` }); });
   }
 
   return { begin, settle, turnReported, measure, report, discard: token => { if (token) release(token); } };

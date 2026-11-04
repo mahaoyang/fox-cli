@@ -52,17 +52,22 @@ async function startBackend() {
   backend.stderr.on('data', data => { errors = (errors + data).slice(-8000); });
   let ready = false;
   backend.on('exit', () => { if (ready && !quitting) { dialog.showErrorBox('后端已退出', errors || '请重新打开 Fox CLI。'); app.quit(); } });
+  let accessToken;
   const port = await new Promise((resolve, reject) => {
     let output = '';
     const timer = setTimeout(() => reject(new Error('后端启动超时，请检查数据目录权限。')), 30000);
     backend.once('error', error => { clearTimeout(timer); reject(error); });
     backend.once('exit', () => { clearTimeout(timer); reject(new Error(errors || '后端启动失败')); });
-    backend.stdout.on('data', data => { output += data; const match = output.match(/FOX_READY:(\d+)/); if (match) { clearTimeout(timer); resolve(Number(match[1])); } });
+    backend.stdout.on('data', data => { output += data; const match = output.match(/FOX_READY:(\d+):([a-f0-9]{64})/); if (match) { clearTimeout(timer); accessToken = match[2]; resolve(Number(match[1])); } });
   });
   ready = true;
   logStartup(`ready port=${port}`);
   origin = `http://127.0.0.1:${port}`;
   if (quitting || window.isDestroyed()) return;
+  window.webContents.session.webRequest.onBeforeSendHeaders((details, callback) => {
+    if (new URL(details.url).origin === origin) details.requestHeaders['X-Fox-Token'] = accessToken;
+    callback({ requestHeaders: details.requestHeaders });
+  });
   await window.loadURL(origin);
   logStartup('interface loaded');
 }

@@ -1,0 +1,45 @@
+import { providers } from '../../../shared/policies/providers.js';
+import { actionResult } from '../result.mjs';
+import { refreshSessionDefaults } from '../../domain/session-defaults.mjs';
+import { copySettings } from '../../domain/creation-settings.mjs';
+import { writeJson } from '../../infrastructure/persistence/json.mjs';
+import { validateRetention } from '../../domain/retention.mjs';
+
+export function createSettingsActions({ instances, formDefaults, save, appSettings, SETTINGS_STORE, publish }) {
+  return async ({ operation: command, input = {}, query = new URLSearchParams(), id, variant, item }) => {
+    if (['get-settings', 'update-settings'].includes(command)) {
+      if (command === 'get-settings') return actionResult( 200, { settings: appSettings });
+      if (command === 'update-settings') {
+        const data = input;
+        const cleanup = { ...appSettings.cleanup };
+        for (const key of ['packages', 'orphans', 'versions', 'attachments']) {
+          if (typeof data.cleanup?.[key] === 'boolean') cleanup[key] = data.cleanup[key];
+        }
+        const historyRetention = data.historyRetention ? validateRetention({ ...appSettings.historyRetention, ...data.historyRetention }) : appSettings.historyRetention;
+        const tools = { ...appSettings.tools };
+        if (data.tools) for (const [provider, patch] of Object.entries(data.tools)) {
+          if (!providers[provider]) throw new Error('不支持的 CLI 类型');
+          tools[provider] = copySettings(tools[provider], patch);
+        }
+        const next = { ...appSettings, tools, cleanup, ...(historyRetention ? { historyRetention } : {}) };
+        writeJson(SETTINGS_STORE, next);
+        Object.assign(appSettings, next);
+        if (data.tools) {
+          for (const item of instances.values()) {
+            if (item.settingsSource !== 'global' || !data.tools[item.provider || 'kiro']) continue;
+            refreshSessionDefaults(item, tools);
+            publish(item.id, 'session-defaults', { settings: item.settings, settingsSource: item.settingsSource });
+          }
+          save();
+        }
+        return actionResult( 200, { settings: appSettings });
+      }
+    }
+    if (command === 'update-defaults') {
+      const data = input;
+      for (const key of ['simulation', 'trust-tools', 'cleanup-workspace']) if (typeof data[key] === 'boolean') formDefaults[key] = data[key];
+      writeJson(SETTINGS_STORE, appSettings);
+      return actionResult( 200, { formDefaults });
+    }
+  };
+}

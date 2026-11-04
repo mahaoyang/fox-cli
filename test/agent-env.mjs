@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
-const { agentEnv, usesRealHome, realUserHome } = await import('../server/agent-env.mjs');
+const { agentEnv, usesRealHome, realUserHome } = await import('../server/infrastructure/processes/agent-env.mjs');
 const account = '/data/profiles/abc';
 const real = realUserHome();
 const unchanged = { ...process.env };

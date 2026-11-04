@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createProviderRuntime } from '../server/infrastructure/providers/runtime.mjs';
+import { createProviderRuntime } from '../server/application/connections/runtime.mjs';
 
 const requests = [];
 const runtime = createProviderRuntime({

@@ -1,0 +1,206 @@
+import { createProcessControl } from '../infrastructure/processes/control.mjs';
+import { createModelCatalog } from '../application/management/model-catalog.mjs';
+import { createSessionDiscovery } from '../application/connections/discovery.mjs';
+import { createBackendQueries } from '../application/queries/backend.mjs';
+import { createEventStreams } from '../transport/events.mjs';
+import { machineSeed } from '../infrastructure/system/identity.mjs';
+import { createMaintenance } from '../application/maintenance/manager.mjs';
+import { createShutdown } from '../application/maintenance/shutdown.mjs';
+import { createConversationState, createProfileState } from '../application/state/catalog.mjs';
+import { createBackendActions } from './actions.mjs';
+import { createProfileQueries } from '../application/queries/profiles.mjs';
+import { createConversationCatalog } from '../application/state/conversations.mjs';
+import { createConversationPersistence } from '../infrastructure/persistence/conversations.mjs';
+import { createEventPublisher } from '../infrastructure/events/hub.mjs';
+import { createProviderRuntime } from '../application/connections/runtime.mjs';
+import { createRuntimeResources } from '../infrastructure/processes/resources.mjs';
+import { createQueueService } from '../application/queues/controller.mjs';
+import { createSessionService } from '../application/sessions/create.mjs';
+import { createModelService } from '../application/tasks/model.mjs';
+import { createCompactService } from '../application/tasks/compact.mjs';
+import { createSessionRunner } from '../foundation/task-runner.mjs';
+import { createPromptService } from '../application/tasks/prompt.mjs';
+import { createCreditMeter } from '../application/tasks/credit-meter.mjs';
+import { createHttpHandler } from '../transport/index.mjs';
+import { createCompactionManager } from '../application/tasks/compaction-jobs.mjs';
+import { createCodexLogin } from '../application/accounts/codex-login.mjs';
+import { lockStore } from '../infrastructure/persistence/lock.mjs';
+import { readJson, writeJson } from '../infrastructure/persistence/json.mjs';
+import { createLoginManager } from '../application/accounts/kiro-login.mjs';
+import { createSessionLifecycle } from '../application/sessions/lifecycle.mjs';
+import { normalizeCreationSettings } from '../domain/creation-settings.mjs';
+import { createProfileStore } from '../infrastructure/files/profiles.mjs';
+import { createProxyManager } from '../application/connections/proxy-manager.mjs';
+import { createAcpTransport } from './acp.mjs';
+import { createRuntimeLog } from '../infrastructure/logging/runtime.mjs';
+import http from 'node:http';
+import { randomBytes } from 'node:crypto';
+import { RuntimeManager } from '../infrastructure/providers/runtimes.mjs';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import { createProcessManager } from '../infrastructure/processes/manager.mjs';
+
+export async function startBackend({ ROOT }) {
+// The desktop app keeps the established store path so upgrades retain user data.
+// Running the backend directly (tests, tooling) requires an explicit data directory.
+if (process.env.FOX_DESKTOP !== '1' && !process.env.FOX_DATA_DIR) { console.error('FOX_DATA_DIR is required outside the desktop app'); process.exit(1); }
+const DATA = process.env.FOX_DATA_DIR || path.join(os.homedir(), '.fox-cli-manager');
+lockStore(DATA);
+const processes = createProcessManager(DATA);
+const spawn = processes.spawn;
+const logRuntime = createRuntimeLog(DATA);
+logRuntime({ source: 'backend', event: 'started', pid: process.pid });
+const runtimes = new RuntimeManager(DATA);
+const STORE = path.join(DATA, 'instances.json');
+const PORT = Number(process.env.PORT ?? 4177);
+const profileState = createProfileState(readJson(STORE, []));
+const { instances } = profileState;
+const streams = new Map();
+const loginProcesses = new Map();
+const proxyProcesses = new Map();
+const acpProcesses = new Map();
+runtimes.inUse = name => [acpProcesses, loginProcesses, proxyProcesses].some(group => [...group.values()].some(child => {
+  const binary = child.spawnfile || child.spawnargs?.[0] || '';
+  return binary.startsWith(path.join(runtimes.root, name) + path.sep);
+}));
+const promptKey = (id, sid) => `${id}:${sid}`;
+const activeSessionIds = id => runner.list(id).filter(task => task.kind === 'prompt').map(task => task.sessionId);
+const hasActivePrompt = (id, sid) => activeSessionIds(id).some(sessionId => sid === undefined || sessionId === sid);
+let queueService;
+const runner = createSessionRunner({ onChange(task) {
+  if (task.kind === 'prompt') {
+    publish(task.profileId, 'activity', { sessionId: task.sessionId, running: task.status === 'running' });
+  }
+  publish(task.profileId, 'task', task);
+  queueService?.taskChanged(task);
+} });
+
+const compactWaiters = new Map();
+const permissionRequests = new Map();
+const cancellingPrompts = new Set();
+const conversationState = createConversationState();
+const { sessions, conversations } = conversationState; // Durable conversations; runtime connection and archive state are independent.
+const diagnostics = new Map();
+const initializations = new Map();
+const proxyDefaults = new Map();
+const kiroModels = new Map();
+const kiroModelRefreshes = new Map();
+const importingProfiles = new Set();
+const { instanceHome, sharedWorkspace, newWorkspace, ensureProfile, importProfile, sessionRegistry, saveSessionRegistry, managedWorkspace, cleanupWorkspace } = createProfileStore(DATA, importingProfiles);
+const { rememberSession, markDisconnected } = createConversationCatalog({ conversationState, conversations, sessions, instances, changed: id => { checkpointConversations(); publish(id, 'conversations', sanitize(instances.get(id))); }, checkpoint: () => checkpointConversations() });
+const { rpc, notify, answerPermission, handleAcpLine, rejectPending, settleCancelledPrompt } = createAcpTransport({ acpProcesses, permissionRequests, cancellingPrompts, compactWaiters, conversations, publish, logRuntime });
+const { stopChild, stopAndWait: stopAcpAndWait } = createProcessControl({ defaultGroup: acpProcesses, onStop: (group, id) => { if (group === acpProcesses) rejectPending(id, new Error('Kiro ACP 已断开')); } });
+const { operation, requireSessionCapability, listSavedSessions } = createSessionDiscovery({ instances, initializations, rpc });
+const compaction = createCompactionManager({ waiters: compactWaiters, rpc, operation });
+
+const { checkProxyConfig, startProxy, applyProxy, assertProxy, proxyDiagnostics, forgetProxyDiagnostics } = createProxyManager({ dataDirectory: DATA, runtimes, spawn, ensureProfile, proxyProcesses, proxyDefaults, publish, logRuntime,
+  onFailure: (id, error) => {
+    stopChild(acpProcesses, id, 'SIGKILL'); stopChild(loginProcesses, id, 'SIGKILL');
+    markDisconnected(id);
+    publish(id, 'log', { text: error.message });
+    publish(id, 'status', { status: 'stopped', loginPending: false, error: error.message });
+  },
+});
+
+const { initializeKiroCredentials, prepareKiro, startAcp, refreshKiroModels, reconnectSession, starts } = createProviderRuntime({ ensureProfile, runtimes, spawn, importingProfiles, acpProcesses, proxyProcesses, loginProcesses, sessions, conversations, initializations, diagnostics, kiroModels, kiroModelRefreshes, applyProxy, assertProxy, stopChild, markDisconnected, handleAcpLine, permissionRequests, compactWaiters, rpc, publish, rejectPending, rememberModelCatalog: (provider, data) => rememberModelCatalog(provider, data), requireSessionCapability, logRuntime });
+
+const { startLogin: startKiroLogin } = createLoginManager({ loginProcesses, acpProcesses, sessions, instanceHome, prepareKiro, applyProxy, assertProxy, runtimes, publish, spawn });
+
+const codexLogin = createCodexLogin({ spawn, runtimes, ensureProfile, instanceHome, applyProxy, assertProxy, loginProcesses, importingProfiles, publish, stopAcpAndWait, connected: id => acpProcesses.has(id) });
+const startLogin = (item, options) => item.provider === 'codex' ? codexLogin.start(item) : startKiroLogin(item, options);
+
+fs.mkdirSync(DATA, { recursive: true, mode: 0o700 });
+const SETTINGS_STORE = path.join(DATA, 'settings.json');
+const appSettings = readJson(SETTINGS_STORE, {});
+const rememberModelCatalog = createModelCatalog({ appSettings, persist: value => writeJson(SETTINGS_STORE, value) });
+const CHAT_STORE = path.join(DATA, 'sessions.json');
+const conversationPersistence = createConversationPersistence({ file: CHAT_STORE, conversationState, conversations, instances, sessions,
+  canEvict: (id, sid) => !runner.busy(id, sid) && !lifecycle.isLocked(id, sid),
+});
+const saveConversations = conversationPersistence.save;
+const checkpointConversations = conversationPersistence.schedule;
+normalizeCreationSettings(appSettings, instances);
+const formDefaults = appSettings.creationDefaults;
+writeJson(SETTINGS_STORE, appSettings); save();
+
+function save() { writeJson(STORE, [...instances.values()]); }
+const publishEvent = createEventPublisher({ streams });
+function publish(id, event, data) { publishEvent(id, event, data); }
+const { profile: sanitize } = createProfileQueries({ runtimes, instanceHome, loginProcesses, acpProcesses, sessions, activeSessionIds, runner, queues: () => queueService, conversations, managedWorkspace });
+const lifecycle = createSessionLifecycle({
+  conversationState, DATA, instances, conversations, sessions, acpProcesses, initializations,
+  sessionBusy: (id, sid) => runner.busy(id, sid) || queueService?.busy(id, sid) || compactWaiters.has(`${id}:${sid}`),
+  busy: id => runner.busy(id) || queueService?.busy(id) || [...compactWaiters.keys()].some(key => key.startsWith(`${id}:`)),
+  startAcp, reconnectSession, rpc, listSavedSessions, saveConversations,
+  publish: id => publish(id, 'conversations', sanitize(instances.get(id))),
+  managedWorkspace, cleanupWorkspace, sessionRegistry, saveSessionRegistry,
+  retention: () => appSettings.historyRetention,
+  onArchived: (id, sid) => queueService?.pause(id, sid),
+  onRemoved: (id, sid) => queueService?.forget(id, sid),
+});
+const sessionService = createSessionService({ newWorkspace, lifecycle, startAcp, kiroModelRefreshes, conversations, sessions, kiroModels, rpc, sessionRegistry, saveSessionRegistry, rememberSession, saveConversations, publish });
+const modelService = createModelService({ runner, conversations, acpProcesses, rpc, save, kiroModelRefreshes, kiroModels, publish, lifecycle, reconnectSession, saveConversations });
+const creditMeter = createCreditMeter({ rpc, operation, instances, saveConversations, publish });
+const compactService = createCompactService({ creditMeter, runner, conversations, lifecycle, reconnectSession, initializations, operation, compaction, saveConversations, publish });
+const promptService = createPromptService({ creditMeter, runner, conversations, lifecycle, initializations, reconnectSession, rpc, saveConversations, checkpointConversations, cancellingPrompts, publish });
+queueService = createQueueService({ runner, instances, conversations, lifecycle, modelService, compactService, promptService, sessionService, rpc, operation, initializations, saveConversations, publish, reconnectSession, startAcp });
+const maintenance = createMaintenance({ DATA, conversations, saveConversations, lifecycle, runtimes });
+const cleanupAttachments = maintenance.cleanupAttachments;
+const runtimeResources = createRuntimeResources({
+  processMaps: [acpProcesses, proxyProcesses, loginProcesses],
+  subscribed: id => !!streams.get(id)?.size,
+  busy: id => lifecycle.isLocked(id) || runner.busy(id) || queueService.busy(id),
+  releaseProfile: id => lifecycle.exclusive(id, async () => {
+    if (starts.has(id)) await starts.get(id).catch(() => {});
+    if (streams.get(id)?.size || runner.busy(id) || queueService.busy(id)) return;
+    await stopAcpAndWait(id);
+    stopChild(proxyProcesses, id); stopChild(loginProcesses, id);
+    markDisconnected(id); publish(id, 'status', { status: 'stopped' });
+  }),
+  log: (id, error) => publish(id, 'log', { text: error.message }),
+  idleMs: Number(process.env.FOX_IDLE_MS || 60000),
+  graceMs: Number(process.env.FOX_GRACE_MS || 30000),
+});
+const accessToken = process.env.FOX_DESKTOP === '1' ? randomBytes(32).toString('hex') : null;
+const backendDependencies = {
+  accessToken, conversationState, profileState,
+  ROOT, DATA, sharedWorkspace, newWorkspace, instances, streams, loginProcesses, proxyProcesses, acpProcesses, activeSessionIds, formDefaults, importingProfiles, instanceHome, ensureProfile, initializeKiroCredentials, save, appSettings, SETTINGS_STORE, lifecycle, runtimeResources, runtimes, prepareKiro, cleanupAttachments, importProfile, conversations, sessions, saveConversations, sanitize, startAcp, kiroModelRefreshes, kiroModels, rpc, hasActivePrompt, markDisconnected, publish, rememberSession, sessionRegistry, saveSessionRegistry, stopAcpAndWait, compactWaiters, starts, codexLogin, checkProxyConfig, startLogin, stopChild, initializations, reconnectSession, operation, promptKey, cancellingPrompts, notify, settleCancelledPrompt, permissionRequests, answerPermission, compaction, refreshKiroModels, diagnostics, proxyDefaults, startProxy, managedWorkspace, cleanupWorkspace, runner, promptService, modelService, compactService, sessionService, queueService, proxyDiagnostics, forgetProxyDiagnostics
+};
+const eventStreams = createEventStreams({ streams, runtimeResources, exists: id => instances.has(id) });
+const actions = createBackendActions({ ...backendDependencies, closeStreams: eventStreams.close });
+const queries = createBackendQueries({ ...backendDependencies, defaultImportPath: os.homedir(), machineId: machineSeed() });
+const server = http.createServer(createHttpHandler({ ROOT, accessToken, actions, queries, eventStreams, orderProfiles: ids => { profileState.reorder(ids); save(); } }));
+const HOST = process.env.HOST || '127.0.0.1';
+await conversationPersistence.save();
+server.listen(PORT, HOST, () => console.log(`FOX_READY:${server.address().port}${accessToken ? `:${accessToken}` : ''}`));
+if (process.env.FOX_DESKTOP === '1') {
+  process.stdin.resume();
+  process.stdin.on('end', () => process.emit('SIGTERM'));
+}
+
+const shutdown = createShutdown({
+  onError: (name, error) => console.error(`退出清理失败 (${name})：`, error),
+  stages: [
+    ['stop-accepting', () => { server.close(); runtimeResources.dispose(); for (const id of instances.keys()) queueService.forget(id); }],
+    ['maintenance', () => maintenance.dispose()],
+    ['children', async () => {
+      for (const map of [acpProcesses, proxyProcesses, loginProcesses]) for (const id of map.keys()) stopChild(map, id);
+      for (const settle of compactWaiters.values()) settle({ status: 'cancelled' });
+      await processes.shutdown();
+    }],
+    ['tasks', () => runner.settle()],
+    ['commit', () => saveConversations()],
+    ['database', () => conversationPersistence.close()],
+    ['logs', () => logRuntime.flush()],
+  ],
+});
+let shuttingDown = false;
+for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, async () => {
+  if (shuttingDown) return; shuttingDown = true;
+  logRuntime({ source: 'backend', event: 'stopping', signal });
+  const failures = await shutdown();
+  process.exit(failures.length ? 1 : 0);
+});
+
+}

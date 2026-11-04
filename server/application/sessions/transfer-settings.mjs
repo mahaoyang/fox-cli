@@ -1,4 +1,4 @@
-import { copySettings } from '../../creation-settings.mjs';
+import { copySettings } from '../../domain/creation-settings.mjs';
 import { sessionWorkSettings } from '../../../shared/policies/settings.js';
 import { effortOption } from '../../../shared/policies/reasoning.js';
 import { optionChoices } from '../../../shared/policies/config-options.js';

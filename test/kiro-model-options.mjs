@@ -1,8 +1,9 @@
+import { createTaskActions } from '../server/application/tasks/actions.mjs';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { kiroModelOptions, mergeKiroModelCatalog } from '../shared/policies/kiro-model-options.js';
-import { createProviderRuntime } from '../server/infrastructure/providers/runtime.mjs';
+import { createProviderRuntime } from '../server/application/connections/runtime.mjs';
 import { discoverKiroModelTemplate } from '../server/infrastructure/providers/kiro-model-template.mjs';
 import { createTasksRoutes } from '../server/transport/tasks.mjs';
 
@@ -51,7 +52,7 @@ await runtime.refreshKiroModels(item, {}, processRef);
 assert.equal(kiroModels.get('p').configOptions[1].currentValue, 'low');
 assert.equal(conversations.size, 0, 'discovery creates no conversation');
 assert.equal(published.at(-1)[1], 'model-options');
-const route = createTasksRoutes({ acpProcesses, conversations, kiroModels, kiroModelRefreshes, rpc, initializations });
+const route = createTasksRoutes({ execute: createTaskActions({ acpProcesses, conversations, kiroModels, kiroModelRefreshes, rpc, initializations }) });
 let response;
 await route({ req: { method: 'GET' }, res: { writeHead() {}, end(body) { response = JSON.parse(body); } },
   url: new URL('http://localhost/model-options?model=reasoner&reasoningEffort=high'), id: 'p', action: 'model-options', item });

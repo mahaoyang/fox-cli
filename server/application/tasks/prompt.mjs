@@ -1,8 +1,9 @@
+import { appendHistory } from '../../domain/history.mjs';
 import { TRANSFER_PROTOCOL_VERSION, transferHistoryBlocks } from '../../../shared/contracts/session-transfer.js';
 import { transferReferences } from '../sessions/transfer-references.mjs';
 import { buildTransferContext, preparePendingTransfer } from '../sessions/transfer-context.mjs';
 import { ApplicationError } from '../../../shared/contracts/errors.js';
-import { promptBlocks } from '../../prompt-files.mjs';
+import { promptBlocks } from '../../infrastructure/files/attachments.mjs';
 
 export function createPromptService({ creditMeter = null, runner, conversations, lifecycle, initializations, reconnectSession, rpc, saveConversations, checkpointConversations = saveConversations, cancellingPrompts, publish }) {
   function start(item, sessionId, data) {
@@ -24,7 +25,7 @@ export function createPromptService({ creditMeter = null, runner, conversations,
         const blocks = await promptBlocks(content, entry, capabilities);
         if (cancellingPrompts.has(`${id}:${sessionId}`)) return { stopReason: 'cancelled' };
         const packet = { sessionId, update: { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: content } } };
-        entry.events.push(packet);
+        appendHistory(entry, packet);
         publish(id, 'acp-update', packet);
         entry.workState = { ...entry.workState, compactionBlocked: false };
         data.onAccepted?.();

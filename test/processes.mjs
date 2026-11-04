@@ -10,7 +10,7 @@ if (process.platform !== 'linux') {
   console.log('SKIP process guardian: Linux test');
 } else {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'fox-processes-'));
-  const module = new URL('../server/processes.mjs', import.meta.url).href;
+  const module = new URL('../server/infrastructure/processes/manager.mjs', import.meta.url).href;
   const backend = spawn(process.execPath, ['--input-type=module', '-e', `
     import { createProcessManager } from ${JSON.stringify(module)};
     const manager = createProcessManager(${JSON.stringify(directory)});

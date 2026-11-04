@@ -3,10 +3,10 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
-import { addFile, referencePath, previewFile, promptBlocks, searchFiles, localFile, collectAttachments } from '../server/prompt-files.mjs';
+import { addFile, referencePath, previewFile, promptBlocks, searchFiles, localFile, collectAttachments } from '../server/infrastructure/files/attachments.mjs';
 import { attachmentAdapter, attachmentMode } from '../shared/policies/attachment-adapters/index.js';
 import commonAttachmentPolicy from '../shared/policies/attachment-adapters/common.js';
-import { codexInput } from '../server/providers/codex.mjs';
+import { codexInput } from '../server/infrastructure/providers/codex.mjs';
 const home=await fs.mkdtemp(path.join(os.tmpdir(),'fox-files-'));
 try {
  const cwd=path.join(home,'workspace'); await fs.mkdir(cwd);

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { setImmediate } from 'node:timers/promises';
-import { createSessionRunner } from '../server/application/tasks/session-runner.mjs';
-import { createQueueService } from '../server/application/tasks/queue.mjs';
+import { createSessionRunner } from '../server/foundation/task-runner.mjs';
+import { createQueueService } from '../server/application/queues/controller.mjs';
 import { mergeQueue } from '../shared/policies/queue.js';
 const operations = [], events = [];
 let queue, release, cancelled = false, compactError = false, compactStatus = 'completed';

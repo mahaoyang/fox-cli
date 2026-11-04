@@ -1,0 +1,52 @@
+import { appendHistory } from '../server/domain/history.mjs';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { createConversationPersistence } from '../server/infrastructure/persistence/conversations.mjs';
+import { conversationMetadata } from '../server/domain/conversation-record.mjs';
+const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'fox-conversations-'));
+const file = path.join(directory, 'sessions.json');
+const legacy = [['p', [{ sessionId: 's', restoring: true, events: [{ text: 'original' }] }, { sessionId: 'cold', archivedAt: '2020', events: [{ text: 'cold-history' }] }], 's']];
+await fs.writeFile(file, JSON.stringify(legacy));
+const instances = new Map([['p', {}]]);
+const conversations = new Map(), sessions = new Map();
+let store = createConversationPersistence({ file, conversations, instances, sessions, maxIdleHistories: 0 });
+try {
+  assert.equal(sessions.get('p'), 's');
+  const entry = conversations.get('p').get('s');
+  let settled = false;
+  const first = store.save().then(() => { settled = true; });
+  assert.equal(settled, false);
+  appendHistory(entry, { text: 'latest' });
+  await Promise.all([first, store.save()]);
+  assert.equal(await fs.readFile(file, 'utf8'), JSON.stringify(legacy), 'migration source retained unchanged');
+  assert.deepEqual(entry.events, [{ text: 'original' }, { text: 'latest' }]);
+  await store.save(); await store.close();
+  conversations.clear(); sessions.clear();
+  store = createConversationPersistence({ file, conversations, instances, sessions, maxIdleHistories: 0 });
+  const cold = conversations.get('p').get('cold');
+  assert.equal(conversationMetadata(cold).sessionId, 'cold');
+  // Corrupt an event payload after metadata load: projection and unrelated saves
+  // must never read or overwrite a cold history. Access must surface corruption.
+  const external = new DatabaseSync(store.databaseFile);
+  external.prepare('UPDATE conversations SET events=? WHERE session=?').run('{broken', 'cold');
+  external.close();
+  assert.equal(conversationMetadata(cold).archivedAt, '2020');
+  await store.save();
+  assert.throws(() => cold.events, /JSON|Unexpected|Expected/);
+  const live = conversations.get('p').get('s');
+  assert.deepEqual(live.events, [{ text: 'original' }, { text: 'latest' }]);
+  live.events = [{ text: 'replacement' }];
+  await store.save();
+  conversations.get('p').delete('s'); sessions.delete('p');
+  await store.save();
+  await store.close();
+  await assert.rejects(store.save(), /已关闭/);
+  conversations.clear();
+  store = createConversationPersistence({ file, conversations, instances, sessions });
+  assert.equal(conversations.get('p').has('s'), false, 'removed sessions do not return from legacy source');
+  await store.close();
+  console.log('PASS: transactional migration, retained source, awaited concurrent durability, lazy cold histories, corruption isolation, eviction/reload and deletion across restart');
+} finally { await store.close(); await fs.rm(directory, { recursive: true, force: true }); }

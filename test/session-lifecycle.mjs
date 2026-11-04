@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createSessionLifecycle, validateRetention } from '../server/session-lifecycle.mjs';
+import { createSessionLifecycle, validateRetention } from '../server/application/sessions/lifecycle.mjs';
 
 const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'fox-lifecycle-'));
 const instances = new Map([['p', { id: 'p' }]]), conversations = new Map([['p', new Map()]]), sessions = new Map();

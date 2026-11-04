@@ -1,0 +1,53 @@
+import { exportProfile, validateProfileBundle, restoreProfile } from '../../infrastructure/files/profile-transfer.mjs';
+import { providers } from '../../../shared/policies/providers.js';
+import { uniqueProfileName, defaultProfileName } from '../../../shared/policies/names.js';
+import { actionResult } from '../result.mjs';
+import { refreshSessionDefaults } from '../../domain/session-defaults.mjs';
+import { copySettings } from '../../domain/creation-settings.mjs';
+import { parseProxy } from '../../infrastructure/network/proxy.mjs';
+import fs from 'node:fs';
+import { randomUUID } from 'node:crypto';
+
+export function createAccountRegistrationActions({ profileState, sharedWorkspace, instances, loginProcesses, importingProfiles, instanceHome, ensureProfile, initializeKiroCredentials, save, appSettings, importProfile, sanitize }) {
+  return async ({ operation: command, input = {}, query = new URLSearchParams(), id, variant, item }) => {
+    if (command === 'export-profiles') {
+      const profiles = [...instances.values()].filter(item => !item.archived);
+      if (profiles.some(item => importingProfiles.has(item.id) || loginProcesses.has(item.id))) throw new Error('账号正在登录或导入，请完成后再导出');
+      return actionResult( 200, { format: 'fox-cli-profiles', version: 1, profiles: profiles.map(item => exportProfile(item, instanceHome(item.id))) });
+    }
+    if (command === 'import-profiles') {
+      const profiles = validateProfileBundle(input);
+      for (const profile of profiles) if (profile.proxyUri) profile.proxyUri = JSON.stringify(parseProxy(profile.proxyUri));
+      const created = [];
+      try {
+        for (const profile of profiles) {
+          const id = randomUUID().slice(0, 8);
+          const item = { id, name: uniqueProfileName(profile.name, [...instances.values(), ...created]), provider: profile.provider, settings: profile.settings, settingsSource: profile.settingsSource,  proxyUri: profile.proxyUri, proxyEnabled: profile.proxyEnabled, codexPath: 'codex', kiroPath: 'kiro-cli', singboxPath: 'sing-box', simulation: false, cwd: sharedWorkspace };
+          created.push(item);
+          ensureProfile(id); await restoreProfile(profile, instanceHome(id), stage => initializeKiroCredentials(item, stage));
+        }
+        for (const item of created) profileState.put(item);
+        for (const item of created) refreshSessionDefaults(item, appSettings.tools);
+        save();
+      } catch (error) {
+        for (const item of created) { profileState.remove(item.id); fs.rmSync(instanceHome(item.id), { recursive: true, force: true }); }
+        throw error;
+      }
+      return actionResult( 201, { imported: created.length });
+    }
+    if (command === 'create-profile') {
+      const data = input;
+      if (data.provider && !providers[data.provider]) throw new Error('不支持的 CLI 类型');
+      const id = randomUUID().slice(0, 8);
+      const cwd = sharedWorkspace;
+      fs.mkdirSync(cwd, { recursive: true, mode: 0o700 });
+      if (!fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) return actionResult( 400, { error: '工作目录不存在' });
+      const item = { id, settingsSource: data.settings ? 'remembered' : 'global', settings: copySettings(appSettings.tools[data.provider || 'kiro'], data.settings), provider: data.provider || 'kiro', codexPath: data.codexPath || 'codex', simulation: data.simulation === true, name: String(data.name?.trim() || defaultProfileName(data.provider, instances.values())).slice(0, 48), cwd, kiroPath: data.kiroPath || 'kiro-cli', singboxPath: data.singboxPath || 'sing-box', proxyUri: '', proxyEnabled: true };
+      let importResult;
+      try { if (data.importPath && !item.simulation) importResult = await importProfile(String(data.importPath), id, item.provider); ensureProfile(id); } catch (error) { fs.rmSync(instanceHome(id), { recursive: true, force: true }); throw error; }
+      item.name = uniqueProfileName(item.name, instances.values());
+      try { profileState.put(item); save(); } catch (error) { profileState.remove(item.id); fs.rmSync(instanceHome(id), { recursive: true, force: true }); throw error; } return actionResult( 201, { instance: sanitize(item), loginImported: importResult?.loginImported });
+    }
+
+  };
+}

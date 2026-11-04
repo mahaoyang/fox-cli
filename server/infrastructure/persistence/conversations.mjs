@@ -1,0 +1,125 @@
+import { createLazyHistory } from '../../foundation/lazy-history.mjs';
+import fs from 'node:fs';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { Worker } from 'node:worker_threads';
+import { readJson } from './json.mjs';
+import { compactToolHistory } from '../../domain/tool-history.mjs';
+import { conversationMetadata } from '../../domain/conversation-record.mjs';
+import { createCheckpointScheduler } from '../../foundation/checkpoint-scheduler.mjs';
+
+// Metadata stays resident; event arrays are loaded only for the selected or busy
+// sessions. One Worker owns transactional writes. The legacy JSON is retained.
+export function createConversationPersistence({ file, conversationState, conversations, instances, sessions, delayMs = 500, maxIdleHistories = 8, canEvict = () => true }) {
+  const databaseFile = path.join(path.dirname(file), 'sessions.sqlite');
+  const db = new DatabaseSync(databaseFile);
+  db.exec(`PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL;
+    CREATE TABLE IF NOT EXISTS store_info(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS profiles(id TEXT PRIMARY KEY, active TEXT);
+    CREATE TABLE IF NOT EXISTS conversations(profile TEXT, session TEXT, metadata TEXT NOT NULL, events TEXT,
+      PRIMARY KEY(profile, session));`);
+  for (const name of [databaseFile, databaseFile + '-wal', databaseFile + '-shm']) {
+    try { fs.chmodSync(name, 0o600); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+  }
+  const initialized = Boolean(db.prepare("SELECT value FROM store_info WHERE key='initialized'").get());
+  const history = db.prepare('SELECT events FROM conversations WHERE profile=? AND session=?');
+  const histories = createLazyHistory({
+    maxIdle: maxIdleHistories,
+    normalize: compactToolHistory,
+    changed: () => schedule(),
+    contains: (id, entry) => conversations.get(id)?.get(entry.sessionId) === entry,
+    canEvict: (id, entry) => !entry.restoring && canEvict(id, entry.sessionId),
+    load(id, entry) {
+      const row = history.get(id, entry.sessionId);
+      if (!row || row.events === null) throw new Error(`会话历史不存在: ${id}/${entry.sessionId}`);
+      return JSON.parse(row.events);
+    },
+  });
+  function load() {
+    if (initialized) {
+      for (const row of db.prepare('SELECT profile, session, metadata FROM conversations').iterate()) {
+        if (!instances.has(row.profile)) continue;
+        if (!conversationState && !conversations.has(row.profile)) conversations.set(row.profile, new Map());
+        const entry = { ...JSON.parse(row.metadata), disconnected: true };
+        histories.attach(row.profile, entry, true);
+        if (conversationState) conversationState.put(row.profile, entry); else conversations.get(row.profile).set(row.session, entry);
+      }
+      for (const { id, active } of db.prepare('SELECT id, active FROM profiles').iterate()) {
+        const entry = conversations.get(id)?.get(active);
+        if (entry && !entry.archivedAt) { if (conversationState) conversationState.select(id, active); else sessions.set(id, active); }
+      }
+    } else {
+      for (const [id, entries, active] of readJson(file, [])) {
+        if (!instances.has(id)) continue;
+        const rows = new Map();
+        for (const original of entries) {
+          const entry = { ...original, disconnected: true };
+          histories.attach(id, entry); rows.set(entry.sessionId, entry);
+        }
+        if (conversationState) conversationState.restore(id, rows.values(), active && rows.has(active) && !rows.get(active).archivedAt ? active : null);
+        else { conversations.set(id, rows); if (active && rows.has(active) && !rows.get(active).archivedAt) sessions.set(id, active); }
+      }
+    }
+  }
+  // Validate legacy input before creating a Worker; a failed migration never
+  // replaces its source or marks the database initialized.
+  try { load(); } catch (error) { db.close(); throw error; }
+  const worker = new Worker(new URL('./conversation-worker.mjs', import.meta.url), { workerData: { file: databaseFile } });
+  worker.unref();
+  let active, closed = false, closing;
+  const scheduler = createCheckpointScheduler({
+    delayMs,
+    onError: error => console.error(`无法保存会话: ${error.message}`),
+    submit(version) {
+      worker.ref();
+      return new Promise((resolve, reject) => {
+        try {
+          active = { ...snapshot(version), resolve, reject };
+          const { saved, resolve: done, reject: failed, ...job } = active;
+          worker.postMessage(job);
+        } catch (error) { active = undefined; worker.unref(); reject(error); }
+      });
+    },
+  });
+  function snapshot(version) {
+    const rows = [], profiles = [], saved = [];
+    for (const [id, entries] of conversations) {
+      if (!instances.has(id)) continue;
+      profiles.push([id, sessions.get(id)]);
+      for (const entry of entries.values()) {
+        histories.attach(id, entry);
+        const cache = histories.capture(entry);
+        const row = { profile: id, session: entry.sessionId, metadata: conversationMetadata(entry) };
+        if (cache.dirty) { row.events = cache.events; saved.push([entry, cache.revision]); }
+        rows.push(row);
+      }
+    }
+    return { version, profiles, rows, saved };
+  }
+  worker.on('message', ({ version, error }) => {
+    if (closed || !active || version !== active.version) return;
+    const job = active; active = undefined;
+    if (!error) {
+      for (const [entry, savedRevision] of job.saved) histories.acknowledge(entry, savedRevision);
+    }
+    worker.unref();
+    // Cache maintenance must not prevent the acknowledged write from settling.
+    try { histories.evict(); } catch (error) { console.error(`无法释放会话缓存: ${error.message}`); }
+    if (error) job.reject(new Error(error)); else job.resolve();
+  });
+  function fail(error) {
+    active?.reject(error); active = undefined;
+    scheduler.stop(error); worker.unref();
+  }
+  worker.on('error', fail);
+  worker.on('exit', code => { if (!closed) fail(new Error(`会话存储 Worker 意外退出 (${code})`)); });
+  function schedule() { scheduler.schedule(); }
+  function close() {
+    if (closing) return closing;
+    closed = true; fail(new Error('会话存储已关闭'));
+    worker.ref();
+    closing = worker.terminate().finally(() => { histories.dispose(); db.close(); });
+    return closing;
+  }
+  return { save: scheduler.save, checkpoint: scheduler.checkpoint, schedule, close, databaseFile };
+}

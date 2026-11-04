@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { copySettings, normalizeCreationSettings } from '../server/creation-settings.mjs';
+import { copySettings, normalizeCreationSettings } from '../server/domain/creation-settings.mjs';
 const app = { tools: { kiro: { autoCompact: true, threshold: 72, trustAllTools: false } } };
 const profiles = new Map([['a', { id: 'a', provider: 'kiro' }]]);
 normalizeCreationSettings(app, profiles);

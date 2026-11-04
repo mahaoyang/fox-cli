@@ -1,0 +1,63 @@
+import { editHistory } from '../../domain/history.mjs';
+import { appendStoredAcpEvent } from '../../domain/tool-history.mjs';
+
+const COMPACTION_STATUS = Object.freeze({
+  summarization_completed: 'completed',
+  summarization_failed: 'failed',
+  summarization_cancelled: 'cancelled',
+});
+
+export function createNotificationHandler({ permissionRequests, cancellingPrompts, compactWaiters, conversations, publish, answerPermission }) {
+  return (id, msg) => {
+    if (msg.method === 'session/update') {
+      const packet = msg.params || {};
+      const update = packet.update;
+      const meta = update?._meta?.fox || update?._meta?.kiro;
+      if (!meta?.replay && update?.sessionUpdate === 'session_info_update') {
+        const status = COMPACTION_STATUS[meta?.kind];
+        if (status) {
+          compactWaiters.get(`${id}:${packet.sessionId}`)?.({ status, error: meta.error || meta.message });
+        }
+      }
+      const entry = conversations.get(id)?.get(packet.sessionId);
+      if (!entry || entry.archivedAt) return true;
+      editHistory(entry, events => appendStoredAcpEvent(events, packet));
+      if (!meta?.replay && meta?.kind === 'summarization_completed' && typeof meta.conversationSummary === 'string' && meta.conversationSummary.trim()) {
+        entry.transferCheckpoint = { summary: meta.conversationSummary, eventIndex: entry.events.length };
+      }
+
+      if (entry && update?.sessionUpdate === 'config_option_update') {
+        entry.session.configOptions = update.configOptions;
+      }
+      if (!entry.restoring) publish(id, 'acp-update', packet);
+      return true;
+    }
+    if (msg.method === 'session/request_permission') {
+      if (cancellingPrompts.has(`${id}:${msg.params?.sessionId}`)) {
+        answerPermission(id, msg.id, { outcome: 'cancelled' });
+        return true;
+      }
+      const entry = conversations.get(id)?.get(msg.params?.sessionId);
+      if (entry?.trustAllTools === true) {
+        // Approve through the standard ACP options, scoped to this session.
+        const options = msg.params?.options || [];
+        const allow = options.find(option => option.kind === 'allow_once')
+          || options.find(option => option.kind === 'allow_always');
+        if (allow) {
+          answerPermission(id, msg.id, { outcome: 'selected', optionId: allow.optionId });
+          return true;
+        }
+      }
+      permissionRequests.set(`${id}:${msg.id}`, {
+        instanceId: id, requestId: msg.id, sessionId: msg.params?.sessionId,
+      });
+      publish(id, 'permission', { id: msg.id, params: msg.params });
+      return true;
+    }
+    if (msg.method === '_kiro/openExternalUrl') {
+      publish(id, 'external-url', msg.params || {});
+      return true;
+    }
+    return false;
+  };
+}

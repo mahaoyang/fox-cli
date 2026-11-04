@@ -1,28 +1,32 @@
+import { appendHistory } from '../server/domain/history.mjs';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
+import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { createCheckpointWriter } from '../server/storage.mjs';
-
-const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'fox-checkpoint-'));
-const file = path.join(directory, 'sessions.json');
-const read = () => JSON.parse(fs.readFileSync(file, 'utf8'));
+import { createConversationPersistence } from '../server/infrastructure/persistence/conversations.mjs';
+const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'fox-stream-checkpoint-'));
+const entry = { sessionId: 's', events: [] };
+const options = { file: path.join(directory, 'sessions.json'), instances: new Map([['p', {}]]), conversations: new Map([['p', new Map([['s', entry]])]]), sessions: new Map() };
+let store = createConversationPersistence(options);
 try {
-  const writer = createCheckpointWriter(file);
-  const first = writer.checkpoint({ text: 'first' });
-  writer.checkpoint({ text: 'second' });
-  writer.checkpoint({ text: 'latest' });
-  await first;
-  assert.deepEqual(read(), { text: 'latest' });
-  const stale = writer.checkpoint({ text: 'stale' });
-  writer.save({ text: 'explicit save' });
-  await stale;
-  assert.deepEqual(read(), { text: 'explicit save' });
-  const beforeShutdown = writer.checkpoint({ text: 'streaming' });
-  writer.checkpoint({ text: 'queued' });
-  writer.save({ text: 'shutdown' });
-  await beforeShutdown;
-  assert.deepEqual(read(), { text: 'shutdown' });
-  assert.deepEqual(fs.readdirSync(directory), ['sessions.json']);
-  console.log('PASS: checkpoints coalesce; explicit and shutdown saves cannot be overwritten by stale asynchronous writes');
-} finally { fs.rmSync(directory, { recursive: true, force: true }); }
+  let projections = 0;
+  Object.defineProperty(entry, "projectionProbe", { enumerable: true, configurable: true, get() { projections++; return true; } });
+  const writes = [];
+  for (let i = 0; i < 100; i++) { appendHistory(entry, { text: String(i) }); writes.push(store.checkpoint()); }
+  store.schedule();
+  appendHistory(entry, { text: 'explicit final' });
+  await store.save();
+  await Promise.all(writes);
+  assert.equal(projections, 2, "burst requests build only the active and latest pending metadata snapshots");
+  delete entry.projectionProbe;
+  await store.close();
+  options.conversations = new Map();
+  store = createConversationPersistence(options);
+  assert.equal(options.conversations.get('p').get('s').events.at(-1).text, 'explicit final');
+  const pending = store.checkpoint();
+  const rejected = assert.rejects(pending, /已关闭/);
+  await store.close(); await rejected;
+  await assert.rejects(store.save(), /已关闭/);
+  await store.close();
+  console.log('PASS: coalesced stream checkpoints, explicit final durability, restart and pending-work cancellation on close');
+} finally { await store.close(); await fs.rm(directory, { recursive: true, force: true }); }
