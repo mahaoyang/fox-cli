@@ -29,7 +29,7 @@ export function createPrompting({ state, selected, activityFor, resources, compo
       state.queueMayContinue = data.status === 'completed';
     } catch (e) { if (queueKey() === key) state.messages.push({ role: 'status', text: `压缩失败：${e.message}` }); }
     finally {
-      activity.busy = false; activity.compacting = false; restoreRunningTask(activity);
+      activity.busy = false; activity.compacting = false; activity.cancelRequested = false; restoreRunningTask(activity);
       if (queueKey() !== key) return;
       await applyPendingModelOptions();
       refreshContext();

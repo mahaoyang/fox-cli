@@ -58,6 +58,7 @@ export function createBackendActions(deps) {
     profileState: deps.profileState,
     conversationState: deps.conversationState,
     runner: deps.runner,
+    compaction: deps.compaction,
     queueService: deps.queueService,
     promptService: deps.promptService,
     modelService: deps.modelService,

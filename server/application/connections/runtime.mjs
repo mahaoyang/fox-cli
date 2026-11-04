@@ -66,7 +66,7 @@ async function startAcpOnce(item) {
   if (item.provider === 'codex') return startCodex(item, env);
   const binary = await runtimes.resolve('kiro-cli', item.kiroPath);
   assertProxy(item, env);
-  const initialize = { protocolVersion: 1, clientInfo: { name: 'Fox CLI Manager', version: appInfo.version }, clientCapabilities: { _meta: { kiro: { openExternalUrl: true } } } };
+  const initialize = { protocolVersion: 1, clientInfo: { name: 'Fox CLI Manager', version: appInfo.version }, clientCapabilities: { session: { compaction: {} }, _meta: { kiro: { openExternalUrl: true } } } };
   const p = createSessionProcesses({
     spawn: () => { assertProxy(item, env); return spawn(binary, ['acp', '--agent-engine=v3'], { cwd: item.cwd, env, stdio: ['pipe', 'pipe', 'pipe'] }); },
     initialize,

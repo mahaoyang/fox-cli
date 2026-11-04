@@ -282,7 +282,7 @@ if(process.env.FOX_PLAYWRIGHT_PATH){
  await page.locator('#runtime-close').click();
  await page.locator('#new-chat').click();await page.locator('#session-cwd').fill(customDir);await page.locator('#session-create').click();await page.waitForFunction(()=>document.querySelectorAll('.session-item').length===2);
  await page.locator('.directory-menu > summary').click();
- check(await page.locator('#cwd-label').innerText()===customDir);
+ check(await page.locator('#cwd-label').innerText()===customDir);check(await page.locator('#session-directory-shortcut').getAttribute('title')===customDir);
  await page.evaluate(()=>{ window.copied=''; document.execCommand=()=>{window.copied=document.querySelector('textarea:last-of-type').value;return true;}; });
  // Use clipboard mock in secure localhost browser.
  await page.evaluate(()=>{Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{window.copied=text;}},configurable:true});});

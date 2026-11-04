@@ -4,11 +4,21 @@ import { actionResult } from '../result.mjs';
 import { randomUUID } from 'node:crypto';
 const CANCEL_FALLBACK_MS = 5000;
 
-export function createTaskControlActions({ queueService, acpProcesses, conversations, sessions, rpc, initializations, hasActivePrompt, promptKey, cancellingPrompts, notify, settleCancelledPrompt, permissionRequests, answerPermission }) {
+export function createTaskControlActions({ runner, queueService, compaction, acpProcesses, conversations, sessions, rpc, initializations, hasActivePrompt, promptKey, cancellingPrompts, notify, settleCancelledPrompt, permissionRequests, answerPermission }) {
   return async ({ operation: command, input = {}, query = new URLSearchParams(), id, variant, item }) => {
       if (command === 'cancel') {
         const data = input, sessionId = data.sessionId || sessions.get(id);
+        if (!sessionId || (data.sessionId && data.sessionId !== sessionId)) return actionResult( 409, { error: '当前会话已切换' });
         const key = promptKey(id, sessionId);
+        const task = runner?.list(id).find(active => active.sessionId === sessionId);
+        if (task?.kind === 'compact') {
+          queueService.pause(id, sessionId);
+          if (item.provider === 'codex') await rpc(id, 'session/cancel', { sessionId });
+          else notify(id, 'session/cancel', { sessionId });
+          compaction.requestCancel(id, sessionId);
+          for (const request of permissionRequests.values()) if (request.instanceId === id && request.sessionId === sessionId) answerPermission(id, request.requestId, { outcome: 'cancelled' });
+          return actionResult( 200, { requested: true, kind: 'compact' });
+        }
         if (!hasActivePrompt(id, sessionId)) return actionResult( 409, { error: '当前没有正在回复的任务' });
         queueService.pause(id, sessionId);
         cancellingPrompts.add(key);

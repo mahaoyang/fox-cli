@@ -13,10 +13,12 @@ export function createNotificationHandler({ permissionRequests, cancellingPrompt
       const packet = msg.params || {};
       const update = packet.update;
       const meta = update?._meta?.fox || update?._meta?.kiro;
-      if (!meta?.replay && update?.sessionUpdate === 'session_info_update') {
-        const status = COMPACTION_STATUS[meta?.kind];
+      if (!meta?.replay) {
+        const status = update?.sessionUpdate === 'compaction_update'
+          ? COMPACTION_STATUS[`summarization_${update.status}`]
+          : update?.sessionUpdate === 'session_info_update' ? COMPACTION_STATUS[meta?.kind] : null;
         if (status) {
-          compactWaiters.get(`${id}:${packet.sessionId}`)?.({ status, error: meta.error || meta.message });
+          compactWaiters.get(`${id}:${packet.sessionId}`)?.({ status, error: update.error || meta?.error || meta?.message });
         }
       }
       const entry = conversations.get(id)?.get(packet.sessionId);

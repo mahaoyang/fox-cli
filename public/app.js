@@ -122,16 +122,17 @@ function syncFocusEvents() {
 }
 bindLocalPaths({ selected, api, toast });
 bindTranscriptCopy();
-function renderCancelReply() { const button = $('#cancel-reply'); button.classList.toggle('hidden', !state.replyPending || selected()?.status !== 'running'); button.disabled = state.cancelRequested; button.title = state.cancelRequested ? '正在停止…' : '停止回复'; }
+function renderCancelReply() { const button = $('#cancel-reply'), active = state.replyPending || state.compacting, label = state.cancelRequested ? (state.compacting ? '正在停止压缩…' : '正在停止…') : state.compacting ? '停止压缩' : '停止回复'; button.classList.toggle('hidden', !active || selected()?.status !== 'running'); button.disabled = state.cancelRequested; button.title = label; button.setAttribute('aria-label', label); }
 async function cancelReply() {
   const item = selected();
-  if (!state.replyPending || state.cancelRequested || !item?.sessionId) return;
+  const compacting = state.compacting;
+  if ((!state.replyPending && !compacting) || state.cancelRequested || !item?.sessionId) return;
   const activity = activityFor(), key = queueKey();
   state.cancelRequested = true; state.queueMayContinue = false;
-  for (const message of state.messages) if (message.role === 'tool' && !['completed', 'failed', 'cancelled'].includes(message.status)) message.status = 'cancelled';
+  if (!compacting) for (const message of state.messages) if (message.role === 'tool' && !['completed', 'failed', 'cancelled'].includes(message.status)) message.status = 'cancelled';
   renderMessages(true); renderCancelReply();
   try { await api(`/api/instances/${item.id}/cancel`, 'POST', { sessionId: item.sessionId }); }
-  catch (error) { activity.cancelRequested = false; if (queueKey() === key) renderCancelReply(); toast(error, { prefix: '停止失败：', suffix: '' }); }
+  catch (error) { activity.cancelRequested = false; if (queueKey() === key) renderCancelReply(); toast(error, { prefix: compacting ? '停止压缩失败：' : '停止失败：', suffix: '' }); }
 }
 function updateSessionDot() { const item = selected(); const dot = $('.live-dot'); const active = item?.status === 'running' && !!item.sessionId; dot.dataset.state = active ? 'connected' : 'idle'; dot.title = active ? '会话已连接' : '无活动会话'; }
 const connecting = new Map();
@@ -175,7 +176,7 @@ const { renderList, renderAccount, renderAccountStats } = createAccountPanel({ s
 function render() {
   if ($('#credit-usage').dataset.profile !== (state.selected || '')) renderCreditPlaceholder();
   renderList(); renderAccount(); const item = selected();
-  if (!item) { $('#top-instance').textContent = '选择配置'; return; }
+  if (!item) { $('#top-instance').textContent = '选择配置'; $('#session-directory-shortcut').title = ''; $('#session-directory-shortcut').disabled = true; return; }
   $('#top-instance').textContent = item.name; setStatus(item.status);
   renderSessions(); renderMessages(); renderUsage(); renderCancelReply();
 }
@@ -187,7 +188,11 @@ function renderSessions() {
   updateSessionDot();
   const item = selected();
   const entries = item?.conversations || [];
-  if (item) $('#cwd-label').textContent = entries.find(c => c.sessionId === item.sessionId)?.cwd || item.cwd;
+  if (item) {
+    const cwd = entries.find(c => c.sessionId === item.sessionId)?.cwd || item.cwd || '';
+    $('#cwd-label').textContent = cwd;
+    $('#session-directory-shortcut').title = cwd;
+  }
   renderSessionTabs();
   $('#session-tab-new').disabled = !item;
   renderUsage();
