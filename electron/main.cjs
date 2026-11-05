@@ -1,8 +1,8 @@
-const { app, BrowserWindow, ipcMain, dialog, shell, Menu, nativeTheme, nativeImage } = require('electron');
+const { app, BrowserWindow, Tray, ipcMain, dialog, shell, Menu, nativeTheme, nativeImage } = require('electron');
 const { spawn } = require('node:child_process');
 const path = require('node:path');
 const fs = require('node:fs');
-let backend, window, origin, quitting = false, runtimeInfo, windowRevealed = false;
+let backend, window, tray, origin, quitting = false, runtimeInfo, windowRevealed = false;
 const startedAt = performance.now();
 const logStartup = message => {
   const file = path.join(app.getPath('userData'), 'startup.log');
@@ -15,11 +15,45 @@ let themePreference = null;
 try { themePreference = themePolicy.preference(JSON.parse(fs.readFileSync(themeFile(), 'utf8')).tone); } catch {}
 const currentTone = () => themePolicy.resolve(themePreference, nativeTheme.shouldUseDarkColors);
 const runtimeFile = () => path.join(app.getPath('userData'), 'runtime.json');
+function showMainWindow() {
+  if (!window || window.isDestroyed()) return;
+  if (window.isMinimized()) window.restore();
+  window.show();
+  window.focus();
+}
+function createTray(iconPath) {
+  if (tray) return;
+  const image = nativeImage.createFromPath(iconPath);
+  if (image.isEmpty()) {
+    logStartup(`tray icon unavailable: ${iconPath}`);
+    return;
+  }
+  tray = new Tray(image.resize({ width: 16, height: 16 }));
+  tray.setToolTip('Fox CLI');
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: '打开 Fox CLI', click: showMainWindow },
+    { type: 'separator' },
+    { label: '退出', click: () => app.quit() }
+  ]));
+  tray.on('click', showMainWindow);
+  tray.on('double-click', showMainWindow);
+}
+function destroyTray() {
+  if (!tray) return;
+  tray.destroy();
+  tray = null;
+}
 async function startBackend() {
   Menu.setApplicationMenu(null);
   const root = app.isPackaged ? path.join(process.resourcesPath, 'backend') : path.resolve(__dirname, '..');
   // The window stays hidden until the application chrome reports ready (see window:chrome-ready).
   window = new BrowserWindow({ show: false, frame: false, autoHideMenuBar: true, width: 1280, height: 850, minWidth: 620, minHeight: 480, backgroundColor: themePolicy.background(currentTone()), icon: nativeImage.createFromPath(path.join(root, 'public', 'fox.png')).resize({ width: 256, height: 256 }), webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, partition: 'persist:fox-cli' } });
+  createTray(path.join(root, 'public', 'fox.png'));
+  window.on('close', event => {
+    if (quitting) return;
+    event.preventDefault();
+    window.hide();
+  });
   window.removeMenu();
   const sendWindowState = () => {
     if (!window.isDestroyed()) window.webContents.send('window:state', { maximized: window.isMaximized() });
@@ -70,15 +104,21 @@ async function startBackend() {
   });
   await window.loadURL(origin);
   logStartup('interface loaded');
+  // Fallback: if the renderer never reports chrome-ready, still open the window on launch.
+  revealWindowOnce('loaded');
+}
+function revealWindowOnce(reason) {
+  if (windowRevealed || quitting || !window || window.isDestroyed()) return;
+  windowRevealed = true;
+  window.show();
+  logStartup(`window shown (${reason})`);
 }
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
-  app.on('second-instance', () => { window?.restore(); window?.focus(); });
+  app.on('second-instance', showMainWindow);
   ipcMain.on('window:chrome-ready', event => {
-    if (event.sender !== window?.webContents || quitting || window.isDestroyed() || windowRevealed) return;
-    windowRevealed = true;
-    window.show();
-    logStartup('window shown');
+    if (event.sender !== window?.webContents) return;
+    revealWindowOnce('chrome-ready');
   });
   ipcMain.handle('window:state', event => {
     if (event.sender !== window?.webContents) throw new Error('无效请求');
@@ -142,13 +182,13 @@ else {
     return result.canceled ? null : result.filePaths[0];
   });
   app.whenReady().then(startBackend).catch(error => { logStartup(`failed ${error.stack || error.message}`); dialog.showErrorBox('无法启动 Fox CLI', error.message); app.quit(); });
-  app.on('window-all-closed', () => app.quit());
   app.on('before-quit', event => {
     if (quitting) return;
-    if (!backend || backend.exitCode !== null) { quitting = true; return; }
+    if (!backend || backend.exitCode !== null) { quitting = true; destroyTray(); return; }
     event.preventDefault(); quitting = true;
     backend.stdin.end();
-    const timer = setTimeout(() => { backend.kill(); app.exit(); }, 6000);
-    backend.once('exit', () => { clearTimeout(timer); app.exit(); });
+    const timer = setTimeout(() => { backend.kill(); destroyTray(); app.exit(); }, 6000);
+    backend.once('exit', () => { clearTimeout(timer); destroyTray(); app.exit(); });
   });
+  app.on('will-quit', destroyTray);
 }

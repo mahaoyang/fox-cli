@@ -9,6 +9,17 @@
   <script src="/theme-policy.js"></script>
   <script src="/theme.js"></script>
   <link rel="stylesheet" href="/ui/index.css" />
+  <script>
+    // Desktop only (set by electron/preload.cjs before page scripts run). Runs before first paint so the
+    // unstyled frame never shows. Appended after index.css so its rules keep the same precedence.
+    (function () {
+      var startup = window.foxDesktopStartup;
+      if (!startup || !startup.chromeCss) return;
+      var style = document.createElement('style');
+      style.textContent = startup.chromeCss;
+      document.head.appendChild(style);
+    })();
+  </script>
 </head>
 <body>
   <div class="app-shell">

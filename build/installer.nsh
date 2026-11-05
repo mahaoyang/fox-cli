@@ -1,7 +1,9 @@
 !include LogicLib.nsh
 
-; Keep electron-builder's registered old-version uninstall flow. Never clean
-; user profiles, WSL homes, APPDATA or runtime data while replacing the app.
+; Keep electron-builder's registered old-version uninstall flow: it removes the
+; previous $INSTDIR recursively before installing the new files. App data is
+; explicitly preserved by deleteAppDataOnUninstall=false in package.json; never
+; clean user profiles, WSL homes, APPDATA or runtime/configuration data here.
 
 !macro customInstall
   CreateDirectory "$LOCALAPPDATA\Fox CLI\logs"

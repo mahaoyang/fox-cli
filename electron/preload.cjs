@@ -12,10 +12,10 @@ contextBridge.exposeInMainWorld('foxDesktop', {
   chooseDirectory: () => ipcRenderer.invoke('directory:choose'),
 });
 
-// Keep the window chrome available during startup as well as in the workspace.
-window.addEventListener('DOMContentLoaded', () => {
-  const style = document.createElement('style');
-  style.textContent = `
+// Desktop override CSS. index.html injects it synchronously after index.css (see foxDesktopStartup),
+// so the first painted frame already has these rules. Injecting on DOMContentLoaded let the unstyled
+// frame (index.css borders and lines) paint first.
+const desktopChromeCss = `
     html { --desktop-title-height: 36px; }
     .app-shell { min-height: 0; }
     .workspace { padding-top: 40px !important; }
@@ -116,8 +116,10 @@ window.addEventListener('DOMContentLoaded', () => {
     .tool-button:not(.danger), .head-actions .secondary-button { color: color-mix(in oklch, var(--text) 72%, var(--bg)) !important; }
     .tool-button:not(.danger):hover:not(:disabled), .head-actions .secondary-button:hover:not(:disabled) { color: var(--text) !important; }
     .tool-button:focus-visible, .head-actions .secondary-button:focus-visible { outline: 0 !important; box-shadow: 0 0 0 1px color-mix(in oklch, var(--green) 55%, transparent) !important; }
-  `;
-  document.head.append(style);
+`;
+
+// Keep the window chrome available during startup as well as in the workspace.
+window.addEventListener('DOMContentLoaded', () => {
   const host = document.createElement('div');
   host.style.cssText = 'position:fixed;inset:0 0 auto;height:36px;z-index:1000;pointer-events:auto;-webkit-app-region:drag;';
   const shadow = host.attachShadow({ mode: 'closed' });
@@ -126,7 +128,7 @@ window.addEventListener('DOMContentLoaded', () => {
       :host { color:var(--muted,#716d5c); font:12px system-ui,sans-serif; }
       header { height:36px; display:flex; align-items:center; background:transparent; user-select:none; }
       .label { flex:1; display:flex; align-items:center; gap:6px; height:100%; min-width:0; padding-left:14px; pointer-events:auto; -webkit-app-region:drag; }
-      .label img { width:12px; height:12px; flex:none; display:block; margin-top:-1px; }
+      .label img { width:16px; height:16px; flex:none; display:block; margin-top:-1px; }
       .label b { font:600 13px/1 system-ui,sans-serif; letter-spacing:.2px; color:var(--text,#292b23); white-space:nowrap; }
       nav { display:flex; height:100%; pointer-events:auto; -webkit-app-region:no-drag; }
       button { display:grid; place-items:center; width:46px; height:100%; padding:0; border:0; border-radius:0; color:inherit; background:transparent; cursor:default; }
@@ -137,7 +139,7 @@ window.addEventListener('DOMContentLoaded', () => {
       button[data-action=close]:active { background:#a8362e; }
       svg { width:12px; height:12px; fill:none; stroke:currentColor; stroke-width:1.2; }
     </style>
-    <header><span class="label"><img alt="" draggable="false" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNTYgMjU2Ij48ZGVmcz48bGluZWFyR3JhZGllbnQgaWQ9ImIiIHgxPSIwIiB5MT0iMSIgeDI9IjEiIHkyPSIwIj48c3RvcCBvZmZzZXQ9IjAiIHN0b3AtY29sb3I9IiNjMjMzMWYiLz48c3RvcCBvZmZzZXQ9Ii40IiBzdG9wLWNvbG9yPSIjZWM2YTJiIi8+PHN0b3Agb2Zmc2V0PSIuOCIgc3RvcC1jb2xvcj0iI2ZmYTEzZSIvPjxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iI2ZmYzc2NiIvPjwvbGluZWFyR3JhZGllbnQ+PGxpbmVhckdyYWRpZW50IGlkPSJtIiB4MT0iMCIgeTE9IjEiIHgyPSIxIiB5Mj0iMCI+PHN0b3Agb2Zmc2V0PSIwIiBzdG9wLWNvbG9yPSIjZjI3NjJmIi8+PHN0b3Agb2Zmc2V0PSIuNiIgc3RvcC1jb2xvcj0iI2ZmYjA0YSIvPjxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iI2ZmZDg4NiIvPjwvbGluZWFyR3JhZGllbnQ+PGxpbmVhckdyYWRpZW50IGlkPSJsIiB4MT0iMCIgeTE9IjEiIHgyPSIxIiB5Mj0iMCI+PHN0b3Agb2Zmc2V0PSIwIiBzdG9wLWNvbG9yPSIjZmZiNTUyIi8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjZmZmMGMwIi8+PC9saW5lYXJHcmFkaWVudD48bGluZWFyR3JhZGllbnQgaWQ9InciIHgxPSIwIiB5MT0iMSIgeDI9IjEiIHkyPSIwIj48c3RvcCBvZmZzZXQ9IjAiIHN0b3AtY29sb3I9IiNmZmQ5YTAiLz48c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiNmZmY0ZGMiLz48L2xpbmVhckdyYWRpZW50PjxjbGlwUGF0aCBpZD0iYyI+PHBhdGggZD0iTTQ0IDI0MEM4IDE5NiAxNiAxMjYgNjggOTBRODAgNjYgMTA4IDU0QzEwNCA2NiAxMDQgNzIgMTEwIDc4QzE0NiA2MiAxODQgNjYgMjEwIDQ2TDI0NiA4QzI0MCA1NiAyMTQgOTIgMTc4IDEwOEMxNTAgMTIwIDEyOCAxNDAgMTI4IDE2NEMxMjggMTg2IDE0OCAyMDAgMTcyIDE5NlExOTAgMTkyIDIwMiAxODBDMjA2IDE3MCAyMTAgMTYwIDIxMiAxNDhDMjE0IDIwMCAxNzAgMjQ2IDEwOCAyNDhDODQgMjQ4IDYyIDI0NSA0NCAyNDBaIi8+PC9jbGlwUGF0aD48L2RlZnM+PGcgY2xpcC1wYXRoPSJ1cmwoI2MpIj48cGF0aCBkPSJNMCAwaDI1NnYyNTZIMHoiIGZpbGw9InVybCgjYikiLz48cGF0aCBkPSJNNTYgMjM4QzI0IDIwMCAzMCAxNDAgNzYgMTA2QzEwMCA4OCAxMzAgODggMTYwIDgwQzE5MCA3MiAyMTQgNTAgMjM2IDI0QzIzMiA2NiAyMDggOTggMTc0IDExNEMxNDggMTI2IDEzNCAxNDQgMTM2IDE2NEMxMzggMTg0IDE1NiAxOTQgMTc4IDE5MEMxOTYgMTg2IDIwOCAxNzIgMjEyIDE1NkMyMTAgMjA0IDE2NiAyNDAgMTEyIDI0MEM4OCAyNDAgNzAgMjQwIDU2IDIzOFoiIGZpbGw9InVybCgjbSkiLz48cGF0aCBkPSJNODQgMjI4QzU4IDIwMCA2NiAxNTYgMTAwIDEzNEMxMjIgMTIwIDE0OCAxMTggMTcwIDEwOEMxOTAgMTAwIDIwNiA4NiAyMjAgNjhDMjE0IDk4IDE5NCAxMjAgMTY4IDEzMkMxNDggMTQyIDE0MCAxNTYgMTQ2IDE3MEMxNTIgMTg0IDE3MCAxODggMTg4IDE4MEMxNzYgMjA4IDE0MCAyMjggODQgMjI4WiIgZmlsbD0idXJsKCNsKSIgb3BhY2l0eT0iLjkiLz48cGF0aCBkPSJNMzAgMjE0QzIwIDE3MCAzOCAxMjYgNzggMTAwQzU0IDEzNCA1MiAxNzYgNzAgMjA2Qzg0IDIyNiAxMTAgMjM4IDE0MCAyNDBDMTAwIDI1MCA1MiAyNDAgMzAgMjE0WiIgZmlsbD0iI2I4MzAxZiIgb3BhY2l0eT0iLjMiLz48cGF0aCBkPSJNMTUwIDIwQzE2MCA0MCAxNjQgNTQgMTcyIDcyQzE3NCA2MiAxNzggNTQgMTg0IDQ4QzE4NiA2MiAxOTIgNzQgMjAwIDg0QzIwMiA3NCAyMDYgNjYgMjEyIDYwQzIxNCA3NiAyMjIgOTAgMjM2IDEwMEwyNTYgMTA0VjBIMTUwWiIgZmlsbD0idXJsKCN3KSIvPjwvZz48L3N2Zz4K"><b>fox cli</b></span><nav aria-label="窗口控制">
+    <header><span class="label"><img alt="" draggable="false" src="/fox.svg"><b>fox cli</b></span><nav aria-label="窗口控制">
       <button data-action="minimize" aria-label="最小化" title="最小化"><svg viewBox="0 0 12 12"><path d="M1 6.5h10"/></svg></button>
       <button data-action="maximize" aria-label="最大化" title="最大化"><svg viewBox="0 0 12 12"><path d="M1.5 1.5h9v9h-9z"/></svg></button>
       <button data-action="close" aria-label="关闭" title="关闭"><svg viewBox="0 0 12 12"><path d="m1.5 1.5 9 9m0-9-9 9"/></svg></button>
@@ -161,3 +163,5 @@ window.addEventListener('DOMContentLoaded', () => {
   // draggable title bar and controls have actually been mounted.
   ipcRenderer.send('window:chrome-ready');
 });
+
+contextBridge.exposeInMainWorld('foxDesktopStartup', { chromeCss: desktopChromeCss });
