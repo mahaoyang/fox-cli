@@ -37,6 +37,13 @@ try {
   assert.equal(profile.tasks.length, 0);
   const stored = await api(route + '/select-session', { sessionId: sid, connect: false });
   assert.ok(stored.events.some(packet => packet.update?.content?.text === 'runs with no browser'));
+  assert.equal(typeof stored.historyVersion, 'string');
+  const unchanged = await api(route + '/select-session', { sessionId: sid, connect: false, historyVersion: stored.historyVersion });
+  assert.equal(Object.hasOwn(unchanged, 'events'), false, 'matching history version avoids transferring the event list');
+  await api(route + '/prompt', { sessionId: sid, text: 'history changed after cache' });
+  const changed = await api(route + '/select-session', { sessionId: sid, connect: false, historyVersion: stored.historyVersion });
+  assert.notEqual(changed.historyVersion, stored.historyVersion);
+  assert.ok(Array.isArray(changed.events), 'a stale cache revision receives a fresh event list');
   const duplicate = await api(route + '/prompt', { sessionId: sid, text: 'first task', queued: true, async: true, requestId: 'first-request' });
   assert.equal(duplicate.task.taskId, active.task.taskId);
   assert.equal(duplicate.task.status, 'succeeded');

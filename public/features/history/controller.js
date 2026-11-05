@@ -8,7 +8,7 @@ import { api } from '../../modules/api.js';
 import { providerFor } from '../../../shared/policies/providers.js';
 import { enabledCleanupKinds, runCleanup } from '../../modules/cleanup.js';
 
-export function createHistoryController({ openSessionTab, state, selected, conversationScope, historyScope, resources, saveDraft, persistChatWork, renderSessions, renderMessages, loadSession, setConfigOptions, setContextUsage, rememberActiveTab, focusPromptInput, activityFor, clearChatWork }) {
+export function createHistoryController({ openSessionTab, state, selected, conversationScope, historyScope, resources, saveDraft, persistChatWork, renderSessions, renderMessages, loadSession, invalidateSession = () => {}, setConfigOptions, setContextUsage, rememberActiveTab, focusPromptInput, activityFor, clearChatWork }) {
   async function archiveCurrentSession() {
     if (state.busy) return toast('请先停止当前任务');
     const item = selected(), sessionId = item?.sessionId;
@@ -248,6 +248,7 @@ export function createHistoryController({ openSessionTab, state, selected, conve
     let selectNext = false;
     try {
       const result = await api(`/api/instances/${target.profileId}/delete-session`, 'POST', { sessionId: target.sessionId, cleanWorkspace: !$('#cleanup-workspace').disabled && $('#cleanup-workspace').checked });
+      invalidateSession(target.profileId, target.sessionId);
       clearChatWork(target.profileId, target.sessionId);
       if (state.selected === target.profileId) {
         selected().conversations = (selected().conversations || []).filter(s => s.sessionId !== target.sessionId);

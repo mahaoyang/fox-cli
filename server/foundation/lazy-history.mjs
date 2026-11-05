@@ -1,6 +1,9 @@
 // Cache mechanics only. Loading, normalization and persistence are injected.
+import { randomUUID } from 'node:crypto';
+
 export function createLazyHistory({ load, normalize = value => value, changed, canEvict = () => true, contains = () => true, maxIdle = 8 }) {
   const records = new WeakMap(), resident = new Map();
+  const epoch = randomUUID();
   function touch(record) { resident.delete(record); resident.set(record, true); }
   function evict() {
     const idle = [];
@@ -31,6 +34,12 @@ export function createLazyHistory({ load, normalize = value => value, changed, c
         record.data = value; record.dirty = true; record.revision++;
         touch(record); changed();
       },
+    });
+    // Opaque to persisted metadata. Clients can use it to validate in-memory
+    // transcript caches without fetching the event array on every selection.
+    Object.defineProperty(entry, 'historyVersion', {
+      configurable: true, enumerable: false,
+      get() { return `${epoch}:${record.revision}`; },
     });
   }
   function capture(entry) {

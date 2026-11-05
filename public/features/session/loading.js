@@ -1,10 +1,28 @@
 import { beginConnection } from '../../modules/connection-state.js';
 import { $, toast } from '../../modules/ui.js';
 import { api } from '../../modules/api.js';
+import { createSessionMessageCache } from '../../modules/session-message-cache.js';
 
 // Opening a session: restores its history and work state, connects the CLI, and keeps overlapping loads from racing each other.
 export function createSessionLoading({ acceptInit, acceptSession, applyPendingModelOptions, connectEvents, conversationScope, drainQueue, ensureConnected, historyScope, persistChatWork, refreshCredits, refreshContext, refreshProfileModels, rememberActiveTab, render, renderCreditPlaceholder, renderMessages, renderSessions, renderUsage, replayHistory, resetLogin, resources, restoreLogin, selected, setConfigOptions, setContextUsage, setStatus, showHistoryLoading, closeSlashSearch, state, syncFocusEvents }) {
   const sessionLoads = new Map();
+  const messageCache = createSessionMessageCache({ maxEntries: 8, maxBytes: 12 * 1024 * 1024 });
+  const cacheKey = (profileId, sessionId) => `${profileId}:${sessionId}`;
+  function saveTranscript(item, sessionId) {
+    if (!item || !sessionId || !Array.isArray(state.messages)) return;
+    const saved = item.conversations?.find(row => row.sessionId === sessionId);
+    messageCache.set(cacheKey(item.id, sessionId), state.messages, saved?.historyVersion);
+  }
+  function restoreTranscript(entry, item, sessionId, cached) {
+    const saved = item.conversations?.find(row => row.sessionId === sessionId);
+    if (saved) saved.historyVersion = entry.historyVersion;
+    if (Array.isArray(entry.events)) {
+      state.messages = [];
+      replayHistory(entry.events);
+    } else if (cached) state.messages = cached.messages;
+    else state.messages = [];
+  }
+  function invalidateSession(profileId, sessionId) { messageCache.delete(cacheKey(profileId, sessionId)); }
   function hasSessionLoad(profileId) { return [...sessionLoads.keys()].some(key => key.startsWith(`${profileId}:`)); }
   function loadSession(sessionId, { connect = true } = {}) {
     const profileId = state.selected;
@@ -36,29 +54,34 @@ export function createSessionLoading({ acceptInit, acceptSession, applyPendingMo
       return;
     }
     const item = selected(), profileId = item.id;
+    const previousSessionId = item.sessionId;
+    if (previousSessionId && previousSessionId !== sessionId) saveTranscript(item, previousSessionId);
     const saved = item.conversations?.find(c => c.sessionId === sessionId);
+    const key = cacheKey(profileId, sessionId), cached = messageCache.take(key);
     item.sessionId = sessionId;
     const isCurrent = conversationScope.capture();
 
-    state.messages = [];
+    state.messages = cached?.messages || [];
     setConfigOptions(saved?.session?.configOptions || []);
     setContextUsage(null);
     renderSessions(); renderMessages(); rememberActiveTab();
-    const finishHistoryLoading = showHistoryLoading();
+    const finishHistoryLoading = cached ? () => {} : showHistoryLoading();
     try {
-    const entry = await api(`/api/instances/${profileId}/select-session`, 'POST', { sessionId, connect: false });
+    const entry = await api(`/api/instances/${profileId}/select-session`, 'POST', { sessionId, connect: false, historyVersion: cached?.historyVersion });
     if (!isCurrent()) return;
     resources.accept(`${profileId}:${sessionId}`, entry.workState || {});
-    selected().sessionId = sessionId; rememberActiveTab(); state.messages = []; if (entry.init) acceptInit(entry.init); acceptSession(entry.session);
+    selected().sessionId = sessionId; rememberActiveTab(); if (entry.init) acceptInit(entry.init); acceptSession(entry.session);
     void refreshProfileModels(selected());
-    replayHistory(entry.events);
+    restoreTranscript(entry, item, sessionId, cached);
     renderSessions(); renderMessages(); finishHistoryLoading();
     if (!connect) return;
     if (!await ensureConnected(item) || !isCurrent()) return;
-    const connected = await api(`/api/instances/${profileId}/select-session`, 'POST', { sessionId, connect: true });
+    const currentTranscript = { messages: state.messages };
+    const currentVersion = item.conversations?.find(row => row.sessionId === sessionId)?.historyVersion;
+    const connected = await api(`/api/instances/${profileId}/select-session`, 'POST', { sessionId, connect: true, historyVersion: currentVersion });
     if (!isCurrent()) return;
     if (connected.init) acceptInit(connected.init);
-    state.messages = []; acceptSession(connected.session); replayHistory(connected.events); renderMessages();
+    acceptSession(connected.session); restoreTranscript(connected, item, sessionId, currentTranscript); renderMessages();
     await applyPendingModelOptions();
     // Restoring resets usage to null and replayed history carries no usage packet, so ask the live CLI for it.
     if (isCurrent() && state.contextUsage == null) void refreshContext();
@@ -66,6 +89,8 @@ export function createSessionLoading({ acceptInit, acceptSession, applyPendingMo
     } finally { finishHistoryLoading(); }
   }
   function selectInstance(id) {
+    const previous = selected();
+    if (previous?.sessionId) saveTranscript(previous, previous.sessionId);
     conversationScope.invalidate();
     historyScope.invalidate();
     $('#connection-error').classList.add('hidden');
@@ -77,5 +102,5 @@ export function createSessionLoading({ acceptInit, acceptSession, applyPendingMo
     renderCreditPlaceholder(); renderUsage();
     rememberActiveTab(); if (!state.focus) { resetLogin(); restoreLogin(); } if (state.focus === id) state.focus = null; syncFocusEvents(); const item = selected(); if (item) { connectEvents(item); refreshCredits(); loadSession(item.sessionId).catch(e => toast(e)); } render();
   }
-  return { sessionLoads, hasSessionLoad, loadSession, selectInstance };
+  return { sessionLoads, hasSessionLoad, loadSession, selectInstance, invalidateSession, messageCache };
 }

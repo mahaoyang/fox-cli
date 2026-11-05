@@ -126,7 +126,15 @@ writeJson(SETTINGS_STORE, appSettings); save();
 
 function save() { writeJson(STORE, [...instances.values()]); }
 const publishEvent = createEventPublisher({ streams });
-function publish(id, event, data) { publishEvent(id, event, data); }
+function publish(id, event, data) {
+  // Attach the durable transcript revision at the composition boundary so all
+  // ACP update producers participate in client cache validation consistently.
+  if (event === 'acp-update' && data?.sessionId) {
+    const historyVersion = conversations.get(id)?.get(data.sessionId)?.historyVersion;
+    if (historyVersion) data = { ...data, historyVersion };
+  }
+  publishEvent(id, event, data);
+}
 const { profile: sanitize } = createProfileQueries({ runtimes, instanceHome, loginProcesses, acpProcesses, sessions, activeSessionIds, runner, queues: () => queueService, conversations, managedWorkspace });
 const lifecycle = createSessionLifecycle({
   conversationState, DATA, instances, conversations, sessions, acpProcesses, initializations,

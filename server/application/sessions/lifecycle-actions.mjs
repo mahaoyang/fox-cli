@@ -1,4 +1,5 @@
 import { actionResult } from '../result.mjs';
+import { conversationMetadata } from '../../domain/conversation-record.mjs';
 
 export function createSessionLifecycleActions({ sessionService, lifecycle, sessions, startAcp, initializations }) {
   return async ({ operation: command, input = {}, query = new URLSearchParams(), id, variant, item }) => {
@@ -6,7 +7,14 @@ export function createSessionLifecycleActions({ sessionService, lifecycle, sessi
         const data = input;
         return actionResult( 200, await sessionService.create(item, data, { clear: variant === 'clear', sessionId: data.sessionId }));
       }
-      if (command === 'select-session') { const data = input; const entry = await lifecycle.select(id, data.sessionId, data.connect !== false); return actionResult( 200, { ...entry, init: initializations.get(id) }); }
+      if (command === 'select-session') {
+        const data = input;
+        const entry = await lifecycle.select(id, data.sessionId, data.connect !== false);
+        const historyVersion = entry.historyVersion;
+        const value = { ...conversationMetadata(entry), historyVersion, init: initializations.get(id) };
+        if (data.historyVersion !== historyVersion) value.events = entry.events;
+        return actionResult(200, value);
+      }
 
       if (command === 'history-sync') {
         await startAcp(item);

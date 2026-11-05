@@ -55,7 +55,14 @@ export function createSessionEvents({ acceptInit, acceptQueueSnapshot, acceptSes
     onEvent('login', e => { const d = JSON.parse(e.data); loginInfo.set(item.id, d); if (focused()?.id === item.id) showLogin(d); });
     onEvent('login-exit', e => { const d = JSON.parse(e.data); item.loginPending = false; loginInfo.delete(item.id); if (focused()?.id !== item.id) return; resetLogin(d.cancelled ? '已取消' : d.code === 0 ? '登录完成' : (d.text || '登录已结束，保留旧登录')); });
     onEvent('model-options', e => { if (state.selected === item.id && !item.sessionId) { setConfigOptions(JSON.parse(e.data).configOptions || []); rebuildCommands(); if (!$('#model-modal').classList.contains('hidden')) openModels(); } });
-    onEvent('acp-update', e => handleUpdate(JSON.parse(e.data)));
+    onEvent('acp-update', e => {
+      const packet = JSON.parse(e.data);
+      if (packet.sessionId && packet.historyVersion) {
+        const entry = item.conversations?.find(row => row.sessionId === packet.sessionId);
+        if (entry) entry.historyVersion = packet.historyVersion;
+      }
+      handleUpdate(packet);
+    });
     onEvent('permission', e => showPermission(JSON.parse(e.data), item.id));
     onEvent('external-url', e => showExternalUrl(JSON.parse(e.data)));
   }
