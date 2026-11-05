@@ -10,7 +10,8 @@ export function createPromptService({ creditMeter = null, runner, conversations,
     const id = item.id, entry = conversations.get(id)?.get(sessionId), content = String(data.text || '').trim();
     if (!sessionId) throw new ApplicationError('请先创建会话');
     if (!content) throw new ApplicationError('请输入内容', { code: 'invalid_input', status: 400 });
-    if (!entry || entry.archivedAt || lifecycle.isLocked(id, sessionId)) throw new ApplicationError('会话不可用或正在处理');
+    if (!entry || entry.archivedAt) throw new ApplicationError('会话已关闭或不存在，请重新选择会话', { code: 'session_unavailable' });
+    if (lifecycle.isLocked(id, sessionId)) throw new ApplicationError('会话正在切换或管理操作中，请稍后重试', { code: 'session_busy' });
     return runner.start(id, sessionId, 'prompt', async () => {
       let meter = null, from = 0;
       try {

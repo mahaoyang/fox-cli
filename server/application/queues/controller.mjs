@@ -44,7 +44,10 @@ export function createQueueService({ runner, instances, conversations, lifecycle
   }
   function resume(id, sid) {
     const entry = get(id, sid);
-    if (!entry || entry.archivedAt || lifecycle.isLocked(id, sid)) throw new ApplicationError('会话不可用或正在处理');
+    if (!entry || entry.archivedAt) throw new ApplicationError('会话已关闭或不存在，请重新选择会话', { code: 'session_unavailable' });
+    if (lifecycle.isLocked(id, sid) && !runner.busy(id, sid)) {
+      throw new ApplicationError('会话正在切换或管理操作中，请稍后点击“继续”恢复队列', { code: 'session_busy' });
+    }
     state(id, sid).enabled = true;
     emit(id, sid);
     void drain(id, sid);
@@ -143,7 +146,10 @@ export function createQueueService({ runner, instances, conversations, lifecycle
       }
     } catch (error) {
       control.enabled = false;
-      publish(id, 'queue-attention', { sessionId: sid, message: `队列已暂停：${error.message}` });
+      const message = error.code === 'session_busy'
+        ? '会话正在切换或管理操作中，队列已暂停，请点击“继续”恢复'
+        : `队列已暂停：${error.message}`;
+      publish(id, 'queue-attention', { sessionId: sid, message });
     } finally {
       control.draining = false;
       if (!entry?.workState?.queue?.length) control.enabled = false;
