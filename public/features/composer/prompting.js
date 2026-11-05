@@ -69,7 +69,7 @@ export function createPrompting({ state, selected, activityFor, resources, compo
     if (text === '/clear') {
       if (!queued) $('#prompt-input').value = '';
       saveDraft(); persistChatWork();
-      if (!await resources.flush()) return toast('会话状态尚未保存，请重试');
+      if (!await resources.flush()) return toast('保存中...');
       if (queueKey() !== targetKey) return;
       state.busy = true; state.queueMayContinue = false;
       const previousId = item.sessionId, activity = activityFor(), isCurrent = conversationScope.capture();
@@ -111,7 +111,7 @@ export function createPrompting({ state, selected, activityFor, resources, compo
     return cancelled ? 'cancelled' : 'completed';
   }
 
-  const { promptQueues, saveDraft, syncDraft, persistChatWork, clearChatWork, migrateNewDraft, insertAttachment } = createChatStorage({
+  const { promptQueues, saveDraft, syncDraft, persistChatWork, clearChatWork, migrateNewDraft, carryNewDraft, insertAttachment } = createChatStorage({
     selected, resources,
     getQueueEditor: () => queueView.getEditor(),
     clearQueueEditor: () => queueView.clearEditor(),
@@ -278,5 +278,5 @@ export function createPrompting({ state, selected, activityFor, resources, compo
     $('#session-modal').classList.remove('hidden'); $('#session-cwd').focus();
   };
   $('#session-close').onclick = $('#session-cancel').onclick = () => { sessionDialogScope.invalidate(); $('#session-modal').classList.add('hidden'); };
-  return { executePrompt, saveDraft, syncDraft, persistChatWork, clearChatWork, migrateNewDraft, insertAttachment, queueKey, renderQueue, ensureSession, acceptQueueSnapshot, drainQueue, usageChanged: autoCompact.usageChanged };
+  return { executePrompt, saveDraft, syncDraft, persistChatWork, clearChatWork, migrateNewDraft, carryNewDraft, insertAttachment, queueKey, renderQueue, ensureSession, acceptQueueSnapshot, drainQueue, usageChanged: autoCompact.usageChanged };
 }

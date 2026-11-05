@@ -388,7 +388,7 @@ async function copyText(text) {
 }
 $('#copy-login').onclick = () => copyText($('#login-link').href);
 $('#copy-code').onclick = () => copyText($('#login-code').textContent);
-const { renderChatTarget, maybeAutoSwitch } = createAccountSwitching({ state, selected, activityFor, composerDefaults, conversationScope, resources, focusPromptInput, loadSession, renderList, renderSessions, selectInstance, tabKey, tabOrder, saveTabOrder });
+const { renderChatTarget, maybeAutoSwitch } = createAccountSwitching({ state, selected, activityFor, composerDefaults, conversationScope, resources, focusPromptInput, loadSession, renderList, renderSessions, selectInstance, tabKey, tabOrder, saveTabOrder, saveDraft: (...args) => saveDraft(...args), carryNewDraft: (...args) => carryNewDraft(...args), clearChatWork: (...args) => clearChatWork(...args) });
 $('#clear-chat').onclick = async () => {
   if (state.busy || state.queueDraining) return toast('请等待当前任务完成');
   const item = selected();
@@ -418,7 +418,7 @@ $('#composer-defaults').onclick = async () => {
 };
 
 
-const { executePrompt, saveDraft, syncDraft, persistChatWork, clearChatWork, migrateNewDraft, insertAttachment, queueKey, renderQueue, ensureSession, acceptQueueSnapshot, drainQueue, usageChanged } = createPrompting({ state, selected, activityFor, resources, composerDefaults, compression, acceptInit, acceptSession, cancelReply, changeModel, compressionKey, compressionLocked, lockCompression, openModels, refreshCredits, replayHistory, sessionDialogScope, sessionLoads, renderMessages, renderUsage, renderSaveStatus, renderCancelReply, refreshContext, applyPendingModelOptions, ensureConnected, supports, focusPromptInput, applyCreatedSession, renderSessions, conversationScope });
+const { executePrompt, saveDraft, syncDraft, persistChatWork, clearChatWork, migrateNewDraft, carryNewDraft, insertAttachment, queueKey, renderQueue, ensureSession, acceptQueueSnapshot, drainQueue, usageChanged } = createPrompting({ state, selected, activityFor, resources, composerDefaults, compression, acceptInit, acceptSession, cancelReply, changeModel, compressionKey, compressionLocked, lockCompression, openModels, refreshCredits, replayHistory, sessionDialogScope, sessionLoads, renderMessages, renderUsage, renderSaveStatus, renderCancelReply, refreshContext, applyPendingModelOptions, ensureConnected, supports, focusPromptInput, applyCreatedSession, renderSessions, conversationScope });
 const { connectEvents } = createSessionEvents({ acceptInit, acceptQueueSnapshot, acceptSession, activityFor, applyCreatedSession, composerDefaults, focused, handleUpdate, hasSessionLoad, loginInfo, openModels, queueKey, rebuildCommands, refreshProfileModels, rememberActiveTab, renderCancelReply, renderCreditPlaceholder, renderList, renderMessages, renderQueue, renderSessions, resetLogin, resources, sessionActivity, setConfigOptions, setContextUsage, setStatus, showExternalUrl, showLogin, showPermission, state });
 function applyCreatedSession(item, data, activate = true) {
   const entry = data.entry || { sessionId: data.sessionId, title: `会话 ${1 + Math.max(0, ...state.instances.flatMap(profile => (profile.conversations || []).map(row => Number(/^会话 (\d+)$/.exec(row.title || '')?.[1]) || 0)))}`, cwd: data.session.cwd, createdAt: new Date().toISOString(), session: data.session };

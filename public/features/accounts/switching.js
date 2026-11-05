@@ -8,7 +8,7 @@ import { reconcileProfiles } from '../../modules/profile-state.js';
 import { browserPreference, rememberBrowserPreference } from '../../modules/preferences.js';
 
 // Account pool order, session migration between accounts (the account switch) and the composer CLI / account pickers.
-export function createAccountSwitching({ state, selected, activityFor, composerDefaults, conversationScope, resources, focusPromptInput, loadSession, renderList, renderSessions, selectInstance, tabKey, tabOrder, saveTabOrder }) {
+export function createAccountSwitching({ state, selected, activityFor, composerDefaults, conversationScope, resources, focusPromptInput, loadSession, renderList, renderSessions, selectInstance, tabKey, tabOrder, saveTabOrder, saveDraft, carryNewDraft, clearChatWork }) {
   // Pool order is the account list order; promoting persists it like a manual drag.
   let orderSeq = 0, orderInflight = 0, orderConfirmed = [];
   function applyAccountOrder(ids) {
@@ -38,12 +38,14 @@ export function createAccountSwitching({ state, selected, activityFor, composerD
     const button = $('#transfer-chat'); button.disabled = true; activity.busy = true;
     state.queueMayContinue = false;
     try {
+      // Unsent text is still only in the input; store it so the transfer carries it to the new session.
+      saveDraft();
       await composerDefaults.flush(item);
       if (!await resources.flush()) throw new Error('草稿或队列尚未保存，请重试');
       if (!isCurrent()) return false;
       button.textContent = '切换中…';
       const result = await api(`/api/instances/${item.id}/transfer`, 'POST', { sessionId, targetId });
-      resources.remove(item.id, sessionId);
+      clearChatWork(item.id, sessionId);
       saveTabOrder(tabOrder().map(key => key === tabKey(item.id, sessionId) ? tabKey(result.targetId, result.sessionId) : key));
       const snapshot = await api('/api/state'), activate = isCurrent();
       state.instances = reconcileProfiles(state.instances, snapshot.instances); resources.hydrate();
@@ -95,7 +97,7 @@ export function createAccountSwitching({ state, selected, activityFor, composerD
     if (!item || !target) return;
     if (target.id === item.id) { if (pending) clearPending(); return; }
     const sessionId = item.sessionId;
-    if (!sessionId) { selectInstance(target.id); void saveAccountOrder(promote(state.instances.map(x => x.id), target.id)); return; }
+    if (!sessionId) { carryNewDraft(target.id); selectInstance(target.id); void saveAccountOrder(promote(state.instances.map(x => x.id), target.id)); return; }
     if (!idle()) {
       pending = { itemId: item.id, sessionId, targetId: target.id, kind };
       clearInterval(pendingTimer); pendingTimer = setInterval(settlePending, 400);

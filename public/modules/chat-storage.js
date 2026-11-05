@@ -114,5 +114,20 @@ export function createChatStorage({ selected, getQueueEditor, clearQueueEditor, 
     }
   }
 
-  return { promptQueues, saveDraft, syncDraft, persistChatWork, clearChatWork, migrateNewDraft, insertAttachment };
+  // An unsent new-chat draft follows the chat when its CLI or account changes before a session exists.
+  // It replaces any draft already waiting on the target. An empty draft leaves the target draft untouched.
+  function carryNewDraft(targetId) {
+    const item = selected();
+    if (!item || item.sessionId || !targetId || targetId === item.id || draftKey !== `${item.id}:@new`) return;
+    hydrate();
+    saveDraft();
+    const from = draftKey, to = `${targetId}:@new`;
+    const value = drafts.get(from);
+    drafts.delete(from);
+    if (value) drafts.set(to, value);
+    draftKey = null;
+    persistChatWork();
+  }
+
+  return { promptQueues, saveDraft, syncDraft, persistChatWork, clearChatWork, migrateNewDraft, carryNewDraft, insertAttachment };
 }

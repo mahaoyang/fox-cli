@@ -15,7 +15,7 @@ export function createHistoryController({ openSessionTab, state, selected, conve
     if (!sessionId) return;
     const isCurrent = conversationScope.capture();
     saveDraft(); persistChatWork();
-    if (!await resources.flush()) return toast('会话状态尚未保存，请重试');
+    if (!await resources.flush()) return toast('保存中...');
     if (!isCurrent()) return;
     try {
       state.queueMayContinue = false;

@@ -7,7 +7,7 @@ export function createQueueClient({ api, resources, persist, onSnapshot, report 
     if (starting.has(key)) return starting.get(key);
     const request = (async () => {
       persist();
-      if (!await resources.flush()) throw new Error('会话状态尚未保存，请重试');
+      if (!await resources.flush()) throw new Error('保存中...');
       const snapshot = await api(`/api/instances/${item.id}/queue`, 'POST', { sessionId, action: 'resume' });
       onSnapshot(item, snapshot);
     })().catch(error => report(error, key)).finally(() => starting.delete(key));
