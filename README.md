@@ -4,7 +4,7 @@
 
 ## 启动
 
-桌面应用是唯一的发行形态：安装 `dist/Fox CLI Setup <版本>.exe`，或在开发时运行 `npm run desktop`。后端仅由桌面应用在本机回环地址（安装版固定端口 41877）启动，不再提供浏览器访问入口。
+桌面应用是唯一的发行形态：安装 `release/windows/Fox CLI Setup <版本>.exe`，或在开发时运行 `npm run desktop`。后端仅由桌面应用在本机回环地址（安装版固定端口 41877）启动，不再提供浏览器访问入口。
 
 需要 Node.js 22 或更新版本。Linux / WSL x64、ARM64 下，首次使用自动从官方稳定渠道下载 Kiro CLI、Codex 和 sing-box，无需预装或配置路径。下载需要联网，安装后可离线复用。
 
@@ -124,7 +124,7 @@ Linux/WSL 下 Kiro、登录和 sing-box 都使用独立进程组，停止时清�
 ## Windows 桌面版
 
 当前仅构建 Windows x64 NSIS 安装包，Linux 暂不打包。
-在 Linux x64/WSL 中使用 Linux 版 Node.js/npm 安装依赖（`npm ci`），并准备含 NSIS 所需 32 位组件的 Wine，再运行 `npm run build:win`。产物为 `dist/Fox CLI Setup <版本>.exe`。构建时会把图标转为传统 DIB 帧，并检查应用和安装器的图标资源。WSL 环境的已验证命令和环境说明见 [Windows 桌面版构建](docs/windows-build.md)；若 `npm` 指向 `/mnt/c` 下的 Windows 安装，不要用它从 WSL UNC 工作目录启动构建。
+在 Windows x64 终端中使用 Windows Node.js/npm 安装依赖（`npm ci`），并确保 WSL 可运行 Linux Node.js、`strip` 和 `ffmpeg`，再运行 `npm run build:win`。产物为 `release/windows/Fox CLI Setup <版本>.exe`。构建时会把图标转为传统 DIB 帧，并检查应用和安装器的图标资源。环境说明见 [Windows 桌面版构建](docs/windows-build.md)。
 构建依次清空并生成 `.desktop/backend` → electron-builder 生成 Windows 应用及 NSIS 安装包 → 校验最终资源。仅分发 Setup exe，不分发 win-unpacked 或历史 zip。
 安装资源固定为 `resources/app.asar`（Electron 启动器）和 `resources/backend/`（应用代码及 node-linux），后端不得再嵌套一层 backend。Windows 原生后端使用 Electron 自带 Node；WSL 后端使用包内 Linux Node。
 安装后从开始菜单或桌面打开。默认 WSL；未检测到可用发行版时自动选择 Windows 原生。设置 → 运行环境可切换并重启，无需另装 Node。
@@ -179,4 +179,4 @@ Codex 配置图标使用 OpenAI 结形标识（[Simple Icons v13 OpenAI SVG](htt
 
 程序升级入口位于「设置」最顶部，与 CLI 组件升级分开。点击「检查更新」读取 `mahaoyang/fox-cli` 的最新正式 GitHub Release。Windows x64 安装版可下载并校验安装包，然后退出并启动覆盖安装；浏览器和开发版提供发布页入口。升级保留账号、代理、历史与运行组件数据，请先结束当前任务。
 
-发布程序版本时，先将 `package.json` 的版本更新为 `X.Y.Z`，运行 `npm run build:win`，再创建对应的正式 Release（标签 `vX.Y.Z`），上传 `dist/Fox CLI Setup X.Y.Z.exe`。可使用 `gh release create vX.Y.Z 'dist/Fox CLI Setup X.Y.Z.exe' --generate-notes`。升级器使用 GitHub 提供的 SHA256 digest 校验安装包；缺少 digest 或安装包时仅提供发布页入口，预发布版本不进入正式升级渠道。发布失败、检查失败、下载或校验失败均不替换当前程序。
+发布程序版本时，先将 `package.json` 的版本更新为 `X.Y.Z`，运行 `npm run build:win`，再创建对应的正式 Release（标签 `vX.Y.Z`），上传 `release/windows/Fox CLI Setup X.Y.Z.exe`。可使用 `gh release create vX.Y.Z 'release/windows/Fox CLI Setup X.Y.Z.exe' --generate-notes`。升级器使用 GitHub 提供的 SHA256 digest 校验安装包；缺少 digest 或安装包时仅提供发布页入口，预发布版本不进入正式升级渠道。发布失败、检查失败、下载或校验失败均不替换当前程序。

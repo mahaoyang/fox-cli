@@ -16,7 +16,13 @@ export function exportProfile(item, home) {
     }
   } else {
     result.credentials = [];
+    const pending = path.join(home, '.fox-cli', 'kiro-credentials.pending.json');
+    if (fs.existsSync(pending)) {
+      const rows = JSON.parse(fs.readFileSync(pending, 'utf8'));
+      if (Array.isArray(rows)) result.credentials = rows;
+    }
     for (const relative of kiroDatabases) {
+      if (result.credentials.length) break;
       const file = path.join(home, relative);
       if (!fs.existsSync(file)) continue;
       const db = new DatabaseSync(file, { readOnly: true });
@@ -31,26 +37,32 @@ export function exportProfile(item, home) {
   return result;
 }
 
-export function validateProfileBundle(bundle) {
+export function validateProfileBundleHeader(bundle) {
   if (bundle?.format !== 'fox-cli-profiles' || bundle.version !== 1 || !Array.isArray(bundle.profiles) || !bundle.profiles.length || bundle.profiles.length > 200) throw new Error('不是受支持的 Fox CLI 配置文件');
-  return bundle.profiles.map(value => {
-    if (!value || !['kiro', 'codex'].includes(value.provider) || typeof value.name !== 'string' || !value.name.trim() || value.name.length > 48 || typeof value.proxyUri !== 'string' || value.proxyUri.length > 1000000 || typeof value.proxyEnabled !== 'boolean') throw new Error('配置内容无效');
-    const profile = { name: value.name.trim(), provider: value.provider, proxyUri: value.proxyUri, proxyEnabled: value.proxyEnabled, settings: copySettings({}, value.settings), settingsSource: value.settingsSource === 'global' ? 'global' : 'remembered' };
-    if (value.provider === 'codex') {
-      if (!value.files || typeof value.files !== 'object' || Array.isArray(value.files)) throw new Error('Codex 登录配置无效');
-      profile.files = {};
-      for (const name of codexFiles) if (value.files[name] !== undefined) {
-        if (typeof value.files[name] !== 'string' || value.files[name].length > 2000000) throw new Error('Codex 登录配置无效');
-        if (name === 'auth.json') JSON.parse(value.files[name]);
-        profile.files[name] = value.files[name];
-      }
-    } else {
-      if (!Array.isArray(value.credentials) || value.credentials.length > 1000 || value.credentials.some(row => typeof row?.key !== 'string' || !(typeof row.value === 'string' || row.value === null))) throw new Error('Kiro 登录配置无效');
-      if (new Set(value.credentials.map(row => row.key)).size !== value.credentials.length) throw new Error('Kiro 登录配置存在重复项');
-      profile.credentials = value.credentials;
+  return bundle.profiles;
+}
+
+export function validateProfileEntry(value) {
+  if (!value || !['kiro', 'codex'].includes(value.provider) || typeof value.name !== 'string' || !value.name.trim() || value.name.length > 48 || typeof value.proxyUri !== 'string' || value.proxyUri.length > 1000000 || typeof value.proxyEnabled !== 'boolean') throw new Error('配置内容无效');
+  const profile = { name: value.name.trim(), provider: value.provider, proxyUri: value.proxyUri, proxyEnabled: value.proxyEnabled, settings: copySettings({}, value.settings), settingsSource: value.settingsSource === 'global' ? 'global' : 'remembered' };
+  if (value.provider === 'codex') {
+    if (!value.files || typeof value.files !== 'object' || Array.isArray(value.files)) throw new Error('Codex 登录配置无效');
+    profile.files = {};
+    for (const name of codexFiles) if (value.files[name] !== undefined) {
+      if (typeof value.files[name] !== 'string' || value.files[name].length > 2000000) throw new Error('Codex 登录配置无效');
+      if (name === 'auth.json') JSON.parse(value.files[name]);
+      profile.files[name] = value.files[name];
     }
-    return profile;
-  });
+  } else {
+    if (!Array.isArray(value.credentials) || value.credentials.length > 1000 || value.credentials.some(row => typeof row?.key !== 'string' || !(typeof row.value === 'string' || row.value === null))) throw new Error('Kiro 登录配置无效');
+    if (new Set(value.credentials.map(row => row.key)).size !== value.credentials.length) throw new Error('Kiro 登录配置存在重复项');
+    profile.credentials = value.credentials;
+  }
+  return profile;
+}
+
+export function validateProfileBundle(bundle) {
+  return validateProfileBundleHeader(bundle).map(validateProfileEntry);
 }
 
 export async function restoreProfile(profile, home, initializeKiro) {

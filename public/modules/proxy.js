@@ -38,7 +38,8 @@ export function initProxy({ selected, render }) {
   async function importProxyJson(content) {
     const result = await api(`/api/instances/${selected().id}/proxy-import`, 'POST', { content });
     const select = $('#proxy-nodes');
-    select.innerHTML = result.nodes.map(n => `<option value="${esc(n.value)}">${esc(n.name)}</option>`).join('');
+    let defaultChosen = false;
+    select.innerHTML = result.nodes.map(n => { const isDefault = n.default && !defaultChosen; if (isDefault) defaultChosen = true; return `<option value="${esc(n.value)}"${isDefault ? ' selected' : ''}>${esc(n.name)}</option>`; }).join('');
     select.classList.toggle('hidden', result.nodes.length < 2);
     $('#proxy-uri').value = select.value;
   }

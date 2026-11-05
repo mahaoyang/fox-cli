@@ -19,8 +19,11 @@ let version = '1.0.0', corrupt = false, fail = false, downloads = 0, checks = 0;
 const check = v => { assert.ok(v); checks++; };
 const archive = () => tar([
   ['kirocli/bin/kiro-cli', `#!/bin/sh\nif [ "$1" = "acp" ]; then echo agent-engine; else echo kiro-cli ${version}; fi\n`],
-  ['kirocli/bin/kiro-cli-chat', '#!/bin/sh\necho agent-engine\n'],
-  ['kirocli/bin/kiro-cli-term', '#!/bin/sh\necho terminal\n'],
+  // Legacy companions exist only in the first release. Later releases use one binary.
+  ...(version === '1.0.0' ? [
+    ['kirocli/bin/kiro-cli-chat', '#!/bin/sh\nexit 99\n'],
+    ['kirocli/bin/kiro-cli-term', '#!/bin/sh\necho terminal\n'],
+  ] : []),
   ['../../escape', 'bad'], ['kirocli/bin/symlink', '/tmp/escape', '2'],
 ]);
 const fetcher = async url => {
@@ -39,6 +42,7 @@ try {
   check((await fs.stat(manager.binary('kiro-cli'))).mode & 0o100);
   await assert.rejects(fs.stat(path.join(root, 'escape'))); checks++;
   version = '1.1.0'; await manager.start('kiro-cli');
+  await assert.rejects(fs.stat(path.join(path.dirname(manager.binary('kiro-cli')), 'kiro-cli-chat'))); checks++;
   check(manager.status()[0].versions.length === 2); check(manager.status()[0].current === version);
   await manager.rollback('kiro-cli', '1.0.0'); check(manager.status()[0].current === '1.0.0');
   const restored = new RuntimeManager(root, { runtimeProbe: async () => {}, fetcher }); check(restored.status()[0].current === '1.0.0');

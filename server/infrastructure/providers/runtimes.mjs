@@ -133,26 +133,33 @@ export class RuntimeManager {
   cleanup(kind) {
     if (!['versions', 'packages'].includes(kind)) throw new Error('未知缓存类型');
     let cleaned = 0, skipped = 0;
+    const errors = [];
     for (const name of names) {
       if (this.jobs.has(name) || this.repairs.has(name) || this.inUse?.(name)) { skipped++; continue; }
-      const parent = this.safeParent(name);
-      if (kind === 'versions') { cleaned += this.prune(name, 0); continue; }
-      // Successful and failed downloads normally remove these automatically.
-      // This also recovers leftovers from a forcibly interrupted download.
-      for (const entry of fs.existsSync(parent) ? fs.readdirSync(parent) : []) {
-        if (!entry.startsWith('.download-')) continue;
-        fs.rmSync(path.join(parent, entry), { recursive: true, force: true }); cleaned++;
-      }
-      for (const version of fs.existsSync(parent) ? fs.readdirSync(parent) : []) {
-        if (!validVersion(version)) continue;
-        const directory = path.join(parent, version);
-        if (fs.lstatSync(directory).isSymbolicLink() || !fs.statSync(directory).isDirectory()) continue;
-        for (const entry of fs.readdirSync(directory)) if (entry.startsWith('.companions-')) {
-          fs.rmSync(path.join(directory, entry), { recursive: true, force: true }); cleaned++;
+      try {
+        const parent = this.safeParent(name);
+        if (kind === 'versions') { cleaned += this.prune(name, 0); continue; }
+        // Successful and failed downloads normally remove these automatically.
+        // This also recovers leftovers from a forcibly interrupted download.
+        for (const entry of fs.existsSync(parent) ? fs.readdirSync(parent) : []) {
+          if (!entry.startsWith('.download-')) continue;
+          try { fs.rmSync(path.join(parent, entry), { recursive: true, force: true }); cleaned++; }
+          catch (error) { errors.push(`${name}/${entry}：${error.message}`); }
         }
-      }
+        for (const version of fs.existsSync(parent) ? fs.readdirSync(parent) : []) {
+          if (!validVersion(version)) continue;
+          const directory = path.join(parent, version);
+          try {
+            if (fs.lstatSync(directory).isSymbolicLink() || !fs.statSync(directory).isDirectory()) continue;
+            for (const entry of fs.readdirSync(directory)) if (entry.startsWith('.companions-')) {
+              try { fs.rmSync(path.join(directory, entry), { recursive: true, force: true }); cleaned++; }
+              catch (error) { errors.push(`${name}/${version}/${entry}：${error.message}`); }
+            }
+          } catch (error) { errors.push(`${name}/${version}：${error.message}`); }
+          }
+      } catch (error) { errors.push(`${name}：${error.message}`); }
     }
-    return { cleaned, skipped };
+    return { cleaned, skipped, errors };
   }
   async json(url) { const r = await this.fetch(url, { signal: AbortSignal.timeout(30000), headers: { 'user-agent': 'fox-cli-manager', accept: 'application/json' } }); if (!r.ok) throw new Error(`版本查询失败 HTTP ${r.status}`); return r.json(); }
   async release(name, versionOverride) {
@@ -236,18 +243,17 @@ export class RuntimeManager {
       const { stdout: help } = await execute(path.join(directory, 'codex' + (this.platform === 'win32' ? '.exe' : '')), ['app-server', '--help'], { windowsHide: true, timeout: 15000, maxBuffer: 65536 });
       if (!help.includes('stdio://')) throw new Error('此 Codex 版本不支持 App Server');
     }
-    if (name === 'kiro-cli') {
-      if (this.platform !== 'win32') for (const file of ['kiro-cli-chat', 'kiro-cli-term']) await fs.promises.access(path.join(directory, file), fs.constants.X_OK);
-      const { stdout: help } = await execute(path.join(directory, this.platform === 'win32' ? 'kiro-cli.exe' : 'kiro-cli-chat'), ['acp', '--agent-engine=v3', '--help'], { windowsHide: true, timeout: 15000, maxBuffer: 65536, env: { ...process.env, PATH: directory + path.delimiter + (process.env.PATH || ''), HOME: directory, USERPROFILE: directory, LOCALAPPDATA: path.join(directory, 'AppData', 'Local'), APPDATA: path.join(directory, 'AppData', 'Roaming'), KIRO_HOME: path.join(directory, '.kiro'), XDG_CONFIG_HOME: directory, XDG_DATA_HOME: directory } });
-      if (!help.includes('agent-engine')) throw new Error('此 Kiro 版本不支持所需 ACP');
-    }
     if (name === 'codex' || name === 'kiro-cli') await this.probe(name, path.join(directory, name + (this.platform === 'win32' ? '.exe' : '')));
   }
   start(name, { user = false } = {}) {
     this.check(name);
     if (this.jobs.has(name)) return this.jobs.get(name);
     this.activity[name] = { phase: '查询版本', error: null, downloaded: 0 };
-    const job = this.install(name, { user }).catch(error => { this.activity[name] = { phase: '失败', error: error.message }; throw error; }).finally(() => this.jobs.delete(name));
+    const job = this.install(name, { user }).catch(error => {
+      const cleanupError = this.activity[name]?.cleanupError;
+      this.activity[name] = { phase: '失败', error: cleanupError ? `${error.message}；${cleanupError}` : error.message, cleanupError };
+      throw error;
+    }).finally(() => this.jobs.delete(name));
     this.jobs.set(name, job); return job;
   }
   async install(name, { user = false } = {}) {
@@ -266,8 +272,8 @@ export class RuntimeManager {
     await fs.promises.mkdir(parent, { recursive: true, mode: 0o700 });
     const stage = await fs.promises.mkdtemp(path.join(parent, '.download-'));
     const archive = path.join(stage, 'package.tar.gz'), unpacked = path.join(stage, 'bin');
-    await fs.promises.mkdir(unpacked);
     try {
+      await fs.promises.mkdir(unpacked);
       this.activity[name] = { phase: '下载中', error: null, downloaded: 0 };
       const response = await this.fetch(release.url, { signal: AbortSignal.timeout(600000) });
       if (!response.ok || !response.body) throw new Error(`下载失败 HTTP ${response.status}`);
@@ -286,12 +292,11 @@ export class RuntimeManager {
           const zip = path.join(stage, 'package.zip'); await fs.promises.rename(archive, zip);
           await execute('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', 'Expand-Archive -LiteralPath $env:FOX_ARCHIVE -DestinationPath $env:FOX_EXTRACT'], { env: { ...process.env, FOX_ARCHIVE: zip, FOX_EXTRACT: extracted }, windowsHide: true, timeout: 180000 });
         }
-        const copy = async directory => { for (const item of await fs.promises.readdir(directory, { withFileTypes: true })) { const file = path.join(directory, item.name); if (item.isDirectory()) await copy(file); else if (/\.(exe|dll)$/i.test(item.name)) await fs.promises.copyFile(file, path.join(unpacked, name === 'codex' && /^codex-[^-]+-pc-windows-msvc\.exe$/.test(item.name) ? 'codex.exe' : item.name)); } };
+        const copy = async directory => { for (const item of await fs.promises.readdir(directory, { withFileTypes: true })) { const file = path.join(directory, item.name); if (item.isDirectory()) await copy(file); else if (/\.dll$/i.test(item.name) || name === 'kiro-cli' && /^kiro-cli\.exe$/i.test(item.name) || name === 'sing-box' && /^sing-box\.exe$/i.test(item.name) || name === 'codex' && /^codex(?:-[^-]+-pc-windows-msvc)?\.exe$/i.test(item.name)) await fs.promises.copyFile(file, path.join(unpacked, name === 'codex' ? 'codex.exe' : item.name)); } };
         await copy(extracted);
       } else {
-        await extractBinaries(archive, unpacked, name === 'codex' ? [release.executable] : name === 'kiro-cli' ? ['kiro-cli', 'kiro-cli-chat', 'kiro-cli-term'] : ['sing-box']);
+        await extractBinaries(archive, unpacked, name === 'codex' ? [release.executable] : name === 'kiro-cli' ? ['kiro-cli'] : ['sing-box']);
         if (name === 'codex') await fs.promises.rename(path.join(unpacked, release.executable), path.join(unpacked, 'codex'));
-        if (name === 'kiro-cli' && !fs.existsSync(path.join(unpacked, 'kiro-cli-chat'))) throw new Error('缺少 Kiro chat 程序');
       }
       await this.ensureCompanions(name, unpacked, release.version, release);
       await this.verify(name, unpacked, release.version);
@@ -302,7 +307,10 @@ export class RuntimeManager {
       try { this.save(); } catch (error) { this.records[name] = previous; await fs.promises.rm(destination, { recursive: true, force: true }); throw error; }
       this.prune(name);
       this.activity[name] = { phase: '就绪', error: null };
-    } finally { await fs.promises.rm(stage, { recursive: true, force: true }); }
+    } finally {
+      try { await fs.promises.rm(stage, { recursive: true, force: true }); }
+      catch (error) { this.activity[name] = { ...this.activity[name], cleanupError: `安装包缓存清理失败：${error.message}` }; }
+    }
   }
   async resolve(name, override) {
     if (override && override !== name) return override;

@@ -33,3 +33,9 @@
 手动清理跳过运行、下载和修复中的组件，不涉及配置、会话及外部目录。未使用的组件不会因查询状态或清理而下载安装。
 
 组件不再使用时，可在版本管理点击“卸载”，删除该组件全部托管版本以释放空间，保留账号配置。运行中禁止卸载，下次实际使用才重新安装。
+
+## Kiro 单文件安装包兼容
+
+Kiro 安装以官方包内的 `kiro-cli` 主程序为准，不要求旧版 `kiro-cli-chat`、`kiro-cli-term`，也不因帮助输出格式不同而拒绝安装。Windows 包只提取主程序及其 DLL，Linux 包只提取主程序。版本和 SHA256 仍需匹配，主程序通过实际 ACP 握手探测后才会启用。
+
+启动时各 CLI 独立预热，恢复历史失败会显示错误，不中断其他 CLI 的预热或账号列表。回归：`node test/startup-isolation.mjs`、`node test/runtime-layout.mjs`（进程执行为单元测试桩），Linux 下继续运行 `node test/runtimes.mjs` 验证真实 shell fixture 安装和回退。

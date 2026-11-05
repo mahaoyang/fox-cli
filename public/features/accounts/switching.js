@@ -8,7 +8,7 @@ import { reconcileProfiles } from '../../modules/profile-state.js';
 import { browserPreference, rememberBrowserPreference } from '../../modules/preferences.js';
 
 // Account pool order, session migration between accounts (the account switch) and the composer CLI / account pickers.
-export function createAccountSwitching({ state, selected, activityFor, composerDefaults, conversationScope, resources, focusPromptInput, loadSession, renderList, renderSessions, selectInstance, tabKey, tabOrder, saveTabOrder, saveDraft, carryNewDraft, clearChatWork }) {
+export function createAccountSwitching({ state, selected, activityFor, composerDefaults, conversationScope, resources, focusPromptInput, loadSession, renderList, renderSessions, selectInstance, tabKey, tabOrder, saveTabOrder, carryNewDraft, clearChatWork }) {
   // Pool order is the account list order; promoting persists it like a manual drag.
   let orderSeq = 0, orderInflight = 0, orderConfirmed = [];
   function applyAccountOrder(ids) {
@@ -38,8 +38,6 @@ export function createAccountSwitching({ state, selected, activityFor, composerD
     const button = $('#transfer-chat'); button.disabled = true; activity.busy = true;
     state.queueMayContinue = false;
     try {
-      // Unsent text is still only in the input; store it so the transfer carries it to the new session.
-      saveDraft();
       await composerDefaults.flush(item);
       if (!await resources.flush()) throw new Error('草稿或队列尚未保存，请重试');
       if (!isCurrent()) return false;

@@ -388,7 +388,7 @@ async function copyText(text) {
 }
 $('#copy-login').onclick = () => copyText($('#login-link').href);
 $('#copy-code').onclick = () => copyText($('#login-code').textContent);
-const { renderChatTarget, maybeAutoSwitch } = createAccountSwitching({ state, selected, activityFor, composerDefaults, conversationScope, resources, focusPromptInput, loadSession, renderList, renderSessions, selectInstance, tabKey, tabOrder, saveTabOrder, saveDraft: (...args) => saveDraft(...args), carryNewDraft: (...args) => carryNewDraft(...args), clearChatWork: (...args) => clearChatWork(...args) });
+const { renderChatTarget, maybeAutoSwitch } = createAccountSwitching({ state, selected, activityFor, composerDefaults, conversationScope, resources, focusPromptInput, loadSession, renderList, renderSessions, selectInstance, tabKey, tabOrder, saveTabOrder, carryNewDraft: (...args) => carryNewDraft(...args), clearChatWork: (...args) => clearChatWork(...args) });
 $('#clear-chat').onclick = async () => {
   if (state.busy || state.queueDraining) return toast('请等待当前任务完成');
   const item = selected();

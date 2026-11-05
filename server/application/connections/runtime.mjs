@@ -6,6 +6,7 @@ import appInfo from '../../../shared/app-info.cjs';
 import { readCliLogs } from '../../infrastructure/logging/cli.mjs';
 import { createCodexAdapter } from '../../infrastructure/providers/codex.mjs';
 import { createSimulation } from '../../infrastructure/providers/simulation.mjs';
+import { restorePendingKiroCredentials } from '../../infrastructure/providers/kiro-credentials.mjs';
 import { agentEnv, agentDirectories } from '../../infrastructure/processes/agent-env.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -62,7 +63,10 @@ async function startAcpOnce(item) {
   kiroModels.delete(item.id);
   kiroModelRefreshes.delete(item.id);
   await applyProxy(item, env);
-  if (item.provider !== 'codex') await prepareKiro(item, env);
+  if (item.provider !== 'codex') {
+    await prepareKiro(item, env);
+    await restorePendingKiroCredentials(path.dirname(env.CODEX_HOME), stage => initializeKiroCredentials(item, stage));
+  }
   if (item.provider === 'codex') return startCodex(item, env);
   const binary = await runtimes.resolve('kiro-cli', item.kiroPath);
   assertProxy(item, env);

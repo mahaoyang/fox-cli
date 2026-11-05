@@ -2,48 +2,42 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
-const source = path.resolve('build/fox.ico');
+const source = path.resolve('build/icons/1024x1024.png');
 const destination = path.resolve('build/fox-win.ico');
-const ico = await fs.readFile(source);
-if (ico.readUInt16LE(0) !== 0 || ico.readUInt16LE(2) !== 1) throw new Error('Windows 图标源文件格式错误');
-const count = ico.readUInt16LE(4);
-if (!count) throw new Error('Windows 图标源文件没有图像帧');
+const sizes = [16, 20, 24, 30, 32, 40, 48, 64, 96, 128, 256];
+const png = await fs.readFile(source);
+if (png.toString('ascii', 1, 4) !== 'PNG' || png.readUInt32BE(16) < 256 || png.readUInt32BE(20) < 256) {
+  throw new Error('Windows 图标源文件必须是至少 256x256 的 PNG');
+}
 
 const frames = [];
-for (let i = 0; i < count; i++) {
-  const entry = 6 + i * 16;
-  const width = ico[entry] || 256;
-  const height = ico[entry + 1] || 256;
-  const size = ico.readUInt32LE(entry + 8);
-  const offset = ico.readUInt32LE(entry + 12);
-  if (offset + size > ico.length) throw new Error(`Windows 图标第 ${i + 1} 帧超出文件范围`);
-
+for (const size of sizes) {
   const decoded = spawnSync('ffmpeg', [
-    '-v', 'error', '-i', source, '-map', `0:v:${i}`, '-frames:v', '1',
-    '-f', 'rawvideo', '-pix_fmt', 'bgra', 'pipe:1'
+    '-v', 'error', '-i', source, '-vf', `scale=${size}:${size}:flags=lanczos`,
+    '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'bgra', 'pipe:1'
   ], { encoding: null, maxBuffer: 4 * 1024 * 1024 });
-  if (decoded.error) throw new Error(`无法运行 ffmpeg 解码 Windows 图标：${decoded.error.message}`);
-  if (decoded.status !== 0) throw new Error(`无法解码 Windows 图标第 ${i + 1} 帧：${decoded.stderr.toString()}`);
+  if (decoded.error) throw new Error(`无法运行 ffmpeg 缩放 Windows 图标：${decoded.error.message}`);
+  if (decoded.status !== 0) throw new Error(`无法生成 ${size}x${size} Windows 图标：${decoded.stderr.toString()}`);
   const pixels = decoded.stdout;
-  if (pixels.length !== width * height * 4) throw new Error(`Windows 图标第 ${i + 1} 帧尺寸不匹配`);
+  if (pixels.length !== size * size * 4) throw new Error(`${size}x${size} Windows 图标尺寸不匹配`);
+
   const dibPixels = Buffer.allocUnsafe(pixels.length);
-  const rowBytes = width * 4;
-  for (let y = 0; y < height; y++) {
-    pixels.copy(dibPixels, (height - 1 - y) * rowBytes, y * rowBytes, (y + 1) * rowBytes);
+  const rowBytes = size * 4;
+  for (let y = 0; y < size; y++) {
+    pixels.copy(dibPixels, (size - 1 - y) * rowBytes, y * rowBytes, (y + 1) * rowBytes);
   }
 
-  // Use classic BMP-backed ICO frames. This avoids PNG-compressed RT_ICON
-  // resources, which the Wine + NSIS build path has produced but Win11 Explorer
-  // fails to render for the generated setup executable.
+  // Classic BMP-backed ICO frames render reliably in Windows Explorer and
+  // let the shell choose a close native size instead of stretching one frame.
   const header = Buffer.alloc(40);
   header.writeUInt32LE(40, 0);
-  header.writeInt32LE(width, 4);
-  header.writeInt32LE(height * 2, 8);
+  header.writeInt32LE(size, 4);
+  header.writeInt32LE(size * 2, 8);
   header.writeUInt16LE(1, 12);
   header.writeUInt16LE(32, 14);
   header.writeUInt32LE(dibPixels.length, 20);
-  const mask = Buffer.alloc(Math.ceil(width / 32) * 4 * height);
-  frames.push({ width, height, data: Buffer.concat([header, dibPixels, mask]) });
+  const mask = Buffer.alloc(Math.ceil(size / 32) * 4 * size);
+  frames.push({ size, data: Buffer.concat([header, dibPixels, mask]) });
 }
 
 const directorySize = 6 + frames.length * 16;
@@ -53,10 +47,10 @@ directory.writeUInt16LE(0, 0);
 directory.writeUInt16LE(1, 2);
 directory.writeUInt16LE(frames.length, 4);
 for (let i = 0; i < frames.length; i++) {
-  const { width, height, data } = frames[i];
+  const { size, data } = frames[i];
   const entry = 6 + i * 16;
-  directory[entry] = width === 256 ? 0 : width;
-  directory[entry + 1] = height === 256 ? 0 : height;
+  directory[entry] = size === 256 ? 0 : size;
+  directory[entry + 1] = size === 256 ? 0 : size;
   directory[entry + 2] = 0;
   directory[entry + 3] = 0;
   directory.writeUInt16LE(1, entry + 4);
@@ -66,5 +60,5 @@ for (let i = 0; i < frames.length; i++) {
   offset += data.length;
 }
 await fs.writeFile(destination, Buffer.concat([directory, ...frames.map(frame => frame.data)]));
-console.log(`Windows 图标已转换为 BMP/DIB 帧：${destination}`);
+console.log(`Windows 图标已生成 ${sizes.map(size => `${size}x${size}`).join(', ')} 多尺寸帧：${destination}`);
 export default destination;

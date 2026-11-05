@@ -27,9 +27,43 @@ export function proxyNodes(input) {
   let data; try { data = JSON.parse(normalizeProxyInput(input)); } catch (e) { fail(e instanceof SyntaxError ? 'JSON 格式不完整或有语法错误' : e.message); }
   const nodes = Array.isArray(data) ? data : data?.outbounds || [data];
   if (!Array.isArray(nodes)) fail('outbounds 必须是数组');
-  const supported = nodes.filter(n => n && ['hysteria2','shadowsocks'].includes(n.type));
-  if (!supported.length) fail('JSON 中没有 HY2 / SS 节点');
-  return supported.map(n => { const node = validateOutbound(n); return { name: String(n.tag || `${n.server}:${n.server_port}`), value: JSON.stringify(node) }; });
+  const byTag = new Map(nodes.filter(n => typeof n?.tag === 'string').map(n => [n.tag, n]));
+  const isProxy = n => n && ['hysteria2','shadowsocks'].includes(n.type);
+  const selectors = nodes.filter(n => n && ['selector', 'urltest'].includes(n.type) && Array.isArray(n.outbounds));
+
+  // Full sing-box configs often put usable nodes behind selector/urltest groups.
+  // Resolve those groups by tag, preserving their configured order and preferring
+  // the group's declared default. Utility outbounds such as direct/block are ignored.
+  const expand = (tag, seen = new Set()) => {
+    if (seen.has(tag)) return [];
+    const node = byTag.get(tag);
+    if (!node) return [];
+    if (isProxy(node)) return [{ node, path: [node.tag || tag] }];
+    if (!['selector', 'urltest'].includes(node.type) || !Array.isArray(node.outbounds)) return [];
+    const nextSeen = new Set(seen); nextSeen.add(tag);
+    return node.outbounds.flatMap(child => expand(child, nextSeen).map(entry => ({ ...entry, path: [node.tag || tag, ...entry.path] })));
+  };
+  let candidates;
+  if (selectors.length) {
+    candidates = selectors.flatMap(group => {
+      const entries = group.outbounds.flatMap(tag => expand(tag).map(entry => ({ ...entry, group })));
+      const defaultTag = typeof group.default === 'string' ? group.default : '';
+      if (defaultTag) entries.sort((a, b) => Number(b.path.includes(defaultTag) || b.node.tag === defaultTag) - Number(a.path.includes(defaultTag) || a.node.tag === defaultTag));
+      return entries;
+    });
+  } else {
+    candidates = nodes.filter(isProxy).map(node => ({ node, path: [node.tag || `${node.server}:${node.server_port}`] }));
+  }
+  // A proxy may be reachable through multiple selector groups; retain each
+  // selectable entry while ensuring the option labels tell the paths apart.
+  const supported = candidates;
+  if (!supported.length) fail('JSON 中没有可选择的 HY2 / SS 节点');
+  return supported.map(({ node: n, path, group }) => {
+    const outbound = validateOutbound(n);
+    const leafName = String(n.tag || `${n.server}:${n.server_port}`);
+    const name = group ? `${group.tag || group.type} / ${leafName}` : leafName;
+    return { name, value: JSON.stringify(outbound), default: Boolean(group?.default && (path.includes(group.default) || n.tag === group.default)) };
+  });
 }
 const decode64 = text => {
   const value = text.replace(/-/g,'+').replace(/_/g,'/');

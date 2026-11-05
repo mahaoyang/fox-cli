@@ -1,4 +1,4 @@
-import { exportProfile, validateProfileBundle, restoreProfile } from '../../infrastructure/files/profile-transfer.mjs';
+import { exportProfile, validateProfileBundleHeader, validateProfileEntry, restoreProfile } from '../../infrastructure/files/profile-transfer.mjs';
 import { providers } from '../../../shared/policies/providers.js';
 import { uniqueProfileName, defaultProfileName } from '../../../shared/policies/names.js';
 import { actionResult } from '../result.mjs';
@@ -16,24 +16,32 @@ export function createAccountRegistrationActions({ profileState, sharedWorkspace
       return actionResult( 200, { format: 'fox-cli-profiles', version: 1, profiles: profiles.map(item => exportProfile(item, instanceHome(item.id))) });
     }
     if (command === 'import-profiles') {
-      const profiles = validateProfileBundle(input);
-      for (const profile of profiles) if (profile.proxyUri) profile.proxyUri = JSON.stringify(parseProxy(profile.proxyUri));
+      const entries = validateProfileBundleHeader(input);
       const created = [];
-      try {
-        for (const profile of profiles) {
+      const failures = [];
+      for (const entry of entries) {
+        let item;
+        try {
+          const profile = validateProfileEntry(entry);
+          if (profile.proxyUri) profile.proxyUri = JSON.stringify(parseProxy(profile.proxyUri));
           const id = randomUUID().slice(0, 8);
-          const item = { id, name: uniqueProfileName(profile.name, [...instances.values(), ...created]), provider: profile.provider, settings: profile.settings, settingsSource: profile.settingsSource,  proxyUri: profile.proxyUri, proxyEnabled: profile.proxyEnabled, codexPath: 'codex', kiroPath: 'kiro-cli', singboxPath: 'sing-box', simulation: false, cwd: sharedWorkspace };
+          item = { id, name: uniqueProfileName(profile.name, [...instances.values(), ...created]), provider: profile.provider, settings: profile.settings, settingsSource: profile.settingsSource,  proxyUri: profile.proxyUri, proxyEnabled: profile.proxyEnabled, codexPath: 'codex', kiroPath: 'kiro-cli', singboxPath: 'sing-box', simulation: false, cwd: sharedWorkspace };
+          ensureProfile(id); await restoreProfile(profile, instanceHome(id));
           created.push(item);
-          ensureProfile(id); await restoreProfile(profile, instanceHome(id), stage => initializeKiroCredentials(item, stage));
+        } catch (error) {
+          if (item) { try { fs.rmSync(instanceHome(item.id), { recursive: true, force: true }); } catch {} }
+          failures.push({ name: typeof entry?.name === 'string' ? entry.name.slice(0, 48) : '', provider: ['kiro', 'codex'].includes(entry?.provider) ? entry.provider : '', error: error?.message || '导入失败' });
         }
+      }
+      try {
         for (const item of created) profileState.put(item);
         for (const item of created) refreshSessionDefaults(item, appSettings.tools);
-        save();
+        if (created.length) save();
       } catch (error) {
         for (const item of created) { profileState.remove(item.id); fs.rmSync(instanceHome(item.id), { recursive: true, force: true }); }
         throw error;
       }
-      return actionResult( 201, { imported: created.length });
+      return actionResult( 201, { imported: created.length, failures });
     }
     if (command === 'create-profile') {
       const data = input;

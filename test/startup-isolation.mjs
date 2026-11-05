@@ -1,0 +1,49 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+let source = await fs.readFile(new URL('../public/features/session/startup.js', import.meta.url), 'utf8');
+source = source.replace(/^import .*;\r?\n/gm, '') + '\n';
+source = `const { reconcileProfiles, usageFor, exhausted, family, usable, api, toast, loadFormDefaults } = globalThis.__startupTest;\n` + source;
+const tick = () => new Promise(resolve => setImmediate(resolve));
+for (const failure of ['pending', 'rejected']) {
+  const kiro = { id: 'kiro', provider: 'kiro', status: 'stopped' };
+  const codex = { id: 'codex', provider: 'codex', status: 'stopped' };
+  const state = { instances: [], selected: null };
+  const calls = [], errors = [];
+  let finish;
+  const waiting = new Promise(resolve => { finish = resolve; });
+  globalThis.__startupTest = {
+    reconcileProfiles: (_, items) => items, usageFor: () => null, exhausted: () => false,
+    family: item => item.provider, usable: () => true, loadFormDefaults: () => {},
+    toast: error => errors.push(error.message),
+    api: async path => {
+      calls.push(path);
+      return path === '/api/state' ? { instances: [kiro, codex] } : { init: {} };
+    },
+  };
+  const {createStartup} = await import('data:text/javascript;base64,' + Buffer.from(source + `\n// ${failure}`).toString('base64'));
+  let renders = 0;
+  const startup = createStartup({
+    state, selected: () => state.instances.find(item => item.id === state.selected),
+    ensureConnected: async () => { if (failure === 'rejected') throw new Error('缺少 Kiro chat 程序'); return waiting; },
+    loadSession: async () => { if (failure === 'rejected') throw new Error('history unavailable'); await waiting; },
+    activityFor: () => ({}), resources: {hydrate() {}}, restoreActiveTab: () => null,
+    render: () => { renders++; }, renderList() {}, renderAccount() {}, connectEvents() {},
+    syncFocusEvents() {}, rememberActiveTab() {}, acceptInit() {},
+  });
+  let timeout;
+  try {
+    await Promise.race([
+      startup.refresh(),
+      new Promise((_, reject) => { timeout = setTimeout(() => reject(new Error('Account refresh blocked on Kiro/history')), 1000); }),
+    ]);
+  } finally { clearTimeout(timeout); }
+  await tick();
+  assert.equal(renders, 1);
+  assert.equal(state.instances.length, 2);
+  assert.ok(calls.includes('/api/instances/codex/start'), 'Codex must start despite Kiro failure or pending download');
+  assert.equal(codex.status, 'running');
+  if (failure === 'rejected') assert.deepEqual(errors, ['history unavailable']);
+  finish(false); await tick();
+}
+delete globalThis.__startupTest;
+console.log('PASS: account list survives history errors; pending/rejected Kiro cannot block Codex startup');

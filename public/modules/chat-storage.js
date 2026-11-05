@@ -33,7 +33,9 @@ export function createChatStorage({ selected, getQueueEditor, clearQueueEditor, 
           if (entry) entry.text = activeQueueEditor.editor.value;
         }
       }
-      for (const key of new Set([...resources.records.keys(), ...drafts.keys(), ...promptQueues.keys()])) {
+      // Only keys this module already knows are written. A record accepted from the server but not hydrated yet
+      // has no local snapshot, and writing its empty local draft would overwrite the server copy (e.g. a transferred draft).
+      for (const key of new Set([...snapshots.keys(), ...drafts.keys(), ...promptQueues.keys()])) {
         const draft = drafts.get(key) || '', queue = queues[key] || [];
         const next = snapshot(draft, queue);
         if (snapshots.get(key) !== next) {

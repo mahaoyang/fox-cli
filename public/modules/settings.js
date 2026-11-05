@@ -57,8 +57,11 @@ export function initSettings({ onProfilesImported = () => {} } = {}) {
       if (file.size > 20000000) throw new Error('配置文件不能超过 20 MB');
       const bundle = JSON.parse(await file.text());
       const result = await api('/api/profile-transfer', 'POST', bundle);
-      await onProfilesImported();
-      settingsNotice(`已导入 ${result.imported} 个配置`, undefined, feedbackScope);
+      if (result.imported) await onProfilesImported();
+      const failed = result.failures || [];
+      const details = failed.slice(0, 3).map(item => `${item.name || item.provider || '配置'}：${item.error}`).join('；');
+      const more = failed.length > 3 ? `；另有 ${failed.length - 3} 个失败` : '';
+      settingsNotice(failed.length ? `已导入 ${result.imported} 个配置，${failed.length} 个失败${details ? `：${details}` : ''}${more}` : `已导入 ${result.imported} 个配置`, undefined, feedbackScope);
     } catch (error) { settingsNotice(error); }
     finally { transferBusy(false); }
   }
@@ -120,7 +123,7 @@ export function initSettings({ onProfilesImported = () => {} } = {}) {
       }
       // Preserve a user's version selection while download progress is polled.
       const choices = Object.fromEntries([...list.querySelectorAll('select')].map(s => [s.dataset.name, s.value]));
-      reconcileRows(list, runtimes.map(r => `<div class="runtime-row" data-key="${esc(r.name)}"><div class="runtime-heading"><b>${r.name === 'kiro-cli' ? 'Kiro CLI' : r.name === 'sing-box' ? 'sing-box' : r.name === 'codex' ? 'Codex CLI' : esc(r.name)}</b><span>${r.current ? '当前 ' + esc(r.current) + (r.currentValidated ? ' · 已校验' : ' · 非程序校验版') : '未安装'}</span><button class="secondary-button small" data-install="${r.name}" ${r.busy ? 'disabled' : ''}>${r.busy ? '处理中…' : r.latest?.version ? (r.current ? versionAction(r.current, r.latest.version) : '安装') + ' ' + esc(r.latest.version) : r.current ? '拉取最新版' : '安装'}</button>${r.current ? `<button class="text-button" data-uninstall="${r.name}" ${r.busy ? 'disabled' : ''}>卸载</button>` : ''}</div><small>${esc(r.error || r.latest?.error || r.phase || '首次使用按需下载')}${r.busy && r.downloaded ? ` · ${(r.downloaded / 1048576).toFixed(1)} MB${r.total ? ' / ' + (r.total / 1048576).toFixed(1) + ' MB' : ''}` : ''}</small>${r.versions.length ? `<div class="runtime-versions"><select data-name="${r.name}" aria-label="${r.name} 目标版本" ${r.busy ? 'disabled' : ''}>${runtimeOptions(r, choices[r.name] || r.current)}</select><button class="text-button" data-rollback="${r.name}" ${r.busy ? 'disabled' : ''}>${versionAction(r.current, choices[r.name] || r.current || r.versions[0].version)}</button></div>` : ''}</div>`).join(''));
+      reconcileRows(list, runtimes.map(r => `<div class="runtime-row" data-key="${esc(r.name)}"><div class="runtime-heading"><b>${r.name === 'kiro-cli' ? 'Kiro CLI' : r.name === 'sing-box' ? 'sing-box' : r.name === 'codex' ? 'Codex CLI' : esc(r.name)}</b><span>${r.current ? '当前 ' + esc(r.current) + (r.currentValidated ? ' · 已校验' : ' · 非程序校验版') : '未安装'}</span><button class="secondary-button small" data-install="${r.name}" ${r.busy ? 'disabled' : ''}>${r.busy ? '处理中…' : r.latest?.version ? (r.current ? versionAction(r.current, r.latest.version) : '安装') + ' ' + esc(r.latest.version) : r.current ? '拉取最新版' : '安装'}</button>${r.current ? `<button class="text-button" data-uninstall="${r.name}" ${r.busy ? 'disabled' : ''}>卸载</button>` : ''}</div><small>${esc(r.error || r.latest?.error || r.cleanupError || r.phase || '首次使用按需下载')}${r.busy && r.downloaded ? ` · ${(r.downloaded / 1048576).toFixed(1)} MB${r.total ? ' / ' + (r.total / 1048576).toFixed(1) + ' MB' : ''}` : ''}</small>${r.versions.length ? `<div class="runtime-versions"><select data-name="${r.name}" aria-label="${r.name} 目标版本" ${r.busy ? 'disabled' : ''}>${runtimeOptions(r, choices[r.name] || r.current)}</select><button class="text-button" data-rollback="${r.name}" ${r.busy ? 'disabled' : ''}>${versionAction(r.current, choices[r.name] || r.current || r.versions[0].version)}</button></div>` : ''}</div>`).join(''));
       list.querySelectorAll('[data-install]').forEach(b => b.onclick = async () => { b.disabled = true; try { await api(`/api/runtimes/${b.dataset.install}/install`, 'POST', {}); await refreshRuntimes(); } catch (e) { settingsNotice(e); b.disabled = false; } });
       list.querySelectorAll('[data-uninstall]').forEach(b => b.onclick = async () => {
         b.disabled = true;

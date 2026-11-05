@@ -3,6 +3,7 @@ node_modules/
 .desktop/
 build/fox-win.ico
 dist/
+/release/windows/
 coverage/
 
 # Local configuration, credentials and runtime data

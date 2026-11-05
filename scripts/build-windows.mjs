@@ -2,23 +2,31 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+
+if (process.platform !== 'win32' || process.arch !== 'x64') {
+  throw new Error('请使用 Windows x64 Node.js 构建 Windows 安装包');
+}
+// fnm can launch node.exe without adding its npm.cmd directory to PATH.
+process.env.PATH = `${path.win32.dirname(process.execPath)}${path.delimiter}${process.env.PATH || ''}`;
+
 const require = createRequire(import.meta.url);
 const { build, Platform, Arch } = require('electron-builder');
-if (process.platform !== 'linux' || process.arch !== 'x64') throw new Error('请在 Linux x64/WSL 中构建 Windows 安装包');
-process.env.USE_SYSTEM_WINE = 'true';
-const probe = execFileSync('wine', ['cmd', '/c', 'echo FOX_WINE_READY'], {encoding:'utf8', timeout:60000, env:{...process.env, WINEDEBUG:'-all'}});
-if (!probe.includes('FOX_WINE_READY')) throw new Error('Wine 不可用，请安装完整 Wine（含 32 位支持及 libz-mingw-w64）');
-const probe32 = execFileSync('wine', ['C:\\windows\\syswow64\\cmd.exe', '/c', 'echo FOX_WINE32_READY'], {encoding:'utf8', timeout:60000, env:{...process.env, WINEDEBUG:'-all'}});
-if (!probe32.includes('FOX_WINE32_READY')) throw new Error('Wine 缺少 NSIS 所需的 32 位组件');
-await import('./prepare-desktop.mjs');
-const {default: windowsIcon} = await import('./prepare-windows-icon.mjs');
+const winRoot = path.win32.parse(process.cwd()).root;
+if (!/^[a-z]:\\$/i.test(winRoot)) throw new Error('项目必须位于 Windows 本地盘符路径');
+const drive = winRoot[0].toLowerCase();
+const wslProject = `/mnt/${drive}/${process.cwd().slice(winRoot.length).replaceAll('\\', '/')}`;
+const quote = value => `'${value.replaceAll("'", "'\\''")}'`;
+
+// The app runs its backend inside WSL, so prepare its Linux Node runtime and
+// Windows icon in WSL, then let native Windows Node build the Electron installer.
+const prepareInWsl = `cd ${quote(wslProject)} && linux_node="$HOME/.local/share/fnm/aliases/default/bin/node"; if [ ! -x "$linux_node" ]; then linux_node="$(command -v node)" || exit 1; fi; "$linux_node" scripts/prepare-desktop.mjs && "$linux_node" scripts/prepare-windows-icon.mjs`;
+execFileSync('wsl.exe', ['--exec', 'bash', '-lc', prepareInWsl], {stdio:'inherit', timeout:300000});
+const windowsIcon = path.resolve('build/fox-win.ico');
 const version = require('electron/package.json').version;
-// Fetch the official checksum with a bounded timeout; the downloader otherwise
-// fetches it again even for a cached Electron zip and can stall indefinitely.
 const manifestCache = path.resolve(`.desktop/SHASUMS256-${version}.txt`);
 let manifest = await fs.readFile(manifestCache, 'utf8').catch(() => '');
 if (!manifest) {
-  manifest = execFileSync('curl', ['--fail', '--location', '--silent', '--show-error', '--retry', '2', '--connect-timeout', '15', '--max-time', '90', `https://github.com/electron/electron/releases/download/v${version}/SHASUMS256.txt`], {encoding:'utf8', timeout:300000});
+  manifest = execFileSync('curl.exe', ['--fail', '--location', '--silent', '--show-error', '--retry', '2', '--connect-timeout', '15', '--max-time', '90', `https://github.com/electron/electron/releases/download/v${version}/SHASUMS256.txt`], {encoding:'utf8', timeout:300000});
   await fs.mkdir(path.dirname(manifestCache), {recursive:true});
   await fs.writeFile(manifestCache, manifest);
 }
@@ -28,6 +36,7 @@ const checksums = Object.fromEntries(manifest.trim().split(/\r?\n/).map(line => 
   return [match[2], match[1]];
 }));
 if (!checksums[`electron-v${version}-win32-x64.zip`]) throw new Error('官方清单缺少 Windows x64 校验值');
+
 await build({
   targets:Platform.WINDOWS.createTarget(['nsis'], Arch.x64),
   config:{

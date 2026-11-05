@@ -42,7 +42,7 @@ assert.equal(header.toString('hex'), '7f454c46', 'WSL Node 必须为 Linux ELF')
 for (const file of ['backend', 'node_modules', 'test', '.git']) {
   assert.equal(await fs.access(path.join(backend, file)).then(() => true, () => false), false, `后端包含多余目录：${file}`);
 }
-const files = listPackage(path.join(root, 'app.asar'));
+const files = listPackage(path.join(root, 'app.asar')).map(file => file.replaceAll('\\', '/'));
 assert.ok(files.includes('/electron/main.cjs'));
 assert.ok(files.includes('/electron/runtime.cjs'));
 for (const file of ['app-info.cjs', 'app-update.cjs']) {
@@ -53,5 +53,5 @@ const backendPackage = JSON.parse(await fs.readFile(path.join(backend, 'package.
 assert.equal(backendPackage.version, project.version, '后端版本与安装包必须一致');
 assert.ok(!files.some(file => /\/(node_modules|test|\.desktop)\//.test(file)), '应用归档包含开发文件');
 verifyWindowsIcons(path.resolve('dist/win-unpacked/Fox CLI.exe'));
-verifyWindowsIcons(path.resolve(`dist/Fox CLI Setup ${project.version}.exe`));
+verifyWindowsIcons(path.resolve(`release/windows/Fox CLI Setup ${project.version}.exe`));
 console.log('Windows 资源校验通过：应用与安装器含标准 DIB 图标，Electron 启动器、单层后端、Linux Node，无开发依赖。');
