@@ -24,9 +24,8 @@ export function initProxy({ selected, render }) {
   async function refreshProxyExit(item, force = false) {
     const key = `${item.id}:${item.proxyConfigured}:${item.proxyEnabled}`;
     let entry = proxyExitCache.get(key);
-    // Successful lookups remain cached until settings change or a manual refresh.
-    // Failed lookups can recover after cooldown, including while the CLI is connected.
-    if (entry && (entry.status === 'checking' || (!force && (entry.status === 'available' || Date.now() - entry.at < 60000)))) { renderProxyExit(entry, item); return; }
+    // Keep the first result (including failures) until settings change or an explicit refresh.
+    if (entry && (entry.status === 'checking' || !force)) { renderProxyExit(entry, item); return; }
     entry = { at: Date.now(), text: '检测出口中…', status: 'checking' }; proxyExitCache.set(key, entry);
     renderProxyExit(entry, item);
     try { const result = await api(`/api/instances/${item.id}/proxy-exit`); entry.text = `${result.ip} · ${result.location || '归属地未知'}`; entry.countryCode = result.countryCode; entry.status = 'available'; }

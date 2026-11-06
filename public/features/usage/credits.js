@@ -53,11 +53,15 @@ export function createCredits({ state, selected, focused, renderList, renderAcco
       if (usage.provider === 'codex') {
         const limits = codexLimits(usage);
         const windows = [limits?.primary, limits?.secondary].filter(w => w && Number.isFinite(w.usedPercent));
-        renderCodexCredit(button, windows);
-        button.title = [limits?.planType ? `套餐 ${limits.planType}` : '套餐未知', ...windows.map(w => w.resetsAt ? '重置 ' + new Date(w.resetsAt * 1000).toLocaleString('zh-CN') : ''), '点击刷新'].filter(Boolean).join('\n'); return;
+        if (windows.length || !cached?.html) {
+          renderCodexCredit(button, windows);
+          button.title = [limits?.planType ? `套餐 ${limits.planType}` : '套餐未知', ...windows.map(w => w.resetsAt ? '重置 ' + new Date(w.resetsAt * 1000).toLocaleString('zh-CN') : ''), '点击刷新'].filter(Boolean).join('\n');
+        }
+        return;
       }
       const credit = usage.usageBreakdowns?.find(x => x.resourceType === 'CREDIT');
       const valid = credit && Number.isFinite(credit.limit) && Number.isFinite(credit.used);
+      if ((!credit || (credit.hasLimit !== false && !valid)) && cached?.html) return;
       button.textContent = !credit ? '积分 —' : credit.hasLimit === false ? '积分 ∞' : valid ? `${usage.bonusCredits?.length || usage.addOnCredits?.length ? '套餐余量' : '剩余积分'} ${Math.max(0, credit.limit - credit.used).toLocaleString('zh-CN', { maximumFractionDigits: 2 })}` : '积分 —';
       const countdown = billingResetCountdown(usage.billingCycleReset);
       if (countdown) button.append(` · ${countdown}`);
