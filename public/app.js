@@ -64,6 +64,28 @@ const sessionDialogScope = createViewScope(() => state.selected);
 function setContextUsage(context) {
   state.contextDetails = context;
   state.contextUsage = context?.percentage ?? null;
+  const item = selected(), sessionId = item?.sessionId;
+  if (!item || !sessionId || !context) return;
+  const key = `${item.id}:${sessionId}:${state.configOptions.find(o => o.id === 'model')?.currentValue || ''}`;
+  contextSnapshots.delete(key);
+  contextSnapshots.set(key, context);
+  while (contextSnapshots.size > 64) contextSnapshots.delete(contextSnapshots.keys().next().value);
+}
+// Context counters arrive in CLI events. Keep a bounded rolling snapshot per session/model;
+// switching tabs should reuse it instead of asking the CLI for the same counter again.
+const contextSnapshots = new Map();
+const contextRequests = new Map();
+const contextQueries = new Map();
+function contextKey(item, sessionId, model) { return `${item.id}:${sessionId}:${model || ''}`; }
+function restoreContextUsage() {
+  const item = selected();
+  if (!item?.sessionId) return false;
+  const key = contextKey(item, item.sessionId, state.configOptions.find(o => o.id === 'model')?.currentValue);
+  const cached = contextSnapshots.get(key);
+  if (!cached) return false;
+  contextSnapshots.delete(key); contextSnapshots.set(key, cached);
+  setContextUsage(cached);
+  return true;
 }
 function setConfigOptions(options) {
   const model = state.configOptions.find(o => o.id === 'model')?.currentValue;
@@ -225,11 +247,12 @@ function acceptInit(init) {
 function acceptSession(session) {
   setContextUsage(null); renderUsage();
   setConfigOptions(session?.configOptions || []);
+  restoreContextUsage();
   const entry = selected()?.conversations?.find(c => c.sessionId === selected()?.sessionId);
   if (entry && session) entry.session = session;
   state.advertisedCommands = [];
   state.modes = session?.modes?.availableModes || []; rebuildCommands();
-  $('#model-modal').classList.add('hidden'); refreshContext();
+  $('#model-modal').classList.add('hidden');
 }
 // Session options come from ACP and omit the CLI default; the profile catalog (--list-models) knows it.
 const cliDefaultModels = new Map();
@@ -257,9 +280,8 @@ function handleUpdate(packet) {
   const u = packet.update || packet; const kind = u.sessionUpdate;
   const context = readContextUpdate(u, { provider: selected()?.provider, model: state.configOptions.find(o => o.id === 'model')?.currentValue });
   if (context !== undefined && !packet.historyOnly) {
+    if (context === null && selected()?.sessionId) contextSnapshots.delete(contextKey(selected(), selected().sessionId, state.configOptions.find(o => o.id === 'model')?.currentValue));
     setContextUsage(context); renderUsage();
-    // Usage trigger runs ahead of the edit trigger; the per-turn lock still prevents repeat compaction.
-    void usageChanged();
   }
   if (kind === 'available_commands_update' && !packet.historyOnly) { state.advertisedCommands = u.availableCommands || []; rebuildCommands(); }
   if (kind === 'config_option_update' && !conversationView.isReplayingHistory) { setConfigOptions(u.configOptions || []); const entry = selected()?.conversations?.find(c => c.sessionId === selected()?.sessionId); if (entry) entry.session = { ...entry.session, configOptions: state.configOptions }; rebuildCommands(); if (!$('#model-modal').classList.contains('hidden') && !state.busy) openModels(); }
@@ -326,7 +348,22 @@ async function refreshContext() {
   if (!item?.sessionId || !supports('context')) return;
   const sessionId = item.sessionId;
   const model = state.configOptions.find(o => o.id === 'model')?.currentValue;
+  const key = contextKey(item, sessionId, model);
+  const cached = contextSnapshots.get(key);
+  if (cached) {
+    contextSnapshots.delete(key); contextSnapshots.set(key, cached);
+    setContextUsage(cached); renderUsage();
+    return;
+  }
+  if (contextQueries.has(key)) {
+    const attemptedAt = contextQueries.get(key);
+    if (Date.now() - attemptedAt < 60 * 60 * 1000) return;
+  }
+  if (contextRequests.has(key)) return contextRequests.get(key);
   const isCurrent = conversationScope.latest('context');
+  contextQueries.delete(key); contextQueries.set(key, Date.now());
+  while (contextQueries.size > 64) contextQueries.delete(contextQueries.keys().next().value);
+  const request = (async () => {
   try {
     const { result } = await api(`/api/instances/${item.id}/context`, 'POST', { sessionId });
     if (!isCurrent() || state.configOptions.find(o => o.id === 'model')?.currentValue !== model) return;
@@ -334,6 +371,9 @@ async function refreshContext() {
     if (context !== undefined) { setContextUsage(context); renderUsage(); }
   }
   catch (e) { if (isCurrent()) $('#context-usage').title = e.message; }
+  })();
+  contextRequests.set(key, request);
+  try { await request; } finally { if (contextRequests.get(key) === request) contextRequests.delete(key); }
 }
 let quietMode = browserPreference('quiet') === 'true';
 const conversationView = createConversationView({
@@ -420,7 +460,7 @@ $('#composer-defaults').onclick = async () => {
 };
 
 
-const { pauseQueue, executePrompt, saveDraft, syncDraft, persistChatWork, clearChatWork, migrateNewDraft, carryNewDraft, insertAttachment, queueKey, renderQueue, ensureSession, acceptQueueSnapshot, drainQueue, usageChanged } = createPrompting({ state, selected, activityFor, resources, composerDefaults, compression, acceptInit, acceptSession, cancelReply, changeModel, compressionKey, compressionLocked, lockCompression, openModels, refreshCredits, replayHistory, sessionDialogScope, sessionLoads, renderMessages, renderUsage, renderSaveStatus, renderCancelReply, refreshContext, applyPendingModelOptions, ensureConnected, supports, focusPromptInput, applyCreatedSession, renderSessions, conversationScope });
+const { pauseQueue, executePrompt, saveDraft, syncDraft, persistChatWork, clearChatWork, migrateNewDraft, carryNewDraft, insertAttachment, queueKey, renderQueue, ensureSession, acceptQueueSnapshot, drainQueue } = createPrompting({ state, selected, activityFor, resources, composerDefaults, compression, acceptInit, acceptSession, cancelReply, changeModel, compressionKey, compressionLocked, lockCompression, openModels, refreshCredits, replayHistory, sessionDialogScope, sessionLoads, renderMessages, renderUsage, renderSaveStatus, renderCancelReply, applyPendingModelOptions, ensureConnected, supports, focusPromptInput, applyCreatedSession, renderSessions, conversationScope });
 const { connectEvents } = createSessionEvents({ acceptInit, acceptQueueSnapshot, acceptSession, activityFor, applyCreatedSession, composerDefaults, focused, handleUpdate, hasSessionLoad, loginInfo, openModels, queueKey, rebuildCommands, refreshProfileModels, rememberActiveTab, renderCancelReply, renderCreditPlaceholder, renderList, renderMessages, renderQueue, renderSessions, resetLogin, resources, sessionActivity, setConfigOptions, setContextUsage, setStatus, showExternalUrl, showLogin, showPermission, state });
 function applyCreatedSession(item, data, activate = true) {
   const entry = data.entry || { sessionId: data.sessionId, title: `会话 ${1 + Math.max(0, ...state.instances.flatMap(profile => (profile.conversations || []).map(row => Number(/^会话 (\d+)$/.exec(row.title || '')?.[1]) || 0)))}`, cwd: data.session.cwd, createdAt: new Date().toISOString(), session: data.session };

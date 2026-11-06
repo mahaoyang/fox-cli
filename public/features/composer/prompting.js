@@ -1,4 +1,3 @@
-import { bindAutoCompact } from '../composer/auto-compact.js';
 import { createQueueView } from '../composer/queue-view.js';
 import { createQueueClient } from '../../core/queue-client.js';
 import { restoreRunningTask } from '../../modules/session-activity.js';
@@ -10,7 +9,7 @@ import { $, toast } from '../../modules/ui.js';
 import { api } from '../../modules/api.js';
 
 // Sending prompts: compaction requests, the per-session queue, steering, session creation on first send, and draft/work persistence.
-export function createPrompting({ state, selected, activityFor, resources, composerDefaults, compression, acceptInit, acceptSession, cancelReply, changeModel, compressionKey, compressionLocked, lockCompression, openModels, refreshCredits, replayHistory, sessionDialogScope, sessionLoads, renderMessages, renderUsage, renderSaveStatus, renderCancelReply, refreshContext, applyPendingModelOptions, ensureConnected, supports, focusPromptInput, applyCreatedSession, renderSessions, conversationScope }) {
+export function createPrompting({ state, selected, activityFor, resources, composerDefaults, compression, acceptInit, acceptSession, cancelReply, changeModel, compressionKey, compressionLocked, lockCompression, openModels, refreshCredits, replayHistory, sessionDialogScope, sessionLoads, renderMessages, renderUsage, renderSaveStatus, renderCancelReply, applyPendingModelOptions, ensureConnected, supports, focusPromptInput, applyCreatedSession, renderSessions, conversationScope }) {
   async function compactSession(clearInput = false) {
     if (state.busy) return toast('请等待当前回复完成');
     const item = selected();
@@ -30,7 +29,6 @@ export function createPrompting({ state, selected, activityFor, resources, compo
       activity.busy = false; activity.compacting = false; activity.cancelRequested = false; restoreRunningTask(activity);
       if (queueKey() !== key) return;
       await applyPendingModelOptions();
-      refreshContext();
       $('#compact-button').textContent = '压缩'; renderUsage(); renderMessages(true);
     }
   }
@@ -195,6 +193,7 @@ export function createPrompting({ state, selected, activityFor, resources, compo
     const text = $('#prompt-input').value.trim();
     if (!text) return;
     if (!await ensureSession(selected())) return;
+    if (shouldAutoCompactBefore(text)) return queueBeforePrompt(text);
     addPromptToQueue(text);
   }
   const queueClient = createQueueClient({ api, resources, persist: persistChatWork, onSnapshot: acceptQueueSnapshot, report: (error, key) => { activityFor(key).queueAttention = error.message; if (queueKey() === key) renderQueue(); } });
@@ -217,10 +216,33 @@ export function createPrompting({ state, selected, activityFor, resources, compo
     if (!state.queueMayContinue || !activeQueue().length) return;
     return queueClient.resume(selected(), selected()?.sessionId);
   }
+  function shouldAutoCompactBefore(text) {
+    if (!text || text.startsWith('/') || !compression.autoCompact() || state.contextUsage == null) return false;
+    if (Math.round(state.contextUsage * 10) / 10 < compression.threshold()) return false;
+    return !state.compacting && !compressionLocked(compressionKey()) && supports('compact') && selected()?.status === 'running';
+  }
+  function queueBeforePrompt(text, target = selected()) {
+    const key = target?.sessionId ? `${target.id}:${target.sessionId}` : null;
+    if (!key) return;
+    if (!promptQueues.has(key)) promptQueues.set(key, []);
+    const queue = promptQueues.get(key);
+    const pendingCompact = queue.findIndex(entry => entry.autoCompact === true);
+    if (pendingCompact >= 0) {
+      const [entry] = queue.splice(pendingCompact, 1);
+      queue.unshift(entry);
+    } else queue.unshift({ id: crypto.randomUUID(), kind: 'compact', text: '压缩', autoCompact: true });
+    queue.push({ id: crypto.randomUUID(), text });
+    const input = $('#prompt-input');
+    if (queueKey() === key && input.value.trim() === text) { input.value = ''; saveDraft(); }
+    persistChatWork(); renderQueue();
+    if (shouldResumeQueue(key)) void queueClient.resume(target, target.sessionId);
+    else void resources.flush();
+  }
   const steeringRequests = new Map();
   async function steerPrompt() {
     const input = $('#prompt-input'), text = input.value.trim(), item = selected();
     if (!text || !item?.sessionId) return;
+    if (shouldAutoCompactBefore(text)) return queueBeforePrompt(text);
     if (!state.replyPending || state.cancelRequested || state.compacting || text.startsWith('/')) return addPromptToQueue(text);
     const sessionId = item.sessionId, key = `${item.id}:${sessionId}`;
     if (steeringRequests.has(key)) {
@@ -249,6 +271,7 @@ export function createPrompting({ state, selected, activityFor, resources, compo
     const item = selected();
     if (!await ensureSession(item)) return;
     if (text === '/compact') { input.value = ''; saveDraft(); await requestCompression(); return; }
+    if (shouldAutoCompactBefore(text)) return queueBeforePrompt(text);
     // Preserve queued work when sending while another operation is busy.
     if (state.busy || state.queueDraining || activeQueue().length) {
       addPromptToQueue(text);
@@ -268,24 +291,6 @@ export function createPrompting({ state, selected, activityFor, resources, compo
   $('#cancel-reply').onclick = cancelReply;
   // The contenteditable grows intrinsically; CSS caps its height and enables scrolling.
   $('#prompt-input').addEventListener('input', () => { saveDraft(); });
-  const autoCompact = bindAutoCompact({
-    input: $('#prompt-input'),
-    // Getters, so the per-keystroke check only pays for the lookups it actually reaches.
-    snapshot: () => ({
-      get enabled() { return compression.autoCompact(); },
-      get usage() { return state.contextUsage; },
-      get threshold() { return compression.threshold(); },
-      get key() { return compressionKey(); },
-      // A reply in progress no longer blocks: the compaction is queued behind it. A queued compaction (manual or auto) blocks another, so none run back to back.
-      get busy() { return state.compacting; },
-      get queued() { const queue = activeQueue(); return queue.some(entry => entry.kind === 'compact') || (!state.busy && (state.queueDraining || queue.length > 0)); },
-      get blocked() { return !!state.queuePauseReason || state.cancelRequested || compressionLocked(compressionKey()); },
-      get supported() { return supports('compact'); },
-      get running() { return selected()?.status === 'running'; },
-    }),
-    // Same path as the compress button: queued at the front behind a running reply, immediate when idle.
-    compact: requestCompression,
-  });
   $('#session-tab-new').onclick = async () => {
     sessionDialogScope.invalidate();
     const item = selected(), isCurrent = conversationScope.capture(), dialogCurrent = sessionDialogScope.capture();
@@ -297,5 +302,5 @@ export function createPrompting({ state, selected, activityFor, resources, compo
   };
   $('#session-close').onclick = $('#session-cancel').onclick = () => { sessionDialogScope.invalidate(); $('#session-modal').classList.add('hidden'); };
   function pauseQueue(item, sessionId) { return queueClient.pause(item, sessionId); }
-  return { pauseQueue, executePrompt, saveDraft, syncDraft, persistChatWork, clearChatWork, migrateNewDraft, carryNewDraft, insertAttachment, queueKey, renderQueue, ensureSession, acceptQueueSnapshot, drainQueue, usageChanged: autoCompact.usageChanged };
+  return { pauseQueue, executePrompt, saveDraft, syncDraft, persistChatWork, clearChatWork, migrateNewDraft, carryNewDraft, insertAttachment, queueKey, renderQueue, ensureSession, acceptQueueSnapshot, drainQueue };
 }

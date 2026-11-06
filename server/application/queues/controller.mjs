@@ -95,16 +95,23 @@ export function createQueueService({ runner, instances, conversations, lifecycle
   }
   async function execute(item, sid, entry, command, accepted) {
     if (command.kind === 'compact' || command.text === '/compact') {
-      const result = await compactService.run(item, sid);
+      let result;
+      try { result = await compactService.run(item, sid); }
+      catch (error) {
+        if (rateLimited(error)) throw error;
+        const packet = { sessionId: sid, update: { sessionUpdate: 'fox_compaction', status: 'failed', error: error.message || String(error) } };
+        appendHistory(entry, packet); publish(item.id, 'acp-update', packet);
+        accepted();
+        return 'skipped';
+      }
       if (result?.status === 'completed') { accepted(); return true; }
       if (result?.status === 'cancelled') { accepted(); return false; }
-      // A failed or unconfirmed compaction must not dispatch the next prompt:
-      // providers such as Kiro may be throttling, and an immediate follow-up
-      // request only compounds the failure. Keep this command at the queue head
-      // so an explicit resume can retry it after the user has had time to react.
-      throw new Error(result?.status === 'unconfirmed'
-        ? '压缩结果未确认，队列已保留当前任务'
-        : (result?.error || 'CLI 未能完成压缩，队列已保留当前任务'));
+      const reason = result?.error || (result?.status === 'unconfirmed' ? '压缩结果未确认' : 'CLI 未能完成压缩');
+      // Never repeat a failed/uncertain compaction automatically. Explicit
+      // provider throttles still pause and retain this item in the outer catch.
+      if (rateLimited(reason)) throw new Error(reason);
+      accepted();
+      return 'skipped';
     }
     if (command.text.startsWith('/model ')) {
       accepted();
@@ -161,7 +168,7 @@ export function createQueueService({ runner, instances, conversations, lifecycle
         };
         const completed = await execute(item, sid, entry, command, accepted);
         if (completed) accepted();
-        entry.workState.lastQueueResult = { ...command, status: completed ? 'succeeded' : 'stopped' };
+        entry.workState.lastQueueResult = { ...command, status: completed === 'skipped' ? 'skipped' : completed ? 'succeeded' : 'stopped' };
         if (!completed) { control.enabled = false; control.pauseReason ||= 'user'; }
       }
     } catch (error) {
