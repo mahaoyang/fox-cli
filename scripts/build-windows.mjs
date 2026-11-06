@@ -12,9 +12,17 @@ process.env.PATH = `${path.win32.dirname(process.execPath)}${path.delimiter}${pr
 const require = createRequire(import.meta.url);
 const { build, Platform, Arch } = require('electron-builder');
 const winRoot = path.win32.parse(process.cwd()).root;
-if (!/^[a-z]:\\$/i.test(winRoot)) throw new Error('项目必须位于 Windows 本地盘符路径');
-const drive = winRoot[0].toLowerCase();
-const wslProject = `/mnt/${drive}/${process.cwd().slice(winRoot.length).replaceAll('\\', '/')}`;
+let wslProject;
+if (/^[a-z]:\\$/i.test(winRoot)) {
+  const drive = winRoot[0].toLowerCase();
+  wslProject = `/mnt/${drive}/${process.cwd().slice(winRoot.length).replaceAll('\\', '/')}`;
+} else if (/^\\\\wsl(?:\.localhost|\$)\\/i.test(winRoot)) {
+  // When called from WSL through Windows fnm's node.exe, the project cwd is a
+  // WSL UNC path. Ask the active WSL distro for its native Linux path.
+  wslProject = execFileSync('wsl.exe', ['--exec', 'wslpath', '-u', process.cwd()], {encoding:'utf8'}).trim();
+} else {
+  throw new Error('项目路径必须是 Windows 盘符路径或 WSL UNC 路径');
+}
 const quote = value => `'${value.replaceAll("'", "'\\''")}'`;
 
 // The app runs its backend inside WSL, so prepare its Linux Node runtime and

@@ -123,8 +123,7 @@ Linux/WSL 下 Kiro、登录和 sing-box 都使用独立进程组，停止时清�
 
 ## Windows 桌面版
 
-当前仅构建 Windows x64 NSIS 安装包，Linux 暂不打包。
-在 Windows x64 终端中使用 Windows Node.js/npm 安装依赖（`npm ci`），并确保 WSL 可运行 Linux Node.js、`strip` 和 `ffmpeg`，再运行 `npm run build:win`。产物为 `release/windows/Fox CLI Setup <版本>.exe`。构建时会把图标转为传统 DIB 帧，并检查应用和安装器的图标资源。环境说明见 [Windows 桌面版构建](docs/windows-build.md)。
+默认打包目标为 Windows x64 NSIS 安装包。Windows 终端运行 `npm run build`（等同于 `npm run build:win`）；在 WSL 中也可用 Windows fnm 的 `node.exe scripts/build-windows.mjs` 打包。需要 Windows x64 Node.js/npm 和 WSL 中的 Linux Node.js、`strip` 与 `ffmpeg`。产物为 `release/windows/Fox CLI Setup <版本>.exe`。构建时会把图标转为传统 DIB 帧，并检查应用和安装器的图标资源。环境说明见 [Windows 桌面版构建](docs/windows-build.md)。
 构建依次清空并生成 `.desktop/backend` → electron-builder 生成 Windows 应用及 NSIS 安装包 → 校验最终资源。仅分发 Setup exe，不分发 win-unpacked 或历史 zip。
 安装资源固定为 `resources/app.asar`（Electron 启动器）和 `resources/backend/`（应用代码及 node-linux），后端不得再嵌套一层 backend。Windows 原生后端使用 Electron 自带 Node；WSL 后端使用包内 Linux Node。
 安装后从开始菜单或桌面打开。默认 WSL；未检测到可用发行版时自动选择 Windows 原生。设置 → 运行环境可切换并重启，无需另装 Node。
@@ -137,7 +136,7 @@ Windows 原生数据保存于 Windows 用户目录 `.fox-cli-manager`；WSL 模�
 外部目录可读写，会话删除不能删除管理区域以外的目录。
 关闭窗口保存会话并回收 ACP、代理及工具子进程。
 草稿、队列和自动压缩设置跟随配置/会话保存在后端，同一后端数据共享；主题、布局及导航位置由桌面窗口保存。
-开发桌面窗口使用 `npm run desktop`；Linux 交叉打包需要完整 Wine（含 32 位 DLL 和 libz-mingw-w64）及 curl、strip。构建入口先检查 Wine，再限时获取官方 Electron 校验清单、校验缓存并生成 NSIS，避免生成到最后才发现工具链缺失。
+开发桌面窗口使用 `npm run desktop`。Windows 打包由 Windows x64 Node.js 执行 electron-builder；从 WSL 调用时，脚本会通过 `wslpath` 识别 UNC 工作目录，并在当前 Linux 发行版准备后端运行时和 Windows 图标。
 安装版固定使用 41877，并保留 `~/.fox-cli-manager` 作为 WSL 数据目录，覆盖安装不会更换原有配置。直接运行后端（测试、工具）必须设置 `FOX_DATA_DIR`。WSL 已选中但资源无法执行时明确报错，不静默切换运行环境。启动诊断保存在 Windows `%APPDATA%/fox-cli-manager/startup.log`。
 
 代码职责：`electron/` 负责 Windows 窗口、原生目录桥接和后端生命周期；
