@@ -22,7 +22,7 @@ export function createSessionEvents({ acceptInit, acceptQueueSnapshot, acceptSes
       if (state.selected === item.id) { renderSessions(); if (item.sessionId === sessionId) renderMessages(); }
     });
     onEvent('ready', e => { const data = JSON.parse(e.data); if (state.selected !== item.id) return; if (data.settings) composerDefaults.accept(item, { settings: data.settings, settingsSource: data.settingsSource }); item.status = data.status;
-      for (const [key, activity] of sessionActivity) if (key.startsWith(`${item.id}:`)) { activity.serverTask = null; activity.queueDraining = false; activity.queueMayContinue = false; if (!activity.localRequest) { activity.busy = false; activity.replyPending = false; activity.compacting = false; } }
+      for (const [key, activity] of sessionActivity) if (key.startsWith(`${item.id}:`)) { activity.serverTask = null; activity.queueDraining = false; activity.queueMayContinue = false; activity.queuePauseReason = null; if (!activity.localRequest) { activity.busy = false; activity.replyPending = false; activity.compacting = false; } }
       item.activeSessionIds = data.activeSessionIds || [];
       for (const [key, activity] of sessionActivity) if (key.startsWith(`${item.id}:`) && !activity.localRequest && activity.replyPending) {
         activity.busy = false; activity.replyPending = false;

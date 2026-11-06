@@ -30,18 +30,25 @@ export function createTaskControlActions({ runner, queueService, compaction, acp
       }
 
       if (command === 'steer') {
+        // Only a definite rejection permits enqueueing. Transport failures leave
+        // acceptance unknown and must not cause a second delivery.
+        const rejected = error => actionResult(409, { error, code: 'steer_rejected' });
         const data = input;
         const methods = extensions(initializations.get(id));
-        if (!methods.includes('_session/steer')) return actionResult( 409, { error: '当前 CLI 未声明支持中途插话' });
+        if (!methods.includes('_session/steer')) return rejected('当前 CLI 未声明支持中途插话');
         const sessionId = data.sessionId || sessions.get(id), key = promptKey(id, sessionId), message = String(data.text || '').trim();
-        if (!hasActivePrompt(id, sessionId) || cancellingPrompts.has(key) || (data.sessionId && data.sessionId !== sessionId)) return actionResult( 409, { error: '当前没有可插话的运行任务，内容已保留' });
-        if (!message || message.startsWith('/')) return actionResult( 400, { error: '插话仅支持普通消息' });
+        if (!hasActivePrompt(id, sessionId) || cancellingPrompts.has(key) || (data.sessionId && data.sessionId !== sessionId)) return rejected('当前没有可插话的运行任务');
+        if (!message || message.startsWith('/')) return rejected('插话仅支持普通消息');
+        const taskId = runner?.list(id).find(task => task.sessionId === sessionId)?.taskId;
         const prompt = await promptBlocks(message, conversations.get(id)?.get(sessionId), { ...(initializations.get(id)?.agentCapabilities?.promptCapabilities || {image:false}), provider:item.provider });
-        if (item.provider !== 'codex' && prompt.some(b => b.type !== 'text')) return actionResult(400,{error:'当前 CLI 插话不支持图片，请用 Tab 排队'});
+        if (item.provider !== 'codex' && prompt.some(b => b.type !== 'text')) return rejected('当前 CLI 插话不支持图片');
         // Attachment resolution is asynchronous: do not steer a different or finished turn.
-        if (!hasActivePrompt(id, sessionId) || cancellingPrompts.has(key)) return actionResult( 409, { error: '当前回复已结束，内容已保留' });
-        const result = await rpc(id, '_session/steer', { sessionId, message: item.provider === 'codex' ? message : prompt.map(b => b.text).join(''), prompt, messageId: randomUUID() });
-        if (result?.queued !== true) return actionResult( 409, { error: result?.dropped || '插话未被接收，内容已保留' });
+        if (!hasActivePrompt(id, sessionId) || cancellingPrompts.has(key) || (taskId && runner.list(id).find(task => task.sessionId === sessionId)?.taskId !== taskId)) return rejected('当前回复已结束');
+        let result;
+        try { result = await rpc(id, '_session/steer', { sessionId, message: item.provider === 'codex' ? message : prompt.map(b => b.text).join(''), prompt, messageId: randomUUID() }); }
+        catch (error) { if (error.rpcRejected) return rejected(error.message); throw error; }
+        if (result?.queued === false || result?.dropped) return rejected(result?.dropped || '插话未被接收');
+        if (result?.queued !== true) return actionResult(409, { error: '插话接收结果尚未确认，输入已保留，请检查对话后再试', code: 'steer_unconfirmed' });
         return actionResult( 200, { result });
       }
 

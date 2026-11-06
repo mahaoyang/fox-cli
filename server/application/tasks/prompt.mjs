@@ -25,16 +25,23 @@ export function createPromptService({ creditMeter = null, runner, conversations,
         const capabilities = { ...(initializations.get(id)?.agentCapabilities?.promptCapabilities || { image: false }), provider: item.provider };
         const blocks = await promptBlocks(content, entry, capabilities);
         if (cancellingPrompts.has(`${id}:${sessionId}`)) return { stopReason: 'cancelled' };
-        const packet = { sessionId, update: { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: content } } };
-        appendHistory(entry, packet);
-        publish(id, 'acp-update', packet);
+        const queueCommandId = data.queueCommandId;
+        const priorPacket = queueCommandId && entry.events?.some(event => event.update?._meta?.foxQueueCommandId === queueCommandId);
+        if (!priorPacket) {
+          const packet = { sessionId, update: { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: content }, ...(queueCommandId ? { _meta: { foxQueueCommandId: queueCommandId } } : {}) } };
+          appendHistory(entry, packet);
+          publish(id, 'acp-update', packet);
+        }
         entry.workState = { ...entry.workState, compactionBlocked: false };
-        data.onAccepted?.();
         entry.lastActivityAt = new Date().toISOString();
         const context = transferHistoryBlocks(entry);
         if (cancellingPrompts.has(`${id}:${sessionId}`)) return { stopReason: 'cancelled' };
         meter = creditMeter?.begin(id); from = entry.events.length;
         const result = await rpc(id, 'session/prompt', { sessionId, prompt: [...context, ...blocks], ...(item.simulation ? { queued: data.queued === true } : {}) });
+        // ACP prompt has no separate acceptance acknowledgement. Consume queued
+        // work only after a successful response; explicit provider rejection
+        // leaves the same command at the head for backoff and retry.
+        data.onAccepted?.();
         delete entry.continuation;
         return result;
       } finally {

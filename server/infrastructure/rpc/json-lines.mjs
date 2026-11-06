@@ -18,7 +18,7 @@ export function createJsonLines(child, onMessage, { jsonrpc = false } = {}) {
     const p = message.id != null && (message.result !== undefined || message.error) && pending.get(String(message.id));
     if (p) {
       pending.delete(String(message.id)); clearTimeout(p.timer);
-      message.error ? p.reject(new Error(message.error.message || 'Codex RPC 失败')) : p.resolve(message.result);
+      message.error ? p.reject(Object.assign(new Error(message.error.message || 'Codex RPC 失败'), { rpcRejected: true })) : p.resolve(message.result);
     } else onMessage(message);
   });
   child.once('error', close);

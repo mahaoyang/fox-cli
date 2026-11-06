@@ -72,6 +72,7 @@ export function createQueueView({ state, selected, activeQueue, saveDraft, persi
     const collapse = $('#queue-collapse');
     collapse.setAttribute('aria-expanded', String(!queueCollapsed));
     collapse.title = queueCollapsed ? '展开队列' : '折叠队列';
+    collapse.querySelector('span').textContent = `任务队列 ${entries.length}`;
     collapse.querySelector('use').setAttribute('href', queueCollapsed ? '/icons.svg#chevron-right' : '/icons.svg#chevron-down');
     const resume = $('#queue-resume');
     resume.classList.toggle('hidden', !entries.length || state.busy || state.queueDraining || state.queueMayContinue || selected()?.status !== 'running');

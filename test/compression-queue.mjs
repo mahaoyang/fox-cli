@@ -60,3 +60,52 @@ for (const outcome of ['failed', 'unconfirmed', 'throw', 'cancelled']) {
 }
 assert.ok(events.some(([,type,data])=>type==='queue-attention' && data.message.includes('RPC timeout')));
 console.log('PASS: failed, unconfirmed and rejected compaction release queue; cancellation pauses');
+
+// Idle is not a pause. A real pause is retained even without queued work and
+// survives a reconnect snapshot; an explicit resume clears it.
+assert.equal(queue.snapshot('p', 's').pauseReason, 'user');
+entry.workState.queue = [];
+queue.pause('p', 's');
+assert.equal(queue.list('p')[0].pauseReason, 'user');
+queue.resume('p', 's');
+for (let n = 0; n < 5; n++) await setImmediate();
+assert.equal(queue.snapshot('p', 's').enabled, false);
+assert.equal(queue.snapshot('p', 's').pauseReason, null, 'empty drain is idle, not paused');
+
+// A new enqueue/resume while the previous drain is saving its final snapshot
+// must retain the same controller and consume the new work.
+compactStatus = 'completed';
+entry.workState.queue = [{ id: 'late-compact', kind: 'compact', text: '/compact' }, { id: 'late-prompt', text: 'after idle compression' }];
+queue.resume('p', 's');
+for (let n = 0; n < 30; n++) await setImmediate();
+assert.deepEqual(entry.workState.queue, []);
+assert.equal(operations.at(-1), 'after idle compression');
+assert.equal(queue.snapshot('p', 's').pauseReason, null);
+console.log('PASS: explicit pause survives empty queue; idle compression automatically hands off to prompts');
+
+let finishSave, deferSave = true, raceQueue;
+const raceEntry = { sessionId: 'r', workState: { queue: [] } };
+const raceRunner = createSessionRunner({ onChange: task => raceQueue?.taskChanged(task) });
+raceQueue = createQueueService({
+  runner: raceRunner, instances: new Map([['p', item]]),
+  conversations: new Map([['p', new Map([['r', raceEntry]])]]),
+  lifecycle: { isLocked: () => false }, publish() {},
+  saveConversations: () => deferSave ? new Promise(resolve => { finishSave = resolve; }) : Promise.resolve(),
+  promptService: { start: (_item, sid, data) => raceRunner.start('p', sid, 'prompt', async () => {
+    data.onAccepted(); return { stopReason: 'end_turn' };
+  }) },
+});
+raceQueue.resume('p', 'r');
+await setImmediate();
+assert.equal(typeof finishSave, 'function');
+raceEntry.workState.queue.push({ id: 'during-save', text: 'new message' });
+deferSave = false;
+raceQueue.resume('p', 'r');
+finishSave();
+for (let n = 0; n < 20; n++) await setImmediate();
+assert.deepEqual(raceEntry.workState.queueConsumed, ['during-save']);
+assert.equal(raceQueue.snapshot('p', 'r').enabled, false);
+raceQueue.pause('p', 'r');
+raceQueue.pause('p', 'r', 'editing');
+assert.equal(raceQueue.snapshot('p', 'r').pauseReason, 'user', 'editing cannot replace an existing stop');
+console.log('PASS: resume during final persistence retains queue ownership and consumes new work');

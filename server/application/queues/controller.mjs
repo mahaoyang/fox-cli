@@ -9,12 +9,13 @@ export function createQueueService({ runner, instances, conversations, lifecycle
   const controllers = new Map(), versions = new Map(), profiles = new Map();
   const generation = randomUUID();
   let revision = 0;
+  const rateLimited = error => /rate.?limit|too many requests|throttl|sending requests faster/i.test(String(error?.message || error || ''));
   const keyFor = (id, sid) => `${id}:${sid}`;
   const get = (id, sid) => conversations.get(id)?.get(sid);
   function state(id, sid) {
     const key = keyFor(id, sid);
     if (!controllers.has(key)) {
-      const control = { enabled: false, draining: false };
+      const control = { enabled: false, draining: false, pauseReason: null };
       controllers.set(key, control);
       if (!profiles.has(id)) profiles.set(id, new Map());
       profiles.get(id).set(sid, control);
@@ -29,7 +30,7 @@ export function createQueueService({ runner, instances, conversations, lifecycle
   }
   function snapshot(id, sid) {
     const control = controllers.get(keyFor(id, sid));
-    return { generation, revision: versions.get(id)?.get(sid) || 0, sessionId: sid, enabled: control?.enabled === true, draining: control?.draining === true, workState: get(id, sid)?.workState || {} };
+    return { generation, revision: versions.get(id)?.get(sid) || 0, sessionId: sid, enabled: control?.enabled === true, draining: control?.draining === true, pauseReason: control?.pauseReason || null, workState: get(id, sid)?.workState || {} };
   }
   function emit(id, sid) {
     if (!versions.has(id)) versions.set(id, new Map());
@@ -37,32 +38,49 @@ export function createQueueService({ runner, instances, conversations, lifecycle
     publish(id, 'queue', snapshot(id, sid));
   }
   async function persist(id, sid) { const entry = get(id, sid); if (entry) { entry.workState ||= {}; entry.workState.revision = (entry.workState.revision || 0) + 1; } await saveConversations(); emit(id, sid); }
-  function pause(id, sid) {
-    const control = controllers.get(keyFor(id, sid));
-    if (control) { control.enabled = false; if (!control.draining) drop(id, sid); }
+  function pause(id, sid, reason = 'user') {
+    const control = state(id, sid);
+    const entry = get(id, sid);
+    if (entry?.workState) delete entry.workState.queueRetryAt;
+    control.enabled = false;
+    if (reason !== 'editing' || !control.pauseReason) control.pauseReason = reason;
     emit(id, sid);
   }
-  function resume(id, sid) {
+  function resumeInternal(id, sid) {
     const entry = get(id, sid);
     if (!entry || entry.archivedAt) throw new ApplicationError('会话已关闭或不存在，请重新选择会话', { code: 'session_unavailable' });
     if (lifecycle.isLocked(id, sid) && !runner.busy(id, sid)) {
       throw new ApplicationError('会话正在切换或管理操作中，请稍后点击“继续”恢复队列', { code: 'session_busy' });
     }
-    state(id, sid).enabled = true;
+    const control = state(id, sid);
+    const key = keyFor(id, sid);
+    if (entry.workState) delete entry.workState.queueRetryAt;
+    control.enabled = true; control.pauseReason = null;
     emit(id, sid);
     void drain(id, sid);
     return snapshot(id, sid);
   }
+  function resume(id, sid) { return resumeInternal(id, sid); }
+  function pauseForRateLimit(id, sid, control, entry, provider, error) {
+    const cliName = provider === 'kiro' ? 'Kiro' : 'CLI';
+    control.enabled = false;
+    control.pauseReason = 'rate_limit';
+    if (entry.workState) delete entry.workState.queueRetryAt;
+    publish(id, 'queue-attention', { sessionId: sid, message: `${cliName} 请求受到限流，队列已暂停并保留当前项。请先在 CLI 中处理限流，准备好后点击“继续”。${error?.message ? ` ${error.message}` : ''}` });
+  }
   function taskChanged(task) {
     if (task.status === 'running') return;
     const control = controllers.get(keyFor(task.profileId, task.sessionId));
-    if (!control?.enabled || control.draining) return;
-    // Completion is an explicit release; cancellation/failure never drains later work.
-    // Compaction is the exception: once it ends (even failed/unconfirmed) queued prompts proceed.
+    // Record an actual stop even when there was no queue at the time. Idle and
+    // explicitly paused are distinct states; queue length cannot express intent.
     const compactEnded = task.kind === 'compact' && task.status !== 'cancelled';
-    if (!compactEnded && (task.status !== 'succeeded' || (task.kind === 'prompt' && task.result?.stopReason !== 'end_turn'))) {
-      pause(task.profileId, task.sessionId); return;
+    const interrupted = !compactEnded && (task.kind === 'prompt' || task.kind === 'compact') &&
+      (task.status !== 'succeeded' || (task.kind === 'prompt' && task.result?.stopReason !== 'end_turn'));
+    if (interrupted) {
+      pause(task.profileId, task.sessionId, task.status === 'cancelled' || task.result?.stopReason === 'cancelled' ? 'user' : 'failure');
+      return;
     }
+    if (!control?.enabled || control.draining) return;
     queueMicrotask(() => { void drain(task.profileId, task.sessionId); });
   }
   async function applyPending(item, sid, entry) {
@@ -77,15 +95,16 @@ export function createQueueService({ runner, instances, conversations, lifecycle
   }
   async function execute(item, sid, entry, command, accepted) {
     if (command.kind === 'compact' || command.text === '/compact') {
-      accepted();
-      try {
-        const result = await compactService.run(item, sid);
-        return result.status !== 'cancelled';
-      } catch (error) {
-        // A failed compaction must release queued prompts just like a failed result.
-        publish(item.id, 'queue-attention', { sessionId: sid, message: `压缩失败，继续队列：${error.message}` });
-        return true;
-      }
+      const result = await compactService.run(item, sid);
+      if (result?.status === 'completed') { accepted(); return true; }
+      if (result?.status === 'cancelled') { accepted(); return false; }
+      // A failed or unconfirmed compaction must not dispatch the next prompt:
+      // providers such as Kiro may be throttling, and an immediate follow-up
+      // request only compounds the failure. Keep this command at the queue head
+      // so an explicit resume can retry it after the user has had time to react.
+      throw new Error(result?.status === 'unconfirmed'
+        ? '压缩结果未确认，队列已保留当前任务'
+        : (result?.error || 'CLI 未能完成压缩，队列已保留当前任务'));
     }
     if (command.text.startsWith('/model ')) {
       accepted();
@@ -115,7 +134,7 @@ export function createQueueService({ runner, instances, conversations, lifecycle
     const mode = command.text.match(/^\/mode\s+(\S+)(?:\s+([\s\S]+))?$/);
     if (mode) await runner.start(item.id, sid, 'mode', () => rpc(item.id, 'session/set_mode', { sessionId: sid, modeId: mode[1] })).promise;
     if (mode && !mode[2]) { accepted(); return true; }
-    const result = await promptService.start(item, sid, { text: mode ? mode[2] : command.text, queued: true, onAccepted: accepted }).promise;
+    const result = await promptService.start(item, sid, { text: mode ? mode[2] : command.text, queued: true, queueCommandId: command.id, onAccepted: accepted }).promise;
     return result?.stopReason === 'end_turn';
   }
   async function drain(id, sid) {
@@ -124,13 +143,14 @@ export function createQueueService({ runner, instances, conversations, lifecycle
     control.draining = true;
     try {
       while (control.enabled && item && entry && !entry.archivedAt && !runner.busy(id, sid)) {
-        if (lifecycle.isLocked(id, sid)) { control.enabled = false; break; }
+        if (lifecycle.isLocked(id, sid)) { control.enabled = false; control.pauseReason = 'blocked'; break; }
         if (entry.disconnected) { await startAcp(item); await reconnectSession(id, entry); }
         await applyPending(item, sid, entry);
+        if (!control.enabled) break;
         const command = entry.workState?.queue?.[0];
         if (!command) break;
         // A bare model command requires a visible chooser; retain it for explicit action.
-        if (command.text === '/model') { control.enabled = false; publish(id, 'queue-attention', { sessionId: sid, message: '请选择模型后继续队列' }); break; }
+        if (command.text === '/model') { control.enabled = false; control.pauseReason = 'model'; publish(id, 'queue-attention', { sessionId: sid, message: '请选择模型后继续队列' }); break; }
         let consumed = false;
         const accepted = () => {
           if (consumed) return;
@@ -142,22 +162,29 @@ export function createQueueService({ runner, instances, conversations, lifecycle
         const completed = await execute(item, sid, entry, command, accepted);
         if (completed) accepted();
         entry.workState.lastQueueResult = { ...command, status: completed ? 'succeeded' : 'stopped' };
-        if (!completed) control.enabled = false;
+        if (!completed) { control.enabled = false; control.pauseReason ||= 'user'; }
       }
     } catch (error) {
-      control.enabled = false;
-      const message = error.code === 'session_busy'
-        ? '会话正在切换或管理操作中，队列已暂停，请点击“继续”恢复'
-        : `队列已暂停：${error.message}`;
-      publish(id, 'queue-attention', { sessionId: sid, message });
+      control.enabled = false; control.pauseReason = 'failure';
+      if (rateLimited(error) && item && entry) {
+        pauseForRateLimit(id, sid, control, entry, item.provider, error);
+      } else {
+        const message = error.code === 'session_busy'
+          ? '会话正在切换或管理操作中，队列已暂停，请点击“继续”恢复'
+          : `队列已暂停：${error.message}`;
+        publish(id, 'queue-attention', { sessionId: sid, message });
+      }
     } finally {
       control.draining = false;
       if (!entry?.workState?.queue?.length) control.enabled = false;
       try { await persist(id, sid); } catch (error) {
-        control.enabled = false;
+        control.enabled = false; control.pauseReason = 'failure';
+        emit(id, sid);
         publish(id, 'queue-attention', { sessionId: sid, message: `队列保存失败：${error.message}` });
       }
-      if (!control.enabled || !entry?.workState?.queue?.length) drop(id, sid);
+      // Keep this controller through async persistence: a concurrent resume must
+      // not be deleted by the previous drain's finalizer. Pauses survive empty queues.
+      if (control.enabled && entry?.workState?.queue?.length) queueMicrotask(() => { void drain(id, sid); });
     }
   }
   function busy(id, sid) {

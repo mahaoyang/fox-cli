@@ -52,8 +52,43 @@ The task reducer in `session-activity.js` owns the visible phase: starting a pro
 
 Queue automation owns compression while draining; frontend context events do not schedule a second automatic job. Server automation observes `compactionBlocked`, which compression sets and an accepted user prompt rearms. Explicit compression followed by a queued prompt therefore cannot immediately trigger another automatic compression against stale context usage.
 
-Queue consumption occurs when the prompt service has prepared attachments and published the user history packet. The internal `onAccepted` callback then removes that exact queue ID and persists its consumed marker. Preparation failures leave the message queued and pause execution. This keeps slow attachment/context preparation from creating a gap between queue removal and transcript display.
+Queue consumption occurs after the ACP prompt request returns successfully. An explicit provider rejection leaves the command at the queue head; its user history packet carries the queue command ID so retry does not duplicate the transcript. Preparation failures likewise leave the message queued.
+
+Queued compaction is consumed only after the CLI confirms completion. A failed or unconfirmed compaction pauses the queue at that item; later prompts must not be sent immediately after a failed compaction. A confirmed rate-limit error immediately pauses the queue and retains the current item. The app does not retry automatically; after the user resolves the limit, clicking “Continue” retries that item. A cancelled compaction is consumed and pauses the remaining queue, so stopping does not silently replay the cancelled action. A rate-limited direct prompt restores its text to the composer and does not retry automatically.
 
 ### 迁移历史正文
 
 所有助手共用 `shared/policies/transfer-dialogue.js` 的消息类型规范。迁移发送历史仅接收 `user` / `assistant` 文本；系统状态标签、工具记录、思考记录不进入历史正文。新历史与旧迁移种子在统一序列化入口应用此规则，Codex 原生历史读取同样汇入该入口。规则不按显示文案匹配，用户或助手引用系统标签的正文原样保留；本地历史和界面标签不受影响。压缩摘要仍由独立摘要通道处理。
+
+## 消息提交与队列接续约定
+
+Kiro 与 Codex 共用以下交互规则，提供商适配器只负责协议转换：
+
+| 操作或结果 | 消息去向 | 后续执行 |
+| --- | --- | --- |
+| 空闲时 Enter | 直接发送；已有排队消息时追加到队尾 | 已暂停的队列等待“继续” |
+| 回复中 Enter，支持插话 | 尝试插话 | CLI 确认接收后清除原输入 |
+| 不支持插话、明确拒绝、原回复已结束 | 自动追加到原会话队列 | 正常回复结束后自动执行；停止或失败后等待“继续” |
+| Tab，或回复中提交命令 | 入列 | 遵循相同的暂停规则 |
+| 停止期间提交 | 入列并保存 | 停止完成后显示“继续” |
+| 插话超时、断线或没有明确接收结果 | 保留输入并提示 | 不自动重发，避免重复执行 |
+
+`steer_rejected` 表示确定未接收，允许入列；`steer_unconfirmed` 和传输错误表示接收结果未知。两条 RPC 通道保留显式错误响应的 `rpcRejected` 标记，应用层统一转换，不按提供商名称或报错文案判断。附件准备前后核对任务身份，防止把旧任务的插话发送给新任务。
+
+队列是否启用和是否正在消费由服务端 queue 快照决定。普通回复和压缩的 HTTP 完成回调不能修改此状态。任务快照负责执行阶段以及停止按钮，不受本地请求是否返回影响。队列标题只显示待处理条数；当前任务状态由对话活动和队列操作按钮表达，避免狭窄布局下状态文案挤占标题。
+
+同会话的队列控制请求按顺序发送；停止立刻作废尚未发送的 resume，已发出的 resume 后补 pause。每次 resume 前先保存最新队列，保存失败保留可恢复状态。插话拒绝后的入列绑定提交时的会话，迟到响应不能清空另一会话或后来编辑的草稿。
+
+验证：`test/steering-submit.mjs`、`test/queue-controls.mjs`、`test/view-state.mjs`、`test/compression-queue.mjs`、`test/server-queue.mjs`、`test/codex.mjs`。
+
+### 工作目录文件与附件预览
+
+会话工作目录中的文件统一作为本机路径引用：`@` 选择直接生成路径标记；桌面版粘贴或拖入小文件时，先由服务端按真实路径确认是否在工作目录内，确认后不读取、上传、复制或展开文件内容。已有本地文件附件标记在发送时也按路径处理。外部文件沿用原有附件策略；浏览器无法取得源文件完整路径时仍按上传文件处理，不凭文件名推断归属。
+
+输入框、队列和对话中的文件标记共用悬停预览，文件名及大小下方、预览内容上方显示实际磁盘路径。路径保持单行，短路径完整显示，长路径右对齐保留末尾、左侧渐变隐去。元信息与预览内容以细分隔线区分。图片以图片预览，文本仅读取有界片段，目录和不支持的文件保留普通提示，不执行文件内容。
+
+### 队列空闲与暂停
+
+`enabled=false` 只表示当前未消费，不能作为暂停依据，也不能根据队列非空推断用户需要点击继续。服务端快照的 `pauseReason` 明确区分主动停止（user）、执行失败（failure）、编辑（editing）和需要处理的操作（blocked/model）；没有暂停原因就是正常空闲。普通入列和自动压缩在没有暂停原因时自动启动、等待当前任务结束后接续。主动停止或失败后的追加消息保留暂停，显式“继续”才清除原因。暂停在队列为空时仍保留，重连快照也携带它。编辑完成只恢复由本次编辑临时暂停的队列，不能覆盖编辑期间发生的停止。
+
+队列控制器在异步保存完成前后保持同一身份，避免旧 drain 的清理删除并发 resume 创建的执行状态；保存期间新增的工作会在保存完成后接续。

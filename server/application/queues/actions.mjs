@@ -4,7 +4,7 @@ export function createQueueActions({ queueService }) {
   return async ({ operation: command, input = {}, query = new URLSearchParams(), id, variant, item }) => {
       if (command === 'control-queue') {
         const data = input;
-        if (data.action === 'pause') queueService.pause(id, data.sessionId);
+        if (data.action === 'pause') queueService.pause(id, data.sessionId, data.reason === 'editing' ? 'editing' : 'user');
         else if (data.action === 'resume') queueService.resume(id, data.sessionId);
         else return actionResult( 400, { error: '无效队列操作' });
         return actionResult( 200, queueService.snapshot(id, data.sessionId));

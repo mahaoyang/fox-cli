@@ -49,7 +49,9 @@ try {
   const files = await moved.finalize('moved');
   assert.equal((await fs.stat(files[upload.token].path)).ino, uploadInode);
   assert.equal(await fs.readFile(files[upload.token].path, 'utf8'), 'upload');
-  assert.equal(files[local.token].path, path.join(cwd, 'hello.txt'));
+  assert.equal(files[local.token],undefined);
+  assert.equal(local.token,`⟦路径:${encodeURIComponent(path.join(cwd,'hello.txt'))}⟧`);
+  assert.equal(await fs.readFile(path.join(cwd,'hello.txt'),'utf8'),'hello');
   assert.ok((await fs.lstat(path.join(cwd, 'escape'))).isSymbolicLink());
   await moved.rollback();
   assert.equal((await fs.stat(entry.files[upload.token].path)).ino, uploadInode);

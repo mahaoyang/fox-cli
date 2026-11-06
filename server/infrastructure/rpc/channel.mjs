@@ -39,7 +39,7 @@ export function createRpcChannel({ acpProcesses, pending = new Map(), logRuntime
       pending.delete(String(msg.id));
       if (msg.error) {
         logRuntime({ source: 'acp', profileId: id, event: 'rpc-error', method: request.method, code: msg.error.code, error: msg.error.message || 'ACP 错误' });
-        request.reject(new Error(msg.error.message || 'ACP 错误'));
+        request.reject(Object.assign(new Error(msg.error.message || 'ACP 错误'), { rpcRejected: true }));
       } else request.resolve(msg.result);
     }
     return true;

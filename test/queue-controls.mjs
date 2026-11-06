@@ -1,0 +1,52 @@
+import assert from 'node:assert/strict';
+import { createQueueClient } from '../public/core/queue-client.js';
+import { createTaskControlActions } from '../server/application/tasks/control-actions.mjs';
+import { acceptTaskActivity } from '../public/modules/session-activity.js';
+
+const item = { id: 'p' }, actions = [], reports = [];
+let releaseSave;
+const client = createQueueClient({
+  api: async (_url, _method, data) => { actions.push(data.action); return data; },
+  resources: { flush: () => new Promise(resolve => { releaseSave = resolve; }) },
+  persist() {}, onSnapshot() {}, report: error => reports.push(error),
+});
+const resume = client.resume(item, 's');
+await Promise.resolve(); await Promise.resolve();
+const pause = client.pause(item, 's');
+releaseSave(true); await Promise.all([resume, pause]);
+assert.deepEqual(actions, ['pause'], 'stop invalidates a resume awaiting persistence');
+const again = client.resume(item, 's');
+await Promise.resolve(); await Promise.resolve();
+releaseSave(false); await again;
+assert.equal(reports.length, 1, 'save failure is visible and cannot enable the queue');
+assert.deepEqual(actions, ['pause']);
+
+for (const provider of ['kiro', 'codex']) {
+  let supported = true, active = true, outcome = { queued: true };
+  const control = createTaskControlActions({
+    initializations: { get: () => ({ agentCapabilities: { _meta: { fox: { extensionMethods: supported ? ['_session/steer'] : [] } } } }) },
+    sessions: new Map([['p', 's']]), conversations: new Map([['p', new Map([['s', {}]])]]),
+    hasActivePrompt: () => active, promptKey: (id, sid) => `${id}:${sid}`, cancellingPrompts: new Set(),
+    rpc: async () => { if (outcome instanceof Error) throw outcome; return outcome; },
+  });
+  const submit = () => control({ operation: 'steer', id: 'p', item: { id: 'p', provider }, input: { sessionId: 's', text: '补充要求' } });
+  assert.equal((await submit()).status, 200);
+  supported = false;
+  assert.equal((await submit()).value.code, 'steer_rejected');
+  supported = true; active = false;
+  assert.equal((await submit()).value.code, 'steer_rejected');
+  active = true; outcome = { queued: false };
+  assert.equal((await submit()).value.code, 'steer_rejected');
+  outcome = Object.assign(new Error('CLI refused'), { rpcRejected: true });
+  assert.equal((await submit()).value.code, 'steer_rejected');
+  outcome = {};
+  assert.equal((await submit()).value.code, 'steer_unconfirmed');
+  outcome = new Error('Connection closed');
+  await assert.rejects(submit, /Connection closed/, 'unknown acceptance must not permit duplicate delivery');
+}
+const activity = { localRequest: true, busy: true, replyPending: true, cancelRequested: true, serverTask: { taskId: 't' } };
+acceptTaskActivity(activity, { taskId: 't', kind: 'prompt', status: 'cancelled' });
+assert.equal(activity.busy, false);
+assert.equal(activity.replyPending, false);
+assert.equal(activity.cancelRequested, false, 'stop completes independently of the prompt HTTP response');
+console.log('PASS: ordered queue controls, stop during save, save failure, Kiro/Codex rejection and uncertain delivery');

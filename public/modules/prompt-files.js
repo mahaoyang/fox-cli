@@ -22,6 +22,10 @@ function readBase64(file) {
 async function uploadFile(endpoint, { file, nativePath }, provider, resizeEnabled) {
   const mode = attachmentMode(provider, { name: file.name, size: file.size, native: !!nativePath });
   if (nativePath && mode === 'path') return `⟦路径:${encodeURIComponent(nativePath)}⟧`;
+  if (nativePath) {
+    const reference = await api(endpoint, 'POST', { nativePath });
+    if (reference.token) return reference.token;
+  }
   if (mode === 'path' && file.size > PATH_FALLBACK_UPLOAD_BYTES) {
     throw new Error('无法获取原始本机路径；请在桌面版粘贴或拖入此文件，不会上传或复制');
   }
@@ -42,7 +46,7 @@ export function initPromptFiles({ selected, ensureSession, insertAttachment, ima
   const preview = document.createElement('div'); preview.className = 'hover-card file-preview hidden'; preview.setAttribute('role','tooltip'); document.body.append(preview);
   let hover = null, previewTimer, previewRequest = 0;
   function hidePreview() { clearTimeout(previewTimer); ++previewRequest; hover = null; preview.classList.add('hidden'); preview.replaceChildren(); }
-  input.addEventListener('pointerover', event => {
+  document.addEventListener('pointerover', event => {
     const chip = event.target.closest('.prompt-file'); if (!chip || chip === hover) return;
     hidePreview(); hover = chip;
     if (chip.dataset.kind === 'folder') return;
@@ -55,8 +59,12 @@ export function initPromptFiles({ selected, ensureSession, insertAttachment, ima
         const header = document.createElement('div'); header.className = 'file-preview-header';
         const name = document.createElement('b'); name.textContent = data.name;
         const size = document.createElement('span'); size.textContent = data.size < 1024 ? `${data.size} B` : data.size < 1048576 ? `${(data.size / 1024).toFixed(1)} KB` : `${(data.size / 1048576).toFixed(1)} MB`;
-        header.title = chip.dataset.path || data.name;
-        header.append(name,size); preview.replaceChildren(header);
+        header.title = data.name;
+        header.append(name,size);
+        const path = document.createElement('div'); path.className = 'file-preview-path';
+        const pathText = document.createElement('span'); pathText.textContent = data.path || chip.dataset.path || data.name;
+        path.title = pathText.textContent; path.append(pathText);
+        preview.replaceChildren(header, path);
         if (data.kind === 'image') {
           const img = document.createElement('img'); img.alt = data.name; img.src = `data:${data.mime};base64,${data.data}`;
           img.onerror = hidePreview; preview.append(img);
@@ -65,11 +73,12 @@ export function initPromptFiles({ selected, ensureSession, insertAttachment, ima
           if(data.truncated) {const more=document.createElement('small');more.textContent='仅显示开头片段…';preview.append(more);}
         }
         preview.classList.remove('hidden');
+        path.classList.toggle('is-overflowing', pathText.getBoundingClientRect().width > path.clientWidth);
         positionHoverCard(preview,chip);
       } catch { if (request === previewRequest) hidePreview(); }
     }, 260);
   });
-  input.addEventListener('pointerout', event => {if(hover && !hover.contains(event.relatedTarget)) hidePreview();});
+  document.addEventListener('pointerout', event => {if(hover && !hover.contains(event.relatedTarget)) hidePreview();});
   input.addEventListener('promptchange',hidePreview); window.addEventListener('blur',hidePreview);
   input.addEventListener('input',hidePreview); input.addEventListener('blur',hidePreview);
   input.addEventListener('scroll',hidePreview); window.addEventListener('resize',hidePreview); document.addEventListener('scroll',hidePreview,true);

@@ -214,7 +214,7 @@ export function createCodexAdapter(child, { emit, permission, trustSession = () 
     if (method === 'session/context') { return { usage: states.get(id)?.usage, context: publishContext(id) }; }
     if (method === 'account/usage') return { success: true, data: { provider: 'codex', ...(await wire.request('account/rateLimits/read')) } };
     if (method === '_session/steer') {
-      const task = turns.get(id); if (!task?.turnId || task.compact || task.cancelled) throw new Error('当前没有可插话的运行任务');
+      const task = turns.get(id); if (!task?.turnId || task.compact || task.cancelled) return { queued: false, dropped: '当前没有可插话的运行任务' };
       await wire.request('turn/steer', { threadId: physical(id), expectedTurnId: task.turnId, input: params.prompt ? codexInput(params.prompt) : input(params.message) });
       update(id, { sessionUpdate: 'user_message_chunk', content: textContent(params.message) }); return { queued: true };
     }

@@ -1,25 +1,35 @@
-// Transport only: the server is the sole queue consumer.
+// Transport only: the server is the sole queue consumer. Controls for a
+// conversation are ordered; pause invalidates resumes still waiting to send.
 export function createQueueClient({ api, resources, persist, onSnapshot, report }) {
-  const starting = new Map();
-  async function resume(item, sessionId) {
-    if (!item || !sessionId) return;
-    const key = `${item.id}:${sessionId}`;
-    if (starting.has(key)) return starting.get(key);
-    const request = (async () => {
-      persist();
-      if (!await resources.flush()) throw new Error('保存中...');
-      const snapshot = await api(`/api/instances/${item.id}/queue`, 'POST', { sessionId, action: 'resume' });
+  const controls = new Map();
+  function controlFor(key) {
+    if (!controls.has(key)) controls.set(key, { epoch: 0, pending: Promise.resolve() });
+    return controls.get(key);
+  }
+  function schedule(item, sessionId, action, reason) {
+    if (!item || !sessionId) return Promise.resolve();
+    const key = `${item.id}:${sessionId}`, control = controlFor(key);
+    if (action === 'pause') control.epoch++;
+    const epoch = control.epoch;
+    const request = control.pending.catch(() => {}).then(async () => {
+      if (action === 'resume') {
+        if (epoch !== control.epoch) return;
+        persist();
+        if (!await resources.flush()) throw new Error('保存中...');
+        if (epoch !== control.epoch) return;
+      }
+      const snapshot = await api(`/api/instances/${item.id}/queue`, 'POST', { sessionId, action, ...(reason ? { reason } : {}) });
       onSnapshot(item, snapshot);
-    })().catch(error => report(error, key)).finally(() => starting.delete(key));
-    starting.set(key, request);
+    });
+    control.pending = request;
+    const cleanup = () => { if (control.pending === request) controls.delete(key); };
+    request.then(cleanup, cleanup);
     return request;
   }
-  async function pause(item, sessionId) {
-    if (!item || !sessionId) return;
-    const pending = starting.get(`${item.id}:${sessionId}`);
-    if (pending) await pending;
-    const snapshot = await api(`/api/instances/${item.id}/queue`, 'POST', { sessionId, action: 'pause' });
-    onSnapshot(item, snapshot);
+  function resume(item, sessionId) {
+    const key = `${item?.id}:${sessionId}`;
+    return schedule(item, sessionId, 'resume').catch(error => report(error, key));
   }
+  function pause(item, sessionId, reason) { return schedule(item, sessionId, 'pause', reason); }
   return { resume, pause };
 }

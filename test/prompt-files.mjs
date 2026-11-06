@@ -18,6 +18,17 @@ try {
  assert.equal((await searchFiles(cwd,'hidden')).files.length,0);
  await assert.rejects(localFile(cwd,'../outside'),/ENOENT|会话目录/);
  const local=await addFile(entry,home,{path:'hello world.txt'});
+ for (const provider of ['kiro','codex']) {
+   const reference = await addFile(entry,home,{nativePath:path.join(cwd,'hello world.txt')},provider);
+   assert.equal(reference.token,local.token);
+   assert.equal(entry.files,undefined,'workspace references do not register uploads');
+   assert.equal((await previewFile(entry,reference.token)).path,path.join(cwd,'hello world.txt'));
+ }
+ await fs.writeFile(path.join(home,'external.txt'),'external');
+ assert.deepEqual(await addFile(entry,home,{nativePath:path.join(home,'external.txt')}),{missing:true});
+ const legacy = {cwd,files:{'⟦old-local.txt⟧':{path:path.join(cwd,'hello world.txt'),name:'hello world.txt',local:true}}};
+ assert.match((await promptBlocks('⟦old-local.txt⟧',legacy,{provider:'kiro'}))[0].text,/未附带文件内容/);
+ assert.equal((await previewFile(legacy,'⟦old-local.txt⟧')).text,'本地文件内容');
  const upload=await addFile(entry,home,{name:'note.md',data:Buffer.from('# attachment').toString('base64')});
  const uploadHash=createHash('sha256').update('# attachment').digest('hex');
  const beforeUploads=await fs.readdir(path.dirname(entry.files[upload.token].path));
@@ -36,6 +47,7 @@ try {
  const png=await addFile(entry,home,{name:'image.png',data:'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII='});
  assert.equal((await previewFile(entry,png.token)).kind,'image');
  assert.equal((await previewFile(entry,upload.token)).text,'# attachment');
+ assert.equal((await previewFile(entry,upload.token)).path,entry.files[upload.token].path);
  const pathToken=file=>`⟦路径:${encodeURIComponent(file)}⟧`;
  assert.equal((await previewFile(entry,pathToken(entry.files[png.token].path))).kind,'image');
  assert.equal((await previewFile(entry,pathToken(entry.files[upload.token].path))).text,'# attachment');
@@ -84,7 +96,7 @@ try {
  assert.match((await previewFile(entry,pathToken(hugeText))).text,/bounded preview/);
 
  const largeBlocks=await promptBlocks(largeRef.token,entry,{});
- assert.match((await promptBlocks(largeRef.token,entry,{provider:'kiro'}))[0].text,/LLLLLLLL/);
+ assert.ok((await promptBlocks(largeRef.token,entry,{provider:'kiro'}))[0].text.includes(largePath));
  assert.ok(largeBlocks[0].text.includes(largePath));assert.ok(largeBlocks[0].text.length<500);
  const videoPath=path.join(cwd,'large-video.mp4');const video=await fs.open(videoPath,'w');await video.truncate(200*1024*1024);await video.close();
  const videoRef=await addFile(entry,home,{path:'large-video.mp4'});
@@ -99,9 +111,10 @@ try {
  assert.equal(directoryBlocks[2].text,' after');
  const text=`before ${local.token} middle ${png.token} after ${upload.token} end`;
  const blocks=await promptBlocks(text,entry,{image:true,embeddedContext:true});
- assert.deepEqual(blocks.map(b=>b.type),['text','resource','text','text','image','text','resource','text']);
- assert.match(blocks[1].resource.text,/本地文件内容/);
- for (const [index, token] of [[1, local.token], [6, upload.token]]) {
+ assert.deepEqual(blocks.map(b=>b.type),['text','text','text','text','image','text','resource','text']);
+ assert.ok(blocks[1].text.includes(path.join(cwd,'hello world.txt')));
+ assert.ok(!blocks[1].text.includes('本地文件内容'));
+ for (const [index, token] of [[6, upload.token]]) {
    const ref = entry.files[token];
    assert.ok(blocks[index].resource.text.includes(`name=${JSON.stringify(ref.name)}`));
    assert.ok(blocks[index].resource.text.includes(`path=${JSON.stringify(ref.path)}`));
@@ -110,15 +123,15 @@ try {
  await fs.access(entry.files[png.token].path);
  assert.equal(blocks[4].data, await fs.readFile(entry.files[png.token].path, 'base64'));
  const codex=codexInput(blocks); assert.equal(codex[4].type,'image');assert.ok(codex[4].url.startsWith('data:image/png;base64,'));
- for (const index of [1, 6]) assert.equal(codex[index].text, blocks[index].resource.text);
+ for (const index of [6]) assert.equal(codex[index].text, blocks[index].resource.text);
  assert.ok(codex[3].text.includes(JSON.stringify(entry.files[png.token].path)));
  const fallback = await promptBlocks(upload.token, entry, {});
  assert.ok(fallback[0].text.includes(`path=${JSON.stringify(entry.files[upload.token].path)}`));
  assert.match(fallback[0].text, /# attachment/);
  assert.equal(codex[0].text,'before '); assert.equal(codex.at(-1).text,' end');
- assert.match((await promptBlocks(local.token,entry,{}))[0].text, /本地文件内容/);
+ assert.match((await promptBlocks(local.token,entry,{}))[0].text, /本地文件：/);
  await assert.rejects(promptBlocks(png.token,entry,{image:false}),/未声明支持图片/);
- assert.match((await promptBlocks(local.token,{cwd,files:{}},{}))[0].text,/文件不可用/);
+ assert.ok((await promptBlocks(local.token,{cwd,files:{}},{}))[0].text.includes(cwd));
  await assert.rejects(addFile(entry,home,{name:'bad.png',data:Buffer.from('wrong').toString('base64')}),/图片格式/);
  const binary=await addFile(entry,home,{name:'bad.bin',data:'AA=='});
  assert.match((await promptBlocks(binary.token,entry,{}))[0].text,/本地文件/);
@@ -128,10 +141,10 @@ try {
  const localPath=path.join(cwd,'hello world.txt'); await fs.unlink(localPath);
  const missing=await promptBlocks(`before ${local.token} between ${gone.token} after`,entry,{});
  assert.equal(missing[0].text,'before '); assert.equal(missing.at(-1).text,' after');
- assert.equal(missing.filter(b=>b.text?.includes('文件不可用')).length,2);
- assert.ok(entry.files[local.token]);
+ assert.equal(missing.filter(b=>b.text?.includes('文件不可用')).length,1);
+ assert.ok(!entry.files[local.token]);
  await fs.writeFile(localPath,'restored');
- assert.match((await promptBlocks(local.token,entry,{}))[0].text,/restored/);
+ assert.ok((await promptBlocks(local.token,entry,{}))[0].text.includes(localPath));
  delete entry.files[gone.token];
  const outside=path.join(home,'outside.txt');await fs.writeFile(outside,'secret');await fs.symlink(outside,path.join(cwd,'link.txt'));
  await assert.rejects(localFile(cwd,'link.txt'),/会话目录/);

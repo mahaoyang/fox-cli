@@ -24,7 +24,7 @@ export function api(url, method = 'GET', data, { timeout, retry = true } = {}) {
         }
         throw new TypeError(readOnly ? '无法连接本地服务，请检查应用是否运行及连接是否正常' : '与本地服务的连接中断，操作结果尚未确认，请检查结果后再试', { cause: error });
       }
-      if (!res.ok) throw new Error(value.error || `HTTP ${res.status}`);
+      if (!res.ok) throw Object.assign(new Error(value.error || `HTTP ${res.status}`), { code: value.code, status: res.status });
       return value;
     }
   };

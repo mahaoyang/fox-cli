@@ -37,46 +37,52 @@ export async function searchFiles(cwd, query = '') {
   return { files: found.sort((a,b) => a.length - b.length || a.localeCompare(b)).slice(0,40), truncated: count >= 5000 };
 }
 export async function addFile(entry, root, data, provider) {
+  // Resolve workspace references before reading bytes or applying upload policies.
+  if (data.nativePath != null) {
+    const target = await fs.realpath(referencePath(String(data.nativePath)));
+    const cwd = await fs.realpath(entry.cwd), relative = path.relative(cwd, target);
+    if (relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) return { missing: true };
+    data = { path: target };
+  }
+  if (data.path != null) {
+    const file = await localFile(entry.cwd, String(data.path));
+    return { token: `⟦路径:${encodeURIComponent(file)}⟧`, name: path.basename(file) };
+  }
   const key = randomUUID(); let file, name, hash;
-  if (data.path == null) {
-    if (data.hash != null && !/^[a-f0-9]{64}$/.test(data.hash)) throw new Error('附件哈希无效');
-    if (data.data != null) {
-      hash = createHash('sha256').update(Buffer.from(String(data.data), 'base64')).digest('hex');
-      if (data.hash && data.hash !== hash) throw new Error('附件哈希校验失败');
-    } else hash = data.hash;
-    if (hash) {
-      const ext = path.extname(String(data.name || 'file')).toLowerCase();
-      for (const [token, ref] of Object.entries(entry.files || {})) {
-        if (ref.local || path.extname(ref.name).toLowerCase() !== ext) continue;
-        try {
-          // Backfill older uploads lazily; deleted attachments are never cache hits.
-          const stat = await fs.stat(ref.path);
-          if (stat.size > FILE_LIMIT) continue;
-          ref.hash ||= createHash('sha256').update(await fs.readFile(ref.path)).digest('hex');
-          if (ref.hash === hash) return { token, name: ref.name, reused: true };
-        } catch (error) { if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') throw error; }
-      }
+  if (data.hash != null && !/^[a-f0-9]{64}$/.test(data.hash)) throw new Error('附件哈希无效');
+  if (data.data != null) {
+    hash = createHash('sha256').update(Buffer.from(String(data.data), 'base64')).digest('hex');
+    if (data.hash && data.hash !== hash) throw new Error('附件哈希校验失败');
+  } else hash = data.hash;
+  if (hash) {
+    const ext = path.extname(String(data.name || 'file')).toLowerCase();
+    for (const [token, ref] of Object.entries(entry.files || {})) {
+      if (ref.local || path.extname(ref.name).toLowerCase() !== ext) continue;
+      try {
+        // Backfill older uploads lazily; deleted attachments are never cache hits.
+        const stat = await fs.stat(ref.path);
+        if (stat.size > FILE_LIMIT) continue;
+        ref.hash ||= createHash('sha256').update(await fs.readFile(ref.path)).digest('hex');
+        if (ref.hash === hash) return { token, name: ref.name, reused: true };
+      } catch (error) { if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') throw error; }
     }
-    if (data.data == null) return { missing: true };
   }
-  if (data.path != null) { file = await localFile(entry.cwd, String(data.path)); name = path.relative(entry.cwd, file); }
-  else {
-    name = path.basename(String(data.name || 'file')).replace(/[\r\n⟦⟧:]/g,'_');
-    const encoded = String(data.data || '');
-    if (!/^[A-Za-z0-9+/]*={0,2}$/.test(encoded)) throw new Error('文件编码无效');
-    const bytes = Buffer.from(encoded, 'base64');
-    if (bytes.length > FILE_LIMIT) throw new Error('大文件请直接引用本机路径，不上传或复制');
-    if (attachmentMode(provider,{name,size:bytes.length}) === 'path' && bytes.length > PATH_FALLBACK_UPLOAD_BYTES) throw new Error('该文件应直接引用本机路径，不上传或复制');
-    const dir = path.join(root, 'attachments', encodeURIComponent(entry.sessionId).replace(/\./g,'%2E')); await fs.mkdir(dir,{recursive:true,mode:0o700});
-    file = path.join(dir, key + path.extname(name)); await fs.writeFile(file,bytes,{mode:0o600});
-  }
+  if (data.data == null) return { missing: true };
+  name = path.basename(String(data.name || 'file')).replace(/[\r\n⟦⟧:]/g,'_');
+  const encoded = String(data.data || '');
+  if (!/^[A-Za-z0-9+/]*={0,2}$/.test(encoded)) throw new Error('文件编码无效');
+  const bytes = Buffer.from(encoded, 'base64');
+  if (bytes.length > FILE_LIMIT) throw new Error('大文件请直接引用本机路径，不上传或复制');
+  if (attachmentMode(provider,{name,size:bytes.length}) === 'path' && bytes.length > PATH_FALLBACK_UPLOAD_BYTES) throw new Error('该文件应直接引用本机路径，不上传或复制');
+  const dir = path.join(root, 'attachments', encodeURIComponent(entry.sessionId).replace(/\./g,'%2E')); await fs.mkdir(dir,{recursive:true,mode:0o700});
+  file = path.join(dir, key + path.extname(name)); await fs.writeFile(file,bytes,{mode:0o600});
   // Validate before exposing a token; unsupported binary files never become prompts.
-  try { await fileBlock(file, name, {provider}); } catch(error) { if (data.path == null) await fs.rm(file,{force:true}); throw error; }
+  try { await fileBlock(file, name, {provider}); } catch(error) { await fs.rm(file,{force:true}); throw error; }
   entry.files ||= {};
   const label = path.basename(name).replace(/[⟦⟧]/g,'_');
   let token = `⟦${label}⟧`, n = 2;
   while (entry.files[token]) token = `⟦${label} (${n++})⟧`;
-  entry.files[token] = { path:file, name, local:data.path != null, ...(hash ? {hash} : {}) };
+  entry.files[token] = { path:file, name, local:false, ...(hash ? {hash} : {}) };
   return { token, name };
 }
 // Preview reads only a bounded amount; path attachments stay references (never copied).
@@ -101,7 +107,7 @@ export async function previewFile(entry, token) {
     if (stat.size > FILE_LIMIT) return {kind:'none'};
     const block = await fileBlock(file, ref.name, {});
     if (block.type !== 'image') return {kind:'none'};
-    return { kind: 'image', name: ref.name, size: stat.size, mime: block.mimeType, data: block.data };
+    return { kind: 'image', name: ref.name, path: file, size: stat.size, mime: block.mimeType, data: block.data };
   }
   // Never render active documents or arbitrary binaries; plain text is escaped by the UI.
   if (!/\.(txt|md|markdown|log|rst|js|mjs|cjs|ts|tsx|jsx|py|rs|go|java|c|cpp|h|css|html|sh|sql|vue|svelte|json|yaml|yml|toml|xml|ini|csv|svg)$/i.test(ref.name)) return { kind: 'none' };
@@ -113,7 +119,7 @@ export async function previewFile(entry, token) {
     catch { return { kind: 'none' }; }
     if (text.includes('\0')) return { kind: 'none' };
     const lines = text.split(/\r?\n/), snippet = lines.slice(0, 8).map(line => line.slice(0, 160)).join('\n').slice(0, 1000);
-    return { kind: 'text', name: ref.name, size: stat.size, text: snippet, truncated: stat.size > bytesRead || lines.length > 8 || lines.some(line => line.length > 160) || snippet.length < text.length };
+    return { kind: 'text', name: ref.name, path: file, size: stat.size, text: snippet, truncated: stat.size > bytesRead || lines.length > 8 || lines.some(line => line.length > 160) || snippet.length < text.length };
   } finally { await handle.close(); }
 }
 async function fileBlock(file, name, caps) {
@@ -156,7 +162,7 @@ export async function promptBlocks(text, entry, caps = {}) {
         const file = ref.local ? await localFile(entry.cwd,path.relative(entry.cwd,ref.path)) : ref.path;
         // Once the adapter's image budget is used, retain the file for tool access
         // without reading or encoding another image into the request.
-        block = imageCount >= policy.maxImages && images[path.extname(ref.name).toLowerCase()]
+        block = ref.local ? pathBlock(file, ref.name, (await fs.stat(file)).size) : imageCount >= policy.maxImages && images[path.extname(ref.name).toLowerCase()]
           ? pathBlock(file, ref.name, (await fs.stat(file)).size)
           : await fileBlock(file,ref.name,caps);
       }

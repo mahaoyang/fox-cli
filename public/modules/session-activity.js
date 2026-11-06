@@ -1,7 +1,7 @@
 // Runtime flags belong to conversations. Visible state is only a projection.
 export function createSessionActivity(state, currentKey) {
   const entries = new Map();
-  const defaults = { busy: false, replyPending: false, cancelRequested: false, applyingModelOptions: false, compacting: false, compactStartedAt: 0, queueMayContinue: false, queueDraining: false };
+  const defaults = { busy: false, replyPending: false, cancelRequested: false, applyingModelOptions: false, compacting: false, compactStartedAt: 0, queueMayContinue: false, queuePauseReason: null, queueDraining: false };
   function activityFor(key = currentKey()) {
     if (!entries.has(key)) entries.set(key, { ...defaults });
     return entries.get(key);
@@ -23,18 +23,19 @@ export function restoreRunningTask(activity) {
 // Task snapshots, rather than HTTP polling, own the visible operation phase.
 export function acceptTaskActivity(activity, task, now = performance.now()) {
   if (task.status !== 'running' && activity.serverTask && activity.serverTask.taskId !== task.taskId) return false;
+  if (task.status !== 'running' || activity.serverTask?.taskId !== task.taskId) activity.cancelRequested = false;
   if (task.status === 'running') activity.serverTask = task;
   else if (activity.serverTask?.taskId === task.taskId) activity.serverTask = null;
-  if (!(task.kind === 'prompt' && activity.localRequest)) {
-    activity.busy = task.status === 'running';
-    activity.replyPending = task.kind === 'prompt' && task.status === 'running';
-  }
+  // Task snapshots are the server's authoritative execution state. A prompt's
+  // HTTP request can settle after its task event (or remain stuck), so it must
+  // not keep the UI busy once the server has reported a terminal status.
+  activity.busy = task.status === 'running';
+  activity.replyPending = task.kind === 'prompt' && task.status === 'running';
   const compacting = task.kind === 'compact' && task.status === 'running';
   if (compacting && !activity.compacting) activity.compactStartedAt = now;
   activity.compacting = compacting;
   if (!compacting) activity.compactStartedAt = 0;
   activity.lastTaskStatus = task.status;
-  if (['failed', 'cancelled', 'unconfirmed'].includes(task.status)) activity.queueMayContinue = false;
   return true;
 }
 
