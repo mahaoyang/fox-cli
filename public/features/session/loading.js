@@ -4,7 +4,7 @@ import { api } from '../../modules/api.js';
 import { createSessionMessageCache } from '../../modules/session-message-cache.js';
 
 // Opening a session: restores its history and work state, connects the CLI, and keeps overlapping loads from racing each other.
-export function createSessionLoading({ acceptInit, acceptSession, applyPendingModelOptions, connectEvents, conversationScope, drainQueue, ensureConnected, historyScope, persistChatWork, refreshCredits, refreshContext, refreshProfileModels, rememberActiveTab, render, renderCreditPlaceholder, renderMessages, renderSessions, renderUsage, replayHistory, resetLogin, resources, restoreLogin, selected, setConfigOptions, setContextUsage, setStatus, showHistoryLoading, closeSlashSearch, state, syncFocusEvents }) {
+export function createSessionLoading({ acceptInit, acceptSession, applyPendingModelOptions, connectEvents, conversationScope, drainQueue, ensureConnected, historyScope, persistChatWork, refreshCredits, refreshProfileModels, rememberActiveTab, render, renderCreditPlaceholder, renderMessages, renderSessions, renderUsage, replayHistory, resetLogin, resources, restoreLogin, selected, setConfigOptions, setContextUsage, setStatus, showHistoryLoading, closeSlashSearch, state, syncFocusEvents }) {
   const sessionLoads = new Map();
   const messageCache = createSessionMessageCache({ maxEntries: 8, maxBytes: 12 * 1024 * 1024 });
   const cacheKey = (profileId, sessionId) => `${profileId}:${sessionId}`;
@@ -83,8 +83,7 @@ export function createSessionLoading({ acceptInit, acceptSession, applyPendingMo
     if (connected.init) acceptInit(connected.init);
     acceptSession(connected.session); restoreTranscript(connected, item, sessionId, currentTranscript); renderMessages();
     await applyPendingModelOptions();
-    // Restoring resets usage to null and replayed history carries no usage packet, so ask the live CLI for it.
-    if (isCurrent() && state.contextUsage == null) void refreshContext();
+    // Context is restored from cached/live updates; missing usage does not trigger a CLI query.
     if (!state.busy) void drainQueue();
     } finally { finishHistoryLoading(); }
   }

@@ -15,8 +15,7 @@ export function turnCredits(update) {
   return credits.length ? credits.reduce((sum, s) => sum + s.usage, 0) : undefined;
 }
 
-// Credits the CLI did not report (interrupted turns, compaction) are measured by the server as the
-// change in the account's used balance. They are tagged as estimates and never mixed with CLI figures.
+// Read historical balance estimates for compatibility. New turns use only CLI-reported credits.
 export function creditEstimate(update) {
   const meta = updateMetadata(update);
   if (meta.kind !== 'credit_estimate' || !['turn', 'compaction'].includes(meta.target)) return undefined;

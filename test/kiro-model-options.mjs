@@ -58,7 +58,7 @@ await route({ req: { method: 'GET' }, res: { writeHead() {}, end(body) { respons
   url: new URL('http://localhost/model-options?model=reasoner&reasoningEffort=high'), id: 'p', action: 'model-options', item });
 assert.equal(response.configOptions[1].currentValue, 'high', 'no-session picker previews model-specific effort');
 assert.equal(item.settings.reasoningEffort, 'low', 'preview preserves saved defaults');
-assert.equal(calls.length, 3, 'connection and picker both discover session-free capabilities');
+assert.equal(calls.length, 2, 'picker reuses connection discovery without another ACP query');
 console.log('PASS: Kiro session-free reasoning discovery, preview, saved defaults, auto and unsupported models');
 
 let authenticated = false, attempts = 0;
@@ -70,8 +70,8 @@ const discovered = await discoverKiroModelTemplate({
     return ++attempts === 1 ? { configOptions: [] } : template;
   },
 });
-assert.equal(discovered, template);
-assert.equal(attempts, 2, 'waits for the asynchronous registry refresh without creating a session');
+assert.deepEqual(discovered, { configOptions: [] });
+assert.equal(attempts, 1, 'empty registry does not trigger display-only polling');
 
 // Exercise the actual composer rendering block for the screenshot's empty-session state.
 const { readFile } = await import('node:fs/promises');

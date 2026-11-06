@@ -1,4 +1,4 @@
-import { mergeKiroModelCatalog, kiroModelOptions } from '../../../shared/policies/kiro-model-options.js';
+import { kiroModelOptions } from '../../../shared/policies/kiro-model-options.js';
 import { extensions } from '../../../shared/policies/providers.js';
 import { actionResult } from '../result.mjs';
 
@@ -17,13 +17,6 @@ export function createTaskQueryActions({ runner, acpProcesses, conversations, se
           void refresh.finally(() => { if (kiroModelRefreshes.get(id) === refresh) kiroModelRefreshes.delete(id); });
         }
         await kiroModelRefreshes.get(id);
-        const processRef = acpProcesses.get(id);
-        if (extensions(initializations.get(id)).includes('_kiro/config/template')) {
-          try {
-            const template = await rpc(id, '_kiro/config/template', {}, 20000);
-            if (acpProcesses.get(id) === processRef) kiroModels.set(id, mergeKiroModelCatalog(kiroModels.get(id), template));
-          } catch { /* Keep the model list usable when capability discovery fails. */ }
-        }
         return actionResult( 200, kiroModelOptions(kiroModels.get(id), conversations.get(id)?.values(), query.get('model') || item.settings.model, query.has('reasoningEffort') ? query.get('reasoningEffort') : item.settings.reasoningEffort));
       }
 
@@ -37,9 +30,8 @@ export function createTaskQueryActions({ runner, acpProcesses, conversations, se
         const result = await rpc(id, operation(id, 'context'), { sessionId, ...(item.provider === 'kiro' ? { subcommand: 'show' } : {}) }, 20000);
         return actionResult( 200, { result });
       }
-      // Some V3 builds implement this read-only endpoint without advertising it.
-
       if (command === 'usage') {
+        if (!extensions(initializations.get(id)).includes(operation(id, 'usage'))) return actionResult(409, { error: '当前 CLI 未提供用量查询' });
         const result = await rpc(id, operation(id, 'usage'), {}, 20000);
         if (!result?.success || !result.data) return actionResult( 502, { error: result?.message || '当前 CLI 未返回积分数据' });
         return actionResult( 200, { usage: result.data });

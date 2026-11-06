@@ -5,7 +5,7 @@ import { buildTransferContext, preparePendingTransfer } from '../sessions/transf
 import { ApplicationError } from '../../../shared/contracts/errors.js';
 import { promptBlocks } from '../../infrastructure/files/attachments.mjs';
 
-export function createPromptService({ creditMeter = null, runner, conversations, lifecycle, initializations, reconnectSession, rpc, saveConversations, checkpointConversations = saveConversations, cancellingPrompts, publish }) {
+export function createPromptService({ runner, conversations, lifecycle, initializations, reconnectSession, rpc, saveConversations, checkpointConversations = saveConversations, cancellingPrompts, publish }) {
   function start(item, sessionId, data) {
     const id = item.id, entry = conversations.get(id)?.get(sessionId), content = String(data.text || '').trim();
     if (!sessionId) throw new ApplicationError('请先创建会话');
@@ -13,7 +13,6 @@ export function createPromptService({ creditMeter = null, runner, conversations,
     if (!entry || entry.archivedAt) throw new ApplicationError('会话已关闭或不存在，请重新选择会话', { code: 'session_unavailable' });
     if (lifecycle.isLocked(id, sessionId)) throw new ApplicationError('会话正在切换或管理操作中，请稍后重试', { code: 'session_busy' });
     return runner.start(id, sessionId, 'prompt', async () => {
-      let meter = null, from = 0;
       try {
         if (entry.disconnected) await reconnectSession(id, entry);
         if (entry.continuation) {
@@ -36,17 +35,14 @@ export function createPromptService({ creditMeter = null, runner, conversations,
         entry.lastActivityAt = new Date().toISOString();
         const context = transferHistoryBlocks(entry);
         if (cancellingPrompts.has(`${id}:${sessionId}`)) return { stopReason: 'cancelled' };
-        meter = creditMeter?.begin(id); from = entry.events.length;
         const result = await rpc(id, 'session/prompt', { sessionId, prompt: [...context, ...blocks], ...(item.simulation ? { queued: data.queued === true } : {}) });
         // ACP prompt has no separate acceptance acknowledgement. Consume queued
         // work only after a successful response; explicit provider rejection
-        // leaves the same command at the head for backoff and retry.
+        // leaves the same command at the head for manual recovery.
         data.onAccepted?.();
         delete entry.continuation;
         return result;
       } finally {
-        // Normal turns carry the CLI's own figure; only turns without one are measured.
-        if (meter) creditMeter.measure(meter, id, sessionId, entry, 'turn', creditMeter.turnReported(entry, from));
         cancellingPrompts.delete(`${id}:${sessionId}`);
         checkpointConversations();
       }

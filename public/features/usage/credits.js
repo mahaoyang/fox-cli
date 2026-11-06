@@ -4,7 +4,7 @@ import { resetCountdown, billingResetCountdown } from '../../modules/usage.js';
 import { loadingRegion } from '../../modules/loading.js';
 import { $ } from '../../modules/ui.js';
 import { api } from '../../modules/api.js';
-// Per-account credit / rate-limit readout in the composer footer, cached and refreshed every five minutes.
+// Account quota is queried only by an explicit refresh. Chatting and navigation reuse the cache.
 export function createCredits({ state, selected, focused, renderList, renderAccountStats, maybeAutoSwitch }) {
   function renderCreditPlaceholder() {
     const codex = selected()?.provider === 'codex';
@@ -18,7 +18,6 @@ export function createCredits({ state, selected, focused, renderList, renderAcco
     $('#credit-usage').title = codex ? '刷新额度' : selected() ? '刷新积分' : '选择配置后显示用量';
   }
   const creditRefreshes = new Map();
-  const creditRefreshInterval = 5 * 60 * 1000;
   function renderCodexCredit(button, windows = []) {
     const slots = windows.length ? windows : [{ windowDurationMins: 300 }, { windowDurationMins: 10080 }];
     const parts = slots.map(w => {
@@ -36,11 +35,12 @@ export function createCredits({ state, selected, focused, renderList, renderAcco
   }
   async function refreshCredits(force = false, item = selected()) {
     if (!item || item.status !== 'running') return;
+    if (!force) { if (state.selected === item.id) renderCreditPlaceholder(); return; }
     const id = item.id;
     const button = document.createElement('button');
     const cached = creditRefreshes.get(id);
     if (cached?.html) { button.innerHTML = cached.html; button.title = cached.title; }
-    if (cached?.pending || (!force && cached && Date.now() - cached.checkedAt < creditRefreshInterval)) {
+    if (cached?.pending) {
       if (state.selected === id && cached.html) { $('#credit-usage').innerHTML = cached.html; $('#credit-usage').title = cached.title; }
       return;
     }
@@ -48,7 +48,7 @@ export function createCredits({ state, selected, focused, renderList, renderAcco
     creditRefreshes.set(id, refresh);
     const done = loadingRegion(button);
     try {
-      const { usage } = await api(`/api/instances/${id}/usage`, 'POST', {});
+      const { usage } = await api(`/api/instances/${id}/usage`, 'POST', {}, { retry: false });
       storeProfileUsage(item, usage); renderList(); if (item.id === focused()?.id) renderAccountStats(item); void maybeAutoSwitch(item);
       if (usage.provider === 'codex') {
         const limits = codexLimits(usage);
@@ -77,7 +77,5 @@ export function createCredits({ state, selected, focused, renderList, renderAcco
     }
   }
   $('#credit-usage').onclick = () => refreshCredits(true);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) { for (const item of state.instances) void refreshCredits(false, item); } });
-  setInterval(() => { if (!document.hidden) { for (const item of state.instances) void refreshCredits(false, item); } }, creditRefreshInterval);
   return { renderCreditPlaceholder, refreshCredits };
 }

@@ -18,7 +18,7 @@ import { createViewScope } from './modules/view-scope.js';
 import { finishCompactionActivity, createSessionActivity } from './modules/session-activity.js';
 import { bindLocalPaths } from './modules/local-paths.js';
 import { bindTranscriptCopy } from './modules/prompt-clipboard.js';
-import { readContextUpdate, readContextResult, contextTooltip } from '../shared/policies/context-usage/index.js';
+import { readContextUpdate, contextTooltip } from '../shared/policies/context-usage/index.js';
 import { initTooltips } from './modules/hover-cards.js';
 import { sessionImageResize, sessionCreationSettings } from '../shared/policies/settings.js';
 import { settingSwitches } from './modules/setting-schema.js';
@@ -74,8 +74,6 @@ function setContextUsage(context) {
 // Context counters arrive in CLI events. Keep a bounded rolling snapshot per session/model;
 // switching tabs should reuse it instead of asking the CLI for the same counter again.
 const contextSnapshots = new Map();
-const contextRequests = new Map();
-const contextQueries = new Map();
 function contextKey(item, sessionId, model) { return `${item.id}:${sessionId}:${model || ''}`; }
 function restoreContextUsage() {
   const item = selected();
@@ -196,7 +194,7 @@ async function ensureConnected(item) {
 }
 function setStatus(status) { status = connectionStatus(selected(), status); updateConnectionGate(); updateSessionDot(); renderAccountStatus(); }
 function renderAccountStatus() { const item = focused(); const status = connectionStatus(item, item?.status); $('#cancel-login').classList.toggle('hidden', !(item?.loginPending || status === 'login')); $('#login-button').classList.toggle('hidden', !!(item?.loginPending || status === 'login' || item?.simulation)); const chip = $('#status-chip'); chip.dataset.state = statusTone(status); chip.classList.toggle('running', status === 'running'); chip.innerHTML = `<i></i>${status === 'running' ? '已连接' : status === 'connecting' ? '连接中…' : status === 'error' ? '连接失败' : status === 'login' ? '等待授权' : '未连接'}`; const connectButton = $('#connect-button'); connectButton.classList.toggle('hidden', !item || status === 'running' || status === 'login'); connectButton.disabled = status === 'connecting'; connectButton.textContent = status === 'connecting' ? '连接中…' : status === 'error' ? '重试' : '连接'; $('#stop-button').classList.toggle('hidden', status !== 'running'); }
-const { renderList, renderAccount, renderAccountStats } = createAccountPanel({ state, focused, focusAccount, refreshCredits: (...args) => refreshCredits(...args), refreshProxyExit: item => refreshProxyExit(item), renderAccountStatus, render });
+const { renderList, renderAccount, renderAccountStats } = createAccountPanel({ state, focused, focusAccount, refreshProxyExit: item => refreshProxyExit(item), renderAccountStatus, render });
 function render() {
   if ($('#credit-usage').dataset.profile !== (state.selected || '')) renderCreditPlaceholder();
   renderList(); renderAccount(); const item = selected();
@@ -228,7 +226,7 @@ function renderSessions() {
   $('#prompt-placeholder').textContent = item?.sessionId ? '输入消息，/ 查看命令' : '输入消息将自动连接并新建会话';
   renderCancelReply();
 }
-const { sessionLoads, hasSessionLoad, loadSession, selectInstance, invalidateSession } = createSessionLoading({ acceptInit, acceptSession, applyPendingModelOptions: (...args) => applyPendingModelOptions(...args), connectEvents: (...args) => connectEvents(...args), conversationScope, drainQueue: (...args) => drainQueue(...args), ensureConnected, historyScope, persistChatWork: (...args) => persistChatWork(...args), refreshCredits: (...args) => refreshCredits(...args), refreshContext: (...args) => refreshContext(...args), refreshProfileModels: (...args) => refreshProfileModels(...args), rememberActiveTab, render, renderCreditPlaceholder: (...args) => renderCreditPlaceholder(...args), renderMessages: (...args) => renderMessages(...args), renderSessions, renderUsage, replayHistory, resetLogin, resources, restoreLogin, selected, setConfigOptions, setContextUsage, setStatus, showHistoryLoading: () => conversationView.showHistoryLoading(), closeSlashSearch: () => slashSearch.close(), state, syncFocusEvents });
+const { sessionLoads, hasSessionLoad, loadSession, selectInstance, invalidateSession } = createSessionLoading({ acceptInit, acceptSession, applyPendingModelOptions: (...args) => applyPendingModelOptions(...args), connectEvents: (...args) => connectEvents(...args), conversationScope, drainQueue: (...args) => drainQueue(...args), ensureConnected, historyScope, persistChatWork: (...args) => persistChatWork(...args), refreshCredits: (...args) => refreshCredits(...args), refreshProfileModels: (...args) => refreshProfileModels(...args), rememberActiveTab, render, renderCreditPlaceholder: (...args) => renderCreditPlaceholder(...args), renderMessages: (...args) => renderMessages(...args), renderSessions, renderUsage, replayHistory, resetLogin, resources, restoreLogin, selected, setConfigOptions, setContextUsage, setStatus, showHistoryLoading: () => conversationView.showHistoryLoading(), closeSlashSearch: () => slashSearch.close(), state, syncFocusEvents });
 async function refreshProfileModels(item) {
   void refreshCliDefault(item);
   const hasModels = () => state.configOptions.some(o => o.id === 'model' && o.options?.length);
@@ -274,7 +272,7 @@ const { renderCreditPlaceholder, refreshCredits } = createCredits({ state, selec
 const composerDefaults = createComposerDefaults({ state, selected, resources, render: () => { syncCompressionSettings(); renderUsage(); } });
 const compression = createCompressionSettings({ state, selected, resources, composerDefaults });
 const { compactElapsed, syncCompressionSettings, compressionKey, compressionLocked, lockCompression } = compression;
-const { modelRate, pendingModelOptions, applyPendingModelOptions, openModels, changeModel } = createModelsController({ state, selected, resources, queueKey: () => queueKey(), activityFor, renderUsage, setConfigOptions, rebuildCommands, modelChoices, refreshProfileModels, ensureSession: (...args) => ensureSession(...args), rememberDefaults: composerDefaults.remember, refreshContext: (...args) => refreshContext(...args) });
+const { modelRate, pendingModelOptions, applyPendingModelOptions, openModels, changeModel } = createModelsController({ state, selected, resources, queueKey: () => queueKey(), activityFor, renderUsage, setConfigOptions, rebuildCommands, modelChoices, refreshProfileModels, ensureSession: (...args) => ensureSession(...args), rememberDefaults: composerDefaults.remember });
 function handleUpdate(packet) {
   if (packet.sessionId && packet.sessionId !== selected()?.sessionId) return;
   const u = packet.update || packet; const kind = u.sessionUpdate;
@@ -342,38 +340,6 @@ function renderUsage() {
   $('#context-usage').innerHTML = percentage == null ? '上下文 —' : `上下文 <strong class="context-percentage">${state.contextDetails?.percentageEstimated ? '≈' : ''}${percentage.toFixed(1)}%</strong>`;
   $('#context-usage').title = contextTooltip(hasSession ? state.contextDetails : null);
   $('#context-usage').classList.toggle('usage-high', percentage >= 80);
-}
-async function refreshContext() {
-  const item = selected();
-  if (!item?.sessionId || !supports('context')) return;
-  const sessionId = item.sessionId;
-  const model = state.configOptions.find(o => o.id === 'model')?.currentValue;
-  const key = contextKey(item, sessionId, model);
-  const cached = contextSnapshots.get(key);
-  if (cached) {
-    contextSnapshots.delete(key); contextSnapshots.set(key, cached);
-    setContextUsage(cached); renderUsage();
-    return;
-  }
-  if (contextQueries.has(key)) {
-    const attemptedAt = contextQueries.get(key);
-    if (Date.now() - attemptedAt < 60 * 60 * 1000) return;
-  }
-  if (contextRequests.has(key)) return contextRequests.get(key);
-  const isCurrent = conversationScope.latest('context');
-  contextQueries.delete(key); contextQueries.set(key, Date.now());
-  while (contextQueries.size > 64) contextQueries.delete(contextQueries.keys().next().value);
-  const request = (async () => {
-  try {
-    const { result } = await api(`/api/instances/${item.id}/context`, 'POST', { sessionId });
-    if (!isCurrent() || state.configOptions.find(o => o.id === 'model')?.currentValue !== model) return;
-    const context = readContextResult(result, { provider: item.provider, model });
-    if (context !== undefined) { setContextUsage(context); renderUsage(); }
-  }
-  catch (e) { if (isCurrent()) $('#context-usage').title = e.message; }
-  })();
-  contextRequests.set(key, request);
-  try { await request; } finally { if (contextRequests.get(key) === request) contextRequests.delete(key); }
 }
 let quietMode = browserPreference('quiet') === 'true';
 const conversationView = createConversationView({

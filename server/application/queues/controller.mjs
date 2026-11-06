@@ -98,7 +98,7 @@ export function createQueueService({ runner, instances, conversations, lifecycle
       let result;
       try { result = await compactService.run(item, sid); }
       catch (error) {
-        if (rateLimited(error)) throw error;
+        if (rateLimited(error) && !command.autoCompact) throw error;
         const packet = { sessionId: sid, update: { sessionUpdate: 'fox_compaction', status: 'failed', error: error.message || String(error) } };
         appendHistory(entry, packet); publish(item.id, 'acp-update', packet);
         accepted();
@@ -108,8 +108,8 @@ export function createQueueService({ runner, instances, conversations, lifecycle
       if (result?.status === 'cancelled') { accepted(); return false; }
       const reason = result?.error || (result?.status === 'unconfirmed' ? '压缩结果未确认' : 'CLI 未能完成压缩');
       // Never repeat a failed/uncertain compaction automatically. Explicit
-      // provider throttles still pause and retain this item in the outer catch.
-      if (rateLimited(reason)) throw new Error(reason);
+      // manual compaction throttles still pause and retain this item.
+      if (rateLimited(reason) && !command.autoCompact) throw new Error(reason);
       accepted();
       return 'skipped';
     }
@@ -182,13 +182,14 @@ export function createQueueService({ runner, instances, conversations, lifecycle
         publish(id, 'queue-attention', { sessionId: sid, message });
       }
     } finally {
-      control.draining = false;
       if (!entry?.workState?.queue?.length) control.enabled = false;
       try { await persist(id, sid); } catch (error) {
         control.enabled = false; control.pauseReason = 'failure';
         emit(id, sid);
         publish(id, 'queue-attention', { sessionId: sid, message: `队列保存失败：${error.message}` });
       }
+      control.draining = false;
+      emit(id, sid);
       // Keep this controller through async persistence: a concurrent resume must
       // not be deleted by the previous drain's finalizer. Pauses survive empty queues.
       if (control.enabled && entry?.workState?.queue?.length) queueMicrotask(() => { void drain(id, sid); });

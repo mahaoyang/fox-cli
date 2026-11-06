@@ -4,7 +4,7 @@ import { extensions } from '../../../shared/policies/providers.js';
 import { buildTransferContext } from '../sessions/transfer-context.mjs';
 import { transferReferences } from '../sessions/transfer-references.mjs';
 
-export function createCompactService({ creditMeter = null, runner, conversations, lifecycle, reconnectSession, initializations, operation, compaction, saveConversations, publish = () => {} }) {
+export function createCompactService({ runner, conversations, lifecycle, reconnectSession, initializations, operation, compaction, saveConversations, publish = () => {} }) {
   async function run(item, sessionId, data = {}) {
     const id = item.id, entry = conversations.get(id)?.get(sessionId);
     if (!entry || entry.archivedAt) throw new ApplicationError('请先选择可用会话');
@@ -17,9 +17,7 @@ export function createCompactService({ creditMeter = null, runner, conversations
       if (!extensions(initializations.get(id)).includes(operation(id, 'compact'))) throw new ApplicationError('当前 CLI 未提供压缩功能');
       entry.workState = { ...entry.workState, compactionBlocked: true };
       await saveConversations();
-      const meter = creditMeter?.begin(id);
-      let outcome;
-      try { outcome = await compaction.prepare(id, sessionId)(); } catch (error) { creditMeter?.discard(meter); throw error; }
+      const outcome = await compaction.prepare(id, sessionId)();
       if (outcome.status === 'completed') {
         const references = await transferReferences(entry);
         const checkpoint = buildTransferContext({ ...entry, transferReferences: references });
@@ -34,7 +32,6 @@ export function createCompactService({ creditMeter = null, runner, conversations
       appendHistory(entry, packet);
       await saveConversations();
       publish(id, 'acp-update', packet);
-      creditMeter?.measure(meter, id, sessionId, entry, 'compaction');
       return outcome;
     });
     if (data.async) return compaction.start(id, sessionId, data.jobId, () => task.promise);

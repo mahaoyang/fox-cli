@@ -54,7 +54,7 @@ Queue automation owns compression while draining; frontend context events do not
 
 Queue consumption occurs after the ACP prompt request returns successfully. An explicit provider rejection leaves the command at the queue head; its user history packet carries the queue command ID so retry does not duplicate the transcript. Preparation failures likewise leave the message queued.
 
-Queued compaction is consumed only after the CLI confirms completion. A failed or unconfirmed compaction pauses the queue at that item; later prompts must not be sent immediately after a failed compaction. A confirmed rate-limit error immediately pauses the queue and retains the current item. The app does not retry automatically; after the user resolves the limit, clicking “Continue” retries that item. A cancelled compaction is consumed and pauses the remaining queue, so stopping does not silently replay the cancelled action. A rate-limited direct prompt restores its text to the composer and does not retry automatically.
+Automatic compaction is attempted once and consumed on failure or an unconfirmed result, including rate limits; the following prompt continues. Other failed/unconfirmed compactions also skip, but an explicit manual compaction rate limit retains the item and pauses. Prompt rate limits pause without retry; direct prompt failures restore the input. Cancellation pauses the remaining queue.
 
 ### 迁移历史正文
 
@@ -92,3 +92,14 @@ Kiro 与 Codex 共用以下交互规则，提供商适配器只负责协议转�
 `enabled=false` 只表示当前未消费，不能作为暂停依据，也不能根据队列非空推断用户需要点击继续。服务端快照的 `pauseReason` 明确区分主动停止（user）、执行失败（failure）、编辑（editing）和需要处理的操作（blocked/model）；没有暂停原因就是正常空闲。普通入列和自动压缩在没有暂停原因时自动启动、等待当前任务结束后接续。主动停止或失败后的追加消息保留暂停，显式“继续”才清除原因。暂停在队列为空时仍保留，重连快照也携带它。编辑完成只恢复由本次编辑临时暂停的队列，不能覆盖编辑期间发生的停止。
 
 队列控制器在异步保存完成前后保持同一身份，避免旧 drain 的清理删除并发 resume 创建的执行状态；保存期间新增的工作会在保存完成后接续。
+
+
+### 最少请求：聊天优先
+
+Kiro V3 是 CLI 引擎版本，仍协商 ACP protocolVersion 1。依据官方迁移指南：https://kiro.dev/docs/cli/v3/acp-migration/ 。不添加协议未声明的批处理字段；可选方法须以运行时能力为准。
+
+普通聊天只发送一次 session/prompt（必要的首次连接、会话恢复、用户选择模型及工具权限交互除外）。上下文从 session/update 的 context_usage / usage_update 滚动更新，按会话和模型缓存；没有数据显示 —，不因发送、恢复、切换模型、压缩完成而查询。自动压缩只在提交普通消息时读取缓存，达到阈值才插入一次压缩。
+
+本轮积分只使用 turn_completion 中 CLI 主动报告的数据，缺失就不显示；不再为积分估算查询请求前后余额。账号额度只在用户点击刷新时查询一次，不轮询、不因窗口恢复、导航、初始化或回复结束而查询，不做网络自动重试；手动刷新期间合并重复点击。保留旧积分估算历史的显示兼容。额度缓存可能过时，因此基于额度的账号切换也不保证及时。
+
+模型能力在连接时只读取一次模板；空目录不轮询，模型菜单复用缓存和会话配置事件，不因菜单预览重复查询模板。

@@ -58,7 +58,7 @@ for (const outcome of ['failed', 'unconfirmed', 'throw', 'cancelled']) {
  assert.equal(queue.snapshot('p','s').enabled,false);
  if (outcome !== 'cancelled') assert.equal(operations.at(-1),'after '+outcome);
 }
-assert.ok(events.some(([,type,data])=>type==='queue-attention' && data.message.includes('RPC timeout')));
+assert.ok(entry.events.some(packet => packet.update?.sessionUpdate === 'fox_compaction' && packet.update.error === 'RPC timeout'), 'failed compaction remains visible in history without blocking the queue');
 console.log('PASS: failed, unconfirmed and rejected compaction release queue; cancellation pauses');
 
 // Idle is not a pause. A real pause is retained even without queued work and
@@ -109,3 +109,24 @@ raceQueue.pause('p', 'r');
 raceQueue.pause('p', 'r', 'editing');
 assert.equal(raceQueue.snapshot('p', 'r').pauseReason, 'user', 'editing cannot replace an existing stop');
 console.log('PASS: resume during final persistence retains queue ownership and consumes new work');
+
+// Automatic compaction rate limits are skipped once, while manual compaction
+// remains available for explicit recovery. Neither path retries automatically.
+for (const autoCompact of [true, false]) {
+ compactError = false; compactStatus = 'failed';
+ const limitedRunner = createSessionRunner();
+ const limitedEntry = { sessionId: 's', workState: { queue: [{ id: 'limit', kind: 'compact', text: '/compact', autoCompact }, { id: 'next', text: 'next' }] } };
+ let attempts = 0, prompts = 0;
+ const limitedQueue = createQueueService({
+  runner: limitedRunner, instances: new Map([['p', item]]), conversations: new Map([['p', new Map([['s', limitedEntry]])]]),
+  lifecycle: { isLocked: () => false }, saveConversations() {}, publish() {},
+  compactService: { run: async () => { attempts++; throw new Error('rate limit'); } },
+  promptService: { start: () => ({ promise: Promise.resolve((prompts++, { stopReason: 'end_turn' })) }) },
+ });
+ limitedQueue.resume('p', 's');
+ for (let n = 0; n < 20; n++) await setImmediate();
+ assert.equal(attempts, 1);
+ assert.equal(prompts, autoCompact ? 1 : 0);
+ assert.equal(limitedEntry.workState.queue.length, autoCompact ? 0 : 2);
+}
+console.log('PASS: automatic compaction throttling skips once; manual throttling pauses without retries');
