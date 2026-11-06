@@ -178,6 +178,7 @@ async function ensureConnected(item) {
       if (state.selected === item.id) render(); else renderAccount();
       const data = await api(`/api/instances/${item.id}/start`, 'POST', { sessionId: item.sessionId || undefined });
       item.status = 'running';
+      void refreshCredits(true, item);
       if (state.selected === item.id) { if (data.init) acceptInit(data.init); if (data.session && data.sessionId === item.sessionId && !hasSessionLoad(item.id)) acceptSession(data.session); else void refreshProfileModels(item); }
       return true;
     } catch (error) {
@@ -194,7 +195,7 @@ async function ensureConnected(item) {
 }
 function setStatus(status) { status = connectionStatus(selected(), status); updateConnectionGate(); updateSessionDot(); renderAccountStatus(); }
 function renderAccountStatus() { const item = focused(); const status = connectionStatus(item, item?.status); $('#cancel-login').classList.toggle('hidden', !(item?.loginPending || status === 'login')); $('#login-button').classList.toggle('hidden', !!(item?.loginPending || status === 'login' || item?.simulation)); const chip = $('#status-chip'); chip.dataset.state = statusTone(status); chip.classList.toggle('running', status === 'running'); chip.innerHTML = `<i></i>${status === 'running' ? '已连接' : status === 'connecting' ? '连接中…' : status === 'error' ? '连接失败' : status === 'login' ? '等待授权' : '未连接'}`; const connectButton = $('#connect-button'); connectButton.classList.toggle('hidden', !item || status === 'running' || status === 'login'); connectButton.disabled = status === 'connecting'; connectButton.textContent = status === 'connecting' ? '连接中…' : status === 'error' ? '重试' : '连接'; $('#stop-button').classList.toggle('hidden', status !== 'running'); }
-const { renderList, renderAccount, renderAccountStats } = createAccountPanel({ state, focused, focusAccount, refreshProxyExit: item => refreshProxyExit(item), renderAccountStatus, render });
+const { renderList, renderAccount, renderAccountStats } = createAccountPanel({ state, focused, focusAccount, refreshProxyExit: item => refreshProxyExit(item), renderAccountStatus, refreshCredits: (...args) => refreshCredits(...args), render });
 function render() {
   if ($('#credit-usage').dataset.profile !== (state.selected || '')) renderCreditPlaceholder();
   renderList(); renderAccount(); const item = selected();
@@ -268,7 +269,7 @@ async function refreshCliDefault(item) {
     if (state.selected === item.id && !$('#model-modal').classList.contains('hidden')) openModels();
   } catch {}
 }
-const { renderCreditPlaceholder, refreshCredits } = createCredits({ state, selected, focused, renderList, renderAccountStats, maybeAutoSwitch: item => maybeAutoSwitch(item) });
+const { renderCreditPlaceholder, refreshCredits, acceptUsage } = createCredits({ state, selected, focused, renderList, renderAccountStats, maybeAutoSwitch: item => maybeAutoSwitch(item) });
 const composerDefaults = createComposerDefaults({ state, selected, resources, render: () => { syncCompressionSettings(); renderUsage(); } });
 const compression = createCompressionSettings({ state, selected, resources, composerDefaults });
 const { compactElapsed, syncCompressionSettings, compressionKey, compressionLocked, lockCompression } = compression;
@@ -427,7 +428,7 @@ $('#composer-defaults').onclick = async () => {
 
 
 const { pauseQueue, executePrompt, saveDraft, syncDraft, persistChatWork, clearChatWork, migrateNewDraft, carryNewDraft, insertAttachment, queueKey, renderQueue, ensureSession, acceptQueueSnapshot, drainQueue } = createPrompting({ state, selected, activityFor, resources, composerDefaults, compression, acceptInit, acceptSession, cancelReply, changeModel, compressionKey, compressionLocked, lockCompression, openModels, refreshCredits, replayHistory, sessionDialogScope, sessionLoads, renderMessages, renderUsage, renderSaveStatus, renderCancelReply, applyPendingModelOptions, ensureConnected, supports, focusPromptInput, applyCreatedSession, renderSessions, conversationScope });
-const { connectEvents } = createSessionEvents({ acceptInit, acceptQueueSnapshot, acceptSession, activityFor, applyCreatedSession, composerDefaults, focused, handleUpdate, hasSessionLoad, loginInfo, openModels, queueKey, rebuildCommands, refreshProfileModels, rememberActiveTab, renderCancelReply, renderCreditPlaceholder, renderList, renderMessages, renderQueue, renderSessions, resetLogin, resources, sessionActivity, setConfigOptions, setContextUsage, setStatus, showExternalUrl, showLogin, showPermission, state });
+const { connectEvents } = createSessionEvents({ acceptUsage, acceptInit, acceptQueueSnapshot, acceptSession, activityFor, applyCreatedSession, composerDefaults, focused, handleUpdate, hasSessionLoad, loginInfo, openModels, queueKey, rebuildCommands, refreshProfileModels, rememberActiveTab, renderCancelReply, renderCreditPlaceholder, renderList, renderMessages, renderQueue, renderSessions, resetLogin, resources, sessionActivity, setConfigOptions, setContextUsage, setStatus, showExternalUrl, showLogin, showPermission, state });
 function applyCreatedSession(item, data, activate = true) {
   const entry = data.entry || { sessionId: data.sessionId, title: `会话 ${1 + Math.max(0, ...state.instances.flatMap(profile => (profile.conversations || []).map(row => Number(/^会话 (\d+)$/.exec(row.title || '')?.[1]) || 0)))}`, cwd: data.session.cwd, createdAt: new Date().toISOString(), session: data.session };
   if (entry.workState) resources.accept(`${item.id}:${entry.sessionId}`, entry.workState);

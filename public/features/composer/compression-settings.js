@@ -3,8 +3,8 @@ import { $, toast } from '../../modules/ui.js';
 // Per-session auto-compact, threshold and image-resize switches in the composer footer, plus the shared compaction clock.
 export function createCompressionSettings({ state, selected, resources, composerDefaults }) {
   function compactElapsed() {
-    if (!state.compactStartedAt) state.compactStartedAt = performance.now();
-    const seconds = Math.floor((performance.now() - state.compactStartedAt) / 1000);
+    if (!state.compactStartedAt) state.compactStartedAt = Date.now();
+    const seconds = Math.floor((Date.now() - state.compactStartedAt) / 1000);
     return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
   }
   // One browser clock also covers queued compaction and switching conversations.

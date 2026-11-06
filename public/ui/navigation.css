@@ -149,3 +149,9 @@
 .tab-add .lucide { width: 15px; height: 15px; }
 .session-tabs:empty + .tab-add::after { content: "新建会话"; margin-left: 4px; white-space: nowrap; font-size: 12px; }
 .session-tabs:empty + .tab-add { width: auto; padding: 0 8px; }
+
+/* Account selection and quota refresh are separate keyboard-accessible actions. */
+.instance-item .profile-select { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; padding: 0; border: 0; background: transparent; color: inherit; text-align: left; }
+.instance-item .profile-refresh { flex: 0 0 24px; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: inherit; font-size: 16px; }
+.instance-item .profile-refresh:hover { background: color-mix(in oklch, currentColor 12%, transparent); }
+.instance-item .profile-refresh:disabled { opacity: .35; cursor: default; }

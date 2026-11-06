@@ -33,6 +33,9 @@ createInterface({ input: child.stdin }).on('line', line => {
   reply({});
 });
 const adapter = createCodexAdapter(child, { emit: p => updates.push(p), permission: p => permissions.push(p), notification: (method, params) => notifications.push({ method, params }) });
+send('account/rateLimits/updated', { rateLimits: { primary: { usedPercent: 42 } } });
+assert.equal(notifications.find(n => n.method === 'account/rateLimits/updated').params.rateLimits.primary.usedPercent, 42);
+assert.equal(requests.filter(r => r.method === 'account/rateLimits/read').length, 0, 'quota notifications require no read request');
 const init = await adapter.call('initialize'); assert.equal(init.agentInfo.name, 'Codex'); assert.equal(requests[0].jsonrpc, undefined); assert.ok(requests.some(r => r.method === 'initialized'));
 const snapshot = await adapter.call('fox/modelOptions', { cached: true });
 assert.equal(snapshot.configOptions[0].options.length, 0, 'model picker reads a snapshot without waiting for the network');

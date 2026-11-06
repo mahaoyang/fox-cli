@@ -17,7 +17,7 @@ export function createPrompting({ state, selected, activityFor, resources, compo
     if (clearInput) $('#prompt-input').value = ''; saveDraft();
     state.busy = true; state.compacting = true; lockCompression(compressionKey());
     const originalSession = item.sessionId, key = queueKey(), activity = activityFor(key);
-    state.compactStartedAt = performance.now();
+    state.compactStartedAt = Date.now();
     renderMessages(true);
     try {
       const data = await runCompaction(item.id, originalSession);

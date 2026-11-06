@@ -7,7 +7,6 @@ const textContent = text => ({ type: 'text', text: String(text || '') });
 export const codexInput = blocks => blocks.map(b => b.type === 'image' ? {type:'image',url:`data:${b.mimeType};base64,${b.data}`} : {type:'text',text:b.type === 'resource' ? b.resource.text : b.text, text_elements:[]});
 const input = text => codexInput([{type:'text',text}]);
 const textOf = values => (values || []).map(v => v.text || (['image','localImage'].includes(v.type) ? '[图片]' : '')).join('\n');
-const terminalStatus = s => ['completed', 'failed', 'interrupted'].includes(s);
 
 // Converts Codex items to the application's chat updates, not to the ACP wire protocol.
 export function createCodexAdapter(child, { emit, permission, trustSession = () => false, notification = () => {}, log = () => {}, initialSessions = [] }) {
@@ -37,7 +36,7 @@ export function createCodexAdapter(child, { emit, permission, trustSession = () 
   function finish(id, turn) {
     const task = turns.get(id);
     if (!task || (task.turnId && turn.id !== task.turnId)) return;
-    turns.delete(id); clearTimeout(task.pollTimer);
+    turns.delete(id);
     info(id, 'turn_completion', { status: turn.status });
     if (task.compact) {
       const status = turn.status === 'completed' && task.compactionSeen ? 'summarization_completed' : turn.status === 'interrupted' ? 'summarization_cancelled' : 'summarization_failed';
@@ -48,22 +47,6 @@ export function createCodexAdapter(child, { emit, permission, trustSession = () 
     for (const [key] of itemText) if (key.startsWith(id + ':')) itemText.delete(key);
     for (const [key] of toolOutput) if (key.startsWith(id + ':')) toolOutput.delete(key);
     for (const key of completedItems) if (key.startsWith(id + ':')) completedItems.delete(key);
-  }
-  // Poll only as a fallback for a missing terminal notification (observed in community reports).
-  function pollTask(id, task) {
-    task.pollTimer = setTimeout(async () => {
-      if (turns.get(id) !== task) return;
-      try {
-        const { thread } = await wire.request('thread/read', { threadId: physical(id), includeTurns: true });
-        const found = thread.turns?.find(t => t.id === task.turnId);
-        if (!task.turnId && Date.now() - task.startedAt > 120000) {
-          turns.delete(id); task.reject(new Error('Codex 未确认任务启动，请重试')); return;
-        }
-        if (found && terminalStatus(found.status)) { task.compactionSeen ||= found.items?.some(item => item.type === 'contextCompaction'); finish(id, found); return; }
-      } catch (error) { log(error.message); }
-      if (turns.get(id) === task) pollTask(id, task);
-    }, 30000);
-    task.pollTimer.unref?.();
   }
   function messageChunk(id, itemId, kind, text, complete = false, replay = false) {
     const key = `${id}:${itemId}:${kind}`, previous = itemText.get(key) || '';
@@ -131,7 +114,7 @@ export function createCodexAdapter(child, { emit, permission, trustSession = () 
   function disconnect(error) {
     if (dead) return;
     dead = error;
-    for (const task of turns.values()) { clearTimeout(task.pollTimer); task.reject(error); }
+    for (const task of turns.values()) { task.reject(error); }
     turns.clear(); adapter.emit('exit');
   }
   adapter.kill = signal => child.kill(signal);
@@ -236,11 +219,10 @@ export function createCodexAdapter(child, { emit, permission, trustSession = () 
         if (turns.get(id) === task) {
           task.turnId ||= r.turn?.id;
           if (task.cancelled && task.turnId) await wire.request('turn/interrupt', { threadId: physical(id), turnId: task.turnId });
-          pollTask(id, task);
         }
         const result = await completion;
         return task.compact ? { compacted: result.status === 'completed' && task.compactionSeen === true } : result;
-      } catch (error) { if (turns.get(id) === task) turns.delete(id); clearTimeout(task.pollTimer); throw error; }
+      } catch (error) { if (turns.get(id) === task) turns.delete(id); throw error; }
     }
     throw new Error(`Codex 不支持操作 ${method}`);
   };

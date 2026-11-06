@@ -147,7 +147,7 @@ async function startCodex(item, env) {
     initialSessions: [...(conversations.get(item.id)?.values() || [])].map(entry => entry.session),
     trustSession: sid => conversations.get(item.id)?.get(sid)?.trustAllTools === true,
     permission: packet => { permissionRequests.set(`${item.id}:${packet.id}`, { instanceId: item.id, requestId: packet.id, sessionId: packet.params.sessionId }); publish(item.id, 'permission', packet); },
-    notification: (method, params) => { if (method === 'fox/modelOptions') { rememberModelCatalog('codex', params); const option = params.configOptions?.find(o => o.id === 'model'); if (option?.options?.some(o => o.value === item.settings.model)) option.currentValue = item.settings.model; publish(item.id, 'model-options', params); } },
+    notification: (method, params) => { if (method === 'account/rateLimits/updated') publish(item.id, 'account-usage', { ...params, provider: 'codex' }); if (method === 'fox/modelOptions') { rememberModelCatalog('codex', params); const option = params.configOptions?.find(o => o.id === 'model'); if (option?.options?.some(o => o.value === item.settings.model)) option.currentValue = item.settings.model; publish(item.id, 'model-options', params); } },
     log: text => publish(item.id, 'log', { text }),
   });
   acpProcesses.set(item.id, adapter);

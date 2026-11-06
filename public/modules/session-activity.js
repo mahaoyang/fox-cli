@@ -21,7 +21,7 @@ export function restoreRunningTask(activity) {
 }
 
 // Task snapshots, rather than HTTP polling, own the visible operation phase.
-export function acceptTaskActivity(activity, task, now = performance.now()) {
+export function acceptTaskActivity(activity, task, now = Date.now()) {
   if (task.status !== 'running' && activity.serverTask && activity.serverTask.taskId !== task.taskId) return false;
   if (task.status !== 'running' || activity.serverTask?.taskId !== task.taskId) activity.cancelRequested = false;
   if (task.status === 'running') activity.serverTask = task;
@@ -32,7 +32,7 @@ export function acceptTaskActivity(activity, task, now = performance.now()) {
   activity.busy = task.status === 'running';
   activity.replyPending = task.kind === 'prompt' && task.status === 'running';
   const compacting = task.kind === 'compact' && task.status === 'running';
-  if (compacting && !activity.compacting) activity.compactStartedAt = now;
+  if (compacting) activity.compactStartedAt = Number.isFinite(task.startedAt) ? task.startedAt : activity.compactStartedAt || now;
   activity.compacting = compacting;
   if (!compacting) activity.compactStartedAt = 0;
   activity.lastTaskStatus = task.status;

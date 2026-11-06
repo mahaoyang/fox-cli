@@ -1,10 +1,10 @@
 import { codexLimits, codexRemaining } from '../../modules/codex-usage.js';
-import { storeProfileUsage } from '../../modules/profile-quota.js';
+import { storeProfileUsage, usageFor } from '../../modules/profile-quota.js';
 import { resetCountdown, billingResetCountdown } from '../../modules/usage.js';
 import { loadingRegion } from '../../modules/loading.js';
 import { $ } from '../../modules/ui.js';
 import { api } from '../../modules/api.js';
-// Account quota is queried only by an explicit refresh. Chatting and navigation reuse the cache.
+// Account quota is queried once on connection and otherwise only by an explicit refresh. Chatting and navigation reuse the cache.
 export function createCredits({ state, selected, focused, renderList, renderAccountStats, maybeAutoSwitch }) {
   function renderCreditPlaceholder() {
     const codex = selected()?.provider === 'codex';
@@ -33,22 +33,7 @@ export function createCredits({ state, selected, focused, renderList, renderAcco
     button.replaceChildren();
     parts.forEach((part, index) => { if (index) button.append(' · '); button.append(part); });
   }
-  async function refreshCredits(force = false, item = selected()) {
-    if (!item || item.status !== 'running') return;
-    if (!force) { if (state.selected === item.id) renderCreditPlaceholder(); return; }
-    const id = item.id;
-    const button = document.createElement('button');
-    const cached = creditRefreshes.get(id);
-    if (cached?.html) { button.innerHTML = cached.html; button.title = cached.title; }
-    if (cached?.pending) {
-      if (state.selected === id && cached.html) { $('#credit-usage').innerHTML = cached.html; $('#credit-usage').title = cached.title; }
-      return;
-    }
-    const refresh = { ...cached, pending: true, checkedAt: Date.now() };
-    creditRefreshes.set(id, refresh);
-    const done = loadingRegion(button);
-    try {
-      const { usage } = await api(`/api/instances/${id}/usage`, 'POST', {}, { retry: false });
+  function applyUsage(item, usage, button, cached) {
       storeProfileUsage(item, usage); renderList(); if (item.id === focused()?.id) renderAccountStats(item); void maybeAutoSwitch(item);
       if (usage.provider === 'codex') {
         const limits = codexLimits(usage);
@@ -66,16 +51,52 @@ export function createCredits({ state, selected, focused, renderList, renderAcco
       const countdown = billingResetCountdown(usage.billingCycleReset);
       if (countdown) button.append(` · ${countdown}`);
       button.title = [usage.planName, valid ? `已用 ${credit.used} / ${credit.limit}` : '', usage.billingCycleReset ? `重置 ${usage.billingCycleReset}` : '', ...(usage.bonusCredits || []).map(x => `奖励积分：${JSON.stringify(x)}`), ...(usage.addOnCredits || []).map(x => `加购积分：${JSON.stringify(x)}`), '点击刷新'].filter(Boolean).join('\n');
-    } catch (e) { if (state.selected === id) button.title = e.message + ' · 点击重试'; }
+  }
+  function acceptUsage(item, usage) {
+    if (item.provider !== 'codex' || !usage?.rateLimits) return;
+    const previous = usageFor(item.id);
+    const oldLimits = previous?.rateLimits;
+    const incoming = usage.rateLimits;
+    usage = { ...previous, ...usage, rateLimits: { ...oldLimits, ...incoming } };
+    const cached = creditRefreshes.get(item.id);
+    const button = document.createElement('button');
+    if (cached?.html) button.innerHTML = cached.html;
+    applyUsage(item, { ...usage, provider: 'codex' }, button, cached);
+    const next = { ...cached, html: button.innerHTML, text: button.textContent, title: button.title };
+    creditRefreshes.set(item.id, next);
+    if (state.selected === item.id) { $('#credit-usage').innerHTML = next.html; $('#credit-usage').title = next.title; }
+  }
+  async function refreshCredits(force = false, item = selected()) {
+    if (!item || item.status !== 'running') return;
+    if (!force) { if (state.selected === item.id) renderCreditPlaceholder(); return; }
+    const id = item.id;
+    const button = document.createElement('button');
+    const cached = creditRefreshes.get(id);
+    if (cached?.html) { button.innerHTML = cached.html; button.title = cached.title; }
+    if (cached?.pending) {
+      if (state.selected === id && cached.html) { $('#credit-usage').innerHTML = cached.html; $('#credit-usage').title = cached.title; }
+      return;
+    }
+    const refresh = { ...cached, pending: true, checkedAt: Date.now() };
+    creditRefreshes.set(id, refresh);
+    const done = loadingRegion(button);
+    try {
+      const { usage } = await api(`/api/instances/${id}/usage`, 'POST', {}, { retry: false });
+      if (creditRefreshes.get(id) === refresh) applyUsage(item, usage, button, cached);
+    } catch (e) { button.title = e.message + ' · 点击重试'; }
     finally {
       done();
       refresh.pending = false;
+      if (creditRefreshes.get(id) !== refresh) { creditRefreshes.get(id).pending = false; return; }
       refresh.text = button.textContent; refresh.html = button.innerHTML; refresh.title = button.title;
+      document.querySelectorAll('#instance-list .profile-refresh').forEach(control => {
+        if (control.dataset.id === id) control.title = refresh.title || '查询额度';
+      });
       if (state.selected === id) {
         $('#credit-usage').innerHTML = refresh.html; $('#credit-usage').title = refresh.title;
       }
     }
   }
   $('#credit-usage').onclick = () => refreshCredits(true);
-  return { renderCreditPlaceholder, refreshCredits };
+  return { renderCreditPlaceholder, refreshCredits, acceptUsage };
 }

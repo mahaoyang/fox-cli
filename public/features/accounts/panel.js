@@ -4,11 +4,17 @@ import { usageFor, quotaValues } from '../../modules/profile-quota.js';
 import { $, esc, toast } from '../../modules/ui.js';
 import { api } from '../../modules/api.js';
 // Settings > Accounts: the account list, the selected account's header and summary, and in-place renaming.
-export function createAccountPanel({ state, focused, focusAccount, refreshProxyExit, renderAccountStatus, render }) {
+export function createAccountPanel({ state, focused, focusAccount, refreshProxyExit, renderAccountStatus, refreshCredits, render }) {
   function renderList() {
     let rank = 0; // paused-proxy and archived accounts are outside the pool
     $('#instance-list').innerHTML = state.instances.map(item => profileRow(item, item.id === focused()?.id, { rank: usable(item) ? ++rank : 0, exhausted: exhausted(item, usageFor(item.id)) })).join('');
-    document.querySelectorAll('#instance-list .instance-item').forEach(b => b.onclick = () => focusAccount(b.dataset.id));
+    document.querySelectorAll('#instance-list .profile-select').forEach(b => b.onclick = () => focusAccount(b.dataset.id));
+    document.querySelectorAll('#instance-list .profile-refresh').forEach(button => button.onclick = async () => {
+      const item = state.instances.find(row => row.id === button.dataset.id);
+      button.disabled = true;
+      try { await refreshCredits(true, item); }
+      finally { if (button.isConnected) button.disabled = item?.status !== 'running'; }
+    });
   }
   function renderAccount() {
     const item = focused();

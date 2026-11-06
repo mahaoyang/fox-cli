@@ -46,3 +46,11 @@ assert.equal(operation.compacting, false, 'prompt start stops the compaction clo
 assert.equal(operation.compactStartedAt, 0);
 assert.equal(acceptTaskActivity(operation, { taskId: 'compact', kind: 'compact', status: 'succeeded' }), false);
 assert.equal(operation.busy, true, 'late compact completion cannot clear newer prompt');
+
+const restored = {};
+const snapshot = { taskId: 'clock', kind: 'compact', status: 'running', startedAt: 1000 };
+acceptTaskActivity(restored, snapshot, 5000);
+assert.equal(restored.compactStartedAt, 1000);
+restored.compacting = false;
+acceptTaskActivity(restored, snapshot, 9000);
+assert.equal(restored.compactStartedAt, 1000, 'reconnection restores the server start time rather than restarting the clock');

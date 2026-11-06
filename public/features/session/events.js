@@ -2,13 +2,14 @@ import { acceptTaskActivity } from '../../modules/session-activity.js';
 import { $ } from '../../modules/ui.js';
 
 // The per-account server-sent event stream: tasks, activity, queue, status and ACP updates for the selected account.
-export function createSessionEvents({ acceptInit, acceptQueueSnapshot, acceptSession, activityFor, applyCreatedSession, composerDefaults, focused, handleUpdate, hasSessionLoad, loginInfo, openModels, queueKey, rebuildCommands, refreshProfileModels, rememberActiveTab, renderCancelReply, renderCreditPlaceholder, renderList, renderMessages, renderQueue, renderSessions, resetLogin, resources, sessionActivity, setConfigOptions, setContextUsage, setStatus, showExternalUrl, showLogin, showPermission, state }) {
+export function createSessionEvents({ acceptUsage, acceptInit, acceptQueueSnapshot, acceptSession, activityFor, applyCreatedSession, composerDefaults, focused, handleUpdate, hasSessionLoad, loginInfo, openModels, queueKey, rebuildCommands, refreshProfileModels, rememberActiveTab, renderCancelReply, renderCreditPlaceholder, renderList, renderMessages, renderQueue, renderSessions, resetLogin, resources, sessionActivity, setConfigOptions, setContextUsage, setStatus, showExternalUrl, showLogin, showPermission, state }) {
   function connectEvents(item) {
     const src = new EventSource(`/api/events/${item.id}`); state.source = src;
     const onEvent = (name, handler) => src.addEventListener(name, event => {
       if (state.source === src && state.selected === item.id) handler(event);
     });
     onEvent('session-defaults', e => composerDefaults.accept(item, JSON.parse(e.data)));
+    onEvent('account-usage', e => acceptUsage(item, JSON.parse(e.data)));
     onEvent('queue', e => acceptQueueSnapshot(item, JSON.parse(e.data)));
     onEvent('queue-attention', e => { const data = JSON.parse(e.data); activityFor(`${item.id}:${data.sessionId}`).queueAttention = data.message; if (data.sessionId === item.sessionId) renderQueue(); });
     onEvent('session-created', e => { const data = JSON.parse(e.data); applyCreatedSession(item, data, item.sessionId === data.previousSessionId); });
