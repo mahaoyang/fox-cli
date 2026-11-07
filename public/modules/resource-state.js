@@ -21,7 +21,7 @@ export function createResourceState({ instances, report, settled = () => {} }) {
     if ((value.revision || 0) < (get(key).revision || 0)) return;
     const patch = pending.get(key);
     if (patch?.queue) {
-      patch.queue = mergeQueue(patch.queueBase, patch.queue, value.queue, value.queueConsumed);
+      patch.queue = mergeQueue(patch.queueBase, patch.queue, value.queue, [...(value.queueConsumed || []), ...(value.queueRunning ? [value.queueRunning.id] : [])]);
       patch.queueBase = value.queue || [];
     }
     records.set(key, { ...value, ...patch });

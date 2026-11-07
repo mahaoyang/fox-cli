@@ -28,7 +28,9 @@ export function createSessionEditActions({ save, lifecycle, conversations, saveC
           clean.queue = Array.isArray(value.queueBase)
             ? mergeQueue(normalize(value.queueBase), desired, target.workState?.queue, target.workState?.queueConsumed)
             : desired.filter(entry => !target.workState?.queueConsumed?.includes(entry.id));
-          clean.queue = clean.queue.slice(0, 500);
+          // The consumer owns its reservation; stale client saves cannot put it
+          // back into pending work, edit it, or move it behind a new compaction.
+          clean.queue = clean.queue.filter(entry => entry.id !== target.workState?.queueRunning?.id).slice(0, 500);
         }
         // @new owns content only; its controls preview the current profile template.
         if (sessionId !== '@new') Object.assign(clean, liveSettingPatch(value));

@@ -15,6 +15,13 @@ export function createQueueService({ runner, instances, conversations, lifecycle
   function state(id, sid) {
     const key = keyFor(id, sid);
     if (!controllers.has(key)) {
+      const entry = get(id, sid);
+      // A persisted reservation after a backend restart has no live owner.
+      if (entry?.workState?.queueRunning) {
+        const command = entry.workState.queueRunning;
+        entry.workState.queue = [command, ...(entry.workState.queue || []).filter(value => value.id !== command.id)];
+        entry.workState.queueRunning = null;
+      }
       const control = { enabled: false, draining: false, pauseReason: null };
       controllers.set(key, control);
       if (!profiles.has(id)) profiles.set(id, new Map());
@@ -158,18 +165,27 @@ export function createQueueService({ runner, instances, conversations, lifecycle
         if (!command) break;
         // A bare model command requires a visible chooser; retain it for explicit action.
         if (command.text === '/model') { control.enabled = false; control.pauseReason = 'model'; publish(id, 'queue-attention', { sessionId: sid, message: '请选择模型后继续队列' }); break; }
+        // Reserve before awaiting anything: queue contains pending work only.
+        entry.workState.queue = entry.workState.queue.filter(value => value.id !== command.id);
+        entry.workState.queueRunning = command;
         let consumed = false;
         const accepted = () => {
           if (consumed) return;
           consumed = true;
-          entry.workState.queue = entry.workState.queue.filter(value => value.id !== command.id);
           entry.workState.queueConsumed = [...(entry.workState.queueConsumed || []), command.id].slice(-1000);
-          void persist(id, sid).catch(error => publish(id, 'queue-attention', { sessionId: sid, message: `队列保存失败：${error.message}` }));
         };
-        const completed = await execute(item, sid, entry, command, accepted);
-        if (completed) accepted();
-        entry.workState.lastQueueResult = { ...command, status: completed === 'skipped' ? 'skipped' : completed ? 'succeeded' : 'stopped' };
-        if (!completed) { control.enabled = false; control.pauseReason ||= 'user'; }
+        try {
+          await persist(id, sid);
+          if (!control.enabled) break;
+          const completed = await execute(item, sid, entry, command, accepted);
+          if (completed) accepted();
+          entry.workState.lastQueueResult = { ...command, status: completed === 'skipped' ? 'skipped' : completed ? 'succeeded' : 'stopped' };
+          if (!completed) { control.enabled = false; control.pauseReason ||= 'user'; }
+        } finally {
+          entry.workState.queueRunning = null;
+          // Rejected/unsent work returns ahead of pending work for manual recovery.
+          if (!consumed) entry.workState.queue = [command, ...(entry.workState.queue || []).filter(value => value.id !== command.id)];
+        }
       }
     } catch (error) {
       control.enabled = false; control.pauseReason = 'failure';

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { setImmediate } from 'node:timers/promises';
 import { createSessionRunner } from '../server/foundation/task-runner.mjs';
 import { createQueueService } from '../server/application/queues/controller.mjs';
+import { createSessionEditActions } from '../server/application/sessions/edit-actions.mjs';
 import { mergeQueue } from '../shared/policies/queue.js';
 const operations = [], events = [];
 let queue, release, cancelled = false, compactError = false, compactStatus = 'completed';
@@ -130,3 +131,47 @@ for (const autoCompact of [true, false]) {
  assert.equal(limitedEntry.workState.queue.length, autoCompact ? 0 : 2);
 }
 console.log('PASS: automatic compaction throttling skips once; manual throttling pauses without retries');
+
+// In-flight work is reserved outside the pending queue. Priority work cannot
+// reorder it, and a rejection restores it before the remaining pending work.
+{
+  let service, finish, rejectCurrent;
+  const seen = [];
+  const profile = { id: 'reserved', provider: 'kiro' };
+  const conversation = { workState: { queue: [{ id: 'running', text: 'current' }, { id: 'later', text: 'later' }] } };
+  const execution = createSessionRunner({ onChange: task => service?.taskChanged(task) });
+  service = createQueueService({ runner: execution, instances: new Map([[profile.id, profile]]), conversations: new Map([[profile.id, new Map([['s', conversation]])]]), lifecycle: { isLocked: () => false }, saveConversations: async () => {}, publish() {},
+    compactService: { run: async () => { seen.push('compact'); return { status: 'completed' }; } },
+    promptService: { start: (_item, sid, data) => execution.start(profile.id, sid, 'prompt', async () => {
+      seen.push(data.text);
+      if (data.text === 'current') await new Promise((resolve, reject) => { finish = resolve; rejectCurrent = reject; });
+      data.onAccepted(); return { stopReason: 'end_turn' };
+    }) },
+  });
+  service.resume(profile.id, 's');
+  for (let n = 0; n < 10 && !finish; n++) await setImmediate();
+  assert.equal(conversation.workState.queueRunning.id, 'running');
+  assert.deepEqual(conversation.workState.queue.map(x => x.id), ['later']);
+  const edit = createSessionEditActions({ lifecycle: { isLocked: () => false }, conversations: new Map([[profile.id, new Map([['s', conversation]])]]), saveConversations: async () => {} });
+  await edit({ operation: 'work-state', id: profile.id, item: profile, input: { sessionId: 's', value: {
+    queueBase: [{ id: 'running', text: 'current' }, { id: 'later', text: 'later' }],
+    queue: [{ id: 'priority', kind: 'compact', text: '/compact', autoCompact: true }, { id: 'running', text: 'edited while executing' }, { id: 'later', text: 'later' }],
+  } } });
+  assert.deepEqual(conversation.workState.queue.map(x => x.id), ['priority', 'later'], 'stale save cannot restore the running item');
+  assert.equal(conversation.workState.queueRunning.text, 'current', 'running payload cannot be edited');
+  service.resume(profile.id, 's');
+  assert.deepEqual(seen, ['current'], 'priority work cannot interrupt current execution');
+  finish();
+  for (let n = 0; n < 30; n++) await setImmediate();
+  assert.deepEqual(seen, ['current', 'compact', 'later']);
+  assert.equal(conversation.workState.queueRunning, null);
+  conversation.workState.queue = [{ id: 'running', text: 'current' }, { id: 'later', text: 'later' }];
+  finish = null;
+  service.resume(profile.id, 's');
+  for (let n = 0; n < 10 && !finish; n++) await setImmediate();
+  rejectCurrent(new Error('rate limit'));
+  for (let n = 0; n < 20; n++) await setImmediate();
+  assert.deepEqual(conversation.workState.queue.map(x => x.id), ['running', 'later']);
+  assert.equal(service.snapshot(profile.id, 's').pauseReason, 'rate_limit');
+}
+console.log('PASS: running reservation is invisible to pending order, priority compaction follows current work, rejected work returns once');
