@@ -40,9 +40,8 @@ for (const provider of ['codex', 'deepseek', 'kiro']) {
       saveConversations: async () => {}, publish: (...args) => events.push(args),
     });
     assert.equal((await service.run({ id: 'p', provider }, 's')).status, status);
-    const refresh = provider !== 'kiro' && status === 'completed';
-    assert.deepEqual(calls, refresh ? [['session/context', { sessionId: 's' }], ['account/usage', {}]] : []);
-    assert.equal(events.filter(e => e[1] === 'account-usage').length, refresh ? 1 : 0);
+    assert.deepEqual(calls, []);
+    assert.equal(events.filter(e => e[1] === 'account-usage').length, 0);
   }
 }
-console.log('PASS: one post-compaction refresh for Codex/DeepSeek only, isolated query failures');
+console.log('PASS: compaction does not query context or account usage for any provider');

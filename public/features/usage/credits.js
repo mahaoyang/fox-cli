@@ -4,7 +4,7 @@ import { resetCountdown, billingResetCountdown } from '../../modules/usage.js';
 import { loadingRegion } from '../../modules/loading.js';
 import { $ } from '../../modules/ui.js';
 import { api } from '../../modules/api.js';
-// Account quota is queried once on connection and after Codex/DeepSeek compaction, or by an explicit refresh. Chatting and navigation reuse the cache.
+// Account quota is queried once on connection and otherwise only by an explicit refresh. Chatting and navigation reuse the cache.
 export function createCredits({ state, selected, focused, renderList, renderAccountStats, maybeAutoSwitch }) {
   function renderCreditPlaceholder() {
     const codex = selected()?.provider === 'codex';
@@ -59,8 +59,7 @@ export function createCredits({ state, selected, focused, renderList, renderAcco
       button.title = [usage.planName, valid ? `已用 ${credit.used} / ${credit.limit}` : '', usage.billingCycleReset ? `重置 ${usage.billingCycleReset}` : '', ...(usage.bonusCredits || []).map(x => `奖励积分：${JSON.stringify(x)}`), ...(usage.addOnCredits || []).map(x => `加购积分：${JSON.stringify(x)}`), '点击刷新'].filter(Boolean).join('\n');
   }
   function acceptUsage(item, usage) {
-    if (!usage || !['codex', 'deepseek'].includes(item.provider)) return;
-    if (item.provider === 'codex' && !usage.rateLimits) return;
+    if (item.provider !== 'codex' || !usage?.rateLimits) return;
     const previous = usageFor(item.id);
     const oldLimits = previous?.rateLimits;
     const incoming = usage.rateLimits;
@@ -68,7 +67,7 @@ export function createCredits({ state, selected, focused, renderList, renderAcco
     const cached = creditRefreshes.get(item.id);
     const button = document.createElement('button');
     if (cached?.html) button.innerHTML = cached.html;
-    applyUsage(item, { ...usage, provider: item.provider }, button, cached);
+    applyUsage(item, { ...usage, provider: 'codex' }, button, cached);
     const next = { ...cached, html: button.innerHTML, text: button.textContent, title: button.title };
     creditRefreshes.set(item.id, next);
     if (state.selected === item.id) { $('#credit-usage').innerHTML = next.html; $('#credit-usage').title = next.title; }
