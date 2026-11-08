@@ -96,6 +96,12 @@ export function createCodexAdapter(child, { emit, permission, trustSession = () 
     notification(msg.method, p);
     if (msg.method === 'turn/started') { const task = turns.get(id); if (task) task.turnId = p.turn.id; return; }
     if (msg.method === 'turn/completed') { finish(id, p.turn); return; }
+    // Older App Server versions confirm compaction without the item lifecycle.
+    if (msg.method === 'thread/compacted') {
+      const task = turns.get(id);
+      if (task?.compact) { task.compactionSeen = true; finish(id, { id: task.turnId, status: 'completed' }); }
+      return;
+    }
     if (msg.method === 'error') { if (turns.get(id)) turns.get(id).error = p.error?.message; log(p.error?.message || 'Codex 错误'); return; }
     if (msg.method === 'item/agentMessage/delta') return messageChunk(id, p.itemId, 'agent_message_chunk', p.delta || '');
     if (['item/reasoning/summaryTextDelta', 'item/reasoning/textDelta'].includes(msg.method)) return messageChunk(id, p.itemId, 'agent_thought_chunk', p.delta || '');

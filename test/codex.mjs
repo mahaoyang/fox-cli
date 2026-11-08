@@ -7,7 +7,7 @@ import { createCodexAdapter } from '../server/infrastructure/providers/codex.mjs
 const child = new EventEmitter(); child.stdin = new PassThrough(); child.stdout = new PassThrough(); child.kill = () => child.emit('exit', 0);
 const requests = [], updates = [], permissions = [], notifications = [];
 const send = (method, params) => child.stdout.write(JSON.stringify({ method, params }) + '\n');
-let fail = false, autoComplete = false, noCompaction = false, number = 0, missingRollout = false, releaseModels;
+let fail = false, autoComplete = false, noCompaction = false, legacyCompaction = false, number = 0, missingRollout = false, releaseModels;
 createInterface({ input: child.stdin }).on('line', line => {
   const m = JSON.parse(line); requests.push(m);
   if (m.id == null || !m.method) return;
@@ -24,6 +24,7 @@ createInterface({ input: child.stdin }).on('line', line => {
   if (m.method === 'turn/interrupt') { reply({}); setImmediate(() => send('turn/completed', { threadId: 'thread-1', turn: { id: m.params.turnId, status: 'interrupted' } })); return; }
   if (m.method === 'thread/compact/start') {
     reply({}); setImmediate(() => {
+      if (legacyCompaction) { send('thread/compacted', { threadId: 'thread-1' }); return; }
       send('turn/started', { threadId: 'thread-1', turn: { id: 'compact-turn' } });
       if (!noCompaction) send('item/completed', { threadId: 'thread-1', item: { id: 'compaction', type: 'contextCompaction' } });
       send('turn/completed', { threadId: 'thread-1', turn: { id: 'compact-turn', status: 'completed' } });
@@ -107,6 +108,9 @@ await assert.rejects(adapter.call('session/prompt', { sessionId: 'thread-1', pro
 fail = false; assert.equal((await adapter.call('session/prompt', { sessionId: 'thread-1', prompt: [{ text: 'next' }] })).stopReason, 'end_turn');
 assert.equal((await adapter.call('session/compact', { sessionId: 'thread-1' })).compacted, true);
 noCompaction = true; assert.equal((await adapter.call('session/compact', { sessionId: 'thread-1' })).compacted, false, 'completed turn without compaction item is not successful compaction');
+legacyCompaction = true;
+assert.equal((await adapter.call('session/compact', { sessionId: 'thread-1' })).compacted, true, 'legacy completion notification settles without waiting for a turn');
+legacyCompaction = false;
 // A transferred, unprompted thread may not have a durable rollout yet.
 missingRollout = true;
 await adapter.call('session/load', {sessionId:'transferred',cwd:'/work',allowEmpty:true});
