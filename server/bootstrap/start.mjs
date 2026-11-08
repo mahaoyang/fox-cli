@@ -1,3 +1,5 @@
+import { createPromptHistoryStore } from '../infrastructure/persistence/prompt-history.mjs';
+import { createPromptHistoryActions } from '../application/management/prompt-history.mjs';
 import { createProcessControl } from '../infrastructure/processes/control.mjs';
 import { createModelCatalog } from '../application/management/model-catalog.mjs';
 import { createSessionDiscovery } from '../application/connections/discovery.mjs';
@@ -176,7 +178,8 @@ const backendDependencies = {
 const eventStreams = createEventStreams({ streams, runtimeResources, exists: id => instances.has(id) });
 const actions = createBackendActions({ ...backendDependencies, closeStreams: eventStreams.close });
 const queries = createBackendQueries({ ...backendDependencies, defaultImportPath: os.homedir(), machineId: machineSeed() });
-const server = http.createServer(createHttpHandler({ ROOT, accessToken, actions, queries, eventStreams, orderProfiles: ids => { profileState.reorder(ids); save(); } }));
+const promptHistory = createPromptHistoryActions({ store: createPromptHistoryStore(path.join(DATA, 'prompt-history.json')), instances });
+const server = http.createServer(createHttpHandler({ ROOT, accessToken, promptHistory, actions, queries, eventStreams, orderProfiles: ids => { profileState.reorder(ids); save(); } }));
 const HOST = process.env.HOST || '127.0.0.1';
 await conversationPersistence.save();
 server.listen(PORT, HOST, () => console.log(`FOX_READY:${server.address().port}${accessToken ? `:${accessToken}` : ''}`));

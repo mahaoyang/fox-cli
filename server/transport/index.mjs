@@ -1,3 +1,4 @@
+import { createPromptHistoryRoutes } from './prompt-history.mjs';
 import { checkAccess } from './access.mjs';
 import { createStaticHandler } from './static.mjs';
 import { sendJson, body } from './http.mjs';
@@ -8,6 +9,7 @@ import { createApplicationRoutes } from './application.mjs';
 
 export function createHttpHandler(deps) {
   const { ROOT, queries, eventStreams } = deps;
+  const promptHistoryRoutes = createPromptHistoryRoutes({ execute: deps.promptHistory });
   const serveStatic = createStaticHandler(ROOT);
   const applicationRoutes = createApplicationRoutes({ execute: deps.actions?.application });
   const profileRoutes = [createSessionsRoutes({ execute: deps.actions?.sessions }), createTasksRoutes({ execute: deps.actions?.tasks }), createProfilesRoutes({ execute: deps.actions?.profiles })];
@@ -31,6 +33,8 @@ return async (req, res) => {
     if (!ready) return sendJson(res, 404, { error: '实例不存在' });
     eventStreams.attach(req, res, id, ready); return;
   }
+  await promptHistoryRoutes({ req, res, url });
+  if (res.headersSent) return;
   const match = url.pathname.match(/^\/api\/instances\/([^/]+)(?:\/(.*))?$/);
     await applicationRoutes({ req, res, url });
     if (res.headersSent) return;

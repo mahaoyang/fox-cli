@@ -119,3 +119,10 @@
 .composer-input .is-history-preview { opacity: 0; height: 1.85em; min-height: 0; max-height: 1.85em; overflow: hidden; }
 .composer-input:has(.is-history-preview) .prompt-placeholder { display: none; }
 }
+
+@layer semantics {
+.prompt-history-dialog { width: min(720px, 90vw); max-height: 80vh; overflow: auto; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 12px; padding: 20px; }
+.prompt-history-list { display: grid; gap: 10px; margin-block: 12px; }
+.prompt-history-list summary { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; cursor: pointer; }
+.prompt-history-list pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 35vh; overflow: auto; }
+}

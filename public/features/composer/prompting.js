@@ -1,4 +1,4 @@
-import { createPromptHistory } from './prompt-history.js';
+import { createComposerHistory } from './history-controller.js';
 import { createQueueView } from '../composer/queue-view.js';
 import { createQueueClient } from '../../core/queue-client.js';
 import { restoreRunningTask } from '../../modules/session-activity.js';
@@ -194,6 +194,7 @@ export function createPrompting({ state, selected, activityFor, resources, compo
     const text = $('#prompt-input').value.trim();
     if (!text) return;
     if (!await ensureSession(selected())) return;
+    void promptHistory.record(text);
     addPromptToQueue(text);
   }
   const queueClient = createQueueClient({ api, resources, persist: persistChatWork, onSnapshot: acceptQueueSnapshot, report: (error, key) => { activityFor(key).queueAttention = error.message; if (queueKey() === key) renderQueue(); } });
@@ -220,6 +221,7 @@ export function createPrompting({ state, selected, activityFor, resources, compo
   async function steerPrompt() {
     const input = $('#prompt-input'), text = input.value.trim(), item = selected();
     if (!text || !item?.sessionId) return;
+    void promptHistory.record(text);
     if (!state.replyPending || state.cancelRequested || state.compacting || text.startsWith('/')) return addPromptToQueue(text);
     const sessionId = item.sessionId, key = `${item.id}:${sessionId}`;
     if (steeringRequests.has(key)) {
@@ -247,6 +249,7 @@ export function createPrompting({ state, selected, activityFor, resources, compo
     if (!text) return;
     const item = selected();
     if (!await ensureSession(item)) return;
+    void promptHistory.record(text, item);
     if (text === '/compact') { input.value = ''; saveDraft(); await requestCompression(); return; }
     // Preserve queued work when sending while another operation is busy.
     if (state.busy || state.queueDraining || activeQueue().length) {
@@ -255,26 +258,10 @@ export function createPrompting({ state, selected, activityFor, resources, compo
     }
     await executePrompt(text);
   }
-  const historyPreview = document.createElement('div');
-  historyPreview.className = 'prompt-history-preview hidden';
-  historyPreview.setAttribute('role', 'status');
-  historyPreview.setAttribute('aria-label', '历史消息预览，Enter 确认，Esc 取消');
-  $('#prompt-input').parentElement.append(historyPreview);
-  const promptHistory = createPromptHistory({
-    input: $('#prompt-input'), scope: () => `${selected()?.id}:${selected()?.sessionId}`,
-    entries: () => state.messages.filter(message => message.role === 'user').map(message => message.text),
-    preview: text => {
-      historyPreview.textContent = text === null ? '' : text.replace(/\s*\r?\n\s*/g, ' ↵ ');
-      historyPreview.classList.toggle('hidden', text === null);
-      $('#prompt-input').classList.toggle('is-history-preview', text !== null);
-    },
-    confirm: text => {
-      const input = $('#prompt-input');
-      input.value = text; input.setSelectionRange(text.length, text.length); saveDraft();
-    },
-  });
-  historyPreview.addEventListener('pointerdown', event => { event.preventDefault(); });
-  historyPreview.addEventListener('click', () => { promptHistory.accept(); $('#prompt-input').focus(); });
+  const promptHistory = createComposerHistory({ input: $('#prompt-input'), selected, confirm: text => {
+    const input = $('#prompt-input');
+    input.value = text; input.setSelectionRange(text.length, text.length); saveDraft();
+  } });
   $('#prompt-input').addEventListener('keydown', e => {
     if (promptHistory.handle(e)) return;
     if (e.isComposing) return;

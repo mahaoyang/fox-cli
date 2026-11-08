@@ -1,0 +1,33 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createPromptHistoryStore } from '../server/infrastructure/persistence/prompt-history.mjs';
+import { createPromptHistoryActions } from '../server/application/management/prompt-history.mjs';
+const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'fox-prompt-history-'));
+try {
+  const file = path.join(directory, 'history.json');
+  const store = createPromptHistoryStore(file, 2);
+  const actions = createPromptHistoryActions({ store, instances: new Map([['a', {}], ['b', {}]]) });
+  const call = (operation, input = {}, profileId = 'a') => actions({ operation, input: { profileId, ...input }, query: new URLSearchParams({ profileId }) });
+  await call('POST', { text: 'first', sessionId: 'old' });
+  await call('POST', { text: 'other account' }, 'b');
+  await call('POST', { text: 'multi\nline', sessionId: 'new' });
+  await call('POST', { text: 'third' });
+  let entries = (await call('GET')).value.entries;
+  assert.deepEqual(entries.map(row => row.text), ['multi\nline', 'third']);
+  assert.equal(entries[0].sessionId, 'new');
+  assert.deepEqual(createPromptHistoryStore(file).list('a'), entries, 'restart restores records');
+  const copy = store.list('a'); copy[0].text = 'mutation';
+  assert.equal(store.list('a')[0].text, 'multi\nline');
+  await call('DELETE', { id: entries[0].id });
+  assert.equal((await call('GET')).value.entries.length, 1);
+  await call('DELETE');
+  assert.equal((await call('GET')).value.entries.length, 0);
+  assert.equal((await call('GET', {}, 'b')).value.entries.length, 1);
+  await assert.rejects(call('POST', { text: ' ' }), { status: 400 });
+  await assert.rejects(call('POST', { text: 'x'.repeat(200001) }), { status: 400 });
+  await assert.rejects(call('GET', {}, 'missing'), { status: 404 });
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  console.log('PASS: durable prompt history, retention, isolation, deletion and validation');
+} finally { fs.rmSync(directory, { recursive: true, force: true }); }
