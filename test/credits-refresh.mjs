@@ -44,7 +44,15 @@ try {
     await flush();
     assert.equal(requests, i === 11 ? 5 : 4, 'new dialogue does not postpone the minute deadline');
   }
-  console.log('PASS: recent current-session dialogue, minute spacing, silent failures, session isolation and manual refresh');
+  item = { ...item, provider: 'kiro' };
+  current.replyPending = true;
+  now += 60000;
+  await flush(); assert.equal(requests, 5, 'Kiro skips automatic refresh even during active dialogue');
+  await credits.refreshCredits(true); assert.equal(requests, 6, 'Kiro still supports manual refresh');
+  item = { ...item, provider: 'codex' };
+  now += 60000;
+  await flush(); assert.equal(requests, 7, 'Codex continues automatic refresh during active dialogue');
+  console.log('PASS: recent current-session dialogue, minute spacing, silent failures, session isolation, Kiro exclusion and manual refresh');
 } finally {
   Date.now = realNow; globalThis.setInterval = realInterval; globalThis.fetch = realFetch;
 }

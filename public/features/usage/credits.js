@@ -4,7 +4,7 @@ import { resetCountdown, billingResetCountdown } from '../../modules/usage.js';
 import { loadingRegion } from '../../modules/loading.js';
 import { $ } from '../../modules/ui.js';
 import { api } from '../../modules/api.js';
-// Refresh active conversations at most once a minute; idle conversations reuse the cache.
+// Refresh active Codex/DeepSeek conversations at most once a minute; Kiro reuses the cache.
 export function createCredits({ state, selected, activityFor, focused, renderList, renderAccountStats, maybeAutoSwitch }) {
   function renderCreditPlaceholder() {
     const codex = selected()?.provider === 'codex';
@@ -110,7 +110,7 @@ export function createCredits({ state, selected, activityFor, focused, renderLis
   }
   setInterval(() => {
     const item = selected();
-    if (!item?.sessionId || item.status !== 'running') return;
+    if (!item?.sessionId || item.status !== 'running' || !['codex', 'deepseek'].includes(item.provider)) return;
     const now = Date.now(), activity = activityFor(`${item.id}:${item.sessionId}`);
     if (activity.replyPending) activity.lastDialogueAt = now;
     if (!activity.lastDialogueAt || now - activity.lastDialogueAt >= 60000) return;
