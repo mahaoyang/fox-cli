@@ -15,7 +15,6 @@ export function createCompactService({ runner, conversations, lifecycle, reconne
     const task = runner.start(id, sessionId, 'compact', async () => {
       if (entry.disconnected) await reconnectSession(id, entry);
       if (!extensions(initializations.get(id)).includes(operation(id, 'compact'))) throw new ApplicationError('当前 CLI 未提供压缩功能');
-      entry.workState = { ...entry.workState, compactionBlocked: true };
       await saveConversations();
       const outcome = await compaction.prepare(id, sessionId)();
       if (outcome.status === 'completed') {

@@ -50,7 +50,7 @@ Browser coverage in `test/browser/history-loading.mjs` checks every animation fr
 
 The task reducer in `session-activity.js` owns the visible phase: starting a prompt clears the compaction clock, and a late completion cannot clear a newer task. The persisted `fox_compaction` terminal marker also stops the clock immediately, independent of HTTP polling. Replaying history does not modify live activity.
 
-Queue automation owns compression while draining; frontend context events do not schedule a second automatic job. Server automation observes `compactionBlocked`, which compression sets and an accepted user prompt rearms. Explicit compression followed by a queued prompt therefore cannot immediately trigger another automatic compression against stale context usage.
+Queue automation owns compression while draining; frontend context events do not schedule a second automatic job. Automatic compression is evaluated only after a successful assistant reply, so a manual or automatic compression cannot trigger itself. A later reply may trigger another compression if the latest context usage still meets the threshold. Legacy `compactionBlocked` and user-pause state do not suppress that check; duplicate completion notifications and an already queued or running compression remain deduplicated.
 
 Queue consumption occurs after the ACP prompt request returns successfully. An explicit provider rejection leaves the command at the queue head; its user history packet carries the queue command ID so retry does not duplicate the transcript. Preparation failures likewise leave the message queued.
 

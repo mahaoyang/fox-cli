@@ -29,7 +29,6 @@ export function createCompressionSettings({ state, selected, resources, composer
     $('#compact-threshold').value = compactThreshold;
     $('#compact-threshold-display').textContent = `${compactThreshold}%`;
   }
-  function lockCompression(key) { resources.set(key, { compactionBlocked: true }); }
   async function changeComposerSetting(patch) {
     const key = compressionKey();
     if (key) resources.set(key, patch);
@@ -55,5 +54,5 @@ export function createCompressionSettings({ state, selected, resources, composer
     if (event.key === 'Escape') thresholdInput.value = compactThreshold;
     thresholdInput.blur(); thresholdDisplay.focus();
   };
-  return { compactElapsed, syncCompressionSettings, compressionKey, lockCompression, autoCompact: () => autoCompactEnabled, threshold: () => compactThreshold };
+  return { compactElapsed, syncCompressionSettings, compressionKey, autoCompact: () => autoCompactEnabled, threshold: () => compactThreshold };
 }

@@ -31,7 +31,6 @@ export function createPromptService({ runner, conversations, lifecycle, initiali
           appendHistory(entry, packet);
           publish(id, 'acp-update', packet);
         }
-        entry.workState = { ...entry.workState, compactionBlocked: false };
         entry.lastActivityAt = new Date().toISOString();
         const context = transferHistoryBlocks(entry);
         if (cancellingPrompts.has(`${id}:${sessionId}`)) return { stopReason: 'cancelled' };

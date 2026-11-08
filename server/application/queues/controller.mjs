@@ -92,9 +92,9 @@ export function createQueueService({ runner, instances, conversations, lifecycle
     if (task.kind !== 'prompt' || task.status !== 'succeeded' || task.result?.stopReason !== 'end_turn') return false;
     const item = instances.get(task.profileId), entry = get(task.profileId, task.sessionId);
     const work = entry?.workState;
-    if (!item || !entry || entry.archivedAt || !work?.autoCompact || work.compactionBlocked) return false;
+    if (!item || !entry || entry.archivedAt || !work?.autoCompact) return false;
     const control = state(task.profileId, task.sessionId);
-    if (control.pauseReason === 'user' || control.lastAutoCompactTaskId === task.taskId) return false;
+    if (control.lastAutoCompactTaskId === task.taskId) return false;
     if (!extensions(initializations.get(item.id)).includes(operation(item.id, 'compact'))) return false;
     if (work.queueRunning?.kind === 'compact' || work.queue?.some(command => command.kind === 'compact' || command.text === '/compact')) return false;
     const model = entry.session?.configOptions?.find(option => option.id === 'model')?.currentValue;
@@ -109,7 +109,6 @@ export function createQueueService({ runner, instances, conversations, lifecycle
     // Mark before publishing or awaiting: completion callbacks and stale saves
     // cannot schedule a second compaction for the same reply.
     control.lastAutoCompactTaskId = task.taskId;
-    work.compactionBlocked = true;
     work.queue = [{ id: randomUUID(), kind: 'compact', text: '压缩', autoCompact: true }, ...(work.queue || [])];
     control.enabled = true;
     return true;
