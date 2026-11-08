@@ -90,7 +90,7 @@ const kiroModelRefreshes = new Map();
 const importingProfiles = new Set();
 const { instanceHome, sharedWorkspace, newWorkspace, ensureProfile, importProfile, sessionRegistry, saveSessionRegistry, managedWorkspace, cleanupWorkspace } = createProfileStore(DATA, importingProfiles);
 const { rememberSession, markDisconnected } = createConversationCatalog({ conversationState, conversations, sessions, instances, changed: id => { checkpointConversations(); publish(id, 'conversations', sanitize(instances.get(id))); }, checkpoint: () => checkpointConversations() });
-const { rpc, notify, answerPermission, handleAcpLine, rejectPending, settleCancelledPrompt } = createAcpTransport({ acpProcesses, permissionRequests, cancellingPrompts, compactWaiters, conversations, publish, logRuntime });
+const { rpc, notify, answerPermission, handleAcpLine, rejectPending, settleCancelledPrompt } = createAcpTransport({ acpProcesses, permissionRequests, cancellingPrompts, compactWaiters, conversations, publish, logRuntime, contextChanged: (id, sid) => queueService?.contextChanged(id, sid) });
 const { stopChild, stopAndWait: stopAcpAndWait } = createProcessControl({ defaultGroup: acpProcesses, onStop: (group, id) => { if (group === acpProcesses) rejectPending(id, new Error('Kiro ACP 已断开')); } });
 const { operation, requireSessionCapability, listSavedSessions } = createSessionDiscovery({ instances, initializations, rpc });
 const compaction = createCompactionManager({ waiters: compactWaiters, rpc, operation });

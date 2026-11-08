@@ -7,7 +7,7 @@ const COMPACTION_STATUS = Object.freeze({
   summarization_cancelled: 'cancelled',
 });
 
-export function createNotificationHandler({ permissionRequests, cancellingPrompts, compactWaiters, conversations, publish, answerPermission }) {
+export function createNotificationHandler({ permissionRequests, cancellingPrompts, compactWaiters, conversations, publish, answerPermission, contextChanged = () => {} }) {
   return (id, msg) => {
     if (msg.method === 'session/update') {
       const packet = msg.params || {};
@@ -24,6 +24,7 @@ export function createNotificationHandler({ permissionRequests, cancellingPrompt
       const entry = conversations.get(id)?.get(packet.sessionId);
       if (!entry || entry.archivedAt) return true;
       editHistory(entry, events => appendStoredAcpEvent(events, packet));
+      if (!meta?.replay) contextChanged(id, packet.sessionId);
       if (!meta?.replay && meta?.kind === 'summarization_completed' && typeof meta.conversationSummary === 'string' && meta.conversationSummary.trim()) {
         entry.transferCheckpoint = { summary: meta.conversationSummary, eventIndex: entry.events.length };
       }

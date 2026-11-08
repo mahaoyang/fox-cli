@@ -22,7 +22,7 @@ export function createQueueService({ runner, instances, conversations, lifecycle
         entry.workState.queue = [command, ...(entry.workState.queue || []).filter(value => value.id !== command.id)];
         entry.workState.queueRunning = null;
       }
-      const control = { enabled: false, draining: false, pauseReason: null, editing: false, editingId: null, editToken: null, wake: null };
+      const control = { enabled: false, draining: false, pauseReason: null, editing: false, editingId: null, editToken: null, wake: null, pendingAutoCompact: null };
       controllers.set(key, control);
       if (!profiles.has(id)) profiles.set(id, new Map());
       profiles.get(id).set(sid, control);
@@ -88,15 +88,14 @@ export function createQueueService({ runner, instances, conversations, lifecycle
     if (control.enabled) void drain(id, sid);
     return snapshot(id, sid);
   }
-  function enqueueAutoCompaction(task) {
+  function evaluateAutoCompaction(task) {
     if (task.kind !== 'prompt' || task.status !== 'succeeded' || task.result?.stopReason !== 'end_turn') return false;
     const item = instances.get(task.profileId), entry = get(task.profileId, task.sessionId);
     const work = entry?.workState;
     if (!item || !entry || entry.archivedAt || !work?.autoCompact) return false;
     const control = state(task.profileId, task.sessionId);
-    if (control.lastAutoCompactTaskId === task.taskId) return false;
+    if (control.lastEvaluatedAutoCompactTaskId === task.taskId) return false;
     if (!extensions(initializations.get(item.id)).includes(operation(item.id, 'compact'))) return false;
-    if (work.queueRunning?.kind === 'compact' || work.queue?.some(command => command.kind === 'compact' || command.text === '/compact')) return false;
     const model = entry.session?.configOptions?.find(option => option.id === 'model')?.currentValue;
     const events = entry.events || [];
     let context;
@@ -105,18 +104,49 @@ export function createQueueService({ runner, instances, conversations, lifecycle
       context = readContextUpdate(events[index].update, { provider: item.provider, model });
       if (context !== undefined) break;
     }
-    if (context?.percentage == null || Math.round(context.percentage * 10) / 10 < (work.threshold ?? 80)) return false;
-    // Mark before publishing or awaiting: completion callbacks and stale saves
-    // cannot schedule a second compaction for the same reply.
-    control.lastAutoCompactTaskId = task.taskId;
+    if (context?.percentage == null) {
+      // The reply ended, but the usage update has not arrived yet. Keep the
+      // decision pending; missing data is not a rejection condition.
+      control.pendingAutoCompact = { task, waitingFor: 'usage' };
+      return false;
+    }
+    control.pendingAutoCompact = null;
+    control.lastEvaluatedAutoCompactTaskId = task.taskId;
+    // This is the only usage-based rejection: the latest context is within
+    // the configured limit. Round exactly as the displayed percentage does.
+    if (Math.round(context.percentage * 10) / 10 < (work.threshold ?? 80)) return false;
+    if (work.queueRunning?.kind === 'compact' || work.queue?.some(command => command.kind === 'compact' || command.text === '/compact')) {
+      // A manual or automatic compression already owns this decision. Wait for
+      // it to finish; that completed compression is then the previous action.
+      control.pendingAutoCompact = { task, waitingFor: 'compaction' };
+      return false;
+    }
     work.queue = [{ id: randomUUID(), kind: 'compact', text: '压缩', autoCompact: true }, ...(work.queue || [])];
     control.enabled = true;
     return true;
   }
+  function contextChanged(id, sid) {
+    const control = controllers.get(keyFor(id, sid));
+    if (!control?.pendingAutoCompact || control.pendingAutoCompact.waitingFor !== 'usage') return;
+    const task = control.pendingAutoCompact.task;
+    const inserted = evaluateAutoCompaction(task);
+    if (!inserted) return;
+    if (!control.draining) {
+      void persist(id, sid).then(() => drain(id, sid)).catch(error => {
+        publish(id, 'queue-attention', { sessionId: sid, message: `队列保存失败：${error.message}` });
+      });
+    }
+  }
   function taskChanged(task) {
     if (task.status === 'running') return;
-    const inserted = enqueueAutoCompaction(task);
     const control = controllers.get(keyFor(task.profileId, task.sessionId));
+    if (task.kind === 'compact' && control?.pendingAutoCompact) {
+      // Whether it succeeded or failed, the latest action was a compression
+      // attempt. That is the other explicit rejection condition.
+      control.lastEvaluatedAutoCompactTaskId = control.pendingAutoCompact.task.taskId;
+      control.pendingAutoCompact = null;
+    }
+    const inserted = evaluateAutoCompaction(task);
     if (inserted && !control.draining) {
       void persist(task.profileId, task.sessionId).then(() => drain(task.profileId, task.sessionId)).catch(error => {
         publish(task.profileId, 'queue-attention', { sessionId: task.sessionId, message: `队列保存失败：${error.message}` });
@@ -269,5 +299,5 @@ export function createQueueService({ runner, instances, conversations, lifecycle
   function list(id) {
     return [...(profiles.get(id)?.keys() || [])].map(sid => { const { workState, ...runtime } = snapshot(id, sid); return runtime; });
   }
-  return { resume, pause, finishEditing, snapshot, taskChanged, busy, forget, list };
+  return { resume, pause, finishEditing, snapshot, taskChanged, contextChanged, busy, forget, list };
 }
