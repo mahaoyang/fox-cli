@@ -3,6 +3,9 @@
 // CLI limits differ from API model maxima; never substitute an API's 1M window here.
 // Kiro: https://kiro.dev/docs/models/available-models/
 const MODEL_WINDOWS = Object.freeze({
+  // DeepSeek API model catalog, checked 2026-11-08:
+  // https://api-docs.deepseek.com/api/list-models/
+  deepseek: Object.freeze({ 'deepseek-flash': 1048576, 'deepseek-v4-pro': 1048576 }),
   codex: Object.freeze({
     'gpt-6.1-sol': 475000, 'gpt-6.1-terra': 475000,
     'gpt-6-astra': 258400, 'gpt-6-sol': 258400, 'gpt-6-luna': 258400,

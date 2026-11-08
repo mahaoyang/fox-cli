@@ -29,6 +29,7 @@ export function contextTooltip(snapshot) {
   if (snapshot.remaining != null) lines.push(`余量 ${snapshot.countsEstimated ? '约 ' : ''}${number(snapshot.remaining)} tokens`);
   if (snapshot.size != null) lines.push(`总量 ${snapshot.sizeSource === 'model-table' ? '约 ' : ''}${number(snapshot.size)} tokens`);
   lines.push(snapshot.sizeSource === 'model-table' ? `总量：模型长度表兜底（${snapshot.model}）` : '来源：CLI 原生上报');
+  if (snapshot.source === 'deepseek') lines.push('来源：DeepSeek API 最近一次请求用量（含输出），上下文占比为估算');
   if (snapshot.basis === 'codex-baseline') lines.push(`百分比与 Codex 终端一致，扣除 ${number(CODEX_BASELINE_TOKENS)} token 固定基线；原始占用 ${snapshot.rawPercentage?.toFixed(1) ?? '—'}%`);
   else if (snapshot.countsEstimated && snapshot.sizeSource === 'native') lines.push('token 数量由原生百分比与窗口总量折算');
   return lines.join('\n');

@@ -35,6 +35,12 @@ try {
   responses.push(stream([{ reasoning_content: 'consider' }, { content: 'answer' }]));
   await adapter.call('session/prompt', { sessionId: sid, prompt: [{ type: 'text', text: 'first' }] });
   assert.equal(calls.length, 1, 'one ordinary prompt, no supplementary query');
+  const context = (await adapter.call('session/context', { sessionId: sid })).context;
+  assert.equal(context.used, 20);
+  assert.equal(context.size, 1048576);
+  assert.equal(context.percentage, 20 / 1048576 * 100);
+  assert.equal(context.percentageEstimated, true);
+  assert(packets.some(p => p.update._meta?.fox?.context?.percentage === context.percentage));
   assert(packets.some(p => p.update.sessionUpdate === 'agent_thought_chunk'));
   const thoughtId = packets.find(p => p.update.sessionUpdate === 'agent_thought_chunk').update.messageId;
   const answerId = packets.find(p => p.update.sessionUpdate === 'agent_message_chunk').update.messageId;
@@ -45,6 +51,7 @@ try {
   assert.equal(calls[1].body.messages[1].reasoning_content, 'consider', 'reasoning round-trips alongside tool-enabled requests');
   await adapter.call('session/close', { sessionId: sid });
   assert.equal((await adapter.call('session/load', { sessionId: sid })).sessionId, sid);
+  assert.deepEqual((await adapter.call('session/context', { sessionId: sid })).context, context, 'latest request usage survives reload and is not accumulated across turns');
   const other = make(path.join(root, 'other'));
   await assert.rejects(other.call('session/load', { sessionId: sid }), /当前账号没有此会话/); other.kill();
   responses.push(stream([{ tool_calls: [{ index: 0, id: 'call1', function: { name: 'write_file', arguments: '{"path":"sample.txt","content":"ok"}' } }] }], 'tool_calls'));
@@ -63,6 +70,7 @@ try {
   const longResult = await adapter.call('session/prompt', { sessionId: sid, prompt: [{ type: 'text', text: 'long task' }] });
   assert.equal(longResult.stopReason, 'end_turn');
   assert.equal(calls.length - longStart, 102, 'tool results continue past 100 rounds without restarting the user turn');
+  assert.equal((await adapter.call('session/context', { sessionId: sid })).context.used, 20, 'tool rounds replace usage rather than accumulate it');
   trusted = false;
   const rate = Object.assign(new Error('DeepSeek 429: rate limit'), { rpcRejected: true });
   responses.push(rate);
@@ -84,12 +92,15 @@ try {
   assert.equal(calls.at(-1).body.messages.at(-1).tool_call_id, 'recover1');
   responses.push(stream([{ content: 'compact summary' }]));
   assert.equal((await adapter.call('session/compact', { sessionId: sid })).compacted, true);
+  assert.equal((await adapter.call('session/context', { sessionId: sid })).context, null, 'compaction invalidates the pre-summary usage');
   responses.push(stream([{ content: 'resumed' }]));
   await adapter.call('session/prompt', { sessionId: sid, prompt: [{ type: 'text', text: 'continue' }] });
   assert.match(calls.at(-1).body.messages[0].content, /compact summary/);
   responses.push(Readable.from([JSON.stringify({ is_available: true, balance_infos: [{ currency: 'CNY', total_balance: '12.30', topped_up_balance: '10.00', granted_balance: '2.30' }] })]));
   const { data } = await adapter.call('account/usage');
   assert.equal(quotaValues('deepseek', data).bottom, '¥12.30');
+  await adapter.call('session/set_config_option', { sessionId: sid, configId: 'model', value: 'deepseek-v4-pro' });
+  assert.equal((await adapter.call('session/context', { sessionId: sid })).context, null, 'model switching invalidates old usage');
   saveDeepseekCredentials(root, 'secret');
   assert.equal(deepseekCredentials(root).apiKey, 'secret');
   assert.equal(fs.statSync(path.join(root, '.deepseek', 'auth.json')).mode & 0o777, 0o600);

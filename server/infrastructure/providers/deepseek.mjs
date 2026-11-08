@@ -1,3 +1,4 @@
+import { contextSnapshot } from '../../../shared/policies/context-usage/common.js';
 import { EventEmitter } from 'node:events';
 import { randomUUID, createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -44,6 +45,12 @@ export function createDeepseekAdapter({ apiKey, directory, proxy, emit, permissi
     { id: 'reasoning_effort', category: 'thought_level', name: '思考深度', type: 'select', currentValue: s.effort, options: ['none', 'low', 'high', 'max'].map(value => ({ value, name: value })) },
   ];
   const session = (id, s) => ({ sessionId: id, cwd: s.cwd, configOptions: options(s) });
+  function publishContext(id) {
+    const s = state(id);
+    const context = s.context || null;
+    info(id, 'context_usage', { context, usagePercentage: context?.percentage ?? null });
+    return context;
+  }
   async function authorize(id, call, signal) {
     if (signal.aborted) return false;
     if (trustSession(id)) return true;
@@ -91,7 +98,8 @@ export function createDeepseekAdapter({ apiKey, directory, proxy, emit, permissi
       if (compact) {
         const { message, finish } = await completion(s, [...s.messages, { role: 'user', content: 'Summarize this conversation for continuation. Preserve user requirements, completed work, paths and remaining tasks. Return only the summary.' }], signal, null, false);
         if (!message.content || finish !== 'stop') throw new Error('压缩未完整完成');
-        s.messages = [{ role: 'system', content: `Previous conversation summary:\n${message.content}` }]; delete s.pendingInput; save(id);
+        s.messages = [{ role: 'system', content: `Previous conversation summary:\n${message.content}` }]; delete s.pendingInput; delete s.context; save(id);
+        publishContext(id);
         info(id, 'summarization_completed', { conversationSummary: message.content });
         return { compacted: true };
       }
@@ -107,10 +115,13 @@ export function createDeepseekAdapter({ apiKey, directory, proxy, emit, permissi
         signal.throwIfAborted();
         const messageId = randomUUID();
         const { message, usage, finish } = await completion(s, s.messages, signal, (kind, value) => update(id, { sessionUpdate: kind, messageId: kind === 'agent_thought_chunk' ? `${messageId}:thought` : messageId, content: text(value) }));
+        // Latest request only: total includes this request's input (including cache hits)
+        // and output, never the sum of earlier tool rounds or turns.
+        s.context = usage ? contextSnapshot({ used: usage.total_tokens, provider: 'deepseek', source: 'deepseek', model: s.model }) : null;
         s.messages.push(message); save(id);
         info(id, 'message_completed', { messageId: `${messageId}:thought` });
         info(id, 'message_completed', { messageId });
-        if (usage) info(id, 'context_usage', { context: { used: usage.total_tokens, size: null, percentage: null, source: 'deepseek', model: s.model }, usage });
+        publishContext(id);
         if (!message.tool_calls?.length) { delete s.pendingInput; save(id); info(id, 'turn_completion', { status: 'completed' }); return { stopReason: finish === 'length' ? 'max_tokens' : 'end_turn' }; }
         for (const call of message.tool_calls) {
           update(id, { sessionUpdate: 'tool_call', toolCallId: call.id, title: call.function.name, status: 'pending', rawInput: call.function.arguments });
@@ -133,7 +144,7 @@ export function createDeepseekAdapter({ apiKey, directory, proxy, emit, permissi
   }
   child.call = async (method, p = {}) => {
     if (closed) throw new Error('DeepSeek 已断开');
-    if (method === 'initialize') return { protocolVersion: 1, agentInfo: { name: 'DeepSeek API' }, agentCapabilities: { loadSession: true, promptCapabilities: { image: true }, sessionCapabilities: { list: {}, delete: {}, close: {} }, _meta: { fox: { extensionMethods: ['session/compact', 'account/usage'] } } } };
+    if (method === 'initialize') return { protocolVersion: 1, agentInfo: { name: 'DeepSeek API' }, agentCapabilities: { loadSession: true, promptCapabilities: { image: true }, sessionCapabilities: { list: {}, delete: {}, close: {} }, _meta: { fox: { extensionMethods: ['session/compact', 'session/context', 'account/usage'] } } } };
     if (method === 'fox/modelOptions') return { configOptions: options({ model: p.model || DEEPSEEK_MODELS[0], effort: p.reasoningEffort || 'high' }) };
     if (method === 'session/new') {
       const id = randomUUID(), model = p.model || p._meta?.kiro?.modelId || DEEPSEEK_MODELS[0];
@@ -152,12 +163,15 @@ export function createDeepseekAdapter({ apiKey, directory, proxy, emit, permissi
     if (method === 'session/close') { active.get(p.sessionId)?.abort(); states.delete(p.sessionId); return {}; }
     if (method === 'session/delete') { if (active.has(p.sessionId)) throw reject('会话正在执行'); fs.rmSync(file(p.sessionId), { force: true }); states.delete(p.sessionId); return {}; }
     const s = state(p.sessionId);
-    if (method === 'session/load') return session(p.sessionId, s);
+    if (method === 'session/load') { publishContext(p.sessionId); return session(p.sessionId, s); }
+    if (method === 'session/context') return { context: publishContext(p.sessionId) };
     if (method === 'session/set_config_option') {
       if (active.has(p.sessionId)) throw reject('请等待当前任务完成');
       if (p.configId === 'model' && DEEPSEEK_MODELS.includes(p.value)) {
         if (p.value !== 'deepseek-flash' && s.messages.some(m => Array.isArray(m.content) && m.content.some(part => part.type === 'image_url'))) throw reject('此会话包含图片，请使用 DeepSeek Flash');
+        if (s.model !== p.value) { delete s.context; }
         s.model = p.value;
+        publishContext(p.sessionId);
       }
       else if (p.configId === 'reasoning_effort' && ['none', 'low', 'high', 'max'].includes(p.value)) s.effort = p.value;
       else throw reject('配置选项无效');
