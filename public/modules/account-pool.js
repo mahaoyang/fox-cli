@@ -30,6 +30,7 @@ export function family(profile) { return providerFor(profile).id; }
 export function exhausted(profile, usage, now = Date.now()) {
   if (!usage) return false;
   const passed = seconds => Number.isFinite(seconds) && seconds > 0 && seconds * 1000 <= now;
+  if (profile.provider === 'deepseek') return usage.is_available === false;
   if (profile.provider === 'codex') {
     const limits = codexLimits(usage);
     return [limits?.primary, limits?.secondary].some(w => w && Number.isFinite(w.usedPercent) && w.usedPercent >= 100 && !passed(w.resetsAt));

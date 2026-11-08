@@ -30,7 +30,7 @@ export function createAccountPanel({ state, focused, focusAccount, refreshProxyE
     const quota = quotaValues(item.provider, usageFor(item.id));
     const cells = item.provider === 'codex'
       ? [['5 小时剩余', quota.top], ['每周剩余', quota.bottom]]
-      : [['剩余积分', quota.bottom]];
+      : [[item.provider === 'deepseek' ? '可用余额' : '剩余积分', quota.bottom]];
     const pool = state.instances.filter(usable);
     const rank = usable(item) ? pool.findIndex(p => p.id === item.id) + 1 : 0;
     const open = (item.conversations || []).filter(c => !c.archivedAt).length;

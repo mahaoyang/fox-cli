@@ -7,6 +7,7 @@ import { codexModelRate, codexModelPrice, formatDollarPrice } from '../../module
 export function createModelsController({ state, selected, resources, queueKey, activityFor, renderUsage, setConfigOptions, rebuildCommands, modelChoices, refreshProfileModels, ensureSession, rememberDefaults }) {
   function modelRate(model) {
     if (selected()?.provider === 'codex') return codexModelRate(model, modelChoices());
+    if (selected()?.provider === 'deepseek') return '按 token 计费';
     const rate = model?._meta?.kiro?.rateMultiplier;
     return typeof rate === 'number' && Number.isFinite(rate) && rate >= 0 ? `${rate}×` : '倍率未知';
   }

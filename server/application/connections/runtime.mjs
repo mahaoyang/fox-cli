@@ -1,3 +1,5 @@
+import { createDeepseekAdapter } from '../../infrastructure/providers/deepseek.mjs';
+import { deepseekCredentials } from '../../infrastructure/providers/deepseek-credentials.mjs';
 import { mergeKiroModelCatalog, kiroModelOptions } from '../../../shared/policies/kiro-model-options.js';
 import { discoverKiroModelTemplate } from '../../infrastructure/providers/kiro-model-template.mjs';
 import { createSessionRecovery } from './session-recovery.mjs';
@@ -63,10 +65,11 @@ async function startAcpOnce(item) {
   kiroModels.delete(item.id);
   kiroModelRefreshes.delete(item.id);
   await applyProxy(item, env);
-  if (item.provider !== 'codex') {
+  if (item.provider === 'kiro' || !item.provider) {
     await prepareKiro(item, env);
     await restorePendingKiroCredentials(path.dirname(env.CODEX_HOME), stage => initializeKiroCredentials(item, stage));
   }
+  if (item.provider === 'deepseek') return startDeepseek(item, env);
   if (item.provider === 'codex') return startCodex(item, env);
   const binary = await runtimes.resolve('kiro-cli', item.kiroPath);
   assertProxy(item, env);
@@ -136,6 +139,29 @@ async function refreshKiroModels(item, env, processRef) {
     const data = kiroModelOptions(catalog, conversations.get(item.id)?.values(), requested, item.settings.reasoningEffort);
     rememberModelCatalog('kiro', data); kiroModels.set(item.id, data); publish(item.id, 'model-options', data);
   } catch (error) { if (acpProcesses.get(item.id) === processRef) publish(item.id, 'log', { text: `Kiro 模型列表查询失败：${error.message}` }); }
+}
+async function startDeepseek(item, env) {
+  assertProxy(item, env);
+  const adapter = createDeepseekAdapter({
+    apiKey: deepseekCredentials(path.dirname(env.CODEX_HOME)).apiKey,
+    directory: path.join(path.dirname(env.CODEX_HOME), '.deepseek', 'sessions'),
+    proxy: item.proxyUri ? env.HTTPS_PROXY || env.https_proxy : undefined,
+    emit: packet => handleAcpLine(item.id, JSON.stringify({ method: 'session/update', params: packet })),
+    trustSession: sid => conversations.get(item.id)?.get(sid)?.trustAllTools === true,
+    permission: packet => { permissionRequests.set(`${item.id}:${packet.id}`, { instanceId: item.id, requestId: packet.id, sessionId: packet.params.sessionId }); publish(item.id, 'permission', packet); },
+  });
+  acpProcesses.set(item.id, adapter);
+  adapter.once('exit', () => {
+    if (acpProcesses.get(item.id) !== adapter) return;
+    rejectPending(item.id, new Error('DeepSeek 已断开'));
+    acpProcesses.delete(item.id); markDisconnected(item.id);
+    publish(item.id, 'status', { status: 'stopped' });
+  });
+  const init = await adapter.call('initialize'); initializations.set(item.id, init);
+  const catalog = await adapter.call('fox/modelOptions', item.settings);
+  rememberModelCatalog('deepseek', catalog);
+  publish(item.id, 'model-options', catalog); publish(item.id, 'initialized', init);
+  publish(item.id, 'status', { status: 'running', init }); return { init };
 }
 async function startCodex(item, env) {
   const binary = await runtimes.resolve('codex', item.codexPath);

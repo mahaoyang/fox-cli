@@ -5,12 +5,17 @@ export function createModelService({ runner, conversations, acpProcesses, rpc, s
   async function change(item, sessionId, data) {
     const id = item.id;
     const entry = conversations.get(id)?.get(sessionId);
+    if (!entry && item.provider === 'deepseek' && !item.simulation && acpProcesses.has(id)) {
+      const catalog = await rpc(id, 'fox/modelOptions', { model: data.value });
+      if (!catalog.configOptions[0].options.some(o => o.value === data.value)) throw new ApplicationError('不支持的 DeepSeek 模型');
+      item.settings.model = data.value; save(); return { session: catalog };
+    }
     if (!entry && item.provider === 'codex' && !item.simulation && acpProcesses.has(id)) {
       const result = await rpc(id, 'fox/setDefaultModel', { value: data.value });
       item.settings.model = result.configOptions?.find(o => o.id === 'model')?.currentValue || data.value; save();
       return { session: result };
     }
-    if (!entry && item.provider !== 'codex' && !item.simulation && acpProcesses.has(id)) {
+    if (!entry && item.provider === 'kiro' && !item.simulation && acpProcesses.has(id)) {
       await kiroModelRefreshes.get(id);
       const options = kiroModels.get(id)?.configOptions?.[0];
       if (!options?.options.some(option => option.value === data.value)) throw new ApplicationError('模型不在当前可用列表中', { code: 'invalid_input', status: 400 });
@@ -31,7 +36,7 @@ export function createModelService({ runner, conversations, acpProcesses, rpc, s
       if (configId === 'model' && item.provider === 'codex') {
         const fresh = await rpc(id, 'fox/modelOptions', { sessionId });
         if (fresh.configOptions) entry.session.configOptions = fresh.configOptions;
-      } else if (configId === 'model' && item.provider !== 'codex' && !item.simulation) {
+      } else if (configId === 'model' && item.provider === 'kiro' && !item.simulation) {
         await kiroModelRefreshes.get(id);
         const catalog = kiroModels.get(id)?.configOptions?.find(o => o.id === 'model');
         if (catalog?.options?.some(o => o.value === data.value)) {

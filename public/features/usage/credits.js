@@ -14,8 +14,8 @@ export function createCredits({ state, selected, focused, renderList, renderAcco
     button.dataset.provider = codex ? 'codex' : 'kiro';
     if (cached?.html) button.innerHTML = cached.html;
     else if (codex) renderCodexCredit(button);
-    else button.textContent = cached?.text || (selected() ? '积分 —' : '—');
-    $('#credit-usage').title = codex ? '刷新额度' : selected() ? '刷新积分' : '选择配置后显示用量';
+    else button.textContent = cached?.text || (selected()?.provider === 'deepseek' ? '余额 —' : selected() ? '积分 —' : '—');
+    $('#credit-usage').title = codex ? '刷新额度' : selected()?.provider === 'deepseek' ? '刷新余额' : selected() ? '刷新积分' : '选择配置后显示用量';
   }
   const creditRefreshes = new Map();
   function renderCodexCredit(button, windows = []) {
@@ -42,6 +42,12 @@ export function createCredits({ state, selected, focused, renderList, renderAcco
           renderCodexCredit(button, windows);
           button.title = [limits?.planType ? `套餐 ${limits.planType}` : '套餐未知', ...windows.map(w => w.resetsAt ? '重置 ' + new Date(w.resetsAt * 1000).toLocaleString('zh-CN') : ''), '点击刷新'].filter(Boolean).join('\n');
         }
+        return;
+      }
+      if (usage.provider === 'deepseek') {
+        const balances = usage.balance_infos || [];
+        button.textContent = balances.length ? balances.map(b => `余额 ${b.currency} ${b.total_balance}`).join(' · ') : '余额 —';
+        button.title = [...balances.map(b => `${b.currency}：充值余额 ${b.topped_up_balance}，赠送余额 ${b.granted_balance}`), '点击刷新'].join('\n');
         return;
       }
       const credit = usage.usageBreakdowns?.find(x => x.resourceType === 'CREDIT');

@@ -1,6 +1,6 @@
 export function createSessionDiscovery({ instances, initializations, rpc }) {
 function operation(id, name) {
-  return instances.get(id)?.provider === 'codex' ? ({ compact: 'session/compact', context: 'session/context', usage: 'account/usage' }[name]) : ({ compact: '_kiro/session/compact', context: '_kiro/session/context', usage: '_kiro/account/getUsage' }[name]);
+  return ['codex', 'deepseek'].includes(instances.get(id)?.provider) ? ({ compact: 'session/compact', context: 'session/context', usage: 'account/usage' }[name]) : ({ compact: '_kiro/session/compact', context: '_kiro/session/context', usage: '_kiro/account/getUsage' }[name]);
 }
 function requireSessionCapability(id, name) {
   const caps = initializations.get(id)?.agentCapabilities;

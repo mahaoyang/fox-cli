@@ -1,3 +1,4 @@
+import { saveDeepseekCredentials } from '../../infrastructure/providers/deepseek-credentials.mjs';
 import { uniqueProfileName } from '../../../shared/policies/names.js';
 import { actionResult } from '../result.mjs';
 import { copySettings } from '../../domain/creation-settings.mjs';
@@ -8,7 +9,14 @@ import { randomUUID } from 'node:crypto';
 
 export function createAccountProfileActions({ profileState, conversationState, DATA, managedWorkspace, forgetProxyDiagnostics, runner, queueService, instances, closeStreams, loginProcesses, proxyProcesses, importingProfiles, instanceHome, save, lifecycle, runtimeResources, importProfile, conversations, saveConversations, sanitize, kiroModelRefreshes, kiroModels, hasActivePrompt, markDisconnected, publish, stopAcpAndWait, compactWaiters, starts, codexLogin, checkProxyConfig, initializations, diagnostics, proxyDefaults }) {
   return async ({ operation: command, input = {}, query = new URLSearchParams(), id, variant, item }) => {
-      if (command === 'update') { const data = input; const nextSettings = data.settings ? copySettings(item.settings, data.settings) : item.settings; let importResult; if (data.importPath) {
+      if (command === 'update') { const data = input;
+      if (item.provider === 'deepseek' && data.apiKey) {
+        if (hasActivePrompt(id) || [...compactWaiters.keys()].some(key => key.startsWith(`${id}:`))) return actionResult(409, { error: '请等待任务完成后再修改 API Key' });
+        saveDeepseekCredentials(instanceHome(id), data.apiKey);
+        await stopAcpAndWait(id); markDisconnected(id); publish(id, 'status', { status: 'stopped' });
+      }
+      if (item.provider === 'deepseek' && data.importPath) return actionResult(400, { error: 'DeepSeek 请使用 API Key' });
+      const nextSettings = data.settings ? copySettings(item.settings, data.settings) : item.settings; let importResult; if (data.importPath) {
         if (hasActivePrompt(id) || [...compactWaiters.keys()].some(key => key.startsWith(`${id}:`))) return actionResult( 409, { error: '请等待回复或压缩完成后再导入' });
         importingProfiles.add(id);
         const stagingId = `import-${randomUUID()}`;

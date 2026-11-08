@@ -1,0 +1,60 @@
+import http from 'node:http';
+import https from 'node:https';
+import tls from 'node:tls';
+
+// Keep transport profile-local: never change global proxy settings or retry a billable request.
+export function deepseekTransport({ apiKey, proxy, baseUrl = 'https://api.deepseek.com' }) {
+  const agent = proxy ? new https.Agent() : undefined;
+  if (agent) agent.createConnection = (options, callback) => {
+    const endpoint = new URL(proxy);
+    const tunnel = http.request({ hostname: endpoint.hostname, port: endpoint.port, method: 'CONNECT', path: `${options.host}:${options.port}`, timeout: 20000 });
+    tunnel.once('connect', (response, socket) => {
+      if (response.statusCode !== 200) { socket.destroy(); callback(new Error('DeepSeek 代理连接失败')); return; }
+      const secure = tls.connect({ socket, servername: options.host });
+      secure.once('secureConnect', () => callback(null, secure));
+      secure.once('error', callback);
+    });
+    tunnel.once('timeout', () => tunnel.destroy(new Error('DeepSeek 代理连接超时')));
+    tunnel.once('error', callback); tunnel.end();
+  };
+  async function request(route, body, signal) {
+    const url = new URL(route, baseUrl);
+    const encoded = body ? JSON.stringify(body) : undefined;
+    if (encoded && Buffer.byteLength(encoded) > 48 * 1024 * 1024) throw Object.assign(new Error('DeepSeek 对话超过 48 MiB 请求上限，请压缩或新建会话'), { rpcRejected: true });
+    return await new Promise((resolve, reject) => {
+      const req = (url.protocol === 'http:' ? http : https).request(url, {
+        method: body ? 'POST' : 'GET', signal, agent,
+        headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+      }, async response => {
+        if (response.statusCode >= 200 && response.statusCode < 300) { resolve(response); return; }
+        let text = '';
+        try { for await (const chunk of response) { text += chunk; if (text.length > 64000) break; } } catch {}
+        let message; try { message = JSON.parse(text).error?.message; } catch {}
+        const code = response.statusCode;
+        reject(Object.assign(new Error(`DeepSeek ${code}: ${message || response.statusMessage}`), { rpcRejected: true, status: code }));
+      });
+      req.once('error', reject);
+      req.setTimeout(180000, () => req.destroy(new Error('DeepSeek 请求等待超时；不会自动重发')));
+      req.end(encoded);
+    });
+  }
+  return { request, close: () => agent?.destroy() };
+}
+
+export async function* deepseekEvents(response) {
+  let buffer = '';
+  response.setEncoding('utf8');
+  for await (const chunk of response) {
+    buffer += chunk;
+    let boundary;
+    while ((boundary = buffer.indexOf('\n')) >= 0) {
+      const line = buffer.slice(0, boundary).trim(); buffer = buffer.slice(boundary + 1);
+      if (!line.startsWith('data:')) continue;
+      const payload = line.slice(5).trim();
+      if (payload === '[DONE]') return;
+      if (payload) yield JSON.parse(payload);
+    }
+    if (buffer.length > 4 * 1024 * 1024) throw new Error('DeepSeek 流式数据异常');
+  }
+  throw new Error('DeepSeek 响应中断，接收结果未确认；不会自动重发');
+}

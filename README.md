@@ -179,3 +179,7 @@ Codex 配置图标使用 OpenAI 结形标识（[Simple Icons v13 OpenAI SVG](htt
 程序升级入口位于「设置」最顶部，与 CLI 组件升级分开。点击「检查更新」读取 `mahaoyang/fox-cli` 的最新正式 GitHub Release。Windows x64 安装版可下载并校验安装包，然后退出并启动覆盖安装；浏览器和开发版提供发布页入口。升级保留账号、代理、历史与运行组件数据，请先结束当前任务。
 
 发布程序版本时，先将 `package.json` 的版本更新为 `X.Y.Z`，运行 `npm run build:win`，再创建对应的正式 Release（标签 `vX.Y.Z`），上传 `release/windows/Fox CLI Setup X.Y.Z.exe`。可使用 `gh release create vX.Y.Z 'release/windows/Fox CLI Setup X.Y.Z.exe' --generate-notes`。升级器使用 GitHub 提供的 SHA256 digest 校验安装包；缺少 digest 或安装包时仅提供发布页入口，预发布版本不进入正式升级渠道。发布失败、检查失败、下载或校验失败均不替换当前程序。
+
+### DeepSeek 官方 API
+
+添加配置时选择 DeepSeek API 并填写 API Key，无需安装 CLI。支持流式聊天、思考输出、本地工具授权、停止及摘要压缩。余额在连接后初始化一次，也可手动刷新；聊天不附带余额或上下文查询。详见 [DeepSeek 接入与请求规则](docs/deepseek-api.md)。

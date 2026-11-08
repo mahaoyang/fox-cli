@@ -10,6 +10,10 @@ function persistUsage() { try { localStorage.setItem(STORE_KEY, JSON.stringify(O
 export function usageFor(id) { return usageByProfile.get(id); }
 
 export function quotaValues(provider, usage) {
+  if (provider === 'deepseek') {
+    const balance = usage?.balance_infos?.[0];
+    return { top: '', bottom: balance ? `${balance.currency === 'CNY' ? '¥' : '$'}${balance.total_balance}` : '' };
+  }
   if (provider === 'codex') {
     const limits = codexLimits(usage);
     const windows = [limits?.primary, limits?.secondary];
@@ -27,7 +31,7 @@ export function quotaValues(provider, usage) {
 
 function contents(profile, usage) {
   const { top, bottom } = quotaValues(profile.provider, usage);
-  return `${top ? `<span class="profile-quota-top" title="5H 剩余 ${esc(top)}">${esc(top)}</span>` : ''}${bottom ? `<span class="profile-quota-bottom" title="${profile.provider === 'codex' ? '周剩余' : '剩余积分'} ${esc(bottom)}">${esc(bottom)}</span>` : ''}`;
+  return `${top ? `<span class="profile-quota-top" title="5H 剩余 ${esc(top)}">${esc(top)}</span>` : ''}${bottom ? `<span class="profile-quota-bottom" title="${profile.provider === 'codex' ? '周剩余' : profile.provider === 'deepseek' ? '可用余额' : '剩余积分'} ${esc(bottom)}">${esc(bottom)}</span>` : ''}`;
 }
 
 export function profileQuota(profile) {

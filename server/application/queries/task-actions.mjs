@@ -10,7 +10,7 @@ export function createTaskQueryActions({ runner, acpProcesses, conversations, se
       }
       if (command === 'model-options') {
         if (item.simulation || !acpProcesses.has(id)) return actionResult( 200, { configOptions: [] });
-        if (item.provider === 'codex') return actionResult( 200, await rpc(id, 'fox/modelOptions', { cached: true, model: query.get('model') || undefined, reasoningEffort: query.has('reasoningEffort') ? query.get('reasoningEffort') : item.settings.reasoningEffort }));
+        if (['codex', 'deepseek'].includes(item.provider)) return actionResult( 200, await rpc(id, 'fox/modelOptions', { cached: true, model: query.get('model') || undefined, reasoningEffort: query.has('reasoningEffort') ? query.get('reasoningEffort') : item.settings.reasoningEffort }));
         if (!kiroModels.has(id) && !kiroModelRefreshes.has(id)) {
           const refresh = refreshKiroModels(item, acpProcesses.get(id).modelEnvironment, acpProcesses.get(id));
           kiroModelRefreshes.set(id, refresh);
