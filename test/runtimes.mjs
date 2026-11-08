@@ -142,7 +142,7 @@ try {
   const outside = path.join(root, 'external'); await fs.mkdir(outside);
   await fs.writeFile(path.join(outside, 'keep'), 'safe');
   await fs.symlink(outside, path.join(untouched, 'runtimes/codex'));
-  assert.throws(() => lazy.cleanup('packages'), /路径已改变/); checks++;
+  assert.ok(lazy.cleanup('packages').errors.some(error => /路径已改变/.test(error))); checks++;
   check(await fs.readFile(path.join(outside, 'keep'), 'utf8') === 'safe');
   console.log(`PASS: ${checks} runtime assertions; isolation, checksum, atomic activation, rollback, offline reuse, archive safety`);
 } finally { await fs.rm(root, { recursive: true, force: true }); }

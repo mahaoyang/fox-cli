@@ -13,6 +13,8 @@ export function createMaintenanceActions({ profileState, DATA, instances, loginP
     }
     if (command === 'preview-clear') return actionResult( 200, lifecycle.archivedPreview());
     if (command === 'clear-history') return actionResult( 200, await lifecycle.clearArchived());
+    if (command === 'preview-clear-unkept') return actionResult(200, lifecycle.unkeptArchivedPreview());
+    if (command === 'clear-history-unkept') return actionResult(200, await lifecycle.clearUnkeptArchived());
     if (command === 'cleanup-projects') return actionResult( 200, lifecycle.cleanupOrphanProjects());
     if (command === 'cleanup-attachments') return actionResult( 200, await cleanupAttachments());
     if (command === 'cleanup-profiles') {

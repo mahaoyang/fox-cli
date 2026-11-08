@@ -5,7 +5,17 @@ import path from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 export function referencePath(value) {
-  if (process.platform === 'linux' && process.env.WSL_DISTRO_NAME && /^[a-z]:[\\/]/i.test(value)) return '/mnt/' + value[0].toLowerCase() + value.slice(2).replaceAll('\\', '/');
+  if (process.platform === 'linux' && process.env.WSL_DISTRO_NAME) {
+    value = String(value);
+    if (/^[a-z]:[\\/]/i.test(value)) return '/mnt/' + value[0].toLowerCase() + value.slice(2).replaceAll('\\', '/');
+    // Electron reports dropped WSL files as UNC paths. Some Windows APIs add
+    // the extended-path prefix, so normalize that before matching the distro.
+    const uncPath = value.replace(/^\\\\\?\\UNC\\/i, '\\\\');
+    const unc = uncPath.match(/^(?:\\\\|\/\/)wsl(?:\.localhost|\$)[\\/]([^\\/]+)(?:[\\/](.*))?$/i);
+    if (unc && unc[1].toLowerCase() === process.env.WSL_DISTRO_NAME.toLowerCase()) {
+      return unc[2] ? '/' + unc[2].replaceAll('\\', '/').replace(/^\/+/, '') : '/';
+    }
+  }
   return value;
 }
 function pathBlock(file, name, size) {
@@ -39,7 +49,12 @@ export async function searchFiles(cwd, query = '') {
 export async function addFile(entry, root, data, provider) {
   // Resolve workspace references before reading bytes or applying upload policies.
   if (data.nativePath != null) {
-    const target = await fs.realpath(referencePath(String(data.nativePath)));
+    let target;
+    try { target = await fs.realpath(referencePath(String(data.nativePath))); }
+    catch (error) {
+      if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return { missing: true };
+      throw error;
+    }
     const cwd = await fs.realpath(entry.cwd), relative = path.relative(cwd, target);
     if (relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) return { missing: true };
     data = { path: target };

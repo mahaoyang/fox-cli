@@ -157,5 +157,17 @@ try {
   lifecycle=createSessionLifecycle(deps);
   await lifecycle.sync('p');
   assert.equal(conversations.get('p').has('native-moved'),false);
+  const keptHistory = add('bulk-kept', { archivedAt: new Date().toISOString(), keep: true, source: 'imported' });
+  add('bulk-unkept', { archivedAt: new Date().toISOString(), source: 'imported' });
+  const activeHistory = add('bulk-active');
+  const preview = lifecycle.unkeptArchivedPreview();
+  assert.ok(preview.archived >= 1);
+  assert.ok(preview.kept >= 1);
+  const cleared = await lifecycle.clearUnkeptArchived();
+  assert.ok(cleared.deleted >= 1);
+  assert.equal(conversations.get('p').has('bulk-unkept'), false);
+  assert.equal(conversations.get('p').get('bulk-kept'), keptHistory);
+  assert.equal(conversations.get('p').get('bulk-active'), activeHistory);
+  assert.deepEqual(await lifecycle.remove('p', 'bulk-kept', { unkept: true }), { skipped: true });
   console.log('PASS: offline archive/restore, saved settings and queues, serialized lifecycle, source-aware native garbage collection/retry, imported resource protection, deletion tombstones, shared/external directories, expiration and retained history');
 } finally { fs.rmSync(DATA, { recursive: true, force: true }); }

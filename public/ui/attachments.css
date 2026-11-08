@@ -16,7 +16,7 @@
 .file-preview-header span { flex: 0 0 auto; color: var(--muted); font-size: var(--font-size-10); }
 .file-preview-path { margin-bottom: var(--space-8); padding-bottom: var(--space-8); border-bottom: 1px solid var(--line); color: var(--muted); font: var(--font-size-10)/1.5 var(--mono); display: flex; justify-content: flex-end; overflow: hidden; white-space: nowrap; }
 .file-preview-path span { flex: 0 0 auto; min-width: 100%; }
-.file-preview-path.is-overflowing { mask-image: linear-gradient(to right, transparent, #000 24px); }
+.file-preview-path.is-overflowing { mask-image: linear-gradient(to right, transparent, var(--mask-opaque) 24px); }
 .file-preview img { display: block; width: 100%; height: var(--preview-image-height); object-fit: contain; border-radius: var(--radius-3); background: color-mix(in srgb,var(--text) 4%,transparent); }
 .file-preview pre { margin: 0px; max-height: 120px; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; font: var(--font-size-10)/1.5 var(--mono); }
 .file-preview small { display: block; margin-top: var(--space-6); color: var(--muted); font-size: var(--font-size-10); }

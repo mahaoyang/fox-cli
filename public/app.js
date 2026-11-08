@@ -60,35 +60,38 @@ const { entries: sessionActivity, activityFor } = createSessionActivity(state, (
 const conversationScope = createViewScope(() => `${state.selected}:${selected()?.sessionId}`);
 const historyScope = createViewScope(() => state.selected);
 const sessionDialogScope = createViewScope(() => state.selected);
+// Context counters are cached per session/model so tab switches need no CLI request.
+const CONTEXT_SNAPSHOT_LIMIT = 64;
+const contextSnapshots = new Map();
+function currentModel() {
+  return state.configOptions.find(option => option.id === 'model')?.currentValue;
+}
+function contextKey(item, sessionId, model) { return `${item.id}:${sessionId}:${model || ''}`; }
+
 // Keep model changes, context invalidation and queued choices on the same state path.
 function setContextUsage(context) {
   state.contextDetails = context;
   state.contextUsage = context?.percentage ?? null;
   const item = selected(), sessionId = item?.sessionId;
   if (!item || !sessionId || !context) return;
-  const key = `${item.id}:${sessionId}:${state.configOptions.find(o => o.id === 'model')?.currentValue || ''}`;
+  const key = contextKey(item, sessionId, currentModel());
   contextSnapshots.delete(key);
   contextSnapshots.set(key, context);
-  while (contextSnapshots.size > 64) contextSnapshots.delete(contextSnapshots.keys().next().value);
+  while (contextSnapshots.size > CONTEXT_SNAPSHOT_LIMIT) contextSnapshots.delete(contextSnapshots.keys().next().value);
 }
-// Context counters arrive in CLI events. Keep a bounded rolling snapshot per session/model;
-// switching tabs should reuse it instead of asking the CLI for the same counter again.
-const contextSnapshots = new Map();
-function contextKey(item, sessionId, model) { return `${item.id}:${sessionId}:${model || ''}`; }
 function restoreContextUsage() {
   const item = selected();
   if (!item?.sessionId) return false;
-  const key = contextKey(item, item.sessionId, state.configOptions.find(o => o.id === 'model')?.currentValue);
+  const key = contextKey(item, item.sessionId, currentModel());
   const cached = contextSnapshots.get(key);
   if (!cached) return false;
-  contextSnapshots.delete(key); contextSnapshots.set(key, cached);
   setContextUsage(cached);
   return true;
 }
 function setConfigOptions(options) {
-  const model = state.configOptions.find(o => o.id === 'model')?.currentValue;
+  const model = currentModel();
   state.configOptions = options || [];
-  if (model !== state.configOptions.find(o => o.id === 'model')?.currentValue) setContextUsage(null);
+  if (model !== currentModel()) setContextUsage(null);
 }
 const resources = createResourceState({ instances: () => state.instances, report: (message, key) => { activityFor(key).saveError = message; if ((queueKey() || `${state.selected}:@new`) === key) renderSaveStatus(); }, settled: key => { activityFor(key).saveError = ''; if ((queueKey() || `${state.selected}:@new`) === key) renderSaveStatus(); } });
 function renderSaveStatus() {
@@ -277,9 +280,9 @@ const { modelRate, pendingModelOptions, applyPendingModelOptions, openModels, ch
 function handleUpdate(packet) {
   if (packet.sessionId && packet.sessionId !== selected()?.sessionId) return;
   const u = packet.update || packet; const kind = u.sessionUpdate;
-  const context = readContextUpdate(u, { provider: selected()?.provider, model: state.configOptions.find(o => o.id === 'model')?.currentValue });
+  const context = readContextUpdate(u, { provider: selected()?.provider, model: currentModel() });
   if (context !== undefined && !packet.historyOnly) {
-    if (context === null && selected()?.sessionId) contextSnapshots.delete(contextKey(selected(), selected().sessionId, state.configOptions.find(o => o.id === 'model')?.currentValue));
+    if (context === null && selected()?.sessionId) contextSnapshots.delete(contextKey(selected(), selected().sessionId, currentModel()));
     setContextUsage(context); renderUsage();
   }
   if (kind === 'available_commands_update' && !packet.historyOnly) { state.advertisedCommands = u.availableCommands || []; rebuildCommands(); }

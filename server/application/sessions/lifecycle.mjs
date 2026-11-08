@@ -194,6 +194,7 @@ export function createSessionLifecycle(deps) {
     return locked(id, async () => {
       const e = get(id, sid);
       if (!e.archivedAt) throw new Error('请先关闭会话，再从历史删除');
+      if (options.unkept && e.keep) return { skipped: true };
       if (options.automatic && !eligible(e)) return { skipped: true };
       if (options.cleanWorkspace && (e.source === 'imported' || !managedWorkspace(e.cwd))) throw new Error('外部目录禁止删除；管理区域外或路径已改变的目录禁止删除');
       let warning;
@@ -237,17 +238,28 @@ export function createSessionLifecycle(deps) {
     for (const id of instances.keys()) archived += rows(id).filter(e => e.archivedAt).length;
     return { archived };
   }
-  async function clearArchived() {
-    const result = { ...archivedPreview(), deleted: 0, skipped: 0, failed: 0, pendingNative: 0, workspaceRetained: 0 };
+  function unkeptArchivedPreview() {
+    let archived = 0, kept = 0;
+    for (const id of instances.keys()) for (const entry of rows(id)) {
+      if (!entry.archivedAt) continue;
+      if (entry.keep) kept++; else archived++;
+    }
+    return { archived, kept };
+  }
+  async function clearArchived({ unkept = false } = {}) {
+    const result = { ...(unkept ? unkeptArchivedPreview() : archivedPreview()), deleted: 0, skipped: 0, failed: 0, pendingNative: 0, workspaceRetained: 0 };
     for (const id of instances.keys()) {
-      const ids = rows(id).filter(e => e.archivedAt).map(e => e.sessionId);
+      const ids = rows(id).filter(e => e.archivedAt && (!unkept || !e.keep)).map(e => e.sessionId);
       if (hasProfileOperation(id)) { result.skipped += ids.length; continue; }
       for (let index = 0; index < ids.length; index++) {
         if (hasProfileOperation(id)) { result.skipped += ids.length - index; break; }
         try {
           const entry = conversations.get(id)?.get(ids[index]);
+          // Recheck the keep flag immediately before deletion in case it changed after the preview.
+          const current = rows(id).find(item => item.sessionId === ids[index]);
+          if (!current?.archivedAt || (unkept && current.keep)) { result.skipped++; continue; }
           const cleanWorkspace = entry?.source !== 'imported' && managedWorkspace(entry?.cwd);
-          const outcome = await remove(id, ids[index], { cleanWorkspace });
+          const outcome = await remove(id, ids[index], { cleanWorkspace, unkept });
           if (outcome.skipped) result.skipped++;
           else {
             result.deleted++;
@@ -261,6 +273,7 @@ export function createSessionLifecycle(deps) {
     }
     return result;
   }
+  function clearUnkeptArchived() { return clearArchived({ unkept: true }); }
   let cleaning;
   function cleanup() {
     if (cleaning) return cleaning;
@@ -299,5 +312,5 @@ export function createSessionLifecycle(deps) {
       : {};
   }
   function forgetProfile(id) { if (tombstones[id]) { delete tombstones[id]; writeJson(file, tombstones); } }
-  return { retireTransferred, closeRuntime, cleanupDeletedWorkspaces, cleanupOrphanProjects, history, select, archive, restore, keep, sync, remove, cleanup, expirationPreview, archivedPreview, clearArchived, forgetProfile, exclusive: locked, isLocked, isProfileLocked, writeSession };
+  return { retireTransferred, closeRuntime, cleanupDeletedWorkspaces, cleanupOrphanProjects, history, select, archive, restore, keep, sync, remove, cleanup, expirationPreview, archivedPreview, unkeptArchivedPreview, clearArchived, clearUnkeptArchived, forgetProfile, exclusive: locked, isLocked, isProfileLocked, writeSession };
 }

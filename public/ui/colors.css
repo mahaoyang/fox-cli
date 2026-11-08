@@ -1,5 +1,6 @@
 /* Semantic color roles. Theme changes are owned here, never in feature modules. */
 :root {
+  --mask-opaque: #000;
   --bg: var(--palette-amber-13);
   --panel: var(--palette-amber-16);
   --panel2: var(--palette-amber-12);

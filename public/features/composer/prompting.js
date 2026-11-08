@@ -237,7 +237,7 @@ export function createPrompting({ state, selected, activityFor, resources, compo
       if (error.code === 'steer_rejected') {
         // The target is captured before awaiting: fallback never moves a
         // message into the conversation selected while the CLI was replying.
-        addPromptToQueue(text, { ...item, sessionId }, { resume: !activity.cancelRequested });
+        addPromptToQueue(text, { ...item, sessionId }, { resume: !activity.cancelRequested && activity.lastTaskStatus !== 'cancelled' });
       } else toast(error);
     } finally { steeringRequests.delete(key); }
   }

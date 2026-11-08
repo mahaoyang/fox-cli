@@ -13,6 +13,8 @@ export function createApplicationRoutes({ execute }) {
     if (req.method === 'POST' && url.pathname === '/api/history-cleanup') operation = 'cleanup-history';
     if (req.method === 'GET' && url.pathname === '/api/history-clear') operation = 'preview-clear';
     if (req.method === 'POST' && url.pathname === '/api/history-clear') operation = 'clear-history';
+    if (req.method === 'GET' && url.pathname === '/api/history-clear-unkept') operation = 'preview-clear-unkept';
+    if (req.method === 'POST' && url.pathname === '/api/history-clear-unkept') operation = 'clear-history-unkept';
     if (req.method === 'PATCH' && url.pathname === '/api/defaults') operation = 'update-defaults';
     if (req.method === 'POST' && url.pathname === '/api/release') operation = 'release';
     if (req.method === 'GET' && url.pathname === '/api/runtimes') operation = 'runtimes';

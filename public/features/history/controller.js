@@ -3,7 +3,7 @@ import { bindSortable } from '../../modules/sortable.js';
 import { reconcileProfiles } from '../../modules/profile-state.js';
 import { initHistoryPreview } from '../../modules/session-ui.js';
 import { previousAfterDeletion } from '../../modules/selection.js';
-import { $, esc, toast } from '../../modules/ui.js';
+import { $, esc, toast, confirmAction } from '../../modules/ui.js';
 import { api } from '../../modules/api.js';
 import { providerFor } from '../../../shared/policies/providers.js';
 import { enabledCleanupKinds, runCleanup } from '../../modules/cleanup.js';
@@ -233,10 +233,27 @@ export function createHistoryController({ openSessionTab, state, selected, conve
   $('#trash-clean').onclick = async () => {
     const button = $('#trash-clean'); button.disabled = true;
     try {
+      const preview = await api('/api/history-clear-unkept');
+      let historyResult = null;
+      if (preview.archived) {
+        const keptNote = preview.kept ? `<p>${preview.kept} 条已开启“保留”的历史会话会保留。</p>` : '';
+        if (!await confirmAction({
+          title: '清理未保留的历史会话', danger: true, confirmLabel: '永久删除',
+          body: `<p>将永久删除 ${preview.archived} 条未保留的历史会话、聊天记录及附件副本。</p>${keptNote}<p>没有其他会话引用时，同时删除本项目会话目录；导入及外部目录保留。</p>`
+        })) return;
+        historyResult = await api('/api/history-clear-unkept', 'POST', {});
+      }
       const total = await runCleanup(await enabledCleanupKinds());
       const size = total.bytes >= 1048576 ? `${(total.bytes / 1048576).toFixed(1)} MB` : `${Math.ceil(total.bytes / 1024)} KB`;
-      toast(total.cleaned ? `已清理 ${total.cleaned} 项${total.bytes ? '，释放 ' + size : ''}` : '没有可清理的垃圾');
+      const historySummary = historyResult ? `已删除历史 ${historyResult.deleted} 条（跳过 ${historyResult.skipped}，失败 ${historyResult.failed}）` : '';
+      const cleanupSummary = total.cleaned ? `已清理 ${total.cleaned} 项${total.bytes ? '，释放 ' + size : ''}` : '';
+      const summary = [historySummary, cleanupSummary].filter(Boolean).join(' · ');
+      toast(summary || '没有可清理的历史或垃圾');
+      if (historyResult?.pendingNative) toast(`CLI 会话资源待回收 ${historyResult.pendingNative}`);
       if (total.errors.length) toast(`部分清理失败：${total.errors[0]}`);
+      if (!$('#history-modal').classList.contains('hidden')) await openHistory();
+    } catch (error) {
+      toast(error);
     } finally { button.disabled = false; }
   };
   $('#delete-session-cancel').onclick = () => $('#delete-session-modal').classList.add('hidden');

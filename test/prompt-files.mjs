@@ -26,6 +26,7 @@ try {
  }
  await fs.writeFile(path.join(home,'external.txt'),'external');
  assert.deepEqual(await addFile(entry,home,{nativePath:path.join(home,'external.txt')}),{missing:true});
+ assert.deepEqual(await addFile(entry,home,{nativePath:path.join(cwd,'missing-file')}),{missing:true});
  const legacy = {cwd,files:{'⟦old-local.txt⟧':{path:path.join(cwd,'hello world.txt'),name:'hello world.txt',local:true}}};
  assert.match((await promptBlocks('⟦old-local.txt⟧',legacy,{provider:'kiro'}))[0].text,/未附带文件内容/);
  assert.equal((await previewFile(legacy,'⟦old-local.txt⟧')).text,'本地文件内容');
@@ -166,3 +167,18 @@ try {
  assert.equal(collectAttachments(home,[entry]).cleaned,0);
  console.log('PASS: ordered text/image inputs, Codex conversion, persisted tokens, local search, capability checks, binary rejection and symlink boundaries');
 } finally {await fs.rm(home,{recursive:true,force:true});}
+
+if (process.platform === 'linux') {
+ const previousDistro = process.env.WSL_DISTRO_NAME;
+ try {
+  process.env.WSL_DISTRO_NAME = 'Ubuntu';
+  assert.equal(referencePath(String.raw`\\wsl.localhost\Ubuntu\home\user\file.txt`), '/home/user/file.txt');
+  assert.equal(referencePath(String.raw`\\?\UNC\wsl$\Ubuntu\home\user`), '/home/user');
+  assert.equal(referencePath(String.raw`C:\Users\file.txt`), '/mnt/c/Users/file.txt');
+  const other = String.raw`\\wsl$\Debian\home\user`;
+  assert.equal(referencePath(other), other);
+ } finally {
+  if (previousDistro === undefined) delete process.env.WSL_DISTRO_NAME;
+  else process.env.WSL_DISTRO_NAME = previousDistro;
+ }
+}
