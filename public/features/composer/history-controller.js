@@ -36,7 +36,7 @@ export function createComposerHistory({ input, selected, confirm }) {
   input.closest('.composer').querySelector('.composer-hint').prepend(button);
   const dialog = document.createElement('dialog');
   dialog.className = 'prompt-history-dialog';
-  dialog.innerHTML = '<div class="modal-header"><h2>历史命令</h2><button type="button" data-close>关闭</button></div><p>当前账号跨会话保存最近 1000 条提交记录。选择后回填，不会发送；附件引用不包含文件副本。</p><input type="search" aria-label="搜索历史命令" placeholder="搜索历史命令"><p role="status"></p><div class="prompt-history-list"></div><button type="button" class="text-button danger" data-clear>清空当前账号历史</button>';
+  dialog.innerHTML = '<div class="modal-header"><h2>历史命令</h2><button type="button" data-close>关闭</button></div><p>当前账号跨会话保存最近 50 条提交记录。选择后回填，不会发送；附件引用不包含文件副本。</p><input type="search" aria-label="搜索历史命令" placeholder="搜索历史命令"><p role="status"></p><div class="prompt-history-list"></div><button type="button" class="text-button danger" data-clear>清空当前账号历史</button>';
   document.body.append(dialog);
   const search = dialog.querySelector('input'), status = dialog.querySelector('[role=status]'), list = dialog.querySelector('.prompt-history-list');
   let profileId, rows = [];
