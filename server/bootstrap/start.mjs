@@ -148,7 +148,7 @@ const lifecycle = createSessionLifecycle({
 });
 const sessionService = createSessionService({ newWorkspace, lifecycle, startAcp, kiroModelRefreshes, conversations, sessions, kiroModels, rpc, sessionRegistry, saveSessionRegistry, rememberSession, saveConversations, publish });
 const modelService = createModelService({ runner, conversations, acpProcesses, rpc, save, kiroModelRefreshes, kiroModels, publish, lifecycle, reconnectSession, saveConversations });
-const compactService = createCompactService({ runner, conversations, lifecycle, reconnectSession, initializations, operation, compaction, saveConversations, publish });
+const compactService = createCompactService({ runner, conversations, lifecycle, reconnectSession, initializations, operation, compaction, rpc, saveConversations, publish });
 const promptService = createPromptService({ runner, conversations, lifecycle, initializations, reconnectSession, rpc, saveConversations, checkpointConversations, cancellingPrompts, publish });
 queueService = createQueueService({ runner, instances, conversations, lifecycle, modelService, compactService, promptService, sessionService, rpc, operation, initializations, saveConversations, publish, reconnectSession, startAcp });
 const maintenance = createMaintenance({ DATA, conversations, saveConversations, lifecycle, runtimes });

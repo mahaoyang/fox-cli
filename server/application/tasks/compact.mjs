@@ -4,7 +4,7 @@ import { extensions } from '../../../shared/policies/providers.js';
 import { buildTransferContext } from '../sessions/transfer-context.mjs';
 import { transferReferences } from '../sessions/transfer-references.mjs';
 
-export function createCompactService({ runner, conversations, lifecycle, reconnectSession, initializations, operation, compaction, saveConversations, publish = () => {} }) {
+export function createCompactService({ runner, conversations, lifecycle, reconnectSession, initializations, operation, compaction, rpc, saveConversations, publish = () => {} }) {
   async function run(item, sessionId, data = {}) {
     const id = item.id, entry = conversations.get(id)?.get(sessionId);
     if (!entry || entry.archivedAt) throw new ApplicationError('请先选择可用会话');
@@ -32,6 +32,16 @@ export function createCompactService({ runner, conversations, lifecycle, reconne
       appendHistory(entry, packet);
       await saveConversations();
       publish(id, 'acp-update', packet);
+      if (outcome.status === 'completed' && ['codex', 'deepseek'].includes(item.provider)) {
+        const methods = extensions(initializations.get(id));
+        // One refresh per successful compaction. A query failure must not undo it.
+        await Promise.allSettled(['context', 'usage'].map(async feature => {
+          const method = operation(id, feature);
+          if (!methods.includes(method)) return;
+          const result = await rpc(id, method, feature === 'context' ? { sessionId } : {}, 20000);
+          if (feature === 'usage' && result?.success && result.data) publish(id, 'account-usage', result.data);
+        }));
+      }
       return outcome;
     });
     if (data.async) return compaction.start(id, sessionId, data.jobId, () => task.promise);
