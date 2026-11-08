@@ -147,9 +147,14 @@ export function createPrompting({ state, selected, activityFor, resources, compo
     const input = $('#prompt-input'), key = target?.sessionId ? `${target.id}:${target.sessionId}` : null;
     if (!text || !key) return;
     if (text === '/compact' && queueKey() === key) { input.value = ''; saveDraft(); void requestCompression(); return; }
-    const start = resume && shouldResumeQueue(key);
+    const activity = activityFor(key), queue = promptQueues.get(key) || [];
+    const wasEmpty = queue.length === 0;
+    const start = resume && (shouldResumeQueue(key) || (
+      wasEmpty && activity.lastTaskStatus === 'succeeded' && !activity.busy && !activity.replyPending && !activity.cancelRequested
+    ));
     if (!promptQueues.has(key)) promptQueues.set(key, []);
-    promptQueues.get(key).push({ id: crypto.randomUUID(), text });
+    queue.push({ id: crypto.randomUUID(), text });
+    promptQueues.set(key, queue);
     if (queueKey() === key && input.value.trim() === text) { input.value = ''; saveDraft(); }
     persistChatWork(); renderQueue();
     if (start) void queueClient.resume(target, target.sessionId);
