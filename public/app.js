@@ -341,7 +341,8 @@ function renderUsage() {
   $('#current-model').disabled = !hasSession && selected()?.status !== 'running';
   $('#compact-button').disabled = !hasSession || selected()?.status !== 'running' || !supports('compact');
   const percentage = hasSession ? state.contextUsage : null;
-  $('#context-usage').innerHTML = percentage == null ? '上下文 —' : `上下文 <strong class="context-percentage">${state.contextDetails?.percentageEstimated ? '≈' : ''}${percentage.toFixed(1)}%</strong>`;
+  const showEstimatedPercentage = state.contextDetails?.percentageEstimated && state.contextDetails?.source !== 'deepseek';
+  $('#context-usage').innerHTML = percentage == null ? '上下文 —' : `上下文 <strong class="context-percentage">${showEstimatedPercentage ? '≈' : ''}${percentage.toFixed(1)}%</strong>`;
   $('#context-usage').title = contextTooltip(hasSession ? state.contextDetails : null);
   $('#context-usage').classList.toggle('usage-high', percentage >= 80);
 }
