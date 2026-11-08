@@ -1,0 +1,22 @@
+import assert from 'node:assert/strict';
+import { createPromptHistory } from '../public/features/composer/prompt-history.js';
+const listeners = {};
+const input = { value: '草稿', selectionStart: 0, selectionEnd: 0, addEventListener: (name, fn) => { listeners[name] = fn; } };
+let shown = null, confirmed = null, scope = 'a', single = true;
+const history = createPromptHistory({ input, entries: () => ['旧消息', '多行\n消息'], scope: () => scope, singleLine: () => single, preview: text => { shown = text; }, confirm: text => { confirmed = text; } });
+function key(key, extra = {}) { const event = { key, preventDefault() { this.prevented = true; }, stopImmediatePropagation() { this.stopped = true; }, ...extra }; const result = history.handle(event); assert.equal(result, !!event.prevented); return result; }
+assert.equal(key('ArrowDown'), false);
+assert.equal(key('ArrowUp'), true); assert.equal(shown, '多行\n消息'); assert.equal(input.value, '草稿');
+key('ArrowUp'); assert.equal(shown, '旧消息'); key('ArrowUp'); assert.equal(shown, '旧消息');
+key('ArrowDown'); key('Enter'); assert.equal(confirmed, '多行\n消息'); assert.equal(shown, null);
+assert.equal(key('Enter'), false);
+key('ArrowUp'); key('ArrowDown'); assert.equal(shown, null); assert.equal(input.value, '草稿');
+key('ArrowUp'); key('Escape'); assert.equal(shown, null);
+single = false; assert.equal(key('ArrowUp'), false); single = true;
+assert.equal(key('ArrowUp', { isComposing: true }), false);
+assert.equal(key('ArrowUp', { shiftKey: true }), false);
+key('ArrowUp'); history.accept(); assert.equal(confirmed, '多行\n消息'); assert.equal(shown, null);
+key('ArrowUp'); confirmed = null; scope = 'b'; history.accept(); assert.equal(confirmed, null);
+key('ArrowUp'); listeners.blur(); assert.equal(shown, null);
+key('ArrowUp'); listeners.promptchange(); assert.equal(shown, null);
+console.log('prompt history passed');
