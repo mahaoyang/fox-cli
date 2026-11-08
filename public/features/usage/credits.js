@@ -4,8 +4,8 @@ import { resetCountdown, billingResetCountdown } from '../../modules/usage.js';
 import { loadingRegion } from '../../modules/loading.js';
 import { $ } from '../../modules/ui.js';
 import { api } from '../../modules/api.js';
-// Account quota is queried once on connection and otherwise only by an explicit refresh. Chatting and navigation reuse the cache.
-export function createCredits({ state, selected, focused, renderList, renderAccountStats, maybeAutoSwitch }) {
+// Refresh active conversations at most once a minute; idle conversations reuse the cache.
+export function createCredits({ state, selected, activityFor, focused, renderList, renderAccountStats, maybeAutoSwitch }) {
   function renderCreditPlaceholder() {
     const codex = selected()?.provider === 'codex';
     const cached = creditRefreshes.get(state.selected);
@@ -72,7 +72,7 @@ export function createCredits({ state, selected, focused, renderList, renderAcco
     creditRefreshes.set(item.id, next);
     if (state.selected === item.id) { $('#credit-usage').innerHTML = next.html; $('#credit-usage').title = next.title; }
   }
-  async function refreshCredits(force = false, item = selected()) {
+  async function refreshCredits(force = false, item = selected(), silent = false) {
     if (!item || item.status !== 'running') return;
     if (!force) { if (state.selected === item.id) renderCreditPlaceholder(); return; }
     const id = item.id;
@@ -85,14 +85,19 @@ export function createCredits({ state, selected, focused, renderList, renderAcco
     }
     const refresh = { ...cached, pending: true, checkedAt: Date.now() };
     creditRefreshes.set(id, refresh);
+    let failed = false;
     const done = loadingRegion(button);
     try {
       const { usage } = await api(`/api/instances/${id}/usage`, 'POST', {}, { retry: false });
       if (creditRefreshes.get(id) === refresh) applyUsage(item, usage, button, cached);
-    } catch (e) { button.title = e.message + ' · 点击重试'; }
+    } catch (e) {
+      if (silent) { failed = true; return; }
+      button.title = e.message + ' · 点击重试';
+    }
     finally {
       done();
       refresh.pending = false;
+      if (failed) return;
       if (creditRefreshes.get(id) !== refresh) { creditRefreshes.get(id).pending = false; return; }
       refresh.text = button.textContent; refresh.html = button.innerHTML; refresh.title = button.title;
       document.querySelectorAll('#instance-list .profile-refresh').forEach(control => {
@@ -103,6 +108,16 @@ export function createCredits({ state, selected, focused, renderList, renderAcco
       }
     }
   }
+  setInterval(() => {
+    const item = selected();
+    if (!item?.sessionId || item.status !== 'running') return;
+    const now = Date.now(), activity = activityFor(`${item.id}:${item.sessionId}`);
+    if (activity.replyPending) activity.lastDialogueAt = now;
+    if (!activity.lastDialogueAt || now - activity.lastDialogueAt >= 60000) return;
+    const cached = creditRefreshes.get(item.id);
+    if (cached?.pending || now - (cached?.checkedAt || 0) < 60000) return;
+    void refreshCredits(true, item, true);
+  }, 5000);
   $('#credit-usage').onclick = () => refreshCredits(true);
   return { renderCreditPlaceholder, refreshCredits, acceptUsage };
 }

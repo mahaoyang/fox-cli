@@ -26,6 +26,7 @@ export function acceptTaskActivity(activity, task, now = Date.now()) {
   if (task.status !== 'running' || activity.serverTask?.taskId !== task.taskId) activity.cancelRequested = false;
   if (task.status === 'running') activity.serverTask = task;
   else if (activity.serverTask?.taskId === task.taskId) activity.serverTask = null;
+  if (task.kind === 'prompt') activity.lastDialogueAt = now;
   // Task snapshots are the server's authoritative execution state. A prompt's
   // HTTP request can settle after its task event (or remain stuck), so it must
   // not keep the UI busy once the server has reported a terminal status.

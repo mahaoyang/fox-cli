@@ -272,7 +272,7 @@ async function refreshCliDefault(item) {
     if (state.selected === item.id && !$('#model-modal').classList.contains('hidden')) openModels();
   } catch {}
 }
-const { renderCreditPlaceholder, refreshCredits, acceptUsage } = createCredits({ state, selected, focused, renderList, renderAccountStats, maybeAutoSwitch: item => maybeAutoSwitch(item) });
+const { renderCreditPlaceholder, refreshCredits, acceptUsage } = createCredits({ state, selected, activityFor, focused, renderList, renderAccountStats, maybeAutoSwitch: item => maybeAutoSwitch(item) });
 const composerDefaults = createComposerDefaults({ state, selected, resources, render: () => { syncCompressionSettings(); renderUsage(); } });
 const compression = createCompressionSettings({ state, selected, resources, composerDefaults });
 const { compactElapsed, syncCompressionSettings, compressionKey, lockCompression } = compression;
