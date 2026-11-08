@@ -2,6 +2,7 @@ import { appendHistory } from '../../domain/history.mjs';
 import { randomUUID } from 'node:crypto';
 import { ApplicationError } from '../../../shared/contracts/errors.js';
 import { extensions } from '../../../shared/policies/providers.js';
+import { readContextUpdate } from '../../../shared/policies/context-usage/index.js';
 import { cliCommands } from '../../../shared/policies/commands.js';
 
 // Queue execution has one owner on the server. No browser callback consumes entries.
@@ -87,9 +88,42 @@ export function createQueueService({ runner, instances, conversations, lifecycle
     if (control.enabled) void drain(id, sid);
     return snapshot(id, sid);
   }
+  function enqueueAutoCompaction(task) {
+    if (task.kind !== 'prompt' || task.status !== 'succeeded' || task.result?.stopReason !== 'end_turn') return false;
+    const item = instances.get(task.profileId), entry = get(task.profileId, task.sessionId);
+    const work = entry?.workState;
+    if (!item || !entry || entry.archivedAt || !work?.autoCompact || work.compactionBlocked) return false;
+    const control = state(task.profileId, task.sessionId);
+    if (control.pauseReason === 'user' || control.lastAutoCompactTaskId === task.taskId) return false;
+    if (!extensions(initializations.get(item.id)).includes(operation(item.id, 'compact'))) return false;
+    if (work.queueRunning?.kind === 'compact' || work.queue?.some(command => command.kind === 'compact' || command.text === '/compact')) return false;
+    const model = entry.session?.configOptions?.find(option => option.id === 'model')?.currentValue;
+    const events = entry.events || [];
+    let context;
+    for (let index = events.length - 1; index >= 0; index--) {
+      if (events[index].historyOnly) continue;
+      context = readContextUpdate(events[index].update, { provider: item.provider, model });
+      if (context !== undefined) break;
+    }
+    if (context?.percentage == null || Math.round(context.percentage * 10) / 10 < (work.threshold ?? 80)) return false;
+    // Mark before publishing or awaiting: completion callbacks and stale saves
+    // cannot schedule a second compaction for the same reply.
+    control.lastAutoCompactTaskId = task.taskId;
+    work.compactionBlocked = true;
+    work.queue = [{ id: randomUUID(), kind: 'compact', text: '压缩', autoCompact: true }, ...(work.queue || [])];
+    control.enabled = true;
+    return true;
+  }
   function taskChanged(task) {
     if (task.status === 'running') return;
+    const inserted = enqueueAutoCompaction(task);
     const control = controllers.get(keyFor(task.profileId, task.sessionId));
+    if (inserted && !control.draining) {
+      void persist(task.profileId, task.sessionId).then(() => drain(task.profileId, task.sessionId)).catch(error => {
+        publish(task.profileId, 'queue-attention', { sessionId: task.sessionId, message: `队列保存失败：${error.message}` });
+      });
+      return;
+    }
     // A CLI terminal result is not a user stop. Only the explicit stop action
     // records that intent; all other results hand off to the next pending item.
     if (!control?.enabled || control.draining) return;

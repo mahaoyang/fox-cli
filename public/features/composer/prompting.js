@@ -9,7 +9,7 @@ import { $, toast } from '../../modules/ui.js';
 import { api } from '../../modules/api.js';
 
 // Sending prompts: compaction requests, the per-session queue, steering, session creation on first send, and draft/work persistence.
-export function createPrompting({ state, selected, activityFor, resources, composerDefaults, compression, acceptInit, acceptSession, cancelReply, changeModel, compressionKey, compressionLocked, lockCompression, openModels, refreshCredits, replayHistory, sessionDialogScope, sessionLoads, renderMessages, renderUsage, renderSaveStatus, renderCancelReply, applyPendingModelOptions, ensureConnected, supports, focusPromptInput, applyCreatedSession, renderSessions, conversationScope }) {
+export function createPrompting({ state, selected, activityFor, resources, composerDefaults, compression, acceptInit, acceptSession, cancelReply, changeModel, compressionKey, lockCompression, openModels, refreshCredits, replayHistory, sessionDialogScope, sessionLoads, renderMessages, renderUsage, renderSaveStatus, renderCancelReply, applyPendingModelOptions, ensureConnected, focusPromptInput, applyCreatedSession, renderSessions, conversationScope }) {
   async function compactSession(clearInput = false) {
     if (state.busy) return toast('请等待当前回复完成');
     const item = selected();
@@ -193,7 +193,6 @@ export function createPrompting({ state, selected, activityFor, resources, compo
     const text = $('#prompt-input').value.trim();
     if (!text) return;
     if (!await ensureSession(selected())) return;
-    if (shouldAutoCompactBefore(text)) return queueBeforePrompt(text);
     addPromptToQueue(text);
   }
   const queueClient = createQueueClient({ api, resources, persist: persistChatWork, onSnapshot: acceptQueueSnapshot, report: (error, key) => { activityFor(key).queueAttention = error.message; if (queueKey() === key) renderQueue(); } });
@@ -216,33 +215,10 @@ export function createPrompting({ state, selected, activityFor, resources, compo
     if (!state.queueMayContinue || !activeQueue().length) return;
     return queueClient.resume(selected(), selected()?.sessionId);
   }
-  function shouldAutoCompactBefore(text) {
-    if (!text || text.startsWith('/') || !compression.autoCompact() || state.contextUsage == null) return false;
-    if (Math.round(state.contextUsage * 10) / 10 < compression.threshold()) return false;
-    return !state.compacting && !compressionLocked(compressionKey()) && supports('compact') && selected()?.status === 'running';
-  }
-  function queueBeforePrompt(text, target = selected()) {
-    const key = target?.sessionId ? `${target.id}:${target.sessionId}` : null;
-    if (!key) return;
-    if (!promptQueues.has(key)) promptQueues.set(key, []);
-    const queue = promptQueues.get(key);
-    const pendingCompact = queue.findIndex(entry => entry.autoCompact === true);
-    if (pendingCompact >= 0) {
-      const [entry] = queue.splice(pendingCompact, 1);
-      queue.unshift(entry);
-    } else queue.unshift({ id: crypto.randomUUID(), kind: 'compact', text: '压缩', autoCompact: true });
-    queue.push({ id: crypto.randomUUID(), text });
-    const input = $('#prompt-input');
-    if (queueKey() === key && input.value.trim() === text) { input.value = ''; saveDraft(); }
-    persistChatWork(); renderQueue();
-    if (shouldResumeQueue(key)) void queueClient.resume(target, target.sessionId);
-    else void resources.flush();
-  }
   const steeringRequests = new Map();
   async function steerPrompt() {
     const input = $('#prompt-input'), text = input.value.trim(), item = selected();
     if (!text || !item?.sessionId) return;
-    if (shouldAutoCompactBefore(text)) return queueBeforePrompt(text);
     if (!state.replyPending || state.cancelRequested || state.compacting || text.startsWith('/')) return addPromptToQueue(text);
     const sessionId = item.sessionId, key = `${item.id}:${sessionId}`;
     if (steeringRequests.has(key)) {
@@ -271,7 +247,6 @@ export function createPrompting({ state, selected, activityFor, resources, compo
     const item = selected();
     if (!await ensureSession(item)) return;
     if (text === '/compact') { input.value = ''; saveDraft(); await requestCompression(); return; }
-    if (shouldAutoCompactBefore(text)) return queueBeforePrompt(text);
     // Preserve queued work when sending while another operation is busy.
     if (state.busy || state.queueDraining || activeQueue().length) {
       addPromptToQueue(text);

@@ -41,7 +41,7 @@ queue.resume('p', 's');
 for (let n = 0; n < 30; n++) await setImmediate();
 assert.deepEqual(operations.slice(-2), ['compact', 'after compact']);
 assert.deepEqual(entry.workState.queue, [], 'accepted messages leave the queue');
-// Automatic compression belongs to composer edits, never to dequeue/send.
+// Dispatch alone must not trigger automatic compression or query context.
 cancelled = false;
 entry.workState = { queue: [{ id: 'send-only', text: 'send without editing' }], autoCompact: true, threshold: 1, compactionBlocked: false };
 queue.resume('p', 's');
@@ -215,3 +215,50 @@ console.log('PASS: editing waits only at dispatch; terminal stop reasons continu
  assert.equal(service.snapshot(profile.id, 's').pauseReason, 'user');
 }
 console.log('PASS: stale edit completion cannot release a newer editor or override a user stop');
+
+// Only a successful reply completion checks passive context usage. It inserts
+// ahead of pending work, even with no browser or no existing queue consumer.
+for (const queued of [false, true]) {
+ let service, finish;
+ const seen = [], profile = { id: 'auto-reply', provider: 'kiro' };
+ const conversation = { sessionId: 's', workState: { autoCompact: true, threshold: 80, queue: queued ? [{ id:'reply',text:'reply' }, {id:'next',text:'next'}] : [] }, events: [ { update: { sessionUpdate:'usage_update',used:90,size:100 } } ] };
+ const execution = createSessionRunner({onChange: task => service?.taskChanged(task)});
+ service = createQueueService({runner:execution,instances:new Map([[profile.id,profile]]), conversations:new Map([[profile.id,new Map([['s',conversation]])]]),lifecycle:{isLocked:()=>false},saveConversations(){},publish(){},
+  initializations:new Map([[profile.id,{agentCapabilities:{_meta:{fox:{extensionMethods:['compact']}}}}]]),operation:()=> 'compact',
+  compactService:{run:()=>execution.start(profile.id,'s','compact',async()=>{seen.push('compact');throw new Error('compact failed');}).promise},
+  promptService:{start:(_item,sid,data)=>execution.start(profile.id,sid,'prompt',async()=>{
+   seen.push(data.text);
+   if(data.text==='reply') await new Promise(resolve=>{finish=resolve;});
+   data.onAccepted(); return {stopReason:'end_turn'};
+  })}
+ });
+ if(queued) service.resume(profile.id,'s');
+ else execution.start(profile.id,'s','prompt',async()=>{seen.push('reply');await new Promise(resolve=>{finish=resolve;});return {stopReason:'end_turn'};});
+ for(let n=0;n<10&&!finish;n++) await setImmediate();
+ assert.deepEqual(seen,['reply'],'no compaction while reply is running');
+ assert.equal(conversation.workState.queue.some(x=>x.autoCompact),false);
+ finish();
+ for(let n=0;n<40;n++) await setImmediate();
+ assert.deepEqual(seen,queued?['reply','compact','next']:['reply','compact']);
+ assert.equal(conversation.workState.compactionBlocked,true,'failure remains blocked until another user turn');
+ assert.equal(conversation.workState.queue.length,0);
+ service.taskChanged({profileId:profile.id,sessionId:'s',kind:'compact',status:'succeeded',result:{status:'completed'}});
+ for(let n=0;n<5;n++) await setImmediate();
+ assert.equal(seen.filter(x=>x==='compact').length,1,'compaction completion never triggers another compaction');
+}
+console.log('PASS: passive context checked after reply only; automatic compaction precedes pending work, fails once and runs without a browser');
+
+for (const scenario of ['below','missing','invalidated','blocked','stopped','cancelled','failed','disabled','duplicate']) {
+ const profile={id:'guard',provider:'kiro'};
+ const conversation={events:scenario==='missing'?[]:[{update:{sessionUpdate:'usage_update',used:scenario==='below'?50:90,size:100}}],workState:{autoCompact:scenario!=='disabled',threshold:80,compactionBlocked:scenario==='blocked',queue:[]}};
+ if(scenario==='invalidated') conversation.events.push({update:{sessionUpdate:'session_info_update',_meta:{fox:{contextUsageInvalidated:true}}}});
+ let attempts=0;
+ const service=createQueueService({runner:createSessionRunner(),instances:new Map([[profile.id,profile]]),conversations:new Map([[profile.id,new Map([['s',conversation]])]]),lifecycle:{isLocked:()=>false},saveConversations(){},publish(){},initializations:new Map([[profile.id,{agentCapabilities:{_meta:{fox:{extensionMethods:['compact']}}}}]]),operation:()=> 'compact', compactService:{run:async()=>{attempts++;return {status:'completed'};}}});
+ if(scenario==='stopped') service.pause(profile.id,'s');
+ const task={profileId:profile.id,sessionId:'s',taskId:'reply',kind:'prompt',status:scenario==='failed'?'failed':scenario==='cancelled'?'cancelled':'succeeded',result:{stopReason:'end_turn'}};
+ service.taskChanged(task);
+ if(scenario==='duplicate') service.taskChanged(task);
+ for(let n=0;n<20;n++) await setImmediate();
+ assert.equal(attempts,scenario==='duplicate'?1:0,scenario);
+}
+console.log('PASS: reply auto-compaction respects threshold, missing/invalidated usage, repeat lock, user stop, terminal status and duplicate completion');
