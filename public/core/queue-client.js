@@ -6,19 +6,19 @@ export function createQueueClient({ api, resources, persist, onSnapshot, report 
     if (!controls.has(key)) controls.set(key, { epoch: 0, pending: Promise.resolve() });
     return controls.get(key);
   }
-  function schedule(item, sessionId, action, reason) {
+  function schedule(item, sessionId, action, reason, commandId, editToken) {
     if (!item || !sessionId) return Promise.resolve();
     const key = `${item.id}:${sessionId}`, control = controlFor(key);
     if (action === 'pause') control.epoch++;
     const epoch = control.epoch;
     const request = control.pending.catch(() => {}).then(async () => {
-      if (action === 'resume') {
-        if (epoch !== control.epoch) return;
+      if (action === 'resume' || action === 'finish-edit') {
+        if (action === 'resume' && epoch !== control.epoch) return;
         persist();
         if (!await resources.flush()) throw new Error('保存中...');
-        if (epoch !== control.epoch) return;
+        if (action === 'resume' && epoch !== control.epoch) return;
       }
-      const snapshot = await api(`/api/instances/${item.id}/queue`, 'POST', { sessionId, action, ...(reason ? { reason } : {}) });
+      const snapshot = await api(`/api/instances/${item.id}/queue`, 'POST', { sessionId, action, ...(reason ? { reason } : {}), ...(commandId ? { commandId } : {}), ...(editToken ? { editToken } : {}) });
       onSnapshot(item, snapshot);
     });
     control.pending = request;
@@ -30,6 +30,7 @@ export function createQueueClient({ api, resources, persist, onSnapshot, report 
     const key = `${item?.id}:${sessionId}`;
     return schedule(item, sessionId, 'resume').catch(error => report(error, key));
   }
-  function pause(item, sessionId, reason) { return schedule(item, sessionId, 'pause', reason); }
-  return { resume, pause };
+  function pause(item, sessionId, reason, commandId, editToken) { return schedule(item, sessionId, 'pause', reason, commandId, editToken); }
+  function finishEditing(item, sessionId, editToken) { return schedule(item, sessionId, 'finish-edit', null, null, editToken); }
+  return { resume, pause, finishEditing };
 }

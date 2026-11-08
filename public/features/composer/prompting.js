@@ -40,7 +40,7 @@ export function createPrompting({ state, selected, activityFor, resources, compo
     const entries = activeQueue(), resume = shouldResumeQueue(key);
     if (state.busy || state.queueDraining || entries.length) {
       if (!promptQueues.has(key)) promptQueues.set(key, entries);
-      entries.unshift({ id: crypto.randomUUID(), kind: 'compact', text: '压缩' });
+      entries.push({ id: crypto.randomUUID(), kind: 'compact', text: '压缩' });
       renderQueue();
       if (resume) await queueClient.resume(selected(), selected()?.sessionId);
       else void resources.flush();
@@ -124,12 +124,12 @@ export function createPrompting({ state, selected, activityFor, resources, compo
 
   function queueKey() { const item = selected(); return item?.sessionId ? `${item.id}:${item.sessionId}` : null; }
   function activeQueue() { return promptQueues.get(queueKey()) || []; }
-  const queueView = createQueueView({ state, selected, activityFor, activeQueue, saveDraft, persistChatWork, beginEdit: async () => {
-    const item = selected(), sessionId = item.sessionId, activity = activityFor(), enabled = shouldResumeQueue(queueKey());
-    try { await queueClient.pause(item, sessionId, 'editing'); }
+  const queueView = createQueueView({ state, selected, activityFor, activeQueue, saveDraft, persistChatWork, beginEdit: async entry => {
+    const item = selected(), sessionId = item.sessionId, editToken = crypto.randomUUID();
+    try { await queueClient.pause(item, sessionId, 'editing', entry?.id, editToken); }
     catch (error) { toast(error); return null; }
     return () => {
-      if (enabled && activity.queuePauseReason === 'editing' && !activity.cancelRequested) void queueClient.resume(item, sessionId);
+      void queueClient.finishEditing(item, sessionId, editToken).catch(toast);
     };
   } });
   function renderQueue() { queueView.renderQueue(); renderSaveStatus(); }
@@ -261,7 +261,7 @@ export function createPrompting({ state, selected, activityFor, resources, compo
       if (error.code === 'steer_rejected') {
         // The target is captured before awaiting: fallback never moves a
         // message into the conversation selected while the CLI was replying.
-        addPromptToQueue(text, { ...item, sessionId }, { resume: !activity.cancelRequested && !['failed', 'cancelled', 'unconfirmed'].includes(activity.lastTaskStatus) });
+        addPromptToQueue(text, { ...item, sessionId }, { resume: !activity.cancelRequested });
       } else toast(error);
     } finally { steeringRequests.delete(key); }
   }

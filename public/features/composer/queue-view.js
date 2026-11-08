@@ -12,9 +12,10 @@ export function createQueueView({ state, selected, activeQueue, saveDraft, persi
       if (event.button !== 0) return;
       event.preventDefault();
       if (entry.editing || entry.kind === 'compact') return;
-      if (activeQueueEditor) activeQueueEditor.finish(true, false);
+      if (activeQueueEditor) activeQueueEditor.finish(true);
       const finishEdit = await beginEdit(entry);
-      if (!finishEdit || !button.isConnected || !activeQueue().some(current => current.id === entry.id)) return;
+      if (!finishEdit) return;
+      if (!button.isConnected || !activeQueue().some(current => current.id === entry.id)) { finishEdit(); return; }
       const editor = document.createElement('textarea'); editor.autocomplete = 'off'; editor.value = entry.text; editor.rows = 1;
       editor.setAttribute('aria-label', '编辑队列，Tab、Enter 或 Esc 保存');
       entry.editing = true;
@@ -28,14 +29,14 @@ export function createQueueView({ state, selected, activeQueue, saveDraft, persi
       };
       fitEditor();
       let finished = false;
-      const finish = (save, drain = true) => {
+      const finish = (save) => {
         if (finished) return;
         finished = true;
         if (save && editor.value.trim()) entry.text = editor.value.trim();
         entry.editing = false;
         if (activeQueueEditor?.editor === editor) activeQueueEditor = null;
         renderQueue();
-        if (drain) finishEdit();
+        finishEdit();
       };
       activeQueueEditor = { entry, editor, finish };
       editor.onkeydown = e => {
@@ -93,7 +94,7 @@ export function createQueueView({ state, selected, activeQueue, saveDraft, persi
         grip.innerHTML = '<svg viewBox="0 0 12 16"><circle cx="4" cy="3" r="1"/><circle cx="8" cy="3" r="1"/><circle cx="4" cy="8" r="1"/><circle cx="8" cy="8" r="1"/><circle cx="4" cy="13" r="1"/><circle cx="8" cy="13" r="1"/></svg>';
         row.append(grip, edit, cancel);
         cancel.onclick = () => {
-          if (activeQueueEditor?.entry === entry) activeQueueEditor.finish(false, false);
+          if (activeQueueEditor?.entry === entry) activeQueueEditor.finish(false);
           const current = activeQueue(), i = current.findIndex(row => row.id === entry.id); if (i !== -1) current.splice(i, 1); renderQueue();
         };
         bindQueueEditButton(edit, entry, row, panel);

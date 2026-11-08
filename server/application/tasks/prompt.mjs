@@ -37,8 +37,8 @@ export function createPromptService({ runner, conversations, lifecycle, initiali
         if (cancellingPrompts.has(`${id}:${sessionId}`)) return { stopReason: 'cancelled' };
         const result = await rpc(id, 'session/prompt', { sessionId, prompt: [...context, ...blocks], ...(item.simulation ? { queued: data.queued === true } : {}) });
         // ACP prompt has no separate acceptance acknowledgement. Consume queued
-        // work only after a successful response; explicit provider rejection
-        // leaves the same command at the head for manual recovery.
+        // work after a successful response. The queue consumer records errors
+        // separately and advances without automatically repeating a failed item.
         data.onAccepted?.();
         delete entry.continuation;
         return result;

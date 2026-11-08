@@ -32,7 +32,7 @@ cancelled = true;
 entry.workState.queue = [{ id: 'd', text: 'cancel me' }, { id: 'e', text: 'must remain' }];
 queue.resume('p', 's');
 for (let n = 0; n < 10; n++) await setImmediate();
-assert.deepEqual(entry.workState.queue.map(e => e.text), ['must remain']);
+assert.deepEqual(entry.workState.queue.map(e => e.text), []);
 assert.equal(queue.snapshot('p', 's').enabled, false);
 assert.ok(events.some(([, type]) => type === 'queue'));
 // A queued compression must suppress another automatic compression before the next prompt.
@@ -48,23 +48,23 @@ queue.resume('p', 's');
 for (let n = 0; n < 30; n++) await setImmediate();
 assert.equal(operations.at(-1), 'send without editing');
 assert.deepEqual(entry.workState.queue, [], 'send must not require a context RPC or start automatic compression');
-console.log('PASS: server-owned FIFO, priority compression, non-interruption, deduplication, stale-save protection and cancellation pause');
+console.log('PASS: server-owned FIFO, priority compression, non-interruption, deduplication, stale-save protection and terminal handoff');
 
 for (const outcome of ['failed', 'unconfirmed', 'throw', 'cancelled']) {
  compactError = outcome === 'throw'; compactStatus = outcome;
  entry.workState = { queue: [{id:'compact-'+outcome,kind:'compact',text:'/compact'}, {id:'after-'+outcome,text:'after '+outcome}] };
  queue.resume('p','s');
  for (let n=0;n<30;n++) await setImmediate();
- assert.deepEqual(entry.workState.queue.map(value=>value.text), outcome === 'cancelled' ? ['after cancelled'] : [], outcome);
+ assert.deepEqual(entry.workState.queue.map(value=>value.text), [], outcome);
  assert.equal(queue.snapshot('p','s').enabled,false);
- if (outcome !== 'cancelled') assert.equal(operations.at(-1),'after '+outcome);
+ assert.equal(operations.at(-1),'after '+outcome);
 }
 assert.ok(entry.events.some(packet => packet.update?.sessionUpdate === 'fox_compaction' && packet.update.error === 'RPC timeout'), 'failed compaction remains visible in history without blocking the queue');
-console.log('PASS: failed, unconfirmed and rejected compaction release queue; cancellation pauses');
+console.log('PASS: failed, unconfirmed and rejected compaction release queue; terminal handoffs');
 
 // Idle is not a pause. A real pause is retained even without queued work and
 // survives a reconnect snapshot; an explicit resume clears it.
-assert.equal(queue.snapshot('p', 's').pauseReason, 'user');
+assert.equal(queue.snapshot('p', 's').pauseReason, null);
 entry.workState.queue = [];
 queue.pause('p', 's');
 assert.equal(queue.list('p')[0].pauseReason, 'user');
@@ -111,8 +111,7 @@ raceQueue.pause('p', 'r', 'editing');
 assert.equal(raceQueue.snapshot('p', 'r').pauseReason, 'user', 'editing cannot replace an existing stop');
 console.log('PASS: resume during final persistence retains queue ownership and consumes new work');
 
-// Automatic compaction rate limits are skipped once, while manual compaction
-// remains available for explicit recovery. Neither path retries automatically.
+// Both manual and automatic compaction get one attempt, then advance.
 for (const autoCompact of [true, false]) {
  compactError = false; compactStatus = 'failed';
  const limitedRunner = createSessionRunner();
@@ -127,13 +126,13 @@ for (const autoCompact of [true, false]) {
  limitedQueue.resume('p', 's');
  for (let n = 0; n < 20; n++) await setImmediate();
  assert.equal(attempts, 1);
- assert.equal(prompts, autoCompact ? 1 : 0);
- assert.equal(limitedEntry.workState.queue.length, autoCompact ? 0 : 2);
+ assert.equal(prompts, 1);
+ assert.equal(limitedEntry.workState.queue.length, 0);
 }
-console.log('PASS: automatic compaction throttling skips once; manual throttling pauses without retries');
+console.log('PASS: automatic compaction throttling skips once; manual throttling skips without retries');
 
 // In-flight work is reserved outside the pending queue. Priority work cannot
-// reorder it, and a rejection restores it before the remaining pending work.
+// reorder it. A failed item is recorded once and subsequent work continues.
 {
   let service, finish, rejectCurrent;
   const seen = [];
@@ -171,7 +170,48 @@ console.log('PASS: automatic compaction throttling skips once; manual throttling
   for (let n = 0; n < 10 && !finish; n++) await setImmediate();
   rejectCurrent(new Error('rate limit'));
   for (let n = 0; n < 20; n++) await setImmediate();
-  assert.deepEqual(conversation.workState.queue.map(x => x.id), ['running', 'later']);
-  assert.equal(service.snapshot(profile.id, 's').pauseReason, 'rate_limit');
+  assert.deepEqual(conversation.workState.queue.map(x => x.id), []);
+  assert.equal(service.snapshot(profile.id, 's').pauseReason, null);
+  assert.deepEqual(seen.slice(-2), ['current', 'later']);
 }
-console.log('PASS: running reservation is invisible to pending order, priority compaction follows current work, rejected work returns once');
+console.log('PASS: running reservation is invisible to pending order, priority compaction follows current work, rejected work is not retried');
+
+// Editing a later item allows its predecessors to run; only its own dispatch waits.
+{
+ const profile = { id: 'edit' }, seen = [];
+ const conversation = { workState: { queue: [{id:'a',text:'a'}, {id:'b',text:'b'}, {id:'c',text:'c'}] } };
+ const service = createQueueService({ runner: createSessionRunner(), instances: new Map([['edit',profile]]), conversations: new Map([['edit',new Map([['s',conversation]])]]), lifecycle:{isLocked:()=>false}, saveConversations(){},publish(){},
+  promptService:{start:(_item,_sid,data)=>({promise:Promise.resolve((seen.push(data.text),{stopReason:'max_tokens'}))})} });
+ service.pause('edit','s','editing','b');
+ service.resume('edit','s');
+ for(let n=0;n<20;n++) await setImmediate();
+ assert.deepEqual(seen,['a']);
+ assert.equal(conversation.workState.queueRunning,null);
+ assert.deepEqual(conversation.workState.queue.map(x=>x.id),['b','c']);
+ service.finishEditing('edit','s');
+ for(let n=0;n<20;n++) await setImmediate();
+ assert.deepEqual(seen,['a','b','c']);
+ conversation.workState.queue=[{id:'d',text:'d'}];
+ service.pause('edit','s','editing','d');
+ service.pause('edit','s');
+ service.finishEditing('edit','s');
+ for(let n=0;n<10;n++) await setImmediate();
+ assert.deepEqual(seen,['a','b','c']);
+ assert.equal(service.snapshot('edit','s').pauseReason,'user');
+}
+console.log('PASS: editing waits only at dispatch; terminal stop reasons continue; explicit stop survives edit completion');
+
+// A delayed callback from an old editor cannot release a newer editor.
+{
+ const profile = { id: 'edit-token' };
+ const conversation = { workState: { queue: [{ id: 'a', text: 'a' }] } };
+ const service = createQueueService({ runner: createSessionRunner(), instances: new Map([[profile.id, profile]]), conversations: new Map([[profile.id, new Map([['s', conversation]])]]), lifecycle: { isLocked: () => false }, saveConversations() {}, publish() {} });
+ service.pause(profile.id, 's', 'editing', 'a', 'old');
+ service.pause(profile.id, 's', 'editing', 'a', 'new');
+ service.finishEditing(profile.id, 's', 'old');
+ assert.equal(service.snapshot(profile.id, 's').pauseReason, 'editing');
+ service.pause(profile.id, 's');
+ service.finishEditing(profile.id, 's', 'new');
+ assert.equal(service.snapshot(profile.id, 's').pauseReason, 'user');
+}
+console.log('PASS: stale edit completion cannot release a newer editor or override a user stop');
