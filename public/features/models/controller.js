@@ -3,8 +3,10 @@ import { $, esc, toast } from '../../modules/ui.js';
 import { api } from '../../modules/api.js';
 import { effortNames, effortChoices, effortOption } from '../../../shared/policies/reasoning.js';
 import { codexModelRate, codexModelPrice, formatDollarPrice } from '../../modules/model-pricing.js';
+import { bindModelKeyboard } from './keyboard.js';
 
 export function createModelsController({ state, selected, resources, queueKey, activityFor, renderUsage, setConfigOptions, rebuildCommands, modelChoices, refreshProfileModels, ensureSession, rememberDefaults }) {
+  bindModelKeyboard($('#model-modal'));
   function modelRate(model) {
     if (selected()?.provider === 'codex') return codexModelRate(model, modelChoices());
     if (selected()?.provider === 'deepseek') return '按 token 计费';
@@ -79,6 +81,7 @@ export function createModelsController({ state, selected, resources, queueKey, a
     const depthOptions = pending?.model && pending.model !== option?.currentValue ? [] : state.configOptions.filter(o => o.id !== 'model' && o.type === 'select' && (o.category === 'thought_level' || /effort|thinking|reasoning|思考|深度/i.test(o.id + ' ' + o.name)));
     if (!codex && (pending?.model || (!selected()?.sessionId ? selected()?.settings?.model : '') || option?.currentValue) === 'auto') $('#model-options').insertAdjacentHTML('beforeend', '<p class="settings-note">思考强度：自动。Kiro auto 不支持手动设置；请选择具体模型以查看其支持的档位。</p>');
     $('#model-options').insertAdjacentHTML('beforeend', depthOptions.map(o => `<div class="effort-options"><span>思考程度</span><div>${effortButtons(o, 'data-effort')}</div></div>`).join(''));
+    $('#model-options').insertAdjacentHTML('beforeend', '<p class="settings-note">↑ ↓ 选择模型 · ← → 选择思考强度 · Enter 确认</p>');
     document.querySelectorAll('[data-effort]').forEach(b => b.onclick = () => changeModel(b.dataset.effort, b.dataset.effortConfig));
     $('#model-error').classList.add('hidden'); $('#model-modal').classList.remove('hidden');
     document.querySelectorAll('[data-model]').forEach(b => b.onclick = () => changeModel(b.dataset.model));
