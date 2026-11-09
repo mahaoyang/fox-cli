@@ -219,7 +219,7 @@ console.log('PASS: stale edit completion cannot release a newer editor or overri
 // Only a successful reply completion checks passive context usage. It inserts
 // ahead of pending work, even with no browser or no existing queue consumer.
 for (const queued of [false, true]) {
- let service, finish;
+ let service, finish, directReply;
  const seen = [], profile = { id: 'auto-reply', provider: 'kiro' };
  const conversation = { sessionId: 's', workState: { autoCompact: true, threshold: 80, queue: queued ? [{ id:'reply',text:'reply' }, {id:'next',text:'next'}] : [] }, events: [ { update: { sessionUpdate:'usage_update',used:90,size:100 } } ] };
  const execution = createSessionRunner({onChange: task => service?.taskChanged(task)});
@@ -233,20 +233,21 @@ for (const queued of [false, true]) {
   })}
  });
  if(queued) service.resume(profile.id,'s');
- else execution.start(profile.id,'s','prompt',async()=>{seen.push('reply');await new Promise(resolve=>{finish=resolve;});return {stopReason:'end_turn'};});
+ else directReply = execution.start(profile.id,'s','prompt',async()=>{seen.push('reply');await new Promise(resolve=>{finish=resolve;});return {stopReason:'end_turn'};});
  for(let n=0;n<10&&!finish;n++) await setImmediate();
  assert.deepEqual(seen,['reply'],'no compaction while reply is running');
  assert.equal(conversation.workState.queue.some(x=>x.autoCompact),false);
  finish();
+ if (directReply) await directReply.promise; // Surface failures in the terminal handoff itself.
  for(let n=0;n<40;n++) await setImmediate();
- assert.deepEqual(seen,queued?['reply','compact','next']:['reply','compact']);
- assert.equal(conversation.workState.compactionBlocked,true,'failure remains blocked until another user turn');
+ assert.deepEqual(seen,queued?['reply','compact','next','compact']:['reply','compact']);
+ assert.notEqual(conversation.workState.compactionBlocked,true,'failed compaction does not lock subsequent eligible replies');
  assert.equal(conversation.workState.queue.length,0);
  service.taskChanged({profileId:profile.id,sessionId:'s',kind:'compact',status:'succeeded',result:{status:'completed'}});
  for(let n=0;n<5;n++) await setImmediate();
- assert.equal(seen.filter(x=>x==='compact').length,1,'compaction completion never triggers another compaction');
+ assert.equal(seen.filter(x=>x==='compact').length,queued?2:1,'each eligible reply may compress once; compaction completion cannot trigger another');
 }
-console.log('PASS: passive context checked after reply only; automatic compaction precedes pending work, fails once and runs without a browser');
+console.log('PASS: passive context checked after reply only; automatic compaction precedes pending work, retries only after a new reply and runs without a browser');
 
 for (const scenario of ['below','missing','invalidated','blocked','stopped','cancelled','failed','disabled','duplicate']) {
  const profile={id:'guard',provider:'kiro'};
@@ -259,6 +260,34 @@ for (const scenario of ['below','missing','invalidated','blocked','stopped','can
  service.taskChanged(task);
  if(scenario==='duplicate') service.taskChanged(task);
  for(let n=0;n<20;n++) await setImmediate();
- assert.equal(attempts,scenario==='duplicate'?1:0,scenario);
+ assert.equal(attempts,['blocked','stopped','duplicate'].includes(scenario)?1:0,scenario);
 }
-console.log('PASS: reply auto-compaction respects threshold, missing/invalidated usage, repeat lock, user stop, terminal status and duplicate completion');
+console.log('PASS: reply auto-compaction respects usage and terminal status, ignores legacy locks and pauses, and deduplicates completion');
+
+// Missing and explicitly invalidated usage defer the same reply's decision;
+// neither may reuse an older high snapshot or lose the later usage update.
+for (const invalidated of [false, true]) {
+ const profile = { id: 'late-usage', provider: 'kiro' };
+ const conversation = { workState: { autoCompact: true, threshold: 80, queue: [] }, events: invalidated ? [
+  { update: { sessionUpdate: 'usage_update', used: 90, size: 100 } },
+  { update: { sessionUpdate: 'session_info_update', _meta: { fox: { contextUsageInvalidated: true } } } }
+ ] : [] };
+ let attempts = 0;
+ const service = createQueueService({ runner: createSessionRunner(), instances: new Map([[profile.id, profile]]), conversations: new Map([[profile.id, new Map([['s', conversation]])]]), lifecycle: { isLocked: () => false }, saveConversations() {}, publish() {},
+  initializations: new Map([[profile.id, { agentCapabilities: { _meta: { fox: { extensionMethods: ['compact'] } } } }]]), operation: () => 'compact',
+  compactService: { run: async () => { attempts++; return { status: 'completed' }; } }
+ });
+ const task = { profileId: profile.id, sessionId: 's', taskId: 'reply', kind: 'prompt', status: 'succeeded', result: { stopReason: 'end_turn' } };
+ service.taskChanged(task);
+ for (let n = 0; n < 10; n++) await setImmediate();
+ assert.equal(attempts, 0, 'missing usage must wait rather than reuse stale context');
+ conversation.events.push({ update: { sessionUpdate: 'usage_update', used: 90, size: 100 } });
+ service.contextChanged(profile.id, 's');
+ service.contextChanged(profile.id, 's');
+ for (let n = 0; n < 20; n++) await setImmediate();
+ assert.equal(attempts, 1, 'later usage resumes the pending decision exactly once');
+ service.taskChanged(task);
+ for (let n = 0; n < 10; n++) await setImmediate();
+ assert.equal(attempts, 1, 'duplicate completion cannot repeat delayed compaction');
+}
+console.log('PASS: missing and invalidated usage wait for a fresh snapshot and resume exactly once');

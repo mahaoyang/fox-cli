@@ -139,7 +139,7 @@ export function createQueueService({ runner, instances, conversations, lifecycle
   }
   function taskChanged(task) {
     if (task.status === 'running') return;
-    const control = controllers.get(keyFor(task.profileId, task.sessionId));
+    let control = controllers.get(keyFor(task.profileId, task.sessionId));
     if (task.kind === 'compact' && control?.pendingAutoCompact) {
       // Whether it succeeded or failed, the latest action was a compression
       // attempt. That is the other explicit rejection condition.
@@ -147,6 +147,8 @@ export function createQueueService({ runner, instances, conversations, lifecycle
       control.pendingAutoCompact = null;
     }
     const inserted = evaluateAutoCompaction(task);
+    // Eligibility can create the first controller for an ordinary reply.
+    control = controllers.get(keyFor(task.profileId, task.sessionId));
     if (inserted && !control.draining) {
       void persist(task.profileId, task.sessionId).then(() => drain(task.profileId, task.sessionId)).catch(error => {
         publish(task.profileId, 'queue-attention', { sessionId: task.sessionId, message: `队列保存失败：${error.message}` });

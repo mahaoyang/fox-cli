@@ -1,3 +1,4 @@
+import { createFlowPanel } from './flow-panel.js';
 import { createTranscriptWindow } from './transcript-window.js';
 import { createTranscriptRenderer } from './transcript-renderer.js';
 import { createTranscriptViewport } from './transcript-viewport.js';
@@ -6,6 +7,7 @@ import { $ } from './ui.js';
 // Own transcript rendering and scroll-window behavior; message data stays in the app state.
 export function createConversationView({ quiet = () => false, state, selected, renderQueue, isCompacting, compactElapsed, aiMarker, icon, esc }) {
   const transcriptWindow = createTranscriptWindow();
+  const flowPanel = createFlowPanel();
   let replayingHistory = false;
   let loadingEarlier = null, historyRequest = null, owner, source;
   let messageRenderFrame, earlierTimer;
@@ -112,6 +114,7 @@ export function createConversationView({ quiet = () => false, state, selected, r
     const position = viewport.begin(currentOwner());
     syncSource();
     renderQueue();
+    flowPanel.sync(currentOwner(), state.messages);
     const item = selected();
 
     const sessionCredits = $('#session-credits');
