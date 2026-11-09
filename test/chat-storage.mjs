@@ -8,7 +8,8 @@ globalThis.localStorage = {
   getItem: key => values.get(key) ?? null,
   setItem: (key, value) => values.set(key, value),
 };
-globalThis.document = { querySelector: () => input };
+const draftEvents = [];
+globalThis.document = { querySelector: () => input, dispatchEvent: event => { draftEvents.push(event.detail); } };
 globalThis.window = { addEventListener() {} };
 let profile = { id: 'one', sessionId: null };
 let editor = null;
@@ -25,6 +26,8 @@ input.value = 'unsent message';
 store.migrateNewDraft(profile, 'chat');
 profile.sessionId = 'chat';
 store.syncDraft();
+store.saveDraft();
+assert.deepEqual(draftEvents.at(-1), { key: 'one:chat', value: 'unsent message' });
 assert.equal(input.value, 'unsent message', 'new session inherits composer draft');
 const entry = { id: 'task', text: 'original', editing: true };
 store.promptQueues.set('one:chat', [entry]);
@@ -33,6 +36,8 @@ store.persistChatWork();
 editor = null;
 store = createChatStorage(options);
 store.syncDraft();
+store.saveDraft();
+assert.deepEqual(draftEvents.at(-1), { key: 'one:chat', value: 'unsent message' });
 assert.equal(input.value, 'unsent message', 'draft survives reload');
 assert.equal(store.promptQueues.get('one:chat')[0].text, 'edit before blur');
 assert.equal(store.promptQueues.get('one:chat')[0].editing, false);

@@ -15,7 +15,15 @@ try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } }), errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(base);
+  assert.equal(await page.locator('#flow-toggle + #session-directory-shortcut').count(), 1);
+  assert.equal(await page.locator('#flow-toggle use').getAttribute('href'), '/icons.svg#network');
   await page.locator('#flow-toggle').click();
+  assert.equal(await page.locator('.flow-card').count(), 0, 'opening does not load an example');
+  await page.locator('[data-example]').click();
+  assert.equal(await page.locator('.flow-card').count(), 4);
+  assert.equal(await page.locator('[data-example]').textContent(), '当前');
+  await page.locator('[data-example]').click();
+  assert.equal(await page.locator('.flow-card').count(), 0, 'return restores the empty current graph');
   await page.evaluate(async () => {
     const { renderMarkdown } = await import('/output.js');
     const holder = document.createElement('div'); holder.id = 'initial-flow'; holder.style.cssText = 'position:fixed;right:20px;top:100px;z-index:9999'; holder.innerHTML = renderMarkdown('```fox-flow\n' + JSON.stringify({ nodes: [{ id: 'a', title: '开始' }, { id: 'b', title: '分支一' }, { id: 'c', title: '分支二' }, { id: 'd', title: '交付' }], edges: [{ from: 'a', to: 'b' }, { from: 'a', to: 'c' }, { from: 'b', to: 'd' }, { from: 'c', to: 'd' }] }) + '\n```'); document.body.append(holder);
@@ -23,6 +31,9 @@ try {
   await page.locator('#initial-flow [data-flow-json]').click();
   await page.locator('#initial-flow').evaluate(el => el.remove());
   assert.equal(await page.locator('.flow-card').count(), 4);
+  await page.locator('[data-example]').click();
+  await page.locator('[data-example]').click();
+  assert.equal(await page.locator('.flow-card strong').first().textContent(), '开始', 'sample leaves the current graph intact');
   await page.waitForFunction(() => document.querySelectorAll('.flow-canvas path').length === 4);
   const bounds = await page.locator('.flow-panel').boundingBox();
   assert.ok(bounds.width >= 300 && bounds.height > 200);
@@ -95,29 +106,41 @@ try {
   await page.evaluate(() => testFlow.sync('A', flowMessages()));
   assert.equal(await page.locator('.flow-panel').isVisible(), false);
   await page.locator('#flow-toggle').click();
-  assert.equal(await page.locator('.flow-card small').textContent(), '完成');
+  assert.equal(await page.locator('.flow-card summary small').textContent(), '完成');
   await page.setViewportSize({ width: 600, height: 800 });
   assert.ok((await page.locator('.flow-panel').boundingBox()).width <= 560);
   await page.locator('.flow-card > summary').click();
   await artifacts.nth(0).getByText('批注', { exact: true }).click();
   await page.getByRole('textbox', { name: '批注修改要求' }).fill('字幕提前半秒');
-  await page.getByText('加入修改', { exact: true }).click();
+  await page.locator('.flow-panel header b').click();
+  assert.equal(await page.locator('.flow-cite-editor').count(), 0);
   assert.match(await page.locator('#prompt-input').evaluate(el => el.value), /框图修改:/);
   await page.locator('.flow-detail > button').click();
-  await page.getByRole('textbox', { name: '批注修改要求' }).fill('拆成两步');
-  await page.getByText('加入修改', { exact: true }).click();
-  assert.match(await page.locator('.flow-cite-tray summary').textContent(), /2 条/);
-  assert.match(await page.locator('#prompt-input .prompt-file').textContent(), /框图修改 · 2 条/);
-  await page.locator('#prompt-input .prompt-file').click();
-  assert.equal(await page.locator('.flow-cite-tray details').getAttribute('open'), '');
-  assert.equal(await page.locator('.flow-cite-group').count(), 1);
-  assert.equal(await page.locator('.flow-cite-item').count(), 2);
-  assert.equal(await page.locator('.flow-cite-item').first().locator('small').textContent(), '整体修改');
-  assert.equal(await page.locator('.flow-cite-child').count(), 1);
-  assert.equal(await page.locator('.flow-cite-child textarea').inputValue(), '字幕提前半秒');
-  const inputToken = await page.locator('#prompt-input').evaluate(el => el.value);
-  await page.evaluate(token => testFlow.sync('A', [...flowMessages(), { role: 'user', text: token }]), inputToken);
-  assert.equal(await page.getByText('已发送', { exact: true }).isDisabled(), true);
+  await page.getByRole('textbox', { name: '批注修改要求' }).fill('拆成两步\n先混音，再核验');
+  await page.locator('.flow-panel header b').click();
+  assert.equal(await page.locator('#prompt-input .prompt-file').count(), 2, 'each note has its own attachment');
+  assert.equal(await page.locator('.flow-saved-note').count(), 2, 'confirmed notes remain on cards');
+  assert.equal(await page.locator('.flow-cite-tray').count(), 0);
+  await page.locator('#prompt-input .prompt-file').last().hover();
+  await page.waitForSelector('.flow-cite-hover:not(.hidden)');
+  assert.equal(await page.locator('.flow-cite-hover textarea').count(), 0);
+  await page.locator('.flow-cite-hover').getByText('编辑', { exact: true }).click();
+  assert.equal(await page.getByRole('textbox', { name: '批注修改要求' }).inputValue(), '拆成两步\n先混音，再核验');
+  await page.getByRole('textbox', { name: '批注修改要求' }).fill('改为三步\n保持其他不变');
+  await page.locator('.flow-panel header b').click();
+  assert.match(await page.locator('#prompt-input').evaluate(el => decodeURIComponent(el.value)), /改为三步/);
+  await page.evaluate(() => {
+    const input = document.querySelector('#prompt-input');
+    input.value = input.value.replace(/⟦框图修改:([^⟧\n]+)⟧/, '');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  assert.equal(await page.locator('.flow-saved-note').count(), 1, 'deleting one attachment removes just its card note');
+  assert.equal(await page.locator('#prompt-input .prompt-file').count(), 1);
+  await page.evaluate(() => {
+    document.querySelector('#prompt-input').value = '';
+    document.dispatchEvent(new CustomEvent('composer-draft-change', { detail: { key: 'A', value: '' } }));
+  });
+  assert.equal(await page.locator('.flow-saved-note').count(), 0, 'sending/clearing draft clears card notes');
 
   await page.evaluate(async () => {
     const { renderMarkdown } = await import('/output.js');

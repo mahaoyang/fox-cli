@@ -1,4 +1,5 @@
-import { citeToken, citePattern, readCites } from './flow-cites.js';
+import { draftCites, replaceDraftCites, readCites, citeLocation } from './flow-cites.js';
+import { flowExample, flowInstruction } from './flow-panel-content.js';
 import { api } from './api.js';
 import { renderMarkdown } from '../output.js';
 import { latestFlow, normalizeFlow } from './flow-data.js';
@@ -8,17 +9,19 @@ export function createFlowPanel({ selected = () => null } = {}) {
   const body = document.querySelector('.chat-body'), toggle = document.querySelector('#flow-toggle');
   const panel = document.createElement('aside');
   panel.className = 'flow-panel hidden'; panel.setAttribute('aria-label', '会话框图');
-  panel.innerHTML = '<header><b>框图</b><button type="button" class="tool-button" data-instruction>生成指令</button></header><p class="flow-note" role="status"></p><div class="flow-scroll"><div class="flow-canvas"></div></div>';
+  panel.innerHTML = '<header><b>框图</b><button type="button" class="tool-button" data-example aria-pressed="false">示例</button><button type="button" class="tool-button" data-instruction>生成指令</button></header><p class="flow-note" role="status"></p><div class="flow-scroll"><div class="flow-canvas"></div></div>';
   const workspace = document.createElement('div'); workspace.className = 'workspace-bento';
   body.append(workspace); workspace.append(panel);
   const queue = body.querySelector('.prompt-queue'); if (queue) workspace.append(queue);
   const canvas = panel.querySelector('.flow-canvas'), note = panel.querySelector('.flow-note');
+  const prompt = document.querySelector('#prompt-input');
   let owner = '', record = { graph: null, open: false, dismissed: false, source: '' }, signature = '';
   const citeHover = document.createElement('section'); citeHover.className = 'hover-card flow-cite-hover hidden'; citeHover.setAttribute('role', 'dialog'); citeHover.setAttribute('aria-label', '编辑框图修改'); document.body.append(citeHover);
-  const displayedGraph = () => record.graph;
+  let showingExample = false;
+  const displayedGraph = () => showingExample ? flowExample : record.graph;
   const records = new Map();
   const storageKey = key => `fox-flow:${key}`;
-  let citeHoverAnchor = null, citeHoverTimer;
+  let citeHoverAnchor = null, citeHoverTimer, attaching = false;
   function save() { if (owner) { try { sessionStorage.setItem(storageKey(owner), JSON.stringify(record)); } catch {} } }
   function visibility() {
     const open = !!record?.open;
@@ -54,6 +57,10 @@ export function createFlowPanel({ selected = () => null } = {}) {
   }
   function render() {
     visibility();
+    const exampleButton = panel.querySelector('[data-example]');
+    exampleButton.textContent = showingExample ? '当前' : '示例';
+    exampleButton.setAttribute('aria-pressed', String(showingExample));
+    panel.querySelector('header b').textContent = displayedGraph()?.title || '框图';
     const next = JSON.stringify(displayedGraph());
     if (next === signature) { requestAnimationFrame(lines); return; }
     signature = next;
@@ -76,7 +83,7 @@ export function createFlowPanel({ selected = () => null } = {}) {
         const detail = document.createElement('div'); detail.className = 'flow-detail';
         detail.innerHTML = renderMarkdown(node.detail || node.summary || '暂无补充说明');
         for (const artifact of node.artifacts) {
-          const entry = document.createElement('div'); entry.className = 'flow-artifact';
+          const entry = document.createElement('div'); entry.className = 'flow-artifact'; entry.dataset.path = artifact.path;
           const label = document.createElement('b'); label.textContent = artifact.label;
           const path = document.createElement('div'); path.className = 'flow-artifact-path'; path.textContent = artifact.path;
           const open = document.createElement('button'); open.type = 'button'; open.className = 'tool-button'; open.textContent = artifact.kind === 'directory' ? '打开目录' : '打开位置'; open.dataset.localPath = artifact.path;
@@ -107,87 +114,72 @@ export function createFlowPanel({ selected = () => null } = {}) {
           entry.append(label, path, open, preview, citeButton(entry, node, artifact, content), content); detail.append(entry);
         }
         detail.prepend(citeButton(detail, node));
+        if (showingExample) detail.querySelectorAll('button').forEach(button => { button.disabled = true; });
         card.append(detail);
         card.addEventListener('toggle', () => { if (!card.open) card.querySelectorAll('video,audio').forEach(media => media.pause()); requestAnimationFrame(lines); }); row.append(card);
       }); canvas.append(row);
     }
-    scroll.scrollTop = position; requestAnimationFrame(lines);
+    renderNotes(); scroll.scrollTop = position; requestAnimationFrame(lines);
   }
   function accept(graph, automatic = false) {
+    showingExample = false;
     record.graph = graph;
     if (!automatic || !record.dismissed) record.open = true;
     save(); render();
   }
-  toggle.addEventListener('click', () => { record.open = !record.open; record.dismissed = !record.open; save(); render(); });
-  function attach() {
-    const prompt = document.querySelector('#prompt-input');
-    const items = (record.cites || []).filter(item => item.instruction.trim());
-    const clean = prompt.value.replace(citePattern, '');
-    prompt.value = clean + (items.length ? citeToken({ title: record.graph?.title, items }) : '');
-    prompt.dispatchEvent(new Event('input', { bubbles: true }));
+  toggle.addEventListener('click', () => { showingExample = false; record.open = !record.open; record.dismissed = !record.open; save(); render(); });
+  panel.querySelector('[data-example]').onclick = () => { showingExample = !showingExample; render(); };
+  function citeTarget(item) {
+    if (showingExample || item.graph !== record.graph?.title) return null;
+    const card = [...canvas.querySelectorAll('.flow-card')].find(el => el.dataset.id === item.nodeId);
+    if (!card) return null;
+    const target = item.path
+      ? [...card.querySelectorAll('.flow-artifact')].find(el => el.dataset.path === item.path)
+      : card.querySelector('.flow-detail');
+    return target ? { card, target } : null;
   }
-  function scheduleCiteClose() { clearTimeout(citeHoverTimer); citeHoverTimer = setTimeout(() => { if (!citeHover.contains(document.activeElement)) closeCiteHover(); }, 220); }
-  function closeCiteHover() { clearTimeout(citeHoverTimer); citeHover.classList.add('hidden'); citeHover.replaceChildren(); citeHoverAnchor = null; }
-  function updateCiteToken() {
-    const prompt = document.querySelector('#prompt-input');
+  function renderNotes() {
+    panel.querySelectorAll('.flow-saved-notes').forEach(el => el.remove());
+    if (showingExample) return;
+    for (const item of record.cites || []) {
+      const target = citeTarget(item)?.target;
+      if (!target || [...target.querySelectorAll(':scope > .flow-cite-editor')].some(editor => editor.dataset.citeId === item.id)) continue;
+      let list = target.querySelector(':scope > .flow-saved-notes');
+      if (!list) { list = document.createElement('div'); list.className = 'flow-saved-notes'; target.append(list); }
+      const entry = document.createElement('button'); entry.type = 'button'; entry.className = 'flow-saved-note';
+      const label = document.createElement('small'); label.textContent = citeLocation(item) || '修改';
+      const text = document.createElement('span'); text.textContent = item.instruction;
+      entry.append(label, text); entry.onclick = () => editCite(target, item, item); list.append(entry);
+    }
+    requestAnimationFrame(lines);
+  }
+  function attach() {
     const items = record.cites || [];
-    const oldToken = citeHoverAnchor?.dataset.token;
-    if (!prompt || !oldToken) return closeCiteHover();
-    if (!items.length) {
-      prompt.value = prompt.value.replace(oldToken, '');
-    } else {
-      const token = citeToken({ title: record.graph?.title, items });
-      prompt.value = prompt.value.replace(oldToken, token);
-    }
-    prompt.dispatchEvent(new Event('input', { bubbles: true })); save();
-    if (!items.length) closeCiteHover();
-    else {
-      const token = citeToken({ title: record.graph?.title, items });
-      citeHoverAnchor = [...prompt.querySelectorAll('.prompt-file')].find(chip => chip.dataset.token === token) || citeHoverAnchor;
-      if (citeHoverAnchor?.isConnected) positionHoverCard(citeHover, citeHoverAnchor);
-    }
+    // Input listeners persist and render the composer; do not read back our own write.
+    attaching = true;
+    try {
+      prompt.value = replaceDraftCites(prompt.value, items);
+      prompt.dispatchEvent(new Event('input', { bubbles: true }));
+    } finally { attaching = false; }
+    renderNotes();
+  }
+  function scheduleCiteClose() { clearTimeout(citeHoverTimer); citeHoverTimer = setTimeout(closeCiteHover, 220); }
+  function closeCiteHover() { clearTimeout(citeHoverTimer); citeHover.classList.add('hidden'); citeHover.replaceChildren(); citeHoverAnchor = null; }
+  function locateCite(item) {
+    showingExample = false; record.open = true; save(); render();
+    const location = citeTarget(item);
+    if (!location) { note.textContent = '原批注位置不在当前框图中，请从对话记录打开对应框图。'; return; }
+    const { card, target } = location;
+    card.open = true;
+    editCite(target, item, item); target.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }
   function renderCiteHover(anchor) {
-    const token = anchor.dataset.token;
-    let data; try { data = readCites(token.slice(6, -1)); } catch { return closeCiteHover(); }
-    record.cites = structuredClone(data.items);
+    let data; try { data = readCites(anchor.dataset.token.slice(6, -1)); } catch { return closeCiteHover(); }
     citeHoverAnchor = anchor; citeHover.replaceChildren();
-    const header = document.createElement('header'), title = document.createElement('b'), count = document.createElement('small');
-    title.textContent = '框图修改'; count.textContent = `${data.items.length} 条`;
-    const close = document.createElement('button'); close.type = 'button'; close.className = 'tool-button'; close.textContent = '×'; close.setAttribute('aria-label', '关闭修改编辑'); close.onclick = closeCiteHover;
-    header.append(title, count, close); citeHover.append(header);
-    const list = document.createElement('div'); list.className = 'flow-cite-list'; citeHover.append(list);
-    const groups = new Map();
-    data.items.forEach((item, index) => {
-      const key = JSON.stringify([item.graph, item.nodeId]);
-      if (!groups.has(key)) groups.set(key, []);
-      groups.get(key).push({ item, index });
-    });
-    for (const entries of groups.values()) {
-      const group = document.createElement('section'); group.className = 'flow-cite-group';
-      const groupTitle = document.createElement('b'); groupTitle.className = 'flow-cite-group-title';
-      groupTitle.textContent = entries.find(entry => !entry.item.path)?.item.label || displayedGraph()?.nodes.find(node => node.id === entries[0].item.nodeId)?.title || entries[0].item.label;
-      group.append(groupTitle);
-      for (const { item, index } of [...entries.filter(entry => !entry.item.path), ...entries.filter(entry => entry.item.path)]) {
-        const row = document.createElement('div'), label = document.createElement('small'), edit = document.createElement('textarea'), remove = document.createElement('button');
-        row.className = 'flow-cite-item' + (item.path ? ' flow-cite-child' : '');
-        label.textContent = item.path ? item.label : '整体修改';
-        if (item.seconds !== undefined) label.textContent += ` · ${item.seconds.toFixed(2)} 秒`;
-        if (item.line) label.textContent += ` · 第 ${item.line} 行`;
-        label.title = item.path || '';
-        edit.value = item.instruction; edit.rows = 1; edit.placeholder = '描述需要怎么修改…'; edit.setAttribute('aria-label', `${label.textContent}：修改要求`);
-        const resize = () => { edit.style.height = 'auto'; edit.style.height = `${edit.scrollHeight}px`; };
-        edit.addEventListener('input', resize);
-        edit.onchange = () => { data.items[index].instruction = edit.value; record.cites = data.items; record.sent = ''; updateCiteToken(); };
-        remove.type = 'button'; remove.textContent = '×'; remove.className = 'tool-button flow-cite-remove'; remove.setAttribute('aria-label', '删除修改');
-        remove.onclick = () => { data.items.splice(index, 1); record.cites = data.items; record.sent = ''; updateCiteToken(); if (record.cites.length && citeHoverAnchor?.isConnected) renderCiteHover(citeHoverAnchor); };
-        row.append(label, edit, remove); group.append(row);
-      }
-      list.append(group);
-    }
-    citeHover.classList.remove('hidden');
-    citeHover.querySelectorAll('textarea').forEach(edit => { edit.style.height = 'auto'; edit.style.height = `${edit.scrollHeight}px`; });
-    positionHoverCard(citeHover, anchor);
+    const text = document.createElement('p'); text.className = 'flow-cite-excerpt'; text.textContent = data.items.map(item => item.instruction).join('；');
+    const edit = document.createElement('button'); edit.type = 'button'; edit.className = 'tool-button'; edit.textContent = '编辑';
+    edit.onclick = () => { const item = (record.cites || []).find(item => item.id === data.items[0].id) || data.items[0]; closeCiteHover(); locateCite(item); };
+    citeHover.append(text, edit); citeHover.classList.remove('hidden'); positionHoverCard(citeHover, anchor);
   }
   document.addEventListener('pointerover', event => {
     const chip = event.target.closest?.('.prompt-file[data-token^="⟦框图修改:"]');
@@ -199,11 +191,16 @@ export function createFlowPanel({ selected = () => null } = {}) {
     if (citeHoverAnchor.contains(event.relatedTarget) || citeHover.contains(event.relatedTarget)) return;
     scheduleCiteClose();
   });
-  document.querySelector('#prompt-input').addEventListener('input', event => {
-    if (event.isComposing) return;
-    const prompt = event.currentTarget;
-    const token = [...prompt.value.matchAll(citePattern)][0]?.[0];
-    if (!token && record.cites?.length) { record.cites = []; record.sent = ''; save(); closeCiteHover(); }
+  function reconcileCites(value) {
+    if (attaching) return;
+    record.cites = draftCites(value); save(); closeCiteHover(); renderNotes();
+  }
+  prompt.addEventListener('input', event => {
+    if (!event.isComposing) reconcileCites(event.currentTarget.value);
+  });
+  // Storage also reports programmatic draft changes (send/queue), scoped to their owner.
+  document.addEventListener('composer-draft-change', event => {
+    if (event.detail.key === owner) reconcileCites(event.detail.value);
   });
   citeHover.addEventListener('pointerover', () => clearTimeout(citeHoverTimer));
   citeHover.addEventListener('pointerout', event => { if (!citeHover.contains(event.relatedTarget) && !citeHoverAnchor?.contains(event.relatedTarget)) scheduleCiteClose(); });
@@ -213,7 +210,6 @@ export function createFlowPanel({ selected = () => null } = {}) {
     const button = document.createElement('button'); button.type = 'button'; button.className = 'tool-button'; button.textContent = '批注';
     button.onclick = event => {
       event.stopPropagation();
-      target.querySelector(':scope > .flow-cite-editor')?.remove();
       const locator = { graph: displayedGraph()?.title, nodeId: node?.id, label: artifact?.label || node?.title || displayedGraph()?.title, path: artifact?.path, kind: artifact?.kind };
       const media = content?.querySelector('video,audio'); if (media) locator.seconds = media.currentTime;
       const selection = window.getSelection();
@@ -221,44 +217,69 @@ export function createFlowPanel({ selected = () => null } = {}) {
       if (pre && selection?.rangeCount && pre.contains(selection.anchorNode) && pre.contains(selection.focusNode) && !selection.isCollapsed) {
         locator.quote = selection.toString(); const range = selection.getRangeAt(0).cloneRange(); range.selectNodeContents(pre); range.setEnd(selection.getRangeAt(0).startContainer, selection.getRangeAt(0).startOffset); locator.line = range.toString().split('\n').length;
       }
-      const form = document.createElement('div'); form.className = 'flow-cite-editor';
-      const hint = document.createElement('small'); hint.textContent = locator.label + (media ? ` · ${locator.seconds.toFixed(2)} 秒` : '') + (locator.line ? ` · 第 ${locator.line} 行` : '');
-      const input = document.createElement('textarea'); input.maxLength = 2000; input.placeholder = '告诉 AI 这里怎么改'; input.setAttribute('aria-label', '批注修改要求');
-      const add = document.createElement('button'); add.className = 'tool-button'; add.textContent = '加入修改';
-      const cancel = document.createElement('button'); cancel.className = 'tool-button'; cancel.textContent = '取消'; cancel.onclick = () => form.remove();
-      add.onclick = () => { if (!input.value.trim()) { input.focus(); return; } if ((record.cites || []).length >= 100) return; if (record.sent === JSON.stringify(record.cites)) record.cites = []; (record.cites ||= []).push({ ...locator, instruction: input.value.trim() }); save(); attach(); form.remove(); button.textContent = '继续批注'; requestAnimationFrame(lines); };
-      form.append(hint, input, cancel, add); target.append(form); input.focus(); requestAnimationFrame(lines);
+      editCite(target, locator);
     };
     return button;
   }
+  function finishEditing() {
+    panel.querySelectorAll('.flow-cite-editor').forEach(editor => editor.remove());
+    renderNotes();
+  }
+  function editCite(target, locator, existing = null) {
+    finishEditing();
+    const form = document.createElement('div'); form.className = 'flow-cite-editor';
+    const hint = document.createElement('small'); hint.textContent = [locator.label, citeLocation(locator)].filter(Boolean).join(' · ');
+    const input = document.createElement('textarea'); input.maxLength = 2000; input.placeholder = '告诉 AI 这里怎么改'; input.setAttribute('aria-label', '批注修改要求');
+    if (existing?.id) form.dataset.citeId = existing.id;
+    let draft = existing;
+    input.value = existing?.instruction || '';
+    input.rows = 2;
+    input.addEventListener('keydown', event => event.stopPropagation());
+    input.addEventListener('blur', finishEditing);
+    input.oninput = () => {
+      input.style.height = 'auto'; input.style.height = `${input.scrollHeight}px`;
+
+      if (draft) draft = record.cites?.find(item => item.id === draft.id) || null;
+      if (!input.value.trim()) {
+        if (draft) record.cites = record.cites.filter(item => item !== draft);
+        draft = null;
+      } else if (draft) draft.instruction = input.value;
+      else {
+        if ((record.cites || []).length >= 100) return;
+        draft = { ...locator, id: crypto.randomUUID(), instruction: input.value };
+        (record.cites ||= []).push(draft);
+      }
+      form.dataset.citeId = draft?.id || '';
+      save(); attach(); requestAnimationFrame(lines);
+    };
+    form.append(hint, input); target.append(form); renderNotes(); input.focus(); input.style.height = `${input.scrollHeight}px`; requestAnimationFrame(lines);
+  }
+  document.addEventListener('pointerdown', event => {
+    const editor = panel.querySelector('.flow-cite-editor');
+    if (editor && !editor.contains(event.target)) finishEditing();
+  });
   document.addEventListener('click', event => {
     const history = event.target.closest('[data-flow-json]');
     if (history) { try { record.dismissed = false; accept(normalizeFlow(JSON.parse(history.dataset.flowJson))); } catch (error) { note.textContent = error.message; } }
     const chip = event.target.closest('.prompt-file');
     if (chip?.dataset.token?.startsWith('⟦框图修改:')) {
-      try { const data = readCites(chip.dataset.token.slice(6, -1)); record.cites = structuredClone(data.items); record.open = true; save(); render(); } catch {}
+      try { readCites(chip.dataset.token.slice(6, -1)); record.open = true; save(); render(); } catch {}
     }
   });
   panel.querySelector('[data-instruction]').onclick = () => {
-    const prompt = document.querySelector('#prompt-input');
-    prompt.value += `${prompt.value ? '\n' : ''}请根据当前会话的实际任务、进度和交付结果生成框图，必须使用 fox-flow 围栏代码块输出完整 JSON，不要把示例步骤或状态当成当前任务。格式：{"title":"实际任务名称","nodes":[{"id":"唯一标识","title":"实际步骤","summary":"简短进度","detail":"展开说明，支持 Markdown","status":"done","artifacts":[{"label":"交付文件或目录名称","path":"会话中已确认的本地路径","kind":"file"}]}],"edges":[{"from":"前置节点 id","to":"后续节点 id"}]}。节点 status 只能为 pending/running/done/error，按真实进度填写；edges 表示真实依赖，不要循环，不要为凑顺序编造依赖。将交付物逐项放入对应节点的 artifacts，卡片展开后可打开位置和预览图片、文本、音视频；不能只在 summary 中写“已交付”。保留已知的文件名、完整路径、版本区别和核验信息；多个版本分别列出。多产出时额外保留交付目录作为兜底，目录放入 artifacts 并设置 kind 为 directory；普通文件 kind 为 file。已知目录但个别文件路径不全时，保留目录入口并在 detail 说明，禁止猜测文件名。只使用会话中明确给出的路径，不猜测、不捏造；路径未知时在 detail 说明缺少路径。detail 可用 Markdown 链接补充目录或参考资料。没有交付物时 artifacts 使用空数组。后续更新必须输出完整 fox-flow 图，并保留仍然有效的交付物。`;
+    prompt.value += `${prompt.value ? '\n' : ''}${flowInstruction}`;
     prompt.dispatchEvent(new Event('input', { bubbles: true })); prompt.focus();
     note.textContent = '指令已放入输入框，可编辑后发送。';
   };
   new ResizeObserver(() => requestAnimationFrame(lines)).observe(canvas);
   return { sync(key, messages) {
     if (owner !== key) {
-      owner = key; signature = ''; record = records.get(key);
+      showingExample = false; owner = key; signature = ''; record = records.get(key);
       if (!record) {
         try { record = JSON.parse(sessionStorage.getItem(storageKey(key))); if (record?.graph) record.graph = normalizeFlow(record.graph); } catch { record = null; }
         record ||= { graph: null, open: false, dismissed: false, source: '' }; records.set(key, record);
       }
       render();
-    }
-    for (const message of messages.filter(message => message.role === 'user')) {
-      for (const match of String(message.text || '').matchAll(citePattern)) {
-        try { const sent = readCites(match[1]); if (JSON.stringify(sent.items) === JSON.stringify(record.cites)) { record.sent = JSON.stringify(record.cites); save(); } } catch {}
-      }
     }
     const graph = latestFlow(messages);
     if (graph && JSON.stringify(graph) !== record.source) { record.source = JSON.stringify(graph); accept(graph, true); }

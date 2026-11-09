@@ -51,6 +51,7 @@ export function createChatStorage({ selected, getQueueEditor, clearQueueEditor, 
       if (value) drafts.set(draftKey, value); else drafts.delete(draftKey);
     }
     persistChatWork();
+    document.dispatchEvent(new CustomEvent('composer-draft-change', { detail: { key: draftKey, value: $('#prompt-input').value } }));
   }
   // Async attachment results belong to their captured draft, even after navigation.
   function insertAttachment({ profileId, sessionId, before, start, stop }, text) {
