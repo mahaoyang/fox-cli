@@ -104,7 +104,7 @@ export function createFlowPanel({ selected = () => null } = {}) {
           };
           entry.append(label, path, open, preview, citeButton(entry, node, artifact, content), content); detail.append(entry);
         }
-        detail.prepend(citeButton(card, node));
+        detail.prepend(citeButton(detail, node));
         card.append(detail);
         card.addEventListener('toggle', () => { if (!card.open) card.querySelectorAll('video,audio').forEach(media => media.pause()); requestAnimationFrame(lines); }); row.append(card);
       }); canvas.append(row);
@@ -125,6 +125,7 @@ export function createFlowPanel({ selected = () => null } = {}) {
     prompt.dispatchEvent(new Event('input', { bubbles: true }));
   }
   function renderTray() {
+    const wasOpen = tray.querySelector('details')?.open;
     tray.replaceChildren();
     const items = record.cites || [];
     if (!items.length) { tray.hidden = true; return; }
@@ -132,14 +133,34 @@ export function createFlowPanel({ selected = () => null } = {}) {
     const list = document.createElement('details'), heading = document.createElement('summary');
     const sent = record.sent === JSON.stringify(items);
     heading.textContent = `${sent ? '已发送' : '已加入'} ${items.length} 条修改 · 查看 / 编辑`; list.append(heading);
-    items.forEach((item, index) => {
-      const row = document.createElement('div'), label = document.createElement('b'), edit = document.createElement('textarea'), remove = document.createElement('button');
-      label.textContent = `${index + 1}. ${item.label}${item.seconds !== undefined ? ' · ' + item.seconds.toFixed(2) + ' 秒' : ''}`;
-      edit.value = item.instruction; edit.setAttribute('aria-label', '修改要求');
-      edit.onchange = () => { item.instruction = edit.value; save(); attach(); const changed = record.sent !== JSON.stringify(items); send.disabled = !changed; send.textContent = changed ? '发送修改' : '已发送'; };
-      remove.textContent = '删除'; remove.className = 'tool-button'; remove.onclick = () => { items.splice(index, 1); save(); attach(); renderTray(); };
-      row.append(label, edit, remove); list.append(row);
+    list.open = !!wasOpen;
+    const groups = new Map();
+    items.forEach(item => {
+      const key = JSON.stringify([item.graph, item.nodeId]);
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(item);
     });
+    for (const entries of groups.values()) {
+      const group = document.createElement('section'); group.className = 'flow-cite-group';
+      const title = document.createElement('b'); title.className = 'flow-cite-group-title';
+      title.textContent = entries.find(item => !item.path)?.label || displayedGraph()?.nodes.find(node => node.id === entries[0].nodeId)?.title || entries[0].label;
+      group.append(title);
+      // Overall node edits precede the artifact-specific edits, regardless of capture order.
+      for (const item of [...entries.filter(item => !item.path), ...entries.filter(item => item.path)]) {
+        const row = document.createElement('div'), label = document.createElement('small'), edit = document.createElement('textarea'), remove = document.createElement('button');
+        row.className = 'flow-cite-item' + (item.path ? ' flow-cite-child' : '');
+        label.textContent = item.path ? item.label : '整体修改';
+        if (item.seconds !== undefined) label.textContent += ' · ' + item.seconds.toFixed(2) + ' 秒';
+        if (item.line) label.textContent += ' · 第 ' + item.line + ' 行';
+        label.title = item.path || '';
+        edit.value = item.instruction; edit.rows = 2; edit.setAttribute('aria-label', '修改要求');
+        edit.onchange = () => { item.instruction = edit.value; save(); attach(); const changed = record.sent !== JSON.stringify(items); send.disabled = !changed; send.textContent = changed ? '发送修改' : '已发送'; };
+        remove.type = 'button'; remove.textContent = '×'; remove.setAttribute('aria-label', '删除修改'); remove.className = 'tool-button flow-cite-remove';
+        remove.onclick = () => { items.splice(items.indexOf(item), 1); save(); attach(); renderTray(); };
+        row.append(label, edit, remove); group.append(row);
+      }
+      list.append(group);
+    }
     const send = document.createElement('button'); send.className = 'tool-button'; send.textContent = sent ? '已发送' : '发送修改'; send.disabled = sent;
     send.onclick = () => {
       const prompt = document.querySelector('#prompt-input');

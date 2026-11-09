@@ -110,6 +110,11 @@ try {
   assert.match(await page.locator('#prompt-input .prompt-file').textContent(), /框图修改 · 2 条/);
   await page.locator('#prompt-input .prompt-file').click();
   assert.equal(await page.locator('.flow-cite-tray details').getAttribute('open'), '');
+  assert.equal(await page.locator('.flow-cite-group').count(), 1);
+  assert.equal(await page.locator('.flow-cite-item').count(), 2);
+  assert.equal(await page.locator('.flow-cite-item').first().locator('small').textContent(), '整体修改');
+  assert.equal(await page.locator('.flow-cite-child').count(), 1);
+  assert.equal(await page.locator('.flow-cite-child textarea').inputValue(), '字幕提前半秒');
   const inputToken = await page.locator('#prompt-input').evaluate(el => el.value);
   await page.evaluate(token => testFlow.sync('A', [...flowMessages(), { role: 'user', text: token }]), inputToken);
   assert.equal(await page.getByText('已发送', { exact: true }).isDisabled(), true);

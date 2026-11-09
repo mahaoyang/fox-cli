@@ -44,3 +44,17 @@
 .workspace-bento .flow-panel, .chat-body .workspace-bento .prompt-queue { justify-self: right; }
 }
 @layer paper { .flow-note:empty { display: none; } }
+
+@layer paper {
+.flow-cite-group { padding: 12px 0; }
+.flow-cite-group + .flow-cite-group { margin-top: 4px; }
+.flow-cite-group-title { display: block; font-size: var(--font-size-12); margin-bottom: 6px; }
+.flow-cite-item { position: relative; padding: 4px 24px 4px 0; }
+.flow-cite-child { margin-left: 18px; margin-top: 8px; }
+.flow-cite-item > small { display: block; color: var(--muted); font-size: 10px; margin-bottom: 2px; overflow-wrap: anywhere; }
+.flow-cite-tray .flow-cite-item textarea { display: block; min-height: 40px; border: 0; background: transparent; padding: 3px 0; border-radius: 0; font: inherit; line-height: 1.5; }
+.flow-cite-item textarea:focus { outline: 1px solid var(--line); outline-offset: 2px; }
+.flow-cite-remove { position: absolute; right: 0; top: 2px; opacity: 0; }
+.flow-cite-item:hover .flow-cite-remove, .flow-cite-item:focus-within .flow-cite-remove { opacity: 1; }
+@media (hover: none) { .flow-cite-remove { opacity: 1; } }
+}
