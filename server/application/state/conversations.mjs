@@ -15,11 +15,11 @@ function nextSessionTitle() {
   while (used.has(String(number))) number++;
   return `会话 ${number}`;
 }
-function rememberSession(id, created) {
+function rememberSession(id, created, { notify = true } = {}) {
   const entry = { sessionId: created.sessionId, title: nextSessionTitle(), cwd: created.cwd, createdAt: new Date().toISOString(), lastActivityAt: new Date().toISOString(), session: created, events: [], settings: copySettings(instances.get(id).settings), workState: sessionWorkSettings(instances.get(id).settings) };
   conversationState.put(id, entry);
   conversationState.select(id, created.sessionId);
-  changed(id);
+  if (notify) changed(id);
   return entry;
 }
 function markDisconnected(id) {

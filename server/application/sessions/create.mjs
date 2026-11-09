@@ -49,7 +49,7 @@ export function createSessionService({ newWorkspace, lifecycle, startAcp, kiroMo
         sessionSettings.reasoningEffort = effortOption(created.configOptions)?.currentValue || '';
         // A workspace can own multiple conversations (/clear keeps the same cwd).
         { const registry = sessionRegistry(); registry[created.sessionId] = cwd; saveSessionRegistry(registry); }
-        const entry = rememberSession(id, created); entry.source = previous?.source === 'imported' && action === 'clear' ? 'imported' : 'project';
+        const entry = rememberSession(id, created, { notify: !clear }); entry.source = previous?.source === 'imported' && action === 'clear' ? 'imported' : 'project';
         // Clearing really clears: the old conversation is deleted (not archived) and the new one takes its title.
         let retirement = {};
         if (action === 'clear' && previous) { entry.title = previous.title || entry.title; retirement = await lifecycle.retireTransferred(id, previous, { keepCwd: true }); }
