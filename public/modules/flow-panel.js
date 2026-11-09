@@ -14,7 +14,7 @@ export function createFlowPanel({ selected = () => null } = {}) {
   panel.className = 'flow-panel hidden';
   panel.setAttribute('aria-label', '会话框图');
   panel.innerHTML =
-    '<header><b>框图</b><label class="flow-realtime"><input type="checkbox" role="switch" data-realtime>实时</label><button type="button" class="tool-button" data-example aria-pressed="false">示例</button><button type="button" class="tool-button" data-instruction="plan">注入规划</button><button type="button" class="tool-button" data-instruction="analysis">注入分析</button></header><p class="flow-note" role="status"></p><div class="flow-scroll"><div class="flow-canvas"></div></div>';
+    '<header><b>框图</b><div class="flow-toolbar"><label class="flow-realtime"><input type="checkbox" role="switch" data-realtime>实时</label><button type="button" class="tool-button" data-example aria-pressed="false">示例</button><button type="button" class="tool-button" data-instruction="plan">注入规划</button><button type="button" class="tool-button" data-instruction="analysis">注入分析</button><button type="button" class="tool-button flow-clear" data-clear title="清空当前框图" aria-label="清空当前框图"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m20 3-9 9M9 10l5 5M9 11c-4 0-6 4-6 8 4 2 9 1 11-4M6 20l3-5m1 6 2-4"/></svg></button></div></header><p class="flow-note" role="status"></p><div class="flow-scroll"><div class="flow-canvas"></div></div>';
   const workspace = document.createElement('div');
   workspace.className = 'workspace-bento';
   body.append(workspace);
@@ -47,7 +47,8 @@ export function createFlowPanel({ selected = () => null } = {}) {
     liveOwner = key;
     liveState = data;
     if (data.graph && record.graphMode !== 'offline') {
-      accept(normalizeFlow(data.graph), true);
+      const graph = normalizeFlow(data.graph);
+      if (JSON.stringify(graph) !== record.clearedGraph) accept(graph, true);
     }
   }
   const displayedGraph = () => (showingExample ? flowExample : record.graph);
@@ -308,6 +309,14 @@ export function createFlowPanel({ selected = () => null } = {}) {
     save();
     render();
   });
+  panel.querySelector('[data-clear]').onclick = () => {
+    record.clearedGraph = JSON.stringify(record.graph);
+    record.graph = null;
+    showingExample = false;
+    closeCiteHover();
+    save();
+    render();
+  };
   panel.querySelector('[data-example]').onclick = () => {
     showingExample = !showingExample;
     render();

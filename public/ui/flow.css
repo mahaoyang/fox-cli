@@ -4,10 +4,12 @@
 .workspace-bento .flow-panel { justify-self: end; box-sizing: border-box; max-width: 640px; width: 100%; position: relative; min-width: 0; height: auto; max-height: min(720px, calc(100vh - 180px)); display: flex; flex-direction: column; border: 0; border-radius: 0; background: transparent; overflow: hidden; grid-column: 1 / -1; }
 .chat-body .workspace-bento .prompt-queue { position: relative; inset: auto; width: 100%; max-width: 320px; justify-self: end; max-height: 340px; box-sizing: border-box; }
 @container (min-width: 850px) { .workspace-bento .flow-panel { grid-column: span 2; } }
-.flow-panel header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; padding: 12px 14px 4px; }
-.flow-realtime { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; font-size: 12px; }
-.flow-panel header > b { flex: 1 1 auto; min-width: 0; margin-right: auto; overflow: hidden; white-space: nowrap; -webkit-mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 24px), transparent 100%); mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 24px), transparent 100%); }
-.flow-panel header > button { flex-shrink: 0; }
+.flow-panel header { display: flex; flex-direction: column; align-items: stretch; gap: 10px; padding: 12px 14px 4px; }
+.flow-panel header > b { min-width: 0; overflow-wrap: anywhere; line-height: 1.5; }
+.flow-toolbar { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 6px; }
+.flow-realtime { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; font-size: 12px; margin-right: auto; min-height: 30px; }
+.flow-toolbar > button { flex: 0 0 auto; white-space: nowrap; min-height: 30px; }
+.flow-toolbar .flow-clear { display: inline-flex; align-items: center; justify-content: center; width: 30px; padding: 5px; }
 .flow-note { color: var(--muted); font-size: var(--font-size-12); margin: 8px 14px; overflow-wrap: anywhere; }
 .flow-scroll { flex: 0 1 auto; overflow: auto; min-height: 0; padding: 12px; }
 .flow-canvas { position: relative; min-width: 0; width: 100%; box-sizing: border-box; padding: 2px; }
