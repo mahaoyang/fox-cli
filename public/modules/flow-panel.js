@@ -2,6 +2,7 @@ import { citeToken, citePattern, readCites } from './flow-cites.js';
 import { api } from './api.js';
 import { renderMarkdown } from '../output.js';
 import { latestFlow, normalizeFlow } from './flow-data.js';
+import { positionHoverCard } from './hover-cards.js';
 
 export function createFlowPanel({ selected = () => null } = {}) {
   const body = document.querySelector('.chat-body'), toggle = document.querySelector('#flow-toggle');
@@ -13,10 +14,11 @@ export function createFlowPanel({ selected = () => null } = {}) {
   const queue = body.querySelector('.prompt-queue'); if (queue) workspace.append(queue);
   const canvas = panel.querySelector('.flow-canvas'), note = panel.querySelector('.flow-note');
   let owner = '', record = { graph: null, open: false, dismissed: false, source: '' }, signature = '';
-  const tray = document.createElement('section'); tray.className = 'flow-cite-tray'; panel.append(tray);
+  const citeHover = document.createElement('section'); citeHover.className = 'hover-card flow-cite-hover hidden'; citeHover.setAttribute('role', 'dialog'); citeHover.setAttribute('aria-label', '编辑框图修改'); document.body.append(citeHover);
   const displayedGraph = () => record.graph;
   const records = new Map();
   const storageKey = key => `fox-flow:${key}`;
+  let citeHoverAnchor = null, citeHoverTimer;
   function save() { if (owner) { try { sessionStorage.setItem(storageKey(owner), JSON.stringify(record)); } catch {} } }
   function visibility() {
     const open = !!record?.open;
@@ -51,7 +53,7 @@ export function createFlowPanel({ selected = () => null } = {}) {
     }
   }
   function render() {
-    visibility(); renderTray();
+    visibility();
     const next = JSON.stringify(displayedGraph());
     if (next === signature) { requestAnimationFrame(lines); return; }
     signature = next;
@@ -124,51 +126,89 @@ export function createFlowPanel({ selected = () => null } = {}) {
     prompt.value = clean + (items.length ? citeToken({ title: record.graph?.title, items }) : '');
     prompt.dispatchEvent(new Event('input', { bubbles: true }));
   }
-  function renderTray() {
-    const wasOpen = tray.querySelector('details')?.open;
-    tray.replaceChildren();
+  function scheduleCiteClose() { clearTimeout(citeHoverTimer); citeHoverTimer = setTimeout(() => { if (!citeHover.contains(document.activeElement)) closeCiteHover(); }, 220); }
+  function closeCiteHover() { clearTimeout(citeHoverTimer); citeHover.classList.add('hidden'); citeHover.replaceChildren(); citeHoverAnchor = null; }
+  function updateCiteToken() {
+    const prompt = document.querySelector('#prompt-input');
     const items = record.cites || [];
-    if (!items.length) { tray.hidden = true; return; }
-    tray.hidden = false;
-    const list = document.createElement('details'), heading = document.createElement('summary');
-    const sent = record.sent === JSON.stringify(items);
-    heading.textContent = `${sent ? '已发送' : '已加入'} ${items.length} 条修改 · 查看 / 编辑`; list.append(heading);
-    list.open = !!wasOpen;
+    const oldToken = citeHoverAnchor?.dataset.token;
+    if (!prompt || !oldToken) return closeCiteHover();
+    if (!items.length) {
+      prompt.value = prompt.value.replace(oldToken, '');
+    } else {
+      const token = citeToken({ title: record.graph?.title, items });
+      prompt.value = prompt.value.replace(oldToken, token);
+    }
+    prompt.dispatchEvent(new Event('input', { bubbles: true })); save();
+    if (!items.length) closeCiteHover();
+    else {
+      const token = citeToken({ title: record.graph?.title, items });
+      citeHoverAnchor = [...prompt.querySelectorAll('.prompt-file')].find(chip => chip.dataset.token === token) || citeHoverAnchor;
+      if (citeHoverAnchor?.isConnected) positionHoverCard(citeHover, citeHoverAnchor);
+    }
+  }
+  function renderCiteHover(anchor) {
+    const token = anchor.dataset.token;
+    let data; try { data = readCites(token.slice(6, -1)); } catch { return closeCiteHover(); }
+    record.cites = structuredClone(data.items);
+    citeHoverAnchor = anchor; citeHover.replaceChildren();
+    const header = document.createElement('header'), title = document.createElement('b'), count = document.createElement('small');
+    title.textContent = '框图修改'; count.textContent = `${data.items.length} 条`;
+    const close = document.createElement('button'); close.type = 'button'; close.className = 'tool-button'; close.textContent = '×'; close.setAttribute('aria-label', '关闭修改编辑'); close.onclick = closeCiteHover;
+    header.append(title, count, close); citeHover.append(header);
+    const list = document.createElement('div'); list.className = 'flow-cite-list'; citeHover.append(list);
     const groups = new Map();
-    items.forEach(item => {
+    data.items.forEach((item, index) => {
       const key = JSON.stringify([item.graph, item.nodeId]);
       if (!groups.has(key)) groups.set(key, []);
-      groups.get(key).push(item);
+      groups.get(key).push({ item, index });
     });
     for (const entries of groups.values()) {
       const group = document.createElement('section'); group.className = 'flow-cite-group';
-      const title = document.createElement('b'); title.className = 'flow-cite-group-title';
-      title.textContent = entries.find(item => !item.path)?.label || displayedGraph()?.nodes.find(node => node.id === entries[0].nodeId)?.title || entries[0].label;
-      group.append(title);
-      // Overall node edits precede the artifact-specific edits, regardless of capture order.
-      for (const item of [...entries.filter(item => !item.path), ...entries.filter(item => item.path)]) {
+      const groupTitle = document.createElement('b'); groupTitle.className = 'flow-cite-group-title';
+      groupTitle.textContent = entries.find(entry => !entry.item.path)?.item.label || displayedGraph()?.nodes.find(node => node.id === entries[0].item.nodeId)?.title || entries[0].item.label;
+      group.append(groupTitle);
+      for (const { item, index } of [...entries.filter(entry => !entry.item.path), ...entries.filter(entry => entry.item.path)]) {
         const row = document.createElement('div'), label = document.createElement('small'), edit = document.createElement('textarea'), remove = document.createElement('button');
         row.className = 'flow-cite-item' + (item.path ? ' flow-cite-child' : '');
         label.textContent = item.path ? item.label : '整体修改';
-        if (item.seconds !== undefined) label.textContent += ' · ' + item.seconds.toFixed(2) + ' 秒';
-        if (item.line) label.textContent += ' · 第 ' + item.line + ' 行';
+        if (item.seconds !== undefined) label.textContent += ` · ${item.seconds.toFixed(2)} 秒`;
+        if (item.line) label.textContent += ` · 第 ${item.line} 行`;
         label.title = item.path || '';
-        edit.value = item.instruction; edit.rows = 2; edit.setAttribute('aria-label', '修改要求');
-        edit.onchange = () => { item.instruction = edit.value; save(); attach(); const changed = record.sent !== JSON.stringify(items); send.disabled = !changed; send.textContent = changed ? '发送修改' : '已发送'; };
-        remove.type = 'button'; remove.textContent = '×'; remove.setAttribute('aria-label', '删除修改'); remove.className = 'tool-button flow-cite-remove';
-        remove.onclick = () => { items.splice(items.indexOf(item), 1); save(); attach(); renderTray(); };
+        edit.value = item.instruction; edit.rows = 1; edit.placeholder = '描述需要怎么修改…'; edit.setAttribute('aria-label', `${label.textContent}：修改要求`);
+        const resize = () => { edit.style.height = 'auto'; edit.style.height = `${edit.scrollHeight}px`; };
+        edit.addEventListener('input', resize);
+        edit.onchange = () => { data.items[index].instruction = edit.value; record.cites = data.items; record.sent = ''; updateCiteToken(); };
+        remove.type = 'button'; remove.textContent = '×'; remove.className = 'tool-button flow-cite-remove'; remove.setAttribute('aria-label', '删除修改');
+        remove.onclick = () => { data.items.splice(index, 1); record.cites = data.items; record.sent = ''; updateCiteToken(); if (record.cites.length && citeHoverAnchor?.isConnected) renderCiteHover(citeHoverAnchor); };
         row.append(label, edit, remove); group.append(row);
       }
       list.append(group);
     }
-    const send = document.createElement('button'); send.className = 'tool-button'; send.textContent = sent ? '已发送' : '发送修改'; send.disabled = sent;
-    send.onclick = () => {
-      const prompt = document.querySelector('#prompt-input');
-      if (prompt.disabled || !selected()) { note.textContent = '请先连接并选择会话'; return; }
-      attach(); prompt.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-    };
-    tray.append(list, send);
+    citeHover.classList.remove('hidden');
+    citeHover.querySelectorAll('textarea').forEach(edit => { edit.style.height = 'auto'; edit.style.height = `${edit.scrollHeight}px`; });
+    positionHoverCard(citeHover, anchor);
   }
+  document.addEventListener('pointerover', event => {
+    const chip = event.target.closest?.('.prompt-file[data-token^="⟦框图修改:"]');
+    if (!chip) { if (citeHover.contains(event.target)) clearTimeout(citeHoverTimer); return; }
+    clearTimeout(citeHoverTimer); citeHoverTimer = setTimeout(() => renderCiteHover(chip), 250);
+  });
+  document.addEventListener('pointerout', event => {
+    if (!citeHoverAnchor) return;
+    if (citeHoverAnchor.contains(event.relatedTarget) || citeHover.contains(event.relatedTarget)) return;
+    scheduleCiteClose();
+  });
+  document.querySelector('#prompt-input').addEventListener('input', event => {
+    if (event.isComposing) return;
+    const prompt = event.currentTarget;
+    const token = [...prompt.value.matchAll(citePattern)][0]?.[0];
+    if (!token && record.cites?.length) { record.cites = []; record.sent = ''; save(); closeCiteHover(); }
+  });
+  citeHover.addEventListener('pointerover', () => clearTimeout(citeHoverTimer));
+  citeHover.addEventListener('pointerout', event => { if (!citeHover.contains(event.relatedTarget) && !citeHoverAnchor?.contains(event.relatedTarget)) scheduleCiteClose(); });
+  citeHover.addEventListener('focusout', scheduleCiteClose);
+  citeHover.addEventListener('keydown', event => { if (event.key === 'Escape') { event.stopPropagation(); closeCiteHover(); } });
   function citeButton(target, node, artifact, content) {
     const button = document.createElement('button'); button.type = 'button'; button.className = 'tool-button'; button.textContent = '批注';
     button.onclick = event => {
@@ -186,7 +226,7 @@ export function createFlowPanel({ selected = () => null } = {}) {
       const input = document.createElement('textarea'); input.maxLength = 2000; input.placeholder = '告诉 AI 这里怎么改'; input.setAttribute('aria-label', '批注修改要求');
       const add = document.createElement('button'); add.className = 'tool-button'; add.textContent = '加入修改';
       const cancel = document.createElement('button'); cancel.className = 'tool-button'; cancel.textContent = '取消'; cancel.onclick = () => form.remove();
-      add.onclick = () => { if (!input.value.trim()) { input.focus(); return; } if ((record.cites || []).length >= 100) return; if (record.sent === JSON.stringify(record.cites)) record.cites = []; (record.cites ||= []).push({ ...locator, instruction: input.value.trim() }); save(); attach(); renderTray(); form.remove(); button.textContent = '继续批注'; requestAnimationFrame(lines); };
+      add.onclick = () => { if (!input.value.trim()) { input.focus(); return; } if ((record.cites || []).length >= 100) return; if (record.sent === JSON.stringify(record.cites)) record.cites = []; (record.cites ||= []).push({ ...locator, instruction: input.value.trim() }); save(); attach(); form.remove(); button.textContent = '继续批注'; requestAnimationFrame(lines); };
       form.append(hint, input, cancel, add); target.append(form); input.focus(); requestAnimationFrame(lines);
     };
     return button;
@@ -196,7 +236,7 @@ export function createFlowPanel({ selected = () => null } = {}) {
     if (history) { try { record.dismissed = false; accept(normalizeFlow(JSON.parse(history.dataset.flowJson))); } catch (error) { note.textContent = error.message; } }
     const chip = event.target.closest('.prompt-file');
     if (chip?.dataset.token?.startsWith('⟦框图修改:')) {
-      try { const data = readCites(chip.dataset.token.slice(6, -1)); record.cites = structuredClone(data.items); record.open = true; save(); render(); tray.querySelector('details').open = true; } catch {}
+      try { const data = readCites(chip.dataset.token.slice(6, -1)); record.cites = structuredClone(data.items); record.open = true; save(); render(); } catch {}
     }
   });
   panel.querySelector('[data-instruction]').onclick = () => {
@@ -217,7 +257,7 @@ export function createFlowPanel({ selected = () => null } = {}) {
     }
     for (const message of messages.filter(message => message.role === 'user')) {
       for (const match of String(message.text || '').matchAll(citePattern)) {
-        try { const sent = readCites(match[1]); if (JSON.stringify(sent.items) === JSON.stringify(record.cites)) { record.sent = JSON.stringify(record.cites); save(); renderTray(); } } catch {}
+        try { const sent = readCites(match[1]); if (JSON.stringify(sent.items) === JSON.stringify(record.cites)) { record.sent = JSON.stringify(record.cites); save(); } } catch {}
       }
     }
     const graph = latestFlow(messages);
