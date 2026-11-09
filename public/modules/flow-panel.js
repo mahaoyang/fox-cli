@@ -124,16 +124,23 @@ export function createFlowPanel({ selected = () => null } = {}) {
       position = scroll.scrollTop;
     const expanded = new Set([...canvas.querySelectorAll('details[open]')].map((el) => el.dataset.id));
     canvas.replaceChildren();
+    canvas.style.minWidth = '';
     if (!displayedGraph()) {
       note.textContent = '新任务前注入规划；回答完成后注入分析，再现流程与交付物。';
       return;
     }
     panel.querySelector('header b').textContent = displayedGraph().title;
     note.textContent = '';
+    const levelCounts = displayedGraph().levels.reduce((counts, level) => {
+      counts[level] = (counts[level] || 0) + 1;
+      return counts;
+    }, {});
+    canvas.style.minWidth = `${Math.max(...Object.values(levelCounts)) * 152 - 8}px`;
     canvas.append(document.createElementNS('http://www.w3.org/2000/svg', 'svg'));
     for (let rank = 0; rank <= Math.max(...displayedGraph().levels); rank++) {
       const row = document.createElement('div');
       row.className = 'flow-row';
+      row.style.gridTemplateColumns = `repeat(${levelCounts[rank] || 1}, minmax(0, 1fr))`;
       displayedGraph().nodes.forEach((node, index) => {
         if (displayedGraph().levels[index] !== rank) return;
         const card = document.createElement('details');

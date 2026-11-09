@@ -16,7 +16,7 @@
 .flow-canvas > svg { position: absolute; top: 0; left: 0; pointer-events: none; overflow: visible; }
 .flow-canvas path { stroke: var(--muted); stroke-width: 1.2; stroke-linecap: round; stroke-linejoin: round; fill: none; opacity: .65; }
 .flow-canvas text { fill: var(--muted); font-size: 10px; paint-order: stroke; stroke: var(--panel); stroke-width: 4px; }
-.flow-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 12px; position: relative; margin-bottom: 52px; }
+.flow-row { display: grid; gap: 12px; position: relative; margin-bottom: 52px; }
 .flow-row:last-child { margin-bottom: 0; }
 .flow-card { width: 100%; box-sizing: border-box; min-width: 0; align-self: flex-start; border: 0; border-radius: 12px; background: color-mix(in srgb, var(--text) 5%, transparent); box-shadow: none; overflow-wrap: anywhere; }
 .flow-card summary { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; padding: 12px; cursor: pointer; list-style: none; }
