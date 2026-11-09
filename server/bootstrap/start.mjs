@@ -1,3 +1,5 @@
+import { createLiveService } from '../application/live/service.mjs';
+import { createLiveDelivery } from '../application/live/delivery.mjs';
 import { createPromptHistoryStore } from '../infrastructure/persistence/prompt-history.mjs';
 import { createPromptHistoryActions } from '../application/management/prompt-history.mjs';
 import { createProcessControl } from '../infrastructure/processes/control.mjs';
@@ -152,7 +154,12 @@ const lifecycle = createSessionLifecycle({
 const sessionService = createSessionService({ newWorkspace, lifecycle, startAcp, kiroModelRefreshes, conversations, sessions, kiroModels, rpc, sessionRegistry, saveSessionRegistry, rememberSession, saveConversations, publish });
 const modelService = createModelService({ runner, conversations, acpProcesses, rpc, save, kiroModelRefreshes, kiroModels, publish, lifecycle, reconnectSession, saveConversations });
 const compactService = createCompactService({ runner, conversations, lifecycle, reconnectSession, initializations, operation, compaction, saveConversations, publish });
-const promptService = createPromptService({ runner, conversations, lifecycle, initializations, reconnectSession, rpc, saveConversations, checkpointConversations, cancellingPrompts, publish });
+const deliverLive = createLiveDelivery({
+  conversations, cancellingPrompts, lifecycle, runner, initializations, rpc, instances,
+  startPrompt: (...args) => promptService.start(...args),
+});
+const live = createLiveService({ DATA, conversations, publish, deliver: deliverLive });
+const promptService = createPromptService({ live, runner, conversations, lifecycle, initializations, reconnectSession, rpc, saveConversations, checkpointConversations, cancellingPrompts, publish });
 queueService = createQueueService({ runner, instances, conversations, lifecycle, modelService, compactService, promptService, sessionService, rpc, operation, initializations, saveConversations, publish, reconnectSession, startAcp });
 const maintenance = createMaintenance({ DATA, conversations, saveConversations, lifecycle, runtimes });
 const cleanupAttachments = maintenance.cleanupAttachments;
@@ -180,7 +187,7 @@ const eventStreams = createEventStreams({ streams, runtimeResources, exists: id 
 const actions = createBackendActions({ ...backendDependencies, closeStreams: eventStreams.close });
 const queries = createBackendQueries({ ...backendDependencies, defaultImportPath: os.homedir(), machineId: machineSeed() });
 const promptHistory = createPromptHistoryActions({ store: promptHistoryStore, instances });
-const server = http.createServer(createHttpHandler({ ROOT, accessToken, promptHistory, actions, queries, eventStreams, orderProfiles: ids => { profileState.reorder(ids); save(); } }));
+const server = http.createServer(createHttpHandler({ live, ROOT, accessToken, promptHistory, actions, queries, eventStreams, orderProfiles: ids => { profileState.reorder(ids); save(); } }));
 const HOST = process.env.HOST || '127.0.0.1';
 await conversationPersistence.save();
 server.listen(PORT, HOST, () => console.log(`FOX_READY:${server.address().port}${accessToken ? `:${accessToken}` : ''}`));
@@ -193,6 +200,7 @@ const shutdown = createShutdown({
   onError: (name, error) => console.error(`退出清理失败 (${name})：`, error),
   stages: [
     ['stop-accepting', () => { server.close(); runtimeResources.dispose(); for (const id of instances.keys()) queueService.forget(id); }],
+    ['live', () => live.dispose()],
     ['maintenance', () => maintenance.dispose()],
     ['children', async () => {
       for (const map of [acpProcesses, proxyProcesses, loginProcesses]) for (const id of map.keys()) stopChild(map, id);

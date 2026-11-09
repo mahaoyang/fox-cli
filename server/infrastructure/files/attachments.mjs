@@ -1,4 +1,4 @@
-import { readCites, citeInstructions } from '../../../public/modules/flow-cites.js';
+import { readCites, citeInstructions } from '../../../shared/contracts/flow-cites.js';
 import { attachmentAdapter, attachmentMode, PATH_FALLBACK_UPLOAD_BYTES } from '../../../shared/policies/attachment-adapters/index.js';
 import fs from 'node:fs/promises';
 import syncFs from 'node:fs';

@@ -54,3 +54,12 @@
 .flow-artifact .flow-saved-notes { margin-left: 10px; }
 .flow-cite-editor textarea:focus { outline: none; box-shadow: none; background: color-mix(in srgb, currentColor 8%, transparent); }
 }
+
+.flow-views { display:flex; flex-wrap:wrap; gap:6px; padding:8px 12px; align-items:center; }
+.flow-views [aria-pressed="true"] { background:var(--panel); color:var(--text); }
+.flow-views label { font-size:12px; }
+.flow-facts { font-size:12px; line-height:1.6; border-bottom:1px solid var(--line); margin-bottom:8px; }
+.flow-facts p { white-space:pre-wrap; overflow-wrap:anywhere; }
+.flow-facts progress { width:100%; }
+.flow-card[data-status="waiting"] { border-style:dashed; }
+.flow-card[data-status="skipped"], .flow-card[data-status="cancelled"] { opacity:.65; }

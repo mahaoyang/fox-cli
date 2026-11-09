@@ -117,7 +117,7 @@ export function createCredits({ state, selected, activityFor, focused, renderLis
     const cached = creditRefreshes.get(item.id);
     if (cached?.pending || now - (cached?.checkedAt || 0) < 60000) return;
     void refreshCredits(true, item, true);
-  }, 5000);
+  }, 5000)?.unref?.();
   $('#credit-usage').onclick = () => refreshCredits(true);
   return { renderCreditPlaceholder, refreshCredits, acceptUsage };
 }

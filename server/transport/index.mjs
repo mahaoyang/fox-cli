@@ -1,3 +1,4 @@
+import { createLiveRoutes } from './live.mjs';
 import { createPromptHistoryRoutes } from './prompt-history.mjs';
 import { checkAccess } from './access.mjs';
 import { createStaticHandler } from './static.mjs';
@@ -12,7 +13,7 @@ export function createHttpHandler(deps) {
   const promptHistoryRoutes = createPromptHistoryRoutes({ execute: deps.promptHistory });
   const serveStatic = createStaticHandler(ROOT);
   const applicationRoutes = createApplicationRoutes({ execute: deps.actions?.application });
-  const profileRoutes = [createSessionsRoutes({ execute: deps.actions?.sessions }), createTasksRoutes({ execute: deps.actions?.tasks }), createProfilesRoutes({ execute: deps.actions?.profiles })];
+  const profileRoutes = [createLiveRoutes({ execute: deps.live }), createSessionsRoutes({ execute: deps.actions?.sessions }), createTasksRoutes({ execute: deps.actions?.tasks }), createProfilesRoutes({ execute: deps.actions?.profiles })];
 return async (req, res) => {
   try {
   const denied = checkAccess(req, deps.accessToken);

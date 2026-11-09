@@ -221,7 +221,7 @@ export function createCodexAdapter(child, { emit, permission, trustSession = () 
       completion.catch(() => {});
       const task = { resolve, reject, startedAt: Date.now(), compact: method === 'session/compact' }; turns.set(id, task);
       try {
-        const r = await wire.request(task.compact ? 'thread/compact/start' : 'turn/start', task.compact ? { threadId: physical(id) } : { threadId: physical(id), input: codexInput(params.prompt), model: states.get(id)?.model, effort: modelOptions(states.get(id)?.model, states.get(id)?.effort).find(o => o.id === 'reasoning_effort')?.currentValue });
+        const r = await wire.request(task.compact ? 'thread/compact/start' : 'turn/start', task.compact ? { threadId: physical(id) } : { threadId: physical(id), ...(params.foxLiveDirectory && !states.get(id)?.trusted ? { sandboxPolicy: { type: 'workspaceWrite', writableRoots: [states.get(id)?.cwd, params.foxLiveDirectory].filter(Boolean), networkAccess: false } } : {}), input: codexInput(params.prompt), model: states.get(id)?.model, effort: modelOptions(states.get(id)?.model, states.get(id)?.effort).find(o => o.id === 'reasoning_effort')?.currentValue });
         if (turns.get(id) === task) {
           task.turnId ||= r.turn?.id;
           if (task.cancelled && task.turnId) await wire.request('turn/interrupt', { threadId: physical(id), turnId: task.turnId });

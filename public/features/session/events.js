@@ -8,6 +8,8 @@ export function createSessionEvents({ acceptUsage, acceptInit, acceptQueueSnapsh
     const onEvent = (name, handler) => src.addEventListener(name, event => {
       if (state.source === src && state.selected === item.id) handler(event);
     });
+    onEvent('fox-live', e => document.dispatchEvent(new CustomEvent('fox-live', { detail: { id: item.id, ...JSON.parse(e.data) } })));
+    onEvent('ready', () => document.dispatchEvent(new Event('fox-live-reconnect')));
     onEvent('session-defaults', e => composerDefaults.accept(item, JSON.parse(e.data)));
     onEvent('account-usage', e => acceptUsage(item, JSON.parse(e.data)));
     onEvent('queue', e => acceptQueueSnapshot(item, JSON.parse(e.data)));

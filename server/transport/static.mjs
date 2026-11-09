@@ -13,6 +13,10 @@ export function createStaticHandler(root) {
       base = path.join(root, 'shared', 'policies');
       relative = decodeURIComponent(url.pathname.slice('/shared/policies/'.length));
       if (!relative.endsWith('.js')) return sendJson(res, 403, { error: 'forbidden' });
+    } else if (url.pathname.startsWith('/shared/contracts/')) {
+      base = path.join(root, 'shared', 'contracts');
+      relative = decodeURIComponent(url.pathname.slice('/shared/contracts/'.length));
+      if (!relative.endsWith('.js')) return sendJson(res,403,{error:'forbidden'});
     } else if (url.pathname === '/theme-policy.js') {
       base = path.join(root, 'shared'); relative = 'theme-policy.cjs';
     }
