@@ -1,3 +1,4 @@
+import { createComposerFocus } from './features/composer/focus.js';
 import { compactionText } from '../shared/policies/compaction.js';
 import { createComposerDefaults } from './features/composer/defaults.js';
 import { createModelsController } from './features/models/controller.js';
@@ -113,15 +114,12 @@ function restoreActiveTab() {
   } catch {}
   return null;
 }
-function focusPromptInput() {
-  requestAnimationFrame(() => {
-    const input = $('#prompt-input');
-    if (!input || input.disabled || input.closest('.hidden')) return;
-    input.focus();
-    const end = input.value.length;
-    input.setSelectionRange(end, end);
-  });
-}
+const { focus: focusPromptInput } = createComposerFocus({
+  input: $('#prompt-input'),
+  root: $('.composer'),
+  surfaces: ['#model-modal', '#effort-menu', '#target-menu', '#compact-threshold'].map(selector => $(selector)),
+});
+
 function supports(feature) { const methods = extensions(state.initialized); return methods.includes(feature === 'compact' ? 'session/compact' : 'session/context') || methods.includes(feature === 'compact' ? '_kiro/session/compact' : '_kiro/session/context'); }
 function selected() { return state.instances.find(x => x.id === state.selected); }
 // Account focus belongs to the account panel only. It never changes the chat's account.

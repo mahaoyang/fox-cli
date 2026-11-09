@@ -52,7 +52,7 @@ export function createCompressionSettings({ state, selected, resources, composer
     if (event.key !== 'Enter' && event.key !== 'Escape') return;
     event.preventDefault(); event.stopPropagation();
     if (event.key === 'Escape') thresholdInput.value = compactThreshold;
-    thresholdInput.blur(); thresholdDisplay.focus();
+    thresholdInput.blur();
   };
   return { compactElapsed, syncCompressionSettings, compressionKey, autoCompact: () => autoCompactEnabled, threshold: () => compactThreshold };
 }

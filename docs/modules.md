@@ -93,6 +93,7 @@ architecture 测试检查生产依赖图、跨端规则及缺失导入；session
 
 - `server/infrastructure/providers/session-recovery.mjs`：恢复请求合并、恢复期间事件缓冲、失败回滚及配置恢复。`runtime.mjs` 负责运行时接线，`server/providers/codex.mjs` 负责原生线程恢复与替换。
 - `public/modules/prompt-editor.js`：文本与附件节点转换、选区、输入法及撤销；`features/composer/prompt-layout.js`：高度上限处启用滚动，并在节点重建后保持光标可见。
+- `public/features/composer/focus.js`：集中管理输入区操作后的焦点与选区恢复；启动层注册输入框、输入区和外置弹层，业务模块只改变自身界面的开合状态。菜单和阈值编辑完成后回焦，Tab 导航、外部点击及其他弹窗保留各自焦点。
 - `public/ui/attachments.css`：输入框两行最小高度、五行最大高度；`chat-storage.js` 只同步草稿，不写高度。
 
 问题分析与行为约束见 [交互修复说明](interaction-reliability.md)。
