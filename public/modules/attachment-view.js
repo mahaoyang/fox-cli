@@ -1,3 +1,4 @@
+import { readCites } from './flow-cites.js';
 import { esc } from './ui.js';
 function fileKind(name) {
   const ext = name.replace(/ \(\d+\)(?=\.[^.]+$|$)/, '').split('.').pop().toLowerCase();
@@ -23,6 +24,9 @@ const paths = {
 };
 function attachmentLabel(token) {
   const raw = token.slice(1, -1);
+  if (raw.startsWith('框图修改:')) {
+    try { const data = readCites(raw.slice(5)); return { name: `框图修改 · ${data.items.length} 条`, kind: 'data' }; } catch {}
+  }
   if (raw.startsWith('目录:') || raw.startsWith('路径:')) {
     try {
       const path = decodeURIComponent(raw.slice(3));

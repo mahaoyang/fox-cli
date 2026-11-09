@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import { citeToken, readCites } from '../public/modules/flow-cites.js';
+import { renderAttachment } from '../public/modules/attachment-view.js';
+import { promptBlocks } from '../server/infrastructure/files/attachments.mjs';
+const data = { title: '交付', items: [{ nodeId: 'a', path: '/tmp/成片/a.mp4', seconds: 12.5, instruction: '字幕提前半秒' }, { nodeId: 'b', instruction: '拆成两步' }] };
+const token = citeToken(data);
+assert.deepEqual(readCites(token.slice(6, -1)), data);
+assert.match(renderAttachment(token), /框图修改 · 2 条/);
+const blocks = await promptBlocks('修改如下：' + token, {}, {});
+assert.match(blocks[1].text, /字幕提前半秒/);
+assert.match(blocks[1].text, /12.5/);
+assert.match(blocks[1].text, /成片/);
+assert.match(blocks[1].text, /拆成两步/);
+assert.throws(() => readCites(encodeURIComponent('{}')));
+console.log('PASS flow cites: compact summary and full agent context');

@@ -16,7 +16,12 @@ try {
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(base);
   await page.locator('#flow-toggle').click();
-  await page.locator('[data-example]').click();
+  await page.evaluate(async () => {
+    const { renderMarkdown } = await import('/output.js');
+    const holder = document.createElement('div'); holder.id = 'initial-flow'; holder.style.cssText = 'position:fixed;right:20px;top:100px;z-index:9999'; holder.innerHTML = renderMarkdown('```fox-flow\n' + JSON.stringify({ nodes: [{ id: 'a', title: '开始' }, { id: 'b', title: '分支一' }, { id: 'c', title: '分支二' }, { id: 'd', title: '交付' }], edges: [{ from: 'a', to: 'b' }, { from: 'a', to: 'c' }, { from: 'b', to: 'd' }, { from: 'c', to: 'd' }] }) + '\n```'); document.body.append(holder);
+  });
+  await page.locator('#initial-flow [data-flow-json]').click();
+  await page.locator('#initial-flow').evaluate(el => el.remove());
   assert.equal(await page.locator('.flow-card').count(), 4);
   await page.waitForFunction(() => document.querySelectorAll('.flow-canvas path').length === 4);
   const bounds = await page.locator('.flow-panel').boundingBox();
@@ -26,7 +31,7 @@ try {
   await page.locator('.flow-card').last().locator('summary').click();
   assert.equal(await page.locator('.flow-card').last().getAttribute('open'), '');
   await page.screenshot({ path: '/tmp/fox-flow-preview.png' });
-  await page.locator('[data-close]').click();
+  await page.locator('#flow-toggle').click();
   assert.equal(await page.locator('.flow-panel').isVisible(), false);
   await page.locator('#flow-toggle').click();
   assert.equal(await page.locator('.flow-card').count(), 4);
@@ -39,7 +44,8 @@ try {
   await page.goto(base + '/flow-fixture');
   // Isolate the controller to exercise explicit updates and session ownership.
   await page.evaluate(async () => {
-    document.body.innerHTML = '<button id="flow-toggle"></button><div class="chat-body"><div class="composer-wrap"></div><textarea id="prompt-input"></textarea></div>';
+    document.body.innerHTML = '<button id="flow-toggle"></button><div class="chat-body" style="--chat-indent:510px;height:850px;position:relative"><div class="composer-wrap"></div><textarea id="prompt-input"></textarea></div>';
+    const { initPromptEditor } = await import('/modules/prompt-editor.js'); initPromptEditor().style.marginLeft = '520px';
     const { createFlowPanel } = await import('/modules/flow-panel.js');
     window.testFlow = createFlowPanel({ selected: () => ({ id: 'fixture', sessionId: 'A' }) });
     window.testGraph = { nodes: [{ id: 'a', title: '<script>safe</script>', detail: '[成片目录](/tmp/成片/)', artifacts: [{ label: '追加 take', path: '/tmp/成片/君に、おやすみ (1).mp4' }, ...['audio.wav', 'image.png', 'text.txt', 'unknown.bin'].map(name => ({ label: name, path: '/tmp/成片/' + name })), { label: '交付目录', path: '/tmp/成片/', kind: 'directory' }], status: 'running' }] };
@@ -80,7 +86,7 @@ try {
   await artifacts.nth(5).getByText('打开目录', { exact: true }).click();
   assert.deepEqual(await page.evaluate(() => openedPaths), ['/tmp/成片/unknown.bin', '/tmp/成片/']);
   assert.equal(await artifacts.nth(5).getByText('预览', { exact: true }).isVisible(), false);
-  await page.locator('[data-close]').click();
+  await page.locator('#flow-toggle').click();
   await page.evaluate(() => { testGraph.nodes[0].status = 'done'; testFlow.sync('A', flowMessages()); });
   assert.equal(await page.locator('.flow-panel').isVisible(), false, 'updates respect dismissal');
   await page.evaluate(() => testFlow.sync('B', []));
@@ -92,9 +98,29 @@ try {
   assert.equal(await page.locator('.flow-card small').textContent(), '完成');
   await page.setViewportSize({ width: 600, height: 800 });
   assert.ok((await page.locator('.flow-panel').boundingBox()).width <= 560);
-  await page.locator('.flow-panel input[type=file]').setInputFiles({ name: 'bad.json', mimeType: 'application/json', buffer: Buffer.from('{}') });
-  await page.waitForFunction(() => document.querySelector('.flow-note').textContent.includes('导入失败'));
-  assert.equal(await page.locator('.flow-card small').textContent(), '完成', 'invalid imports preserve the diagram');
+  await page.locator('.flow-card > summary').click();
+  await artifacts.nth(0).getByText('批注', { exact: true }).click();
+  await page.getByRole('textbox', { name: '批注修改要求' }).fill('字幕提前半秒');
+  await page.getByText('加入修改', { exact: true }).click();
+  assert.match(await page.locator('#prompt-input').evaluate(el => el.value), /框图修改:/);
+  await page.locator('.flow-detail > button').click();
+  await page.getByRole('textbox', { name: '批注修改要求' }).fill('拆成两步');
+  await page.getByText('加入修改', { exact: true }).click();
+  assert.match(await page.locator('.flow-cite-tray summary').textContent(), /2 条/);
+  assert.match(await page.locator('#prompt-input .prompt-file').textContent(), /框图修改 · 2 条/);
+  await page.locator('#prompt-input .prompt-file').click();
+  assert.equal(await page.locator('.flow-cite-tray details').getAttribute('open'), '');
+  const inputToken = await page.locator('#prompt-input').evaluate(el => el.value);
+  await page.evaluate(token => testFlow.sync('A', [...flowMessages(), { role: 'user', text: token }]), inputToken);
+  assert.equal(await page.getByText('已发送', { exact: true }).isDisabled(), true);
+
+  await page.evaluate(async () => {
+    const { renderMarkdown } = await import('/output.js');
+    const output = document.createElement('div'); output.id = 'history-flow';
+    output.innerHTML = renderMarkdown('```json\n' + JSON.stringify({ title: '历史图', nodes: [{ id: 'old', title: '历史步骤' }] }) + '\n```'); document.body.append(output);
+  });
+  await page.locator('#history-flow [data-flow-json]').click();
+  assert.equal(await page.locator('.flow-card strong').textContent(), '历史步骤');
   assert.deepEqual(errors, []);
   console.log('PASS browser: flow layout, edges, details, prompt, explicit trigger, dismissal, isolation and safe text');
 } finally { await browser?.close(); if (server.exitCode === null) { const exited = once(server, 'exit'); server.kill(); await exited; } await fs.rm(directory, { recursive: true, force: true }); }

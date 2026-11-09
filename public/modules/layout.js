@@ -42,6 +42,9 @@ export function initLayout() {
     alignRail.setAttribute('aria-valuemax', String(max));
     return indent;
   }
+  transcript.addEventListener('workspace-open', () => {
+    if (transcript.classList.contains('flow-open') && savedChatIndent < 300) saveChatIndent(Math.min(510, transcript.clientWidth * .4));
+  });
   let savedChatIndent = 28;
   try { savedChatIndent = Number(browserPreference('chat-indent')) || 28; } catch {}
   function saveChatIndent(value) {

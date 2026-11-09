@@ -49,7 +49,7 @@ export function initPromptFiles({ selected, ensureSession, insertAttachment, ima
   document.addEventListener('pointerover', event => {
     const chip = event.target.closest('.prompt-file'); if (!chip || chip === hover) return;
     hidePreview(); hover = chip;
-    if (chip.dataset.kind === 'folder') return;
+    if (chip.dataset.kind === 'folder' || chip.dataset.token?.startsWith('⟦框图修改:')) return;
     const item = selected(), sid = item?.sessionId, context = `${item?.id}:${sid}`, request = ++previewRequest;
     if (!item?.sessionId) return;
     previewTimer = setTimeout(async () => {
