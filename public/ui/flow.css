@@ -20,6 +20,14 @@
 .flow-card small { font-size: 10px; color: var(--muted); }
 .flow-card .flow-summary { flex-basis: 100%; margin: 0; color: var(--muted); font-size: var(--font-size-12); line-height: 1.6; white-space: pre-wrap; }
 .flow-detail { padding: 10px 12px; border-top: 1px solid var(--line); font-size: var(--font-size-12); line-height: 1.7; white-space: pre-wrap; }
+.flow-detail { white-space: normal; }
+.flow-detail p { margin: 0 0 8px; }
+.flow-detail .local-path { overflow-wrap: anywhere; text-align: left; }
+.flow-artifact { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+.flow-artifact-path { color: var(--muted); font-size: 10px; overflow-wrap: anywhere; margin: 4px 0; }
+.flow-artifact-preview { margin-top: 8px; }
+.flow-artifact-preview img, .flow-artifact-preview video, .flow-artifact-preview audio { width: 100%; max-height: 240px; object-fit: contain; }
+.flow-artifact-preview pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 240px; overflow: auto; }
 .flow-card[data-status="running"] { border-color: var(--green); }
 .flow-card[data-status="running"] summary::before, .flow-card[data-status="done"] summary::before { background: var(--success-text); }
 .flow-card[data-status="error"] summary::before { background: var(--danger-text); }

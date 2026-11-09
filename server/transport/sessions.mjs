@@ -1,3 +1,4 @@
+import { sendMedia } from './media.mjs';
 import { body, sendJson } from './http.mjs';
 
 export function createSessionsRoutes({ execute }) {
@@ -23,6 +24,7 @@ export function createSessionsRoutes({ execute }) {
     const input = ['POST', 'PATCH', 'PUT'].includes(req.method) ? await body(req, operation === 'add-file' ? 15_000_000 : 1_000_000) : {};
     const result = await execute({ operation, input, query: url.searchParams, id, variant: action, item });
     if (!result) throw new Error(`Unhandled operation: ${operation}`);
+    if (operation === 'preview-file' && url.searchParams.get('media') === '1') return sendMedia(req, res, result);
     return sendJson(res, result.status, result.value);
   };
 }

@@ -11,3 +11,9 @@ assert.equal(latestFlow([{ role: 'assistant', text: '第一步，第二步' }]),
 assert.equal(latestFlow([{ role: 'assistant', text }, { role: 'assistant', text: '```fox-flow\n{"nodes":' }]).nodes.length, 4);
 assert.equal(latestFlow([{ role: 'assistant', text: text + '\n```fox-flow\n{}\n```' }]).nodes.length, 4);
 console.log('PASS: flow branching, merging, invalid references, cycles and explicit complete assistant blocks');
+
+const outputs = normalizeFlow({ nodes: [{ id: 'delivery', title: '交付', artifacts: [{ label: '追加 take', path: '/tmp/成片/君に、おやすみ (1).mp4' }] }] });
+assert.equal(outputs.nodes[0].artifacts[0].path, '/tmp/成片/君に、おやすみ (1).mp4');
+assert.deepEqual(normalizeFlow(graph).nodes[0].artifacts, []);
+assert.throws(() => normalizeFlow({ nodes: [{ id: 'x', title: 'X', artifacts: [{ path: 'javascript:alert(1)' }] }] }), /有效的本地路径/);
+assert.equal(latestFlow([{ role: 'assistant', text: '```fox-flow\n' + JSON.stringify(outputs) + '\n```' }]).nodes[0].artifacts.length, 1);

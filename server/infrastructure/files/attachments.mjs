@@ -107,7 +107,8 @@ export async function previewFile(entry, token) {
     let target;
     try { target = referencePath(decodeURIComponent(token.slice(4,-1))); }
     catch { return {kind:'none'}; }
-    if (!path.isAbsolute(target) || target.includes('\0')) return {kind:'none'};
+    if (!target || target.includes('\0')) return {kind:'none'};
+    if (!path.isAbsolute(target)) target = path.resolve(entry.cwd, target);
     ref = {name:path.basename(target)};
     file = target;
   } else if (ref) {
@@ -118,6 +119,8 @@ export async function previewFile(entry, token) {
   catch(error) { if (['ENOENT','ENOTDIR','EACCES','EPERM'].includes(error.code)) return {kind:'none'}; throw error; }
   if (!stat.isFile()) return { kind: 'none' };
   const ext = path.extname(ref.name).toLowerCase();
+  const media = { '.mp4': 'video/mp4', '.webm': 'video/webm', '.mov': 'video/quicktime', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.m4a': 'audio/mp4', '.flac': 'audio/flac' }[ext];
+  if (media) return { kind: media.split('/')[0], name: ref.name, path: file, size: stat.size, mime: media };
   if (images[ext]) {
     if (stat.size > FILE_LIMIT) return {kind:'none'};
     const block = await fileBlock(file, ref.name, {});

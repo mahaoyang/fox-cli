@@ -1,3 +1,5 @@
+import { api } from './api.js';
+import { renderMarkdown } from '../output.js';
 import { latestFlow, normalizeFlow } from './flow-data.js';
 
 const sample = { title: '任务流程', nodes: [
@@ -7,7 +9,7 @@ const sample = { title: '任务流程', nodes: [
   { id: 'd', title: '验证并打包', summary: '交付可安装的版本', detail: '检查分支结果后汇合，完成验证再打包。', status: 'pending' }
 ], edges: [{ from: 'a', to: 'b' }, { from: 'a', to: 'c' }, { from: 'b', to: 'd' }, { from: 'c', to: 'd' }] };
 
-export function createFlowPanel() {
+export function createFlowPanel({ selected = () => null } = {}) {
   const body = document.querySelector('.chat-body'), toggle = document.querySelector('#flow-toggle');
   const panel = document.createElement('aside');
   panel.className = 'flow-panel hidden'; panel.setAttribute('aria-label', '会话框图');
@@ -20,6 +22,7 @@ export function createFlowPanel() {
   function save() { if (owner) { try { sessionStorage.setItem(storageKey(owner), JSON.stringify(record)); } catch {} } }
   function visibility() {
     const open = !!record?.open;
+    if (!open) panel.querySelectorAll('video,audio').forEach(media => media.pause());
     panel.classList.toggle('hidden', !open); body.classList.toggle('flow-open', open);
     toggle.setAttribute('aria-expanded', String(open));
   }
@@ -63,8 +66,41 @@ export function createFlowPanel() {
         title.textContent = node.title; status.textContent = ({ pending: '待开始', running: '进行中', done: '完成', error: '异常' })[node.status];
         heading.append(title, status); card.append(heading);
         const summary = document.createElement('p'); summary.className = 'flow-summary'; summary.textContent = node.summary; heading.append(summary);
-        const detail = document.createElement('div'); detail.className = 'flow-detail'; detail.textContent = node.detail || node.summary || '暂无补充说明'; card.append(detail);
-        card.addEventListener('toggle', () => requestAnimationFrame(lines)); row.append(card);
+        const detail = document.createElement('div'); detail.className = 'flow-detail';
+        detail.innerHTML = renderMarkdown(node.detail || node.summary || '暂无补充说明');
+        for (const artifact of node.artifacts) {
+          const entry = document.createElement('div'); entry.className = 'flow-artifact';
+          const label = document.createElement('b'); label.textContent = artifact.label;
+          const path = document.createElement('div'); path.className = 'flow-artifact-path'; path.textContent = artifact.path;
+          const open = document.createElement('button'); open.type = 'button'; open.className = 'tool-button'; open.textContent = artifact.kind === 'directory' ? '打开目录' : '打开位置'; open.dataset.localPath = artifact.path;
+          const preview = document.createElement('button'); preview.type = 'button'; preview.className = 'tool-button'; preview.textContent = '预览'; preview.hidden = artifact.kind === 'directory';
+          const content = document.createElement('div'); content.className = 'flow-artifact-preview'; content.hidden = true;
+          preview.onclick = async () => {
+            if (!content.hidden) { content.hidden = true; content.querySelectorAll('video,audio').forEach(media => media.pause()); return; }
+            content.hidden = false;
+            if (content.childNodes.length) return;
+            const item = selected(), context = owner;
+            if (!item?.sessionId) { content.textContent = '请先选择会话'; return; }
+            const url = `/api/instances/${encodeURIComponent(item.id)}/files?sessionId=${encodeURIComponent(item.sessionId)}&preview=${encodeURIComponent('⟦路径:' + encodeURIComponent(artifact.path) + '⟧')}`;
+            preview.disabled = true;
+            try {
+              const data = await api(url);
+              if (owner !== context || !content.isConnected) return;
+              if (data.kind === 'image') {
+                const image = document.createElement('img'); image.alt = artifact.label; image.onerror = () => { content.textContent = '图片无法预览，可打开位置查看。'; }; image.src = `data:${data.mime};base64,${data.data}`; content.append(image);
+              } else if (data.kind === 'text') {
+                const text = document.createElement('pre'); text.textContent = data.text + (data.truncated ? '\n…仅显示开头片段' : ''); content.append(text);
+              } else if (['video', 'audio'].includes(data.kind)) {
+                const media = document.createElement(data.kind); media.controls = true; media.preload = 'metadata'; media.src = url + '&media=1';
+                media.onerror = () => { content.textContent = '媒体无法播放，可打开位置使用本地播放器。'; }; content.append(media);
+              } else content.textContent = '文件不存在或暂不支持预览，可尝试打开位置。';
+            } catch (error) { if (content.isConnected) content.textContent = `预览失败：${error.message}。可打开位置查看。`; }
+            finally { preview.disabled = false; requestAnimationFrame(lines); }
+          };
+          entry.append(label, path, open, preview, content); detail.append(entry);
+        }
+        card.append(detail);
+        card.addEventListener('toggle', () => { if (!card.open) card.querySelectorAll('video,audio').forEach(media => media.pause()); requestAnimationFrame(lines); }); row.append(card);
       }); canvas.append(row);
     }
     scroll.scrollTop = position; requestAnimationFrame(lines);
@@ -91,7 +127,7 @@ export function createFlowPanel() {
   };
   panel.querySelector('[data-instruction]').onclick = () => {
     const prompt = document.querySelector('#prompt-input');
-    prompt.value += `${prompt.value ? '\n' : ''}请将当前任务整理成框图，用 fox-flow 代码块输出完整 JSON：${JSON.stringify(sample)}。节点 status 可为 pending/running/done/error，edges 表示依赖，不要循环。后续更新请输出完整图。`;
+    prompt.value += `${prompt.value ? '\n' : ''}请根据当前会话的实际任务、进度和交付结果生成框图，必须使用 fox-flow 围栏代码块输出完整 JSON，不要把示例步骤或状态当成当前任务。格式：{"title":"实际任务名称","nodes":[{"id":"唯一标识","title":"实际步骤","summary":"简短进度","detail":"展开说明，支持 Markdown","status":"done","artifacts":[{"label":"交付文件或目录名称","path":"会话中已确认的本地路径","kind":"file"}]}],"edges":[{"from":"前置节点 id","to":"后续节点 id"}]}。节点 status 只能为 pending/running/done/error，按真实进度填写；edges 表示真实依赖，不要循环，不要为凑顺序编造依赖。将交付物逐项放入对应节点的 artifacts，卡片展开后可打开位置和预览图片、文本、音视频；不能只在 summary 中写“已交付”。保留已知的文件名、完整路径、版本区别和核验信息；多个版本分别列出。多产出时额外保留交付目录作为兜底，目录放入 artifacts 并设置 kind 为 directory；普通文件 kind 为 file。已知目录但个别文件路径不全时，保留目录入口并在 detail 说明，禁止猜测文件名。只使用会话中明确给出的路径，不猜测、不捏造；路径未知时在 detail 说明缺少路径。detail 可用 Markdown 链接补充目录或参考资料。没有交付物时 artifacts 使用空数组。后续更新必须输出完整 fox-flow 图，并保留仍然有效的交付物。`;
     prompt.dispatchEvent(new Event('input', { bubbles: true })); prompt.focus();
     note.textContent = '指令已放入输入框，可编辑后发送。';
   };

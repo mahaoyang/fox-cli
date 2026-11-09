@@ -1,8 +1,18 @@
+import { localPath } from '../../shared/policies/local-paths.js';
 // Bounded DAG contract; positions are derived, never supplied by the agent.
 export function normalizeFlow(value) {
   if (!value || !Array.isArray(value.nodes) || !value.nodes.length || value.nodes.length > 80) throw new Error('节点数量需要在 1–80 之间');
   const text = (v, limit) => String(v ?? '').slice(0, limit);
-  const nodes = value.nodes.map(n => ({ id: text(n.id, 100), title: text(n.title, 160), summary: text(n.summary, 500), detail: text(n.detail, 6000), status: ['pending', 'running', 'done', 'error'].includes(n.status) ? n.status : 'pending' }));
+  const artifacts = items => {
+    if (items === undefined) return [];
+    if (!Array.isArray(items) || items.length > 40) throw new Error('每个节点最多 40 个交付物');
+    return items.map(item => {
+      const path = localPath(text(item.path, 4096));
+      if (!path) throw new Error('交付物需要有效的本地路径');
+      return { path, kind: item.kind === 'directory' ? 'directory' : 'file', label: text(item.label || path.split(/[\\/]/).pop(), 160) };
+    });
+  };
+  const nodes = value.nodes.map(n => ({ id: text(n.id, 100), title: text(n.title, 160), summary: text(n.summary, 500), detail: text(n.detail, 6000), artifacts: artifacts(n.artifacts), status: ['pending', 'running', 'done', 'error'].includes(n.status) ? n.status : 'pending' }));
   const ids = new Set(nodes.map(n => n.id));
   if (ids.size !== nodes.length || nodes.some(n => !n.id || !n.title)) throw new Error('节点需要唯一 id 和标题');
   if (value.edges !== undefined && !Array.isArray(value.edges)) throw new Error('edges 需要是数组');

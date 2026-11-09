@@ -102,7 +102,8 @@ try {
  const videoPath=path.join(cwd,'large-video.mp4');const video=await fs.open(videoPath,'w');await video.truncate(200*1024*1024);await video.close();
  const videoRef=await addFile(entry,home,{path:'large-video.mp4'});
  assert.ok((await promptBlocks(videoRef.token,entry,{}))[0].text.includes(videoPath));
- assert.equal((await previewFile(entry,videoRef.token)).kind,'none');
+ const videoPreview = await previewFile(entry,videoRef.token);
+ assert.equal(videoPreview.kind,'video');assert.equal(videoPreview.size,200*1024*1024);assert.equal(videoPreview.data,undefined,'large media previews return metadata without loading the file');
  const native=await promptBlocks(`⟦路径:${encodeURIComponent(videoPath)}⟧`,entry,{});
  assert.ok(native[0].text.includes(videoPath));assert.ok(native[0].text.length<500);
  const directory='C:\\Projects\\示例目录';

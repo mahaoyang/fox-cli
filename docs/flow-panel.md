@@ -8,7 +8,7 @@
 {
   "title": "任务流程",
   "nodes": [
-    { "id": "a", "title": "实现", "summary": "主要工作", "detail": "点击展开的补充说明", "status": "running" },
+    { "id": "a", "title": "实现", "summary": "主要工作", "detail": "点击展开的补充说明", "status": "running", "artifacts": [{ "label": "交付目录", "path": "/absolute/output/", "kind": "directory" }, { "label": "成片", "path": "/absolute/output/movie.mp4", "kind": "file" }] },
     { "id": "b", "title": "验证", "status": "pending" }
   ],
   "edges": [{ "from": "a", "to": "b", "label": "完成后" }]
@@ -20,3 +20,7 @@
 图与收起状态按配置和会话隔离，在当前窗口使用 sessionStorage 保存；AI 生成的图可从聊天历史恢复。手动导入的图未写入项目文件，关闭窗口后需要重新导入。收起后更新不自动展开。窄窗口采用覆盖面板；桌面宽窗口为面板预留左侧空间，任务队列在右侧显示。
 
 实现位于 public/modules/flow-data.js、flow-panel.js 和 public/ui/flow.css，由 conversation-view 在会话消息更新时同步。面板展示不执行任务。
+
+生成指令要求按当前会话的真实任务和进度建图，并保留已确认的交付文件、版本区别和核验信息。节点可用 `artifacts` 列出交付物（每节点最多 40 项），每项包含 `label`、`path`、可选的 `kind`（`file` 或 `directory`，默认 `file`）。多产出时同时列出交付目录作为兜底；只知道目录时保留目录入口，不猜测文件路径。历史上未提供路径的框图需要重新生成才能补充交付物。
+
+交付物显示在卡片展开区：文件始终提供完整路径和“打开位置”，目录提供“打开目录”。图片和文本可点击预览，音视频使用播放器按需分段读取，支持拖动进度；无法解码、类型未知、文件缺失或请求失败时，保留路径入口。浏览器能否播放取决于媒体编码。文本预览为有界片段，不执行 HTML；detail 支持经过清理的 Markdown 和本地路径链接。相对文件路径按当前会话工作目录解析。预览和打开位置不会上传或复制交付文件。
