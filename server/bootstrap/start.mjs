@@ -137,6 +137,7 @@ function publish(id, event, data) {
   publishEvent(id, event, data);
 }
 const { profile: sanitize } = createProfileQueries({ runtimes, instanceHome, loginProcesses, acpProcesses, sessions, activeSessionIds, runner, queues: () => queueService, conversations, managedWorkspace });
+const promptHistoryStore = createPromptHistoryStore(path.join(DATA, 'prompt-history.json'));
 const lifecycle = createSessionLifecycle({
   conversationState, DATA, instances, conversations, sessions, acpProcesses, initializations,
   sessionBusy: (id, sid) => runner.busy(id, sid) || queueService?.busy(id, sid) || compactWaiters.has(`${id}:${sid}`),
@@ -146,7 +147,7 @@ const lifecycle = createSessionLifecycle({
   managedWorkspace, cleanupWorkspace, sessionRegistry, saveSessionRegistry,
   retention: () => appSettings.historyRetention,
   onArchived: (id, sid) => queueService?.pause(id, sid),
-  onRemoved: (id, sid) => queueService?.forget(id, sid),
+  onRemoved: (id, sid) => { queueService?.forget(id, sid); promptHistoryStore.remove(id, undefined, sid); },
 });
 const sessionService = createSessionService({ newWorkspace, lifecycle, startAcp, kiroModelRefreshes, conversations, sessions, kiroModels, rpc, sessionRegistry, saveSessionRegistry, rememberSession, saveConversations, publish });
 const modelService = createModelService({ runner, conversations, acpProcesses, rpc, save, kiroModelRefreshes, kiroModels, publish, lifecycle, reconnectSession, saveConversations });
@@ -178,7 +179,7 @@ const backendDependencies = {
 const eventStreams = createEventStreams({ streams, runtimeResources, exists: id => instances.has(id) });
 const actions = createBackendActions({ ...backendDependencies, closeStreams: eventStreams.close });
 const queries = createBackendQueries({ ...backendDependencies, defaultImportPath: os.homedir(), machineId: machineSeed() });
-const promptHistory = createPromptHistoryActions({ store: createPromptHistoryStore(path.join(DATA, 'prompt-history.json')), instances });
+const promptHistory = createPromptHistoryActions({ store: promptHistoryStore, instances });
 const server = http.createServer(createHttpHandler({ ROOT, accessToken, promptHistory, actions, queries, eventStreams, orderProfiles: ids => { profileState.reorder(ids); save(); } }));
 const HOST = process.env.HOST || '127.0.0.1';
 await conversationPersistence.save();

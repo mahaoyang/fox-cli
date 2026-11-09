@@ -115,7 +115,7 @@
 
 
 @layer semantics {
-.composer-input .prompt-history-preview { grid-area: 1 / 2; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--text); font: inherit; cursor: pointer; z-index: 1; }
+.composer-input .prompt-history-preview { grid-area: 1 / 2; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--muted); font: inherit; cursor: pointer; z-index: 1; }
 .composer-input .is-history-preview { opacity: 0; height: 1.85em; min-height: 0; max-height: 1.85em; overflow: hidden; }
 .composer-input:has(.is-history-preview) .prompt-placeholder { display: none; }
 }
