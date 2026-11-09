@@ -45,6 +45,19 @@ if (process.platform === 'linux') {
     await delay(400);
     assert(await running(second.pid), 'normal turn completion releases tracking without killing background jobs');
 
+    const owner = new AbortController(); controllers.push(owner);
+    const turn = new AbortController(); controllers.push(turn);
+    await executeDeepseekTool('run_command', {
+      command: "setsid --fork sh -c 'echo $$ > owned.pid; exec sleep 60' </dev/null >/dev/null 2>&1",
+    }, cwd, turn.signal, owner.signal);
+    await waitFor(async () => { try { return !!(await fs.readFile(path.join(cwd, 'owned.pid'), 'utf8')).trim(); } catch { return false; } });
+    const ownedPid = Number(await fs.readFile(path.join(cwd, 'owned.pid'), 'utf8')); pids.push(ownedPid);
+    turn.abort();
+    await delay(400);
+    assert(await running(ownedPid), 'completed reply does not end session background work');
+    owner.abort();
+    await waitFor(async () => !await running(ownedPid));
+
     const controller = new AbortController(); controllers.push(controller);
     const pending = executeDeepseekTool('run_command', { command: 'echo ready > foreground.ready; exec sleep 60' }, cwd, controller.signal);
     // Attach rejection handler before aborting, as the adapter does.

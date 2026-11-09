@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { readJson, writeJson } from '../persistence/json.mjs';
 import { deepseekTransport, deepseekEvents } from './deepseek-http.mjs';
-import { deepseekTools, executeDeepseekTool, releaseDeepseekCommands } from './deepseek-tools.mjs';
+import { deepseekTools, executeDeepseekTool } from './deepseek-tools.mjs';
 
 export const DEEPSEEK_MODELS = ['deepseek-flash', 'deepseek-v4-pro'];
 const text = value => ({ type: 'text', text: value });
@@ -50,6 +50,17 @@ export function createDeepseekAdapter({ apiKey, directory, proxy, emit, permissi
     const context = s.context || null;
     info(id, 'context_usage', { context, usagePercentage: context?.percentage ?? null });
     return context;
+  }
+  // Process ownership outlives individual replies. Only explicit cancellation,
+  // session disposal or adapter shutdown ends a session's command scope.
+  const processScopes = new Map();
+  function processSignal(id) {
+    if (!processScopes.has(id)) processScopes.set(id, new AbortController());
+    return processScopes.get(id).signal;
+  }
+  function stopProcesses(id) {
+    processScopes.get(id)?.abort();
+    processScopes.delete(id);
   }
   async function authorize(id, call, signal) {
     if (signal.aborted) return false;
@@ -129,7 +140,7 @@ export function createDeepseekAdapter({ apiKey, directory, proxy, emit, permissi
           try {
             if (!await authorize(id, call, signal)) throw new Error('用户拒绝执行');
             signal.throwIfAborted();
-            output = await executeDeepseekTool(call.function.name, JSON.parse(call.function.arguments), s.cwd, signal);
+            output = await executeDeepseekTool(call.function.name, JSON.parse(call.function.arguments), s.cwd, signal, processSignal(id));
           } catch (error) { output = error.message; status = 'failed'; }
           s.messages.push({ role: 'tool', tool_call_id: call.id, content: output }); save(id);
           update(id, { sessionUpdate: 'tool_call_update', toolCallId: call.id, title: call.function.name, status, content: [text(output)] });
@@ -140,7 +151,7 @@ export function createDeepseekAdapter({ apiKey, directory, proxy, emit, permissi
       if (!compact && appended && error.rpcRejected && s.messages.length === before + 1) { s.messages.length = before; delete s.pendingInput; save(id); }
       if (signal.aborted) return compact ? { compacted: false, error: '已停止' } : { stopReason: 'cancelled' };
       throw error;
-    } finally { releaseDeepseekCommands(signal); active.delete(id); }
+    } finally { active.delete(id); }
   }
   child.call = async (method, p = {}) => {
     if (closed) throw new Error('DeepSeek 已断开');
@@ -159,9 +170,9 @@ export function createDeepseekAdapter({ apiKey, directory, proxy, emit, permissi
       let body = ''; for await (const chunk of response) body += chunk;
       return { success: true, data: { provider: 'deepseek', ...JSON.parse(body) } };
     }
-    if (method === 'session/cancel') { active.get(p.sessionId)?.abort(); return {}; }
-    if (method === 'session/close') { active.get(p.sessionId)?.abort(); states.delete(p.sessionId); return {}; }
-    if (method === 'session/delete') { if (active.has(p.sessionId)) throw reject('会话正在执行'); fs.rmSync(file(p.sessionId), { force: true }); states.delete(p.sessionId); return {}; }
+    if (method === 'session/cancel') { active.get(p.sessionId)?.abort(); stopProcesses(p.sessionId); return {}; }
+    if (method === 'session/close') { active.get(p.sessionId)?.abort(); stopProcesses(p.sessionId); states.delete(p.sessionId); return {}; }
+    if (method === 'session/delete') { if (active.has(p.sessionId)) throw reject('会话正在执行'); stopProcesses(p.sessionId); fs.rmSync(file(p.sessionId), { force: true }); states.delete(p.sessionId); return {}; }
     const s = state(p.sessionId);
     if (method === 'session/load') { publishContext(p.sessionId); return session(p.sessionId, s); }
     if (method === 'session/context') return { context: publishContext(p.sessionId) };
@@ -182,6 +193,6 @@ export function createDeepseekAdapter({ apiKey, directory, proxy, emit, permissi
     throw reject(`DeepSeek 不支持 ${method}`);
   };
   child.answerPermission = (id, outcome) => { const answer = approvals.get(String(id)); approvals.delete(String(id)); answer?.(outcome); };
-  child.kill = () => { if (closed) return; closed = true; for (const controller of active.values()) controller.abort(); for (const answer of approvals.values()) answer({}); approvals.clear(); transport.close(); child.exitCode = 0; child.emit('exit', 0); };
+  child.kill = () => { if (closed) return; closed = true; for (const id of processScopes.keys()) stopProcesses(id); for (const controller of active.values()) controller.abort(); for (const answer of approvals.values()) answer({}); approvals.clear(); transport.close(); child.exitCode = 0; child.emit('exit', 0); };
   return child;
 }
