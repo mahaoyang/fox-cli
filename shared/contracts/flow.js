@@ -54,8 +54,8 @@ export function normalizeFlow(value) {
     throw new Error('节点需要唯一 id 和标题');
   if (value.edges !== undefined && !Array.isArray(value.edges)) throw new Error('edges 需要是数组');
   const edges = (value.edges || []).map((e) => ({
-    from: text(e.from, 100),
-    to: text(e.to, 100),
+    from: text(e.from ?? e.source, 100),
+    to: text(e.to ?? e.target, 100),
     label: text(e.label, 100)
   }));
   if (edges.length > 160 || edges.some((e) => !ids.has(e.from) || !ids.has(e.to)))
