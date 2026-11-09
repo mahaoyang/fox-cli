@@ -10,7 +10,7 @@ import { $, toast } from '../../modules/ui.js';
 import { api } from '../../modules/api.js';
 
 // Sending prompts: compaction requests, the per-session queue, steering, session creation on first send, and draft/work persistence.
-export function createPrompting({ state, selected, activityFor, resources, composerDefaults, compression, acceptInit, acceptSession, cancelReply, changeModel, compressionKey, openModels, refreshCredits, replayHistory, sessionDialogScope, sessionLoads, renderMessages, renderUsage, renderSaveStatus, renderCancelReply, applyPendingModelOptions, ensureConnected, focusPromptInput, applyCreatedSession, renderSessions, conversationScope }) {
+export function createPrompting({ annotations, state, selected, activityFor, resources, composerDefaults, compression, acceptInit, acceptSession, cancelReply, changeModel, compressionKey, openModels, refreshCredits, replayHistory, sessionDialogScope, sessionLoads, renderMessages, renderUsage, renderSaveStatus, renderCancelReply, applyPendingModelOptions, ensureConnected, focusPromptInput, applyCreatedSession, renderSessions, conversationScope }) {
   async function compactSession(clearInput = false) {
     if (state.busy) return toast('请等待当前回复完成');
     const item = selected();
@@ -56,7 +56,7 @@ export function createPrompting({ state, selected, activityFor, resources, compo
     try { return await api(`/api/instances/${item.id}/prompt`, 'POST', { text, queued, sessionId }); }
     finally { activity.localRequest = false; activity.replyPending = false; restoreRunningTask(activity); if (queueKey() === key) renderCancelReply(); }
   }
-  async function executePrompt(text, queued = false) {
+  async function executePrompt(text, queued = false, sent = null) {
     if (!text || state.busy) return; const item = selected(); if (!item || item.status !== 'running') return toast('请先连接');
     if (!item.sessionId) return toast('请先新建会话');
     const targetKey = queueKey();
@@ -80,8 +80,8 @@ export function createPrompting({ state, selected, activityFor, resources, compo
       finally { activity.busy = false; renderCancelReply(); renderQueue(); focusPromptInput(); }
       return;
     }
-    if (!queued) $('#prompt-input').value = ''; saveDraft(); state.messages.push({ role: 'user', text }); state.busy = true; renderMessages(true);
-    if (text === '/help') { state.messages.push({ role: 'assistant', text: `快捷命令\n${state.commands.map(c => `${c.name}  ${c.description}`).join('\n')}\n\n其他 / 命令作为文本发送，具体支持由当前 CLI 决定。` }); state.busy = false; renderMessages(true); renderQueue(); return 'completed'; }
+    if (!queued && !sent) $('#prompt-input').value = ''; saveDraft(); state.messages.push({ role: 'user', text }); state.busy = true; renderMessages(true);
+    if (text === '/help') { if (sent) consumeSnapshot(sent); state.messages.push({ role: 'assistant', text: `快捷命令\n${state.commands.map(c => `${c.name}  ${c.description}`).join('\n')}\n\n其他 / 命令作为文本发送，具体支持由当前 CLI 决定。` }); state.busy = false; renderMessages(true); renderQueue(); return 'completed'; }
 
     const sessionId = item.sessionId, key = `${item.id}:${sessionId}`, activity = activityFor(key);
     const mode = text.match(/^\/mode\s+(\S+)(?:\s+([\s\S]+))?$/);
@@ -91,15 +91,17 @@ export function createPrompting({ state, selected, activityFor, resources, compo
       if (!mode || mode[2]) {
         const response = await promptRequest(item, mode ? mode[2] : text, queued, sessionId);
         outcome = response.result?.stopReason;
+        if (sent) consumeSnapshot(sent);
         if (outcome === 'cancelled') activity.cancelRequested = true;
       } else {
         outcome = 'end_turn';
+        if (sent) consumeSnapshot(sent);
         if (queueKey() === key) state.messages.push({ role: 'assistant', text: `已切换模式：${mode[1]}` });
       }
     } catch (e) {
       if (!activity.cancelRequested && queueKey() === key) {
         state.messages.push({ role: 'assistant', text: `请求失败：${e.message}`, error: true });
-        if (/rate.?limit|too many requests|throttl|sending requests faster/i.test(String(e.message || '')) && !$('#prompt-input').value.trim()) {
+        if (!sent && /rate.?limit|too many requests|throttl|sending requests faster/i.test(String(e.message || '')) && !$('#prompt-input').value.trim()) {
           // A provider throttle is an explicit rejection. Keep the text available
           // for retry instead of making the user reconstruct a cleared draft.
           $('#prompt-input').value = text;
@@ -116,13 +118,26 @@ export function createPrompting({ state, selected, activityFor, resources, compo
     return cancelled ? 'cancelled' : 'completed';
   }
 
-  const { promptQueues, saveDraft, syncDraft, persistChatWork, clearChatWork, migrateNewDraft, carryNewDraft, insertAttachment } = createChatStorage({
-    selected, resources,
+  const { consumeDraft, promptQueues, saveDraft, syncDraft, persistChatWork, clearChatWork, migrateNewDraft, carryNewDraft, insertAttachment } = createChatStorage({
+    selected, resources, annotations,
     getQueueEditor: () => queueView.getEditor(),
     clearQueueEditor: () => queueView.clearEditor(),
   });
 
 
+  function captureSnapshot() {
+    const item = selected();
+    return annotations.snapshot(`${item?.id}:${item?.sessionId || '@new'}`, $('#prompt-input').value);
+  }
+  function prepareSnapshot() {
+    const sent = captureSnapshot();
+    if (sent.text.length > 200000) { toast('正文与批注合计过长，请分批发送；草稿已保留'); return null; }
+    return sent;
+  }
+  function consumeSnapshot(sent) {
+    annotations.consume(sent);
+    consumeDraft(sent.key, sent.body);
+  }
   function queueKey() { const item = selected(); return item?.sessionId ? `${item.id}:${item.sessionId}` : null; }
   function activeQueue() { return promptQueues.get(queueKey()) || []; }
   const queueView = createQueueView({ state, selected, activityFor, activeQueue, saveDraft, persistChatWork, beginEdit: async entry => {
@@ -143,7 +158,7 @@ export function createPrompting({ state, selected, activityFor, resources, compo
     const activity = activityFor(key);
     return !activity.cancelRequested && !activity.queuePauseReason;
   }
-  function addPromptToQueue(text, target = selected(), { resume = true } = {}) {
+  async function addPromptToQueue(text, target = selected(), { resume = true, sent = null } = {}) {
     const input = $('#prompt-input'), key = target?.sessionId ? `${target.id}:${target.sessionId}` : null;
     if (!text || !key) return;
     if (text === '/compact' && queueKey() === key) { input.value = ''; saveDraft(); void requestCompression(); return; }
@@ -153,10 +168,17 @@ export function createPrompting({ state, selected, activityFor, resources, compo
       wasEmpty && activity.lastTaskStatus === 'succeeded' && !activity.busy && !activity.replyPending && !activity.cancelRequested
     ));
     if (!promptQueues.has(key)) promptQueues.set(key, []);
-    queue.push({ id: crypto.randomUUID(), text });
+    if (sent && !annotations.begin(sent)) return;
+    if (!sent || !queue.some(entry => entry.id === sent.id)) queue.push({ id: sent?.id || crypto.randomUUID(), text });
     promptQueues.set(key, queue);
-    if (queueKey() === key && input.value.trim() === text) { input.value = ''; saveDraft(); }
+    if (!sent && queueKey() === key && input.value.trim() === text) { input.value = ''; saveDraft(); }
     persistChatWork(); renderQueue();
+    if (sent) {
+      try {
+        if (!await resources.flush()) { toast('队列尚未保存，草稿已保留；请等待保存完成'); return; }
+        consumeSnapshot(sent);
+      } finally { annotations.end(sent); }
+    }
     if (start) void queueClient.resume(target, target.sessionId);
     else void resources.flush();
   }
@@ -196,11 +218,13 @@ export function createPrompting({ state, selected, activityFor, resources, compo
     finally { activity.busy = false; renderSessions(); focusPromptInput(); }
   }
   async function enqueuePrompt() {
-    const text = $('#prompt-input').value.trim();
-    if (!text) return;
+    if (!captureSnapshot().text) return;
     if (!await ensureSession(selected())) return;
+    const sent = prepareSnapshot();
+    if (!sent) return;
+    const text = sent.text;
     void promptHistory.record(text);
-    addPromptToQueue(text);
+    await addPromptToQueue(text, selected(), { sent });
   }
   const queueClient = createQueueClient({ api, resources, persist: persistChatWork, onSnapshot: acceptQueueSnapshot, report: (error, key) => { activityFor(key).queueAttention = error.message; if (queueKey() === key) renderQueue(); } });
   function acceptQueueSnapshot(item, data) {
@@ -224,44 +248,55 @@ export function createPrompting({ state, selected, activityFor, resources, compo
   }
   const steeringRequests = new Map();
   async function steerPrompt() {
-    const input = $('#prompt-input'), text = input.value.trim(), item = selected();
+    const sent = prepareSnapshot(), item = selected();
+    if (!sent) return;
+    const text = sent.text;
     if (!text || !item?.sessionId) return;
     void promptHistory.record(text);
-    if (!state.replyPending || state.cancelRequested || state.compacting || text.startsWith('/')) return addPromptToQueue(text);
+    if (!state.replyPending || state.cancelRequested || state.compacting || text.startsWith('/')) return addPromptToQueue(text, selected(), { sent });
     const sessionId = item.sessionId, key = `${item.id}:${sessionId}`;
     if (steeringRequests.has(key)) {
-      if (steeringRequests.get(key) !== text) addPromptToQueue(text);
+      if (steeringRequests.get(key) !== text) addPromptToQueue(text, selected(), { sent });
       return;
     }
-    if (!extensions(state.initialized).includes('_session/steer')) return addPromptToQueue(text);
+    if (!extensions(state.initialized).includes('_session/steer')) return addPromptToQueue(text, selected(), { sent });
     const activity = activityFor(key);
+    if (!annotations.begin(sent)) return;
     steeringRequests.set(key, text);
     try {
       await api(`/api/instances/${item.id}/steer`, 'POST', { text, sessionId });
       // Acknowledgement only means accepted; the CLI decides when to consume it.
       // Never clear another session's draft after a delayed acknowledgement.
-      if (selected()?.id === item.id && selected()?.sessionId === sessionId && input.value.trim() === text) { input.value = ''; saveDraft(); }
+      consumeSnapshot(sent);
     } catch (error) {
       if (error.code === 'steer_rejected') {
+        annotations.end(sent);
         // The target is captured before awaiting: fallback never moves a
         // message into the conversation selected while the CLI was replying.
-        addPromptToQueue(text, { ...item, sessionId }, { resume: !activity.cancelRequested && activity.lastTaskStatus !== 'cancelled' });
+        addPromptToQueue(text, { ...item, sessionId }, { sent, resume: !activity.cancelRequested && activity.lastTaskStatus !== 'cancelled' });
       } else toast(error);
-    } finally { steeringRequests.delete(key); }
+    } finally { annotations.end(sent); steeringRequests.delete(key); }
   }
+  const submitting = new Set();
   async function sendPrompt() {
-    const input = $('#prompt-input'), text = input.value.trim();
-    if (!text) return;
-    const item = selected();
-    if (!await ensureSession(item)) return;
-    void promptHistory.record(text, item);
-    if (text === '/compact') { input.value = ''; saveDraft(); await requestCompression(); return; }
-    // Preserve queued work when sending while another operation is busy.
-    if (state.busy || state.queueDraining || activeQueue().length) {
-      addPromptToQueue(text);
-      return;
-    }
-    await executePrompt(text);
+    const initial = captureSnapshot();
+    if (submitting.has(initial.key) || !initial.text) return;
+    submitting.add(initial.key);
+    try {
+      const item = selected();
+      if (!await ensureSession(item)) return;
+      const sent = prepareSnapshot();
+      if (!sent) return;
+      const text = sent.text;
+      void promptHistory.record(text, item);
+      if (text === '/compact') { $('#prompt-input').value = ''; saveDraft(); await requestCompression(); return; }
+      if (state.busy || state.queueDraining || activeQueue().length) {
+        await addPromptToQueue(text, selected(), { sent }); return;
+      }
+      if (!annotations.begin(sent)) return;
+      submitting.delete(initial.key);
+      try { await executePrompt(text, false, sent); } finally { annotations.end(sent); }
+    } finally { submitting.delete(initial.key); }
   }
   const promptHistory = createComposerHistory({ input: $('#prompt-input'), selected, confirm: text => {
     const input = $('#prompt-input');
@@ -271,7 +306,7 @@ export function createPrompting({ state, selected, activityFor, resources, compo
     if (promptHistory.handle(e)) return;
     if (e.isComposing) return;
     if (e.key === 'Escape' && state.replyPending) { e.preventDefault(); e.stopPropagation(); cancelReply(); return; }
-    if (e.key === 'Tab' && !e.shiftKey && e.currentTarget.value.trim()) { e.preventDefault(); enqueuePrompt(); return; }
+    if (e.key === 'Tab' && !e.shiftKey && captureSnapshot().text) { e.preventDefault(); enqueuePrompt(); return; }
     if (e.key === 'Enter' && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
       e.preventDefault();
       if (e.currentTarget.value.trim() === '/compact') sendPrompt(); else if (state.replyPending) steerPrompt(); else sendPrompt();

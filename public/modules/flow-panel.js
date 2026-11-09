@@ -1,5 +1,6 @@
+import { annotationGraphId, createAnnotationDrafts, sameAnnotation } from './annotation-drafts.js';
 import { flowInstructionToken } from '../../shared/contracts/flow-instruction.js';
-import { draftCites, replaceDraftCites, readCites, citeLocation } from './flow-cites.js';
+import { readCites, citeLocation } from './flow-cites.js';
 import { flowExample, flowInstructionRequest } from './flow-panel-content.js';
 import { api } from './api.js';
 import { createFlowLiveClient } from './flow-live.js';
@@ -7,7 +8,11 @@ import { renderMarkdown } from '../output.js';
 import { latestFlow, normalizeFlow } from './flow-data.js';
 import { positionHoverCard } from './hover-cards.js';
 
-export function createFlowPanel({ selected = () => null } = {}) {
+export function createFlowPanel({ selected = () => null, annotations } = {}) {
+  if (!annotations) {
+    const drafts = new Map(); // Standalone views; the app injects durable session resources.
+    annotations = createAnnotationDrafts({ get: key => drafts.get(key) || {}, set: (key, patch) => drafts.set(key, { ...drafts.get(key), ...patch }) });
+  }
   const body = document.querySelector('.chat-body'),
     toggle = document.querySelector('#flow-toggle');
   const panel = document.createElement('aside');
@@ -55,8 +60,7 @@ export function createFlowPanel({ selected = () => null } = {}) {
   const records = new Map();
   const storageKey = (key) => `fox-flow:${key}`;
   let citeHoverAnchor = null,
-    citeHoverTimer,
-    attaching = false;
+    citeHoverTimer;
   function save() {
     if (owner) {
       try {
@@ -298,6 +302,7 @@ export function createFlowPanel({ selected = () => null } = {}) {
       canvas.append(row);
     }
     renderNotes();
+    renderPending();
     scroll.scrollTop = position;
     requestAnimationFrame(lines);
   }
@@ -312,6 +317,7 @@ export function createFlowPanel({ selected = () => null } = {}) {
     showingExample = false;
     record.open = !record.open;
     record.dismissed = !record.open;
+    if (!record.open) finishEditing();
     save();
     render();
   });
@@ -331,8 +337,13 @@ export function createFlowPanel({ selected = () => null } = {}) {
     record.realtime = event.target.checked;
     save();
   };
+  let identityGraph, identity;
+  function graphIdentity() {
+    if (identityGraph !== record.graph) { identityGraph = record.graph; identity = annotationGraphId(record.graph); }
+    return identity;
+  }
   function citeTarget(item) {
-    if (showingExample || item.graph !== record.graph?.title) return null;
+    if (showingExample || (item.graphId ? item.graphId !== graphIdentity() : item.graph !== record.graph?.title)) return null;
     const card = [...canvas.querySelectorAll('.flow-card')].find((el) => el.dataset.id === item.nodeId);
     if (!card) return null;
     const target = item.path
@@ -343,7 +354,7 @@ export function createFlowPanel({ selected = () => null } = {}) {
   function renderNotes() {
     panel.querySelectorAll('.flow-saved-notes').forEach((el) => el.remove());
     if (showingExample) return;
-    for (const item of record.cites || []) {
+    for (const item of annotations.get(owner)) {
       const target = citeTarget(item)?.target;
       if (
         !target ||
@@ -375,18 +386,53 @@ export function createFlowPanel({ selected = () => null } = {}) {
     }
     requestAnimationFrame(lines);
   }
-  function attach() {
-    const items = record.cites || [];
-    // Input listeners persist and render the composer; do not read back our own write.
-    attaching = true;
-    try {
-      prompt.value = replaceDraftCites(prompt.value, items);
-      prompt.dispatchEvent(new Event('input', { bubbles: true }));
-    } finally {
-      attaching = false;
+  const pending = document.createElement('section');
+  pending.className = 'annotation-pending';
+  pending.setAttribute('aria-label', '待发送批注');
+  (prompt.closest('.composer') || prompt.parentElement).append(pending);
+  const editorHost = document.createElement('div');
+  editorHost.className = 'flow-annotation-editor';
+  panel.querySelector('.flow-scroll').before(editorHost);
+  let pendingSignature = '';
+  function renderPending() {
+    const next = JSON.stringify([owner, annotations.get(owner), graphIdentity(), showingExample]);
+    if (next === pendingSignature) return;
+    pendingSignature = next;
+    const expanded = new Set([...pending.querySelectorAll('details[open]')].map(el => el.dataset.id));
+    pending.replaceChildren();
+    pending.hidden = !annotations.get(owner).length;
+    if (pending.hidden) return;
+    const heading = document.createElement('b');
+    heading.textContent = `待发送批注 · ${annotations.get(owner).length}`;
+    pending.append(heading);
+    for (const item of annotations.get(owner)) {
+      const entry = document.createElement('details');
+      entry.dataset.id = item.id;
+      entry.open = expanded.has(item.id);
+      const summary = document.createElement('summary');
+      summary.textContent = item.label || '批注';
+      const text = document.createElement('p');
+      text.textContent = item.instruction;
+      const status = document.createElement('small');
+      status.textContent = citeTarget(item) ? citeLocation(item) : '原对象不在当前图中；批注已保留，可编辑或移除';
+      const edit = document.createElement('button');
+      edit.type = 'button'; edit.className = 'tool-button'; edit.textContent = '编辑批注';
+      edit.onclick = () => { entry.open = true; editCite(entry, item, item); };
+      const remove = document.createElement('button');
+      remove.type = 'button'; remove.className = 'tool-button'; remove.textContent = '移除批注';
+      remove.onclick = () => annotations.set(owner, annotations.get(owner).filter(c => c.id !== item.id));
+      entry.append(summary, text, status, edit, remove);
+      pending.append(entry);
     }
-    renderNotes();
   }
+  function attach() {
+    for (const editor of editorHost.querySelectorAll('.flow-cite-editor[data-cite-id]'))
+      if (editor.dataset.citeId && !annotations.get(owner).some(item => item.id === editor.dataset.citeId)) { editor.dataset.finished = 'true'; editor.remove(); }
+    renderNotes();
+    // Do not detach a focused editor: native undo and IME belong to that textarea.
+    renderPending();
+  }
+  annotations.subscribe(key => { if (key === owner) attach(); });
   function scheduleCiteClose() {
     clearTimeout(citeHoverTimer);
     citeHoverTimer = setTimeout(closeCiteHover, 220);
@@ -429,7 +475,7 @@ export function createFlowPanel({ selected = () => null } = {}) {
     edit.className = 'tool-button';
     edit.textContent = '编辑';
     edit.onclick = () => {
-      const item = (record.cites || []).find((item) => item.id === data.items[0].id) || data.items[0];
+      const item = (annotations.get(owner)).find((item) => item.id === data.items[0].id) || data.items[0];
       closeCiteHover();
       locateCite(item);
     };
@@ -451,20 +497,6 @@ export function createFlowPanel({ selected = () => null } = {}) {
     if (citeHoverAnchor.contains(event.relatedTarget) || citeHover.contains(event.relatedTarget)) return;
     scheduleCiteClose();
   });
-  function reconcileCites(value) {
-    if (attaching) return;
-    record.cites = draftCites(value);
-    save();
-    closeCiteHover();
-    renderNotes();
-  }
-  prompt.addEventListener('input', (event) => {
-    if (!event.isComposing) reconcileCites(event.currentTarget.value);
-  });
-  // Storage also reports programmatic draft changes (send/queue), scoped to their owner.
-  document.addEventListener('composer-draft-change', (event) => {
-    if (event.detail.key === owner) reconcileCites(event.detail.value);
-  });
   citeHover.addEventListener('pointerover', () => clearTimeout(citeHoverTimer));
   citeHover.addEventListener('pointerout', (event) => {
     if (!citeHover.contains(event.relatedTarget) && !citeHoverAnchor?.contains(event.relatedTarget))
@@ -485,6 +517,7 @@ export function createFlowPanel({ selected = () => null } = {}) {
     button.onclick = (event) => {
       event.stopPropagation();
       const locator = {
+        graphId: graphIdentity(),
         graph: displayedGraph()?.title,
         nodeId: node?.id,
         label: artifact?.label || node?.title || displayedGraph()?.title,
@@ -513,11 +546,16 @@ export function createFlowPanel({ selected = () => null } = {}) {
     return button;
   }
   function finishEditing() {
-    panel.querySelectorAll('.flow-cite-editor').forEach((editor) => editor.remove());
+    editorHost.querySelectorAll('.flow-cite-editor').forEach((editor) => { editor.dataset.finished = 'true'; editor.remove(); });
+    if (owner && annotations.get(owner).some(item => !item.instruction.trim()))
+      annotations.set(owner, annotations.get(owner).filter(item => item.instruction.trim()));
     renderNotes();
+    renderPending();
   }
   function editCite(target, locator, existing = null) {
     finishEditing();
+    record.open = true;
+    visibility();
     const form = document.createElement('div');
     form.className = 'flow-cite-editor';
     const hint = document.createElement('small');
@@ -531,7 +569,8 @@ export function createFlowPanel({ selected = () => null } = {}) {
     input.value = existing?.instruction || '';
     input.rows = 2;
     input.addEventListener('keydown', (event) => event.stopPropagation());
-    input.addEventListener('blur', finishEditing);
+    const editingOwner = owner;
+    input.addEventListener('blur', () => { updateCite(); });
     let composing = false;
     input.addEventListener('compositionstart', () => { composing = true; });
     input.addEventListener('compositionend', () => { composing = false; updateCite(); });
@@ -539,43 +578,48 @@ export function createFlowPanel({ selected = () => null } = {}) {
       if (!composing && !event.isComposing) updateCite();
     });
     function updateCite() {
+      if (owner !== editingOwner || composing || form.dataset.finished === 'true') return;
       input.style.height = 'auto';
       input.style.height = `${input.scrollHeight}px`;
 
-      if (draft) draft = record.cites?.find((item) => item.id === draft.id) || null;
-      if (!input.value.trim()) {
-        if (draft) record.cites = record.cites.filter((item) => item !== draft);
-        draft = null;
-      } else if (draft) draft.instruction = input.value;
-      else {
-        if ((record.cites || []).length >= 100) return;
+      if (draft) draft = annotations.get(owner).find((item) => item.id === draft.id) || null;
+      if (draft) {
+        draft = { ...draft, instruction: input.value };
+        annotations.set(owner, annotations.get(owner).map(item => item.id === draft.id ? draft : item));
+      }
+      else if (input.value.trim()) {
+        if (annotations.get(owner).length >= 100) { hint.textContent = '最多保存 100 条批注，请先发送或移除部分批注'; return; }
         draft = { ...locator, id: crypto.randomUUID(), instruction: input.value };
-        (record.cites ||= []).push(draft);
+        annotations.set(owner, [...annotations.get(owner), draft]);
       }
       form.dataset.citeId = draft?.id || '';
       save();
       attach();
       requestAnimationFrame(lines);
     }
-    if (liveState?.graph && record.graphMode !== 'offline' && !showingExample) {
+    if (liveState?.graph && record.graphMode !== 'offline' && !showingExample && citeTarget(locator)) {
       const send = document.createElement('button');
       send.type = 'button';
       send.className = 'tool-button';
       send.textContent = '发送调整';
       send.onpointerdown = (event) => event.preventDefault();
       send.onclick = async () => {
+        if (composing) { hint.textContent = '请先完成输入法选词'; return; }
         const item = selected(),
           key = owner,
-          instruction = input.value.trim();
+          instruction = input.value.trim(),
+          submitted = draft ? structuredClone(draft) : null;
         if (!instruction || !item?.sessionId) return;
         send.disabled = true;
         try {
           await live.annotate(item, { ...locator, instruction });
+          const unchanged = submitted && annotations.get(key).some(c => sameAnnotation(c, submitted));
+          if (unchanged) annotations.set(key, annotations.get(key).filter(c => c.id !== submitted.id));
           if (owner !== key) return;
-          if (draft) record.cites = record.cites.filter((c) => c.id !== draft.id);
           save();
           attach();
-          finishEditing();
+          if (unchanged) finishEditing();
+          else send.disabled = false;
           await live.load();
         } catch (error) {
           if (owner === key) {
@@ -586,17 +630,16 @@ export function createFlowPanel({ selected = () => null } = {}) {
       };
       form.append(send);
     }
-    form.append(hint, input);
-    target.append(form);
+    const done = document.createElement('button');
+    done.type = 'button'; done.className = 'tool-button'; done.textContent = '完成编辑';
+    done.onclick = () => { if (!composing) { updateCite(); finishEditing(); } };
+    form.append(hint, input, done);
+    editorHost.append(form);
     renderNotes();
     input.focus();
     input.style.height = `${input.scrollHeight}px`;
     requestAnimationFrame(lines);
   }
-  document.addEventListener('pointerdown', (event) => {
-    const editor = panel.querySelector('.flow-cite-editor');
-    if (editor && !editor.contains(event.target)) finishEditing();
-  });
   document.addEventListener('click', (event) => {
     const history = event.target.closest('[data-flow-json]');
     if (history) {
@@ -652,6 +695,7 @@ export function createFlowPanel({ selected = () => null } = {}) {
   return {
     sync(key, messages) {
       if (owner !== key) {
+        finishEditing();
         showingExample = false;
         owner = key;
         signature = '';
@@ -669,8 +713,13 @@ export function createFlowPanel({ selected = () => null } = {}) {
           record ||= { graph: null, open: false, dismissed: false, source: '' };
           records.set(key, record);
         }
+        annotations.migrate(key, '', record.cites || []);
+        delete record.cites;
+        save();
         render();
       }
+      renderNotes();
+      renderPending();
       const graph = latestFlow(messages);
       if ((record.graphMode === 'offline' || !liveState?.graph) && graph && JSON.stringify(graph) !== record.source) {
         record.source = JSON.stringify(graph);

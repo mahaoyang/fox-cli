@@ -5,9 +5,9 @@ import { createTranscriptViewport } from './transcript-viewport.js';
 import { $ } from './ui.js';
 
 // Own transcript rendering and scroll-window behavior; message data stays in the app state.
-export function createConversationView({ quiet = () => false, state, selected, renderQueue, isCompacting, compactElapsed, aiMarker, icon, esc }) {
+export function createConversationView({ annotations, quiet = () => false, state, selected, renderQueue, isCompacting, compactElapsed, aiMarker, icon, esc }) {
   const transcriptWindow = createTranscriptWindow();
-  const flowPanel = createFlowPanel({ selected });
+  const flowPanel = createFlowPanel({ selected, annotations });
   let replayingHistory = false;
   let loadingEarlier = null, historyRequest = null, owner, source;
   let messageRenderFrame, earlierTimer;
@@ -26,7 +26,7 @@ export function createConversationView({ quiet = () => false, state, selected, r
     renderMessages(true);
   }
 
-  const currentOwner = () => `${selected()?.id}:${selected()?.sessionId}`;
+  const currentOwner = () => `${selected()?.id}:${selected()?.sessionId || '@new'}`;
   let loadingTimer;
   function updateLoading() {
     const earlier = loadingEarlier?.owner === currentOwner() && loadingEarlier.messages === state.messages;

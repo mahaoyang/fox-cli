@@ -31,7 +31,5 @@ export function citeLocation(item) {
 
 export function citeSummary(data) {
   if (data.items.length !== 1) return `框图修改 · ${data.items.length} 条`;
-  const { label = '修改', instruction } = data.items[0];
-  const excerpt = instruction.replace(/\s+/g, ' ').trim();
-  return `${label} · ${excerpt.slice(0, 22)}${excerpt.length > 22 ? '…' : ''}`;
+  return data.items[0].label || '修改';
 }

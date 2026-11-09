@@ -1,3 +1,4 @@
+import { normalizeAnnotations } from '../../../shared/contracts/annotation-drafts.js';
 import { mergeQueue } from '../../../shared/policies/queue.js';
 import { liveSettingPatch } from '../../../shared/policies/settings.js';
 import { actionResult } from '../result.mjs';
@@ -21,6 +22,10 @@ export function createSessionEditActions({ save, lifecycle, conversations, saveC
         if (!target) return actionResult( 404, { error: '会话不存在' });
         if (!value || typeof value !== 'object' || Array.isArray(value)) return actionResult( 400, { error: '状态格式错误' });
         const clean = {};
+        if (value.annotationSubmission === null) clean.annotationSubmission = null;
+        else if (value.annotationSubmission && typeof value.annotationSubmission.id === 'string' && typeof value.annotationSubmission.body === 'string' && Array.isArray(value.annotationSubmission.items))
+          clean.annotationSubmission = { id: value.annotationSubmission.id.slice(0, 100), body: value.annotationSubmission.body.slice(0, 200000), items: normalizeAnnotations(value.annotationSubmission.items) };
+        if (Array.isArray(value.annotations)) clean.annotations = normalizeAnnotations(value.annotations);
         if (typeof value.draft === 'string') clean.draft = value.draft.slice(0, 200000);
         if (Array.isArray(value.queue)) {
           const normalize = entries => entries.slice(0, 500).filter(e => e && typeof e.id === 'string' && typeof e.text === 'string').map(({ editing, ...entry }) => ({ ...entry, text: entry.text.slice(0, 200000) }));

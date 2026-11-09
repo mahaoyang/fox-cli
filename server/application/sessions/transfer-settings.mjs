@@ -40,6 +40,7 @@ export function transferredWorkState(work, settings, formatText = text => text) 
   return {
     ...(typeof work?.draft === 'string' ? { draft: formatText(work.draft) } : {}),
     ...(Array.isArray(work?.queue) ? { queue: structuredClone(work.queue).map(({ editing, ...entry }) => ({ ...entry, ...(typeof entry.text === 'string' ? { text: formatText(entry.text) } : {}) })) } : {}),
+    ...(Array.isArray(work?.annotations) ? { annotations: structuredClone(work.annotations) } : {}),
     ...sessionWorkSettings(settings), compactionBlocked: false, pendingModelOptions: null,
   };
 }

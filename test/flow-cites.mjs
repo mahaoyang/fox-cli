@@ -20,5 +20,5 @@ assert.deepEqual(draftCites(draft.replace(citeToken({ title: data.title, items: 
 assert.deepEqual(draftCites('⟦框图修改:invalid⟧' + draft), pending);
 assert.equal(citeLocation({ seconds: 12.5, line: 2 }), '12.50 秒 · 第 2 行');
 assert.equal(citeLocation({}), '');
-assert.equal(citeSummary({ items: [{ label: '视频', instruction: '第一行\n第二行' }] }), '视频 · 第一行 第二行');
+assert.equal(citeSummary({ items: [{ label: '视频', instruction: '第一行\n第二行' }] }), '视频');
 console.log('PASS flow cites: compact summary and full agent context');

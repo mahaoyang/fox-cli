@@ -1,3 +1,4 @@
+import { createAnnotationDrafts } from '../public/modules/annotation-drafts.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
@@ -8,7 +9,13 @@ let current = { id: 'a', sessionId: 'one' }, finish, calls = 0, drafts = 0;
 const activity = {};
 const queuedMessages = [];
 const input = { value: '补充要求', style: {} }, notices = [];
+const work = new Map();
+const annotations = createAnnotationDrafts({ get: key => work.get(key) || {}, set: (key, patch) => work.set(key, { ...work.get(key), ...patch }) });
 const context = vm.createContext({
+  annotations,
+  prepareSnapshot: () => annotations.snapshot(`${current.id}:${current.sessionId}`, input.value),
+  consumeSnapshot: sent => { annotations.consume(sent); if (sent.key === `${current.id}:${current.sessionId}` && input.value === sent.body) { input.value = ''; drafts++; } },
+  promptHistory: { record: async () => {} },
   state: { replyPending: true, cancelRequested: false, initialized: {} }, compacting: false,
   activityFor: () => activity,
   addPromptToQueue: (text, target = current, options = {}) => { queuedMessages.push({ text, target: { ...target }, options }); if (target.id === current.id && target.sessionId === current.sessionId && input.value.trim() === text) input.value = ''; },
