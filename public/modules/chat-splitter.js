@@ -10,7 +10,8 @@ export function initChatSplitter({ transcript, alignRail }) {
     const width = transcript.clientWidth;
     if (!width) return;
     const max = Math.max(20, width - 100);
-    const indent = Math.max(20, Math.min(max, value));
+    const min = transcript.classList.contains('flow-open') ? Math.min(350, max) : 20;
+    const indent = Math.max(min, Math.min(max, value));
     transcript.style.setProperty('--chat-indent', `${indent}px`);
     transcript.classList.toggle('queue-right', indent < 220);
     alignRail.setAttribute('aria-valuemin', '0');
@@ -27,7 +28,9 @@ export function initChatSplitter({ transcript, alignRail }) {
     if (hasCustomSplit) rememberBrowserPreference('chat-split-ratio', savedChatRatio);
   }
   transcript.addEventListener('workspace-open', () => {
-    if (transcript.classList.contains('flow-open') && !hasCustomSplit) saveChatIndent(transcript.clientWidth * .4);
+    if (!transcript.classList.contains('flow-open')) return;
+    if (!hasCustomSplit) saveChatIndent(transcript.clientWidth * .4);
+    else setChatIndent(savedChatRatio * transcript.clientWidth);
   });
   alignRail.addEventListener('pointerdown', event => {
     if (event.button !== 0) return;
