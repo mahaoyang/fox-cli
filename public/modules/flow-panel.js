@@ -139,7 +139,6 @@ export function createFlowPanel({ selected = () => null } = {}) {
       counts[level] = (counts[level] || 0) + 1;
       return counts;
     }, {});
-    canvas.style.minWidth = `${Math.max(...Object.values(levelCounts)) * 152 - 8}px`;
     canvas.append(document.createElementNS('http://www.w3.org/2000/svg', 'svg'));
     for (let rank = 0; rank <= Math.max(...displayedGraph().levels); rank++) {
       const row = document.createElement('div');
