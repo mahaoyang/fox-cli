@@ -84,7 +84,8 @@ export function initPromptEditor() {
   input.addEventListener('input',e=>{
     input.classList.toggle('is-empty', !value());
     if(e.isComposing) return;
-    const text=value(), caret=selection(); render(text,caret);
+    // A programmatic draft update must not move selection out of another editor.
+    const text=value(), caret=selection(); render(text,document.activeElement === input ? caret : null);
     if (!restoring && history[historyIndex]?.text !== text) {history.splice(historyIndex+1);history.push({text,caret});trimHistory();}
   });
   input.addEventListener('compositionstart',()=>{rememberSelection();input.classList.remove('is-empty');});

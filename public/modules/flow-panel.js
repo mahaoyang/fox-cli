@@ -532,7 +532,13 @@ export function createFlowPanel({ selected = () => null } = {}) {
     input.rows = 2;
     input.addEventListener('keydown', (event) => event.stopPropagation());
     input.addEventListener('blur', finishEditing);
-    input.oninput = () => {
+    let composing = false;
+    input.addEventListener('compositionstart', () => { composing = true; });
+    input.addEventListener('compositionend', () => { composing = false; updateCite(); });
+    input.addEventListener('input', (event) => {
+      if (!composing && !event.isComposing) updateCite();
+    });
+    function updateCite() {
       input.style.height = 'auto';
       input.style.height = `${input.scrollHeight}px`;
 
@@ -550,7 +556,7 @@ export function createFlowPanel({ selected = () => null } = {}) {
       save();
       attach();
       requestAnimationFrame(lines);
-    };
+    }
     if (liveState?.graph && record.graphMode !== 'offline' && !showingExample) {
       const send = document.createElement('button');
       send.type = 'button';
