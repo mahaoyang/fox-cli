@@ -1,4 +1,4 @@
-import { positionHoverCard } from './hover-cards.js';
+import { initPromptFilePreview } from './prompt-file-preview.js';
 import { sessionImageResize } from '../../shared/policies/settings.js';
 import { resizeInlineImage } from './image-resize.js';
 import { $, toast } from './ui.js';
@@ -43,45 +43,7 @@ async function uploadFile(endpoint, { file, nativePath }, provider, resizeEnable
 // Atomic chips serialize to ordinary tokens for drafts, queues and session persistence.
 export function initPromptFiles({ selected, ensureSession, insertAttachment, imageResizeEnabled = sessionImageResize }) {
   const input = $('#prompt-input'), wrap = $('.composer-input');
-  const preview = document.createElement('div'); preview.className = 'hover-card file-preview hidden'; preview.setAttribute('role','tooltip'); document.body.append(preview);
-  let hover = null, previewTimer, previewRequest = 0;
-  function hidePreview() { clearTimeout(previewTimer); ++previewRequest; hover = null; preview.classList.add('hidden'); preview.replaceChildren(); }
-  document.addEventListener('pointerover', event => {
-    const chip = event.target.closest('.prompt-file'); if (!chip || chip === hover) return;
-    hidePreview(); hover = chip;
-    if (chip.dataset.kind === 'folder' || chip.dataset.token?.startsWith('⟦框图修改:')) return;
-    const item = selected(), sid = item?.sessionId, context = `${item?.id}:${sid}`, request = ++previewRequest;
-    if (!item?.sessionId) return;
-    previewTimer = setTimeout(async () => {
-      try {
-        const data = await api(`/api/instances/${item.id}/files?sessionId=${encodeURIComponent(sid)}&preview=${encodeURIComponent(chip.dataset.token)}`);
-        if (request !== previewRequest || !chip.isConnected || context !== `${selected()?.id}:${selected()?.sessionId}` || !['image','text'].includes(data.kind)) return;
-        const header = document.createElement('div'); header.className = 'file-preview-header';
-        const name = document.createElement('b'); name.textContent = data.name;
-        const size = document.createElement('span'); size.textContent = data.size < 1024 ? `${data.size} B` : data.size < 1048576 ? `${(data.size / 1024).toFixed(1)} KB` : `${(data.size / 1048576).toFixed(1)} MB`;
-        header.title = data.name;
-        header.append(name,size);
-        const path = document.createElement('div'); path.className = 'file-preview-path';
-        const pathText = document.createElement('span'); pathText.textContent = data.path || chip.dataset.path || data.name;
-        path.title = pathText.textContent; path.append(pathText);
-        preview.replaceChildren(header, path);
-        if (data.kind === 'image') {
-          const img = document.createElement('img'); img.alt = data.name; img.src = `data:${data.mime};base64,${data.data}`;
-          img.onerror = hidePreview; preview.append(img);
-        } else {
-          const text = document.createElement('pre'); text.textContent = data.text || '（空文件）'; preview.append(text);
-          if(data.truncated) {const more=document.createElement('small');more.textContent='仅显示开头片段…';preview.append(more);}
-        }
-        preview.classList.remove('hidden');
-        path.classList.toggle('is-overflowing', pathText.getBoundingClientRect().width > path.clientWidth);
-        positionHoverCard(preview,chip);
-      } catch { if (request === previewRequest) hidePreview(); }
-    }, 260);
-  });
-  document.addEventListener('pointerout', event => {if(hover && !hover.contains(event.relatedTarget)) hidePreview();});
-  input.addEventListener('promptchange',hidePreview); window.addEventListener('blur',hidePreview);
-  input.addEventListener('input',hidePreview); input.addEventListener('blur',hidePreview);
-  input.addEventListener('scroll',hidePreview); window.addEventListener('resize',hidePreview); document.addEventListener('scroll',hidePreview,true);
+  initPromptFilePreview({ input, selected });
   const menu = document.createElement('div'); menu.className = 'file-search hidden'; menu.setAttribute('role','listbox'); wrap.append(menu);
   let anchor = 0, end = 0, candidates = [], active = 0, ticket = 0, timer, searchContext;
   function insert(token, start = input.selectionStart, stop = input.selectionEnd) {

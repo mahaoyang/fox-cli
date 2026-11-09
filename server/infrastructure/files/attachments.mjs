@@ -1,3 +1,4 @@
+import { readFlowInstruction } from '../../../shared/contracts/flow-instruction.js';
 import { readCites, citeInstructions } from '../../../shared/contracts/flow-cites.js';
 import { attachmentAdapter, attachmentMode, PATH_FALLBACK_UPLOAD_BYTES } from '../../../shared/policies/attachment-adapters/index.js';
 import fs from 'node:fs/promises';
@@ -165,6 +166,10 @@ export async function promptBlocks(text, entry, caps = {}) {
   const blocks = []; let offset = 0, count = 0, total = 0;
   for (const match of text.matchAll(/⟦[^⟧]+⟧/g)) {
     if (match.index > offset) blocks.push({type:'text',text:text.slice(offset,match.index)});
+    if (match[0].startsWith('⟦框图指令:')) {
+      blocks.push({ type: 'text', text: readFlowInstruction(match[0].slice(6, -1)).text });
+      offset = match.index + match[0].length; continue;
+    }
     if (match[0].startsWith('⟦框图修改:')) {
       blocks.push({ type: 'text', text: citeInstructions(readCites(match[0].slice(6, -1))) });
       offset = match.index + match[0].length; continue;

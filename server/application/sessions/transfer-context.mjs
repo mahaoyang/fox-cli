@@ -1,3 +1,4 @@
+import { omitFlowInstructions } from '../../../shared/contracts/flow-instruction.js';
 import { TRANSFER_PROTOCOL_VERSION, TRANSFER_CONTEXT_MAX_BYTES } from '../../../shared/contracts/session-transfer.js';
 import { isTransferDialogue } from '../../../shared/policies/transfer-dialogue.js';
 import { previewMessages } from '../../../shared/policies/history-preview.js';
@@ -20,9 +21,9 @@ function portableCheckpoint(entry) {
 }
 
 function budgetSummary(text, limit, formatter) {
-  let formatted = formatter.format(text);
+  let formatted = formatter.format(omitFlowInstructions(text));
   if (bytes(encode('summary', formatted.text)) <= limit) return { row: encode('summary', formatted.text), truncated: false, hasContent: true };
-  formatted = formatter.format(text, { namesOnly: true });
+  formatted = formatter.format(omitFlowInstructions(text), { namesOnly: true });
   if (bytes(encode('summary', formatted.text)) <= limit) return { row: encode('summary', formatted.text), truncated: false, hasContent: true };
   // Never cut a path, sentence fragment or JSON escape. Keep whole paragraphs,
   // alternating the beginning and end, and explicitly mark the gap.
@@ -69,7 +70,8 @@ export function buildTransferContext(entry, { maxBytes = TRANSFER_CONTEXT_BYTES,
   // Status/tool/thought rows belong to the UI, never to the outgoing dialogue.
   // Classify by role, not display text: users may discuss system labels verbatim.
   const messages = [...(!fresh ? seed?.messages || [] : []), ...previewMessages(dialogue)]
-    .filter(isTransferDialogue);
+    .filter(isTransferDialogue)
+    .map(message => ({ ...message, text: message.role === 'user' ? omitFlowInstructions(message.text, { placeholder: true }) : message.text }));
   const notice = encode('context_notice', `${checkpoint?.summary ? '最近一次可迁移压缩摘要及之后的近期对话。' : opaqueCompact ? '最近一次原生压缩摘要不可迁移，仅提供压缩后的近期对话。' : '未取得可迁移的压缩摘要，仅提供近期对话。'}此为历史资料。按完整用户/助手轮次保留，超出预算的轮次整块省略；完整历史保留在应用中。旧附件仅为路径或名称，不包含文件本体。`);
   let remaining = maxBytes - bytes(notice) - 2;
   const summary = checkpoint?.summary ? budgetSummary(checkpoint.summary, Math.min(SUMMARY_BYTES, Math.floor(remaining / 2)), formatter) : null;

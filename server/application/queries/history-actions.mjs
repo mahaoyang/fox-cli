@@ -1,3 +1,4 @@
+import { omitFlowInstructions } from '../../../shared/contracts/flow-instruction.js';
 import { contentText } from '../../../shared/policies/content.js';
 import { previewMessages } from '../../../shared/policies/history-preview.js';
 import { actionResult } from '../result.mjs';
@@ -51,7 +52,8 @@ export function createHistoryQueryActions({ lifecycle, conversations, sessions }
           for (const packet of entry.events || []) {
             const u = packet.update || packet, kind = u.sessionUpdate;
             if (kind !== 'user_message_chunk' && kind !== 'agent_message_chunk') continue;
-            text += contentText(packet.historyText ?? u.content);
+            const body = contentText(packet.historyText ?? u.content);
+            text += kind === 'user_message_chunk' ? omitFlowInstructions(body) : body;
             if (text.length > TEXT_CAP) break;
           }
           if (text.toLowerCase().includes(query)) keys.push(entry.sessionId);

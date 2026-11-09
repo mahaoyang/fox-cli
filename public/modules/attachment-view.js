@@ -1,3 +1,4 @@
+import { readFlowInstruction, flowInstructionLabel } from '../../shared/contracts/flow-instruction.js';
 import { readCites, citeSummary } from './flow-cites.js';
 import { esc } from './ui.js';
 function fileKind(name) {
@@ -16,6 +17,7 @@ const paths = {
   file:'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z M14 2v6h6',
   image:'M4 3h16v18H4z M4 16l5-5 4 4 3-3 4 4 M8 7h.01',
   code:'M8 7l-5 5 5 5 M16 7l5 5-5 5 M14 4l-4 16',
+  instruction:'M4 4h16v16H4z M8 8h8 M8 12h8 M8 16h5',
   data:'M8 3H5v7l-2 2 2 2v7h3 M16 3h3v7l2 2-2 2v7h-3 M10 9h4 M10 15h4',
   text:'M14 2H5v20h14V7z M14 2v6h5 M8 12h8 M8 16h6',
   archive:'M4 3h16v18H4z M10 3v3h4v3h-4v3h4v5h-4v-5',
@@ -24,6 +26,9 @@ const paths = {
 };
 function attachmentLabel(token) {
   const raw = token.slice(1, -1);
+  if (raw.startsWith('框图指令:')) {
+    try { return { name: flowInstructionLabel(readFlowInstruction(raw.slice(5))), kind: 'instruction' }; } catch {}
+  }
   if (raw.startsWith('框图修改:')) {
     try { return { name: citeSummary(readCites(raw.slice(5))), kind: 'data' }; } catch {}
   }
@@ -39,7 +44,7 @@ function attachmentLabel(token) {
 export function renderAttachment(token) {
   const {name,kind,path}=attachmentLabel(token);
   const tail=name.length>24 ? name.slice(-10) : '';
-  return `<span class="prompt-file" contenteditable="false" data-token="${esc(token)}" data-kind="${kind}"${path ? ` data-path="${esc(path)}"` : ''} title="${esc(path || name)}" aria-label="${kind==='folder'?'目录':'附件'}：${esc(path || name)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[kind]}"/></svg><span class="prompt-file-name"><span class="prompt-file-stem">${esc(tail ? name.slice(0,-10) : name)}</span><span class="prompt-file-suffix">${esc(tail)}</span></span></span>`;
+  return `<span class="prompt-file" contenteditable="false" data-token="${esc(token)}" data-kind="${kind}"${path ? ` data-path="${esc(path)}"` : ''} title="${esc(path || name)}" aria-label="${kind==='instruction'?'框图指令':kind==='folder'?'目录':'附件'}：${esc(path || name)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[kind]}"/></svg><span class="prompt-file-name"><span class="prompt-file-stem">${esc(tail ? name.slice(0,-10) : name)}</span><span class="prompt-file-suffix">${esc(tail)}</span></span></span>`;
 }
 export function renderUserText(text) {
   text=String(text ?? '');

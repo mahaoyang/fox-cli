@@ -4,18 +4,19 @@
 .workspace-bento .flow-panel { justify-self: end; box-sizing: border-box; max-width: 640px; width: 100%; position: relative; min-width: 0; height: auto; max-height: min(720px, calc(100vh - 180px)); display: flex; flex-direction: column; border: 0; border-radius: 0; background: transparent; overflow: hidden; grid-column: 1 / -1; }
 .chat-body .workspace-bento .prompt-queue { position: relative; inset: auto; width: 100%; max-width: 320px; justify-self: end; max-height: 340px; box-sizing: border-box; }
 @container (min-width: 850px) { .workspace-bento .flow-panel { grid-column: span 2; } }
-.flow-panel header { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 12px 14px 4px; }
+.flow-panel header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; padding: 12px 14px 4px; }
+.flow-realtime { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; font-size: 12px; }
 .flow-panel header > b { flex: 1 1 auto; min-width: 0; margin-right: auto; overflow: hidden; white-space: nowrap; -webkit-mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 24px), transparent 100%); mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 24px), transparent 100%); }
 .flow-panel header > button { flex-shrink: 0; }
 .flow-note { color: var(--muted); font-size: var(--font-size-12); margin: 8px 14px; overflow-wrap: anywhere; }
 .flow-scroll { flex: 0 1 auto; overflow: auto; min-height: 0; padding: 12px; }
-.flow-canvas { position: relative; min-width: 260px; padding: 2px; }
+.flow-canvas { position: relative; min-width: 0; width: 100%; box-sizing: border-box; padding: 2px; }
 .flow-canvas > svg { position: absolute; top: 0; left: 0; pointer-events: none; overflow: visible; }
 .flow-canvas path { stroke: var(--muted); stroke-width: 1.2; stroke-linecap: round; stroke-linejoin: round; fill: none; opacity: .65; }
 .flow-canvas text { fill: var(--muted); font-size: 10px; paint-order: stroke; stroke: var(--panel); stroke-width: 4px; }
-.flow-row { display: flex; gap: 12px; justify-content: center; position: relative; margin-bottom: 52px; }
+.flow-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 12px; position: relative; margin-bottom: 52px; }
 .flow-row:last-child { margin-bottom: 0; }
-.flow-card { flex: 1 0 140px; max-width: 264px; min-width: 0; align-self: flex-start; border: 0; border-radius: 12px; background: color-mix(in srgb, var(--text) 5%, transparent); box-shadow: none; overflow-wrap: anywhere; }
+.flow-card { width: 100%; box-sizing: border-box; min-width: 0; align-self: flex-start; border: 0; border-radius: 12px; background: color-mix(in srgb, var(--text) 5%, transparent); box-shadow: none; overflow-wrap: anywhere; }
 .flow-card summary { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; padding: 12px; cursor: pointer; list-style: none; }
 .flow-card summary::-webkit-details-marker { display: none; }
 .flow-card summary::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--muted); flex-shrink: 0; }

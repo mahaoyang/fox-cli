@@ -1,3 +1,4 @@
+import { readFlowInstruction, flowInstructionLabel } from '../../shared/contracts/flow-instruction.js';
 // Copy keeps attachment/directory tokens in a private clipboard format so pasting into the composer restores chips.
 // text/plain stays readable for other apps: chips become their real paths (or file names).
 export const PROMPT_MIME = 'application/x-fox-prompt';
@@ -7,6 +8,9 @@ const safeDecode = value => { try { return decodeURIComponent(value); } catch { 
 export function plainText(text) {
   return String(text ?? '').replace(tokenPattern, token => {
     const raw = token.slice(1, -1);
+    if (raw.startsWith('框图指令:')) {
+      try { return `[${flowInstructionLabel(readFlowInstruction(raw.slice(5)))}]`; } catch {}
+    }
     return /^(?:路径|目录):/.test(raw) ? safeDecode(raw.slice(3)) : raw;
   });
 }

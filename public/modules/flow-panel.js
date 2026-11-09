@@ -1,5 +1,6 @@
+import { flowInstructionToken } from '../../shared/contracts/flow-instruction.js';
 import { draftCites, replaceDraftCites, readCites, citeLocation } from './flow-cites.js';
-import { flowExample, flowInstructions } from './flow-panel-content.js';
+import { flowExample, flowInstructionRequest } from './flow-panel-content.js';
 import { api } from './api.js';
 import { createFlowLiveClient } from './flow-live.js';
 import { renderMarkdown } from '../output.js';
@@ -13,7 +14,7 @@ export function createFlowPanel({ selected = () => null } = {}) {
   panel.className = 'flow-panel hidden';
   panel.setAttribute('aria-label', '会话框图');
   panel.innerHTML =
-    '<header><b>框图</b><button type="button" class="tool-button" data-example aria-pressed="false">示例</button><button type="button" class="tool-button" data-instruction="plan">注入规划</button><button type="button" class="tool-button" data-instruction="analysis">注入分析</button></header><p class="flow-note" role="status"></p><div class="flow-scroll"><div class="flow-canvas"></div></div>';
+    '<header><b>框图</b><label class="flow-realtime"><input type="checkbox" data-realtime>实时</label><button type="button" class="tool-button" data-example aria-pressed="false">示例</button><button type="button" class="tool-button" data-instruction="plan">注入规划</button><button type="button" class="tool-button" data-instruction="analysis">注入分析</button></header><p class="flow-note" role="status"></p><div class="flow-scroll"><div class="flow-canvas"></div></div>';
   const workspace = document.createElement('div');
   workspace.className = 'workspace-bento';
   body.append(workspace);
@@ -45,7 +46,7 @@ export function createFlowPanel({ selected = () => null } = {}) {
     if (owner !== key || (liveOwner === key && liveState && data.revision < liveState.revision)) return;
     liveOwner = key;
     liveState = data;
-    if (data.graph) {
+    if (data.graph && record.graphMode !== 'offline') {
       accept(normalizeFlow(data.graph), true);
     }
   }
@@ -111,6 +112,7 @@ export function createFlowPanel({ selected = () => null } = {}) {
   }
   function render() {
     visibility();
+    panel.querySelector('[data-realtime]').checked = !!record.realtime;
     const exampleButton = panel.querySelector('[data-example]');
     exampleButton.textContent = showingExample ? '当前' : '示例';
     exampleButton.setAttribute('aria-pressed', String(showingExample));
@@ -309,6 +311,10 @@ export function createFlowPanel({ selected = () => null } = {}) {
   panel.querySelector('[data-example]').onclick = () => {
     showingExample = !showingExample;
     render();
+  };
+  panel.querySelector('[data-realtime]').onchange = (event) => {
+    record.realtime = event.target.checked;
+    save();
   };
   function citeTarget(item) {
     if (showingExample || item.graph !== record.graph?.title) return null;
@@ -530,7 +536,7 @@ export function createFlowPanel({ selected = () => null } = {}) {
       attach();
       requestAnimationFrame(lines);
     };
-    if (liveState?.graph && !showingExample) {
+    if (liveState?.graph && record.graphMode !== 'offline' && !showingExample) {
       const send = document.createElement('button');
       send.type = 'button';
       send.className = 'tool-button';
@@ -596,14 +602,17 @@ export function createFlowPanel({ selected = () => null } = {}) {
       key = owner,
       button = event.currentTarget;
     if (!item?.sessionId) return;
-    const mode = flowInstructions[button.dataset.instruction];
+    const mode = flowInstructionRequest(button.dataset.instruction, record.realtime);
     instructionButtons.forEach((entry) => {
       entry.disabled = true;
     });
     try {
-      const { instruction } = await live.instruction(item);
+      const instruction = mode.live ? (await live.instruction(item)).instruction : '';
       if (owner !== key) return;
-      prompt.value += `${prompt.value ? '\n' : ''}${instruction}\n${mode.text}`;
+      record.graphMode = mode.live ? 'live' : 'offline';
+      save();
+      const token = flowInstructionToken({ mode: button.dataset.instruction, live: mode.live, text: `${instruction ? instruction + '\n' : ''}${mode.text}` });
+      prompt.value += `${prompt.value ? '\n' : ''}${token}`;
       prompt.dispatchEvent(new Event('input', { bubbles: true }));
       prompt.focus();
       note.textContent = `${mode.label}指令已放入输入框，可编辑后发送。`;
@@ -642,7 +651,7 @@ export function createFlowPanel({ selected = () => null } = {}) {
         render();
       }
       const graph = latestFlow(messages);
-      if (!liveState?.graph && graph && JSON.stringify(graph) !== record.source) {
+      if ((record.graphMode === 'offline' || !liveState?.graph) && graph && JSON.stringify(graph) !== record.source) {
         record.source = JSON.stringify(graph);
         accept(graph, true);
       }
