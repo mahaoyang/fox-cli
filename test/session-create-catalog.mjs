@@ -25,5 +25,7 @@ try {
   release();
   await explicit;
   assert.equal(calls, 2);
+  await assert.rejects(service.create(item, { cwd }, { clear: true, sessionId: 'missing' }), /当前会话不存在/);
+  assert.equal(calls, 2, 'clear never creates an extra conversation when the original is missing');
   console.log('PASS: default creation bypasses catalog wait, explicit model preserves readiness');
 } finally { release(); fs.rmSync(cwd, { recursive: true, force: true }); }
