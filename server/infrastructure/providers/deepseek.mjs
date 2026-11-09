@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { readJson, writeJson } from '../persistence/json.mjs';
 import { deepseekTransport, deepseekEvents } from './deepseek-http.mjs';
-import { deepseekTools, executeDeepseekTool } from './deepseek-tools.mjs';
+import { deepseekTools, executeDeepseekTool, releaseDeepseekCommands } from './deepseek-tools.mjs';
 
 export const DEEPSEEK_MODELS = ['deepseek-flash', 'deepseek-v4-pro'];
 const text = value => ({ type: 'text', text: value });
@@ -140,7 +140,7 @@ export function createDeepseekAdapter({ apiKey, directory, proxy, emit, permissi
       if (!compact && appended && error.rpcRejected && s.messages.length === before + 1) { s.messages.length = before; delete s.pendingInput; save(id); }
       if (signal.aborted) return compact ? { compacted: false, error: '已停止' } : { stopReason: 'cancelled' };
       throw error;
-    } finally { active.delete(id); }
+    } finally { releaseDeepseekCommands(signal); active.delete(id); }
   }
   child.call = async (method, p = {}) => {
     if (closed) throw new Error('DeepSeek 已断开');
