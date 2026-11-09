@@ -147,9 +147,10 @@ export function createFlowPanel({ selected = () => null } = {}) {
       let list = target.querySelector(':scope > .flow-saved-notes');
       if (!list) { list = document.createElement('div'); list.className = 'flow-saved-notes'; target.append(list); }
       const entry = document.createElement('button'); entry.type = 'button'; entry.className = 'flow-saved-note';
-      const label = document.createElement('small'); label.textContent = citeLocation(item) || '修改';
       const text = document.createElement('span'); text.textContent = item.instruction;
-      entry.append(label, text); entry.onclick = () => editCite(target, item, item); list.append(entry);
+      const location = citeLocation(item);
+      if (location) { const label = document.createElement('small'); label.textContent = location; entry.append(label); }
+      entry.append(text); entry.onclick = () => editCite(target, item, item); list.append(entry);
     }
     requestAnimationFrame(lines);
   }
