@@ -26,6 +26,7 @@ const deps = {
   cleanupWorkspace: (sid, cwd) => { removed.push(cwd); return true; },
   sessionRegistry: () => ({ ...registry }), saveSessionRegistry: (next) => { for (const key of Object.keys(registry)) delete registry[key]; Object.assign(registry, next); },
   retention: () => policy,
+  onRemoved: (id, sid) => assert.equal(conversations.get(id)?.has(sid), false, 'cleanup runs after catalog removal'),
 };
 try {
   let lifecycle = createSessionLifecycle(deps);

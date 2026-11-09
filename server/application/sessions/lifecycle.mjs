@@ -294,7 +294,6 @@ export function createSessionLifecycle(deps) {
   }
   // Called after a replacement session is created; transfers save the target first.
   async function retireTransferred(id, e, { keepCwd = false } = {}) {
-    deps.onRemoved?.(id, e.sessionId);
     tombstones[id] ||= {};
     tombstones[id][e.sessionId] = { deletedAt: now(), cwd: e.source === 'imported' || keepCwd ? undefined : e.cwd, nativeSessionId: e.session?.nativeSessionId, nativePending: ownsNative(e) };
     writeJson(file, tombstones);
@@ -303,6 +302,9 @@ export function createSessionLifecycle(deps) {
     // if the CLI is unavailable or deletion fails.
     await collectNative(id, e.sessionId, tombstones[id][e.sessionId]);
     conversationState.remove(id, e.sessionId);
+    // Resource cleanup requires the conversation to have left the catalog,
+    // just as it does for permanent deletion from history.
+    deps.onRemoved?.(id, e.sessionId);
     if (sessions.get(id) === e.sessionId) conversationState.select(id, null);
     const registry = sessionRegistry(); delete registry[e.sessionId]; saveSessionRegistry(registry);
     await save(id);

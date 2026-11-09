@@ -87,6 +87,8 @@
 .markdown-output table { display: block; max-width: 100%; overflow: auto; border-collapse: collapse; margin: 0.6em 0px; }
 .markdown-output :is(td, th) { border: 1px solid var(--line); padding: var(--space-4) 9px; text-align: left; }
 .markdown-output a { color: var(--green); text-decoration: underline; text-underline-offset: 3px; }
+.markdown-output .flow-history { max-width: 100%; padding: 0; border: 0; border-radius: 0; background: transparent; font: inherit; line-height: inherit; text-align: left; vertical-align: baseline; white-space: normal; overflow-wrap: anywhere; color: var(--muted); }
+.markdown-output .flow-history:hover { background: transparent; color: var(--green); text-decoration: underline; text-underline-offset: 3px; }
 .markdown-output hr { border-right: 0px; border-bottom: 0px; border-left: 0px; border-image: initial; border-top: 1px solid var(--line); margin: 1em 0px; }
 .output-detail > summary { cursor: pointer; display: flex; align-items: center; gap: 5px; list-style: none; }
 .output-detail > summary::-webkit-details-marker { display: none; }

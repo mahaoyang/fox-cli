@@ -116,6 +116,25 @@ try {
   const savedAfter=readStored();
   const storedReturned=JSON.stringify(savedAfter);
   assert.match(storedReturned,/transferSeed/);
+  // Clear uses the same retirement path, including the real live-resource guard.
+  const sibling = await api(`/api/instances/${a.id}/sessions`, { cwd: returned.cwd });
+  for (const sid of [back.sessionId, sibling.sessionId]) {
+    await api(`/api/instances/${a.id}/session-title`, { sessionId: sid, title: 'same name' }, 'PATCH');
+  }
+  await api(`/api/instances/${a.id}/archive-session`, { sessionId: sibling.sessionId });
+  await api(`/api/instances/${a.id}/history`, { sessionId: sibling.sessionId, keep: true }, 'PATCH');
+  let currentId = back.sessionId;
+  for (let i = 0; i < 3; i++) {
+    const cleared = await api(`/api/instances/${a.id}/clear`, { sessionId: currentId });
+    assert.notEqual(cleared.sessionId, currentId);
+    assert.equal(cleared.entry.title, 'same name');
+    assert.equal(cleared.entry.cwd, returned.cwd);
+    const active = (await api('/api/state', null, 'GET')).instances.find(item => item.id === a.id).conversations;
+    assert.deepEqual(active.map(entry => entry.sessionId), [cleared.sessionId], 'repeated clear replaces rather than accumulates tabs');
+    const history = await api(`/api/instances/${a.id}/history`, null, 'GET');
+    assert.ok(history.sessions.some(entry => entry.sessionId === sibling.sessionId && entry.keep), 'same-name permanent history remains independent');
+    currentId = cleared.sessionId;
+  }
   console.log('PASS: transfer files, uploads, local paths, symlinks, cross-provider session, draft/queue, source removal, target selection and failure preservation');
 } finally {
   if (child && child.exitCode === null) { child.kill('SIGTERM'); await once(child, 'exit'); }
