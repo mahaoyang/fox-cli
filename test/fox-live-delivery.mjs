@@ -5,7 +5,6 @@ const entry = {};
 let task = null,
   locked = false,
   queued = true,
-  starts = 0,
   steers = 0;
 const capabilities = { agentCapabilities: { _meta: { fox: { extensionMethods: ['_session/steer'] } } } };
 const cancellingPrompts = new Set();
@@ -19,37 +18,30 @@ const deliver = createLiveDelivery({
     steers++;
     return { queued };
   },
-  instances: new Map([['p', { id: 'p' }]]),
-  startPrompt: () => {
-    starts++;
-    return Promise.resolve();
-  }
 });
-const send = (autoRespond = false) =>
-  deliver('p', 's', { seq: 1, type: 'user.annotation', payload: {} }, autoRespond);
+const send = () => deliver('p', 's', { seq: 1, type: 'user.annotation', payload: {} });
 assert.equal(await send(), 'pending');
-assert.equal(await send(true), 'delivered');
-assert.equal(starts, 1);
+assert.equal(await send(), 'pending');
 task = { sessionId: 's', kind: 'prompt' };
 assert.equal(await send(), 'delivered');
 queued = false;
-assert.equal(await send(true), 'pending');
+assert.equal(await send(), 'pending');
 queued = undefined;
-assert.equal(await send(true), 'unconfirmed');
-assert.equal(starts, 1, 'uncertain steer must not fall back to a duplicate prompt');
+assert.equal(await send(), 'unconfirmed');
+assert.equal(await send(), 'unconfirmed', 'uncertain steer must not auto-start a duplicate prompt');
 capabilities.agentCapabilities._meta.fox.extensionMethods = [];
-assert.equal(await send(true), 'pending');
+assert.equal(await send(), 'pending');
 assert.equal(steers, 3);
 task = null;
 locked = true;
-assert.equal(await send(true), 'pending');
+assert.equal(await send(), 'pending');
 locked = false;
 cancellingPrompts.add('p:s');
-assert.equal(await send(true), 'pending');
+assert.equal(await send(), 'pending');
 cancellingPrompts.clear();
 entry.archivedAt = Date.now();
-assert.equal(await send(true), 'pending');
-assert.equal(starts, 1);
+assert.equal(await send(), 'pending');
+
 console.log(
-  'PASS: live delivery capability, idle opt-in, uncertain steer, cancellation and lifecycle guards'
+  'PASS: live delivery capability, idle annotations, uncertain steer, cancellation and lifecycle guards'
 );

@@ -155,8 +155,7 @@ const sessionService = createSessionService({ newWorkspace, lifecycle, startAcp,
 const modelService = createModelService({ runner, conversations, acpProcesses, rpc, save, kiroModelRefreshes, kiroModels, publish, lifecycle, reconnectSession, saveConversations });
 const compactService = createCompactService({ runner, conversations, lifecycle, reconnectSession, initializations, operation, compaction, saveConversations, publish });
 const deliverLive = createLiveDelivery({
-  conversations, cancellingPrompts, lifecycle, runner, initializations, rpc, instances,
-  startPrompt: (...args) => promptService.start(...args),
+  conversations, cancellingPrompts, lifecycle, runner, initializations, rpc,
 });
 const live = createLiveService({ DATA, conversations, publish, deliver: deliverLive });
 const promptService = createPromptService({ live, runner, conversations, lifecycle, initializations, reconnectSession, rpc, saveConversations, checkpointConversations, cancellingPrompts, publish });

@@ -93,7 +93,7 @@ export function createLiveService({
     binding.state.revision++;
     commit(binding);
     try {
-      event.delivery = await deliver(binding.id, binding.sid, event, binding.state.autoRespond);
+      event.delivery = await deliver(binding.id, binding.sid, event);
     } catch {
       event.delivery = 'unconfirmed';
     }
@@ -173,13 +173,6 @@ export function createLiveService({
       if (!String(payload.instruction || '').trim() || String(payload.instruction).length > 2000)
         throw fail('批注需要 1–2000 字');
       return recordEvent(binding, 'user.annotation', payload);
-    },
-    settings(id, sid, autoRespond) {
-      const binding = getBinding(id, sid);
-      binding.state.autoRespond = autoRespond === true;
-      binding.state.revision++;
-      commit(binding);
-      return view(binding);
     },
     context: (id, sid) => liveContext(getBinding(id, sid).dir),
     scan: () => {

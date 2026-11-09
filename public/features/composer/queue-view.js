@@ -19,6 +19,7 @@ export function createQueueView({ state, selected, activeQueue, saveDraft, persi
       const editor = document.createElement('textarea'); editor.autocomplete = 'off'; editor.value = entry.text; editor.rows = 1;
       editor.setAttribute('aria-label', '编辑队列，Tab、Enter 或 Esc 保存');
       entry.editing = true;
+      row.classList.add('is-editing');
       button.replaceWith(editor);
       const fitEditor = () => {
         editor.style.height = 'auto';
@@ -34,6 +35,7 @@ export function createQueueView({ state, selected, activeQueue, saveDraft, persi
         finished = true;
         if (save && editor.value.trim()) entry.text = editor.value.trim();
         entry.editing = false;
+        row.classList.remove('is-editing');
         if (activeQueueEditor?.editor === editor) activeQueueEditor = null;
         renderQueue();
         finishEdit();

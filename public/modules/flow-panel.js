@@ -13,7 +13,7 @@ export function createFlowPanel({ selected = () => null } = {}) {
   panel.className = 'flow-panel hidden';
   panel.setAttribute('aria-label', '会话框图');
   panel.innerHTML =
-    '<header><b>框图</b><button type="button" class="tool-button" data-example aria-pressed="false">示例</button><button type="button" class="tool-button" data-instruction>规划指令</button></header><nav class="flow-views"><button class="tool-button" data-view="plan">规划</button><button class="tool-button" data-view="execution">执行</button><button class="tool-button" data-view="qa">QA</button><label><input type="checkbox" data-auto> 空闲时自动响应批注</label></nav><p class="flow-note" role="status"></p><div class="flow-scroll"><div class="flow-canvas"></div></div>';
+    '<header><b>框图</b><button type="button" class="tool-button" data-example aria-pressed="false">示例</button><button type="button" class="tool-button" data-instruction>规划指令</button></header><p class="flow-note" role="status"></p><div class="flow-scroll"><div class="flow-canvas"></div></div>';
   const workspace = document.createElement('div');
   workspace.className = 'workspace-bento';
   body.append(workspace);
@@ -31,9 +31,7 @@ export function createFlowPanel({ selected = () => null } = {}) {
   citeHover.setAttribute('role', 'dialog');
   citeHover.setAttribute('aria-label', '编辑框图修改');
   document.body.append(citeHover);
-  let showingExample = false,
-    viewMode = 'plan',
-    manualView = false;
+  let showingExample = false;
   let liveState = null,
     liveOwner = '';
   const live = createFlowLiveClient({
@@ -47,43 +45,10 @@ export function createFlowPanel({ selected = () => null } = {}) {
     if (owner !== key || (liveOwner === key && liveState && data.revision < liveState.revision)) return;
     liveOwner = key;
     liveState = data;
-    panel.querySelector('[data-auto]').checked = data.autoRespond === true;
     if (data.graph) {
-      if (!manualView) {
-        const nodes = data.graph.nodes;
-        viewMode = nodes.every((n) =>
-          ['done', 'skipped', 'cancelled'].includes(n.observation?.status || n.status)
-        )
-          ? 'qa'
-          : nodes.some((n) => ['running', 'error', 'waiting'].includes(n.observation?.status || n.status))
-            ? 'execution'
-            : 'plan';
-      }
       accept(normalizeFlow(data.graph), true);
     }
   }
-  panel.querySelectorAll('[data-view]').forEach(
-    (button) =>
-      (button.onclick = () => {
-        manualView = true;
-        viewMode = button.dataset.view;
-        signature = '';
-        render();
-      })
-  );
-  panel.querySelector('[data-auto]').onchange = async (event) => {
-    const item = selected(),
-      key = owner;
-    if (!item?.sessionId) return;
-    try {
-      await live.settings({ ...item, key }, event.target.checked);
-    } catch (error) {
-      if (owner === key) {
-        note.textContent = error.message;
-        event.target.checked = !event.target.checked;
-      }
-    }
-  };
   const displayedGraph = () => (showingExample ? flowExample : record.graph);
   const records = new Map();
   const storageKey = (key) => `fox-flow:${key}`;
@@ -150,10 +115,7 @@ export function createFlowPanel({ selected = () => null } = {}) {
     exampleButton.textContent = showingExample ? '当前' : '示例';
     exampleButton.setAttribute('aria-pressed', String(showingExample));
     panel.querySelector('header b').textContent = displayedGraph()?.title || '框图';
-    panel
-      .querySelectorAll('[data-view]')
-      .forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.view === viewMode)));
-    const next = JSON.stringify([displayedGraph(), viewMode, liveState?.events]);
+    const next = JSON.stringify([displayedGraph(), liveState?.events]);
     if (next === signature) {
       requestAnimationFrame(lines);
       return;
@@ -164,14 +126,11 @@ export function createFlowPanel({ selected = () => null } = {}) {
     const expanded = new Set([...canvas.querySelectorAll('details[open]')].map((el) => el.dataset.id));
     canvas.replaceChildren();
     if (!displayedGraph()) {
-      note.textContent = '先规划出图，再执行监控，最后检查交付物。点击规划指令开始。';
+      note.textContent = '点击规划指令建立框图。';
       return;
     }
     panel.querySelector('header b').textContent = displayedGraph().title;
-    const lastChange = liveState?.changes?.at(-1);
-    note.textContent = liveState?.graph
-      ? `${{ plan: '规划：明确目标与完成标准', execution: '执行：实际观测与调整', qa: 'QA：核验产物与局部返工' }[viewMode]} · 版本 ${liveState.revision}${lastChange?.reason ? ` · ${lastChange.reason}` : ''}`
-      : '';
+    note.textContent = '';
     canvas.append(document.createElementNS('http://www.w3.org/2000/svg', 'svg'));
     for (let rank = 0; rank <= Math.max(...displayedGraph().levels); rank++) {
       const row = document.createElement('div');
@@ -181,13 +140,14 @@ export function createFlowPanel({ selected = () => null } = {}) {
         const card = document.createElement('details');
         card.className = 'flow-card';
         card.dataset.id = node.id;
-        card.dataset.status = node.status;
+        const currentStatus = node.observation?.status || node.status;
+        card.dataset.status = currentStatus;
         card.open = expanded.has(node.id);
         const heading = document.createElement('summary'),
           title = document.createElement('strong'),
           status = document.createElement('small');
         title.textContent = node.title;
-        status.textContent = {
+        const statusLabels = {
           pending: '待开始',
           running: '进行中',
           done: '完成',
@@ -195,22 +155,21 @@ export function createFlowPanel({ selected = () => null } = {}) {
           waiting: '等待',
           skipped: '跳过',
           cancelled: '取消'
-        }[node.status];
-        if (viewMode === 'execution' && node.observation) {
-          const o = node.observation;
-          status.textContent = `${o.status}${o.progress == null ? '' : ` · ${o.progress}%`}${o.stale ? ' · 可能过期' : ''}`;
-        }
-        if (viewMode === 'qa')
-          status.textContent = `QA ${node.checks.filter((c) => c.status === 'passed').length}/${node.checks.length} 通过`;
+        };
+        status.textContent = statusLabels[currentStatus] || currentStatus;
+        if (node.observation?.progress != null)
+          status.textContent += ` · ${node.observation.progress}%`;
+        if (node.observation?.stale) status.textContent += ' · 可能过期';
         heading.append(title, status);
         card.append(heading);
         const summary = document.createElement('p');
         summary.className = 'flow-summary';
         summary.textContent = node.summary;
-        heading.append(summary);
+        if (node.summary) heading.append(summary);
         const detail = document.createElement('div');
         detail.className = 'flow-detail';
-        detail.innerHTML = renderMarkdown(node.detail || node.summary || '暂无补充说明');
+        if (node.detail && node.detail !== node.summary)
+          detail.innerHTML = renderMarkdown(node.detail);
         for (const artifact of node.artifacts) {
           const entry = document.createElement('div');
           entry.className = 'flow-artifact';
@@ -291,14 +250,12 @@ export function createFlowPanel({ selected = () => null } = {}) {
           p.textContent = text;
           facts.append(p);
         };
-        if (viewMode === 'plan') {
-          fact(`目标：${node.plan?.goal || node.summary || '待补充'}`);
-          fact(`完成标准：${node.plan?.acceptance || '待补充'}`);
-        }
-        if (node.observation && viewMode === 'execution') {
+        if (node.plan?.goal) fact(`目标：${node.plan.goal}`);
+        if (node.plan?.acceptance) fact(`完成标准：${node.plan.acceptance}`);
+        if (node.observation) {
           const o = node.observation;
           fact(
-            `实际观测：${o.status}${o.progress === null ? '' : ` · ${o.progress}%`} · ${o.message}${o.stale ? ' · 状态可能过期' : ''}`
+            `实际观测：${statusLabels[o.status] || o.status}${o.progress === null ? '' : ` · ${o.progress}%`} · ${o.message}${o.stale ? ' · 状态可能过期' : ''}`
           );
           if (o.observedAt) fact(`更新时间：${new Date(o.observedAt).toLocaleString()}`);
           if (o.progress !== null) {
@@ -308,19 +265,16 @@ export function createFlowPanel({ selected = () => null } = {}) {
             facts.append(progress);
           }
         }
-        if (viewMode === 'qa' || viewMode === 'plan') {
-          if (!node.checks?.length) fact('QA：尚未记录检查');
-          for (const check of node.checks || [])
-            fact(
-              `${{ pending: '待检查', passed: '通过', failed: '未通过', unverified: '未验证' }[check.status]} · ${check.title}${check.evidence ? `：${check.evidence}` : ''}`
-            );
-        }
         for (const e of liveState?.events || [])
           if (e.payload?.nodeId === node.id)
             fact(
               `调整 #${e.seq} · ${{ pending: '已保存，待投递', delivered: '已投递，待处理', processed: 'AI 已确认处理', unconfirmed: '投递结果待确认' }[e.delivery] || e.delivery}：${e.payload.instruction}`
             );
-        detail.prepend(facts, citeButton(detail, node));
+        if (facts.childNodes.length) detail.prepend(facts);
+        const actions = document.createElement('div');
+        actions.className = 'flow-actions';
+        actions.append(citeButton(detail, node));
+        detail.append(actions);
         if (showingExample)
           detail.querySelectorAll('button').forEach((button) => {
             button.disabled = true;
@@ -651,9 +605,6 @@ export function createFlowPanel({ selected = () => null } = {}) {
         signature = '';
         liveState = null;
         liveOwner = '';
-        manualView = false;
-        viewMode = 'plan';
-        panel.querySelector('[data-auto]').checked = false;
         queueMicrotask(live.load);
         record = records.get(key);
         if (!record) {

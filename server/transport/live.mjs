@@ -9,8 +9,6 @@ export function createLiveRoutes({ execute }) {
     if (req.method === 'GET') return sendJson(res, 200, execute.snapshot(id, sessionId));
     let result;
     if (input.annotation) result = await execute.annotate(id, sessionId, input.annotation);
-    else if (typeof input.autoRespond === 'boolean')
-      result = execute.settings(id, sessionId, input.autoRespond);
     else result = execute.request(id, sessionId, input.request);
     return sendJson(res, 200, result);
   };

@@ -24,10 +24,6 @@ export function createFlowLiveClient({ selected, receive, reportError }) {
   document.addEventListener('fox-live-reconnect', load);
   return {
     load,
-    async settings(item, autoRespond) {
-      const state = await api(endpoint(item), 'POST', { autoRespond });
-      receive(state, item.key);
-    },
     annotate: (item, annotation) => api(endpoint(item), 'POST', { annotation }),
     dispose() {
       document.removeEventListener('fox-live', update);

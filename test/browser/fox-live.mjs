@@ -77,12 +77,12 @@ try {
   // Re-fetch also covers reconnect snapshots if the first SSE arrived before subscription.
   await page.evaluate(() => document.dispatchEvent(new Event('fox-live-reconnect')));
   await page.locator('.flow-card summary').click();
-  await page.getByRole('button', { name: '规划', exact: true }).click();
   await page.getByText('完成标准：检查产物', { exact: true }).waitFor();
+  assert.equal(await page.locator('[data-view]').count(), 0);
+  assert.equal(await page.locator('[data-auto]').count(), 0);
   const progress = path.join(DATA, 'build.json');
   send('watch.create', { watchId: 'build', nodeId: 'a', source: { kind: 'json-file', path: progress } });
   fs.writeFileSync(progress, JSON.stringify({ status: 'running', progress: 62, message: '正在构建' }));
-  await page.getByRole('button', { name: '执行', exact: true }).click();
   await page.waitForFunction(() =>
     document.querySelector('.flow-card summary small')?.textContent.includes('62%')
   );
@@ -96,16 +96,18 @@ try {
     nodeId: 'a',
     checks: [{ id: 'c', title: '产物检查', status: 'failed', evidence: '缺少文件' }]
   });
-  await page.getByRole('button', { name: 'QA', exact: true }).click();
-  await page.getByText('未通过 · 产物检查：缺少文件', { exact: true }).waitFor();
+  await page.waitForTimeout(500);
+  assert.equal(await page.getByText('未通过 · 产物检查：缺少文件', { exact: true }).count(), 0);
+  assert.match(await page.locator('.flow-card summary').textContent(), /进行中.*62%/);
+  assert.doesNotMatch(await page.locator('.flow-card').textContent(), /待检查|待验证|未验证|尚未记录检查|检查：|1 未通过/);
+  await page.getByText('完成标准：检查产物', { exact: true }).waitFor();
   send('flow.patch', {
     nodes: [{ id: 'fix', title: '补齐文件' }],
     edges: [{ from: 'a', to: 'fix' }],
     reason: 'QA 返工'
   });
   await page.waitForFunction(() => document.querySelectorAll('.flow-card').length === 2);
-  await page.locator('[data-auto]').check();
-  await page.waitForFunction(() => document.querySelector('[data-auto]').checked);
+
   assert.deepEqual(errors, []);
   console.log(
     'PASS browser: live planning, file progress, SSE, annotation delivery and ack, QA evidence and rework graph'

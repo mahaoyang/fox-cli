@@ -1,8 +1,8 @@
-# Fox Live：规划、执行和 QA
+# Fox Live：实时框图
 
 `fox-live/v1` 是 Fox 应用协议，复用当前提供商的文件工具、HTTP 和 SSE，不替换 ACP / Codex app-server。
 
-每次任务都会收到本会话信箱绝对路径。AI 应先建计划图，执行中更新节点和依赖，最后填写 QA 结果。框图三个视图共享同一张 DAG，允许局部返工。旧 `fox-flow` 围栏仍用于历史查看和无实时能力时的降级；已建立实时图后，历史消息不会自动覆盖它。
+每次任务都会收到本会话信箱绝对路径。AI 应先建计划图，执行中更新节点和依赖，按实际结果更新状态。框图使用同一张 DAG 展示当前执行状态、实际观测和产物，不切换阶段视图。用户查看产物并批注，AI 按批注修正，继续完成任务；检查记录保留在协议中，不在界面增加检查统计或待验证提示。旧 `fox-flow` 围栏仍用于历史查看和无实时能力时的降级；已建立实时图后，历史消息不会自动覆盖它。
 
 ## 信箱
 
@@ -41,14 +41,14 @@
 }
 ```
 
-图最多 80 节点、160 连线，不支持循环。节点状态为 `pending/running/done/error/waiting/skipped/cancelled`；QA 状态为 `pending/passed/failed/unverified`。执行完成与 QA 通过分别记录。
+图最多 80 节点、160 连线，不支持循环。节点状态为 `pending/running/done/error/waiting/skipped/cancelled`；检查记录状态为 `pending/passed/failed/unverified`。检查记录独立保存。
 
 | type | payload |
 | --- | --- |
 | `flow.replace` | `{graph}`，建立/替换图，保留后端观测 |
 | `flow.patch` | `{nodes?,removeNodeIds?,edges?,title?,reason?}`，节点按 id 合并；edges 提供时替换全部依赖 |
 | `node.update` | `{nodeId,update}`，更新执行状态、说明、计划、产物；不能覆盖 observation |
-| `check.update` | `{nodeId,checks}`，替换该节点的 QA 项 |
+| `check.update` | `{nodeId,checks}`，替换该节点的 检查记录 |
 | `watch.create` | `{watchId,nodeId,source:{kind,path},staleMs?}` |
 | `watch.stop` | `{watchId}` |
 | `events.ack` | `{throughSeq}`，确认已应用至该编号的所有事件 |
@@ -72,9 +72,9 @@
 - `unconfirmed`：接收结果不明，不自动换通道重试。
 - `processed`：AI 用 events.ack 确认已实际应用。
 
-snapshot.events 中的 delivery 是当前处理状态；events 文件是原始记录。模型在工具调用间隙读取快照；每次新任务也会收到读取信箱的指令。运行中仅在提供商声明 steer 能力时主动插话；空闲时只有用户勾选“自动响应”才启动新任务。普通进度不唤醒 AI，终态与批注进入事件收件箱。
+snapshot.events 中的 delivery 是当前处理状态；events 文件是原始记录。模型在工具调用间隙读取快照；每次新任务也会收到读取信箱的指令。运行中仅在提供商声明 steer 能力时主动插话；AI 空闲时不会因批注自动启动新任务；用户停止当前任务后，可提交节点批注，再通过常规输入框主动发送消息。新任务上下文会读取待处理批注。普通进度不唤醒 AI，终态与批注进入事件收件箱。
 
-HTTP：`GET /api/instances/:id/live?sessionId=...` 取快照；同地址 POST `{request}`、`{annotation}` 或 `{autoRespond:boolean}`。使用现有本地服务访问控制。SSE `fox-live` 按账户推送带 sessionId、revision 的完整快照；前端拒绝旧版本，重连重新读取快照。
+HTTP：`GET /api/instances/:id/live?sessionId=...` 取快照；同地址 POST `{request}` 或 `{annotation}`。使用现有本地服务访问控制。SSE `fox-live` 按账户推送带 sessionId、revision 的完整快照；前端拒绝旧版本，重连重新读取快照。
 
 
 ## 代码职责

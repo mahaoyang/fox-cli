@@ -37,9 +37,9 @@ export function createLiveStore(DATA) {
         watches: [],
         events: [],
         receipts: {},
-        changes: [],
-        autoRespond: false
+        changes: []
       });
+      delete state.autoRespond;
       writeJson(path.join(dir, 'connection.json'), {
         protocol,
         bindingId: key,

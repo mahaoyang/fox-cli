@@ -8,9 +8,8 @@ export function createLiveDelivery({
   initializations,
   rpc,
   instances,
-  startPrompt
 }) {
-  return async (id, sid, event, autoRespond) => {
+  return async (id, sid, event) => {
     const entry = conversations.get(id)?.get(sid);
     if (!entry || entry.archivedAt || cancellingPrompts.has(`${id}:${sid}`) || lifecycle.isLocked(id, sid))
       return 'pending';
@@ -26,14 +25,6 @@ export function createLiveDelivery({
       if (result?.queued === true) return 'delivered';
       if (result?.queued === false || result?.dropped) return 'pending';
       return 'unconfirmed';
-    }
-    if (!task && autoRespond) {
-      const item = instances.get(id);
-      if (!item) return 'pending';
-      const started = startPrompt(item, sid, { text });
-      // SessionRunner owns execution; failures remain visible as task failures.
-      started?.catch?.(() => {});
-      return 'delivered';
     }
     return 'pending';
   };
