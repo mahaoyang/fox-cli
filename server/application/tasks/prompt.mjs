@@ -5,7 +5,7 @@ import { buildTransferContext, preparePendingTransfer } from '../sessions/transf
 import { ApplicationError } from '../../../shared/contracts/errors.js';
 import { promptBlocks } from '../../infrastructure/files/attachments.mjs';
 
-export function createPromptService({ live, runner, conversations, lifecycle, initializations, reconnectSession, rpc, saveConversations, checkpointConversations = saveConversations, cancellingPrompts, publish }) {
+export function createPromptService({ runner, conversations, lifecycle, initializations, reconnectSession, rpc, saveConversations, checkpointConversations = saveConversations, cancellingPrompts, publish }) {
   function start(item, sessionId, data) {
     const id = item.id, entry = conversations.get(id)?.get(sessionId), content = String(data.text || '').trim();
     if (!sessionId) throw new ApplicationError('请先创建会话');
@@ -34,7 +34,7 @@ export function createPromptService({ live, runner, conversations, lifecycle, in
         entry.lastActivityAt = new Date().toISOString();
         const context = transferHistoryBlocks(entry);
         if (cancellingPrompts.has(`${id}:${sessionId}`)) return { stopReason: 'cancelled' };
-        const result = await rpc(id, 'session/prompt', { sessionId, ...(live ? { foxLiveDirectory: live.directory(id,sessionId) } : {}), prompt: [...context, ...(live ? [{ type: 'text', text: live.context(id,sessionId) }] : []), ...blocks], ...(item.simulation ? { queued: data.queued === true } : {}) });
+        const result = await rpc(id, 'session/prompt', { sessionId, prompt: [...context, ...blocks], ...(item.simulation ? { queued: data.queued === true } : {}) });
         // ACP prompt has no separate acceptance acknowledgement. Consume queued
         // work after a successful response. The queue consumer records errors
         // separately and advances without automatically repeating a failed item.

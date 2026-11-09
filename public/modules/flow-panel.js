@@ -1,5 +1,5 @@
 import { draftCites, replaceDraftCites, readCites, citeLocation } from './flow-cites.js';
-import { flowExample, flowInstruction } from './flow-panel-content.js';
+import { flowExample, flowInstructions } from './flow-panel-content.js';
 import { api } from './api.js';
 import { createFlowLiveClient } from './flow-live.js';
 import { renderMarkdown } from '../output.js';
@@ -13,7 +13,7 @@ export function createFlowPanel({ selected = () => null } = {}) {
   panel.className = 'flow-panel hidden';
   panel.setAttribute('aria-label', '会话框图');
   panel.innerHTML =
-    '<header><b>框图</b><button type="button" class="tool-button" data-example aria-pressed="false">示例</button><button type="button" class="tool-button" data-instruction>规划指令</button></header><p class="flow-note" role="status"></p><div class="flow-scroll"><div class="flow-canvas"></div></div>';
+    '<header><b>框图</b><button type="button" class="tool-button" data-example aria-pressed="false">示例</button><button type="button" class="tool-button" data-instruction="plan">注入规划</button><button type="button" class="tool-button" data-instruction="analysis">注入分析</button></header><p class="flow-note" role="status"></p><div class="flow-scroll"><div class="flow-canvas"></div></div>';
   const workspace = document.createElement('div');
   workspace.className = 'workspace-bento';
   body.append(workspace);
@@ -126,7 +126,7 @@ export function createFlowPanel({ selected = () => null } = {}) {
     const expanded = new Set([...canvas.querySelectorAll('details[open]')].map((el) => el.dataset.id));
     canvas.replaceChildren();
     if (!displayedGraph()) {
-      note.textContent = '点击规划指令建立框图。';
+      note.textContent = '新任务前注入规划；回答完成后注入分析，再现流程与交付物。';
       return;
     }
     panel.querySelector('header b').textContent = displayedGraph().title;
@@ -295,7 +295,7 @@ export function createFlowPanel({ selected = () => null } = {}) {
   function accept(graph, automatic = false) {
     showingExample = false;
     record.graph = graph;
-    if (!automatic || !record.dismissed) record.open = true;
+    if (!automatic) record.open = true;
     save();
     render();
   }
@@ -590,12 +590,34 @@ export function createFlowPanel({ selected = () => null } = {}) {
       } catch {}
     }
   });
-  panel.querySelector('[data-instruction]').onclick = () => {
-    prompt.value += `${prompt.value ? '\n' : ''}${flowInstruction}`;
-    prompt.dispatchEvent(new Event('input', { bubbles: true }));
-    prompt.focus();
-    note.textContent = '指令已放入输入框，可编辑后发送。';
-  };
+  const instructionButtons = [...panel.querySelectorAll('[data-instruction]')];
+  async function injectInstruction(event) {
+    const item = selected(),
+      key = owner,
+      button = event.currentTarget;
+    if (!item?.sessionId) return;
+    const mode = flowInstructions[button.dataset.instruction];
+    instructionButtons.forEach((entry) => {
+      entry.disabled = true;
+    });
+    try {
+      const { instruction } = await live.instruction(item);
+      if (owner !== key) return;
+      prompt.value += `${prompt.value ? '\n' : ''}${instruction}\n${mode.text}`;
+      prompt.dispatchEvent(new Event('input', { bubbles: true }));
+      prompt.focus();
+      note.textContent = `${mode.label}指令已放入输入框，可编辑后发送。`;
+    } catch (error) {
+      if (owner === key) note.textContent = `读取指令失败：${error.message}`;
+    } finally {
+      instructionButtons.forEach((entry) => {
+        entry.disabled = false;
+      });
+    }
+  }
+  instructionButtons.forEach((button) => {
+    button.onclick = injectInstruction;
+  });
   new ResizeObserver(() => requestAnimationFrame(lines)).observe(canvas);
   return {
     sync(key, messages) {

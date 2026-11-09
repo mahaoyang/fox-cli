@@ -24,6 +24,7 @@ export function createFlowLiveClient({ selected, receive, reportError }) {
   document.addEventListener('fox-live-reconnect', load);
   return {
     load,
+    instruction: (item) => api(`${endpoint(item)}&instruction=1`),
     annotate: (item, annotation) => api(endpoint(item), 'POST', { annotation }),
     dispose() {
       document.removeEventListener('fox-live', update);

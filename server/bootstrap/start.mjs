@@ -149,7 +149,7 @@ const lifecycle = createSessionLifecycle({
   managedWorkspace, cleanupWorkspace, sessionRegistry, saveSessionRegistry,
   retention: () => appSettings.historyRetention,
   onArchived: (id, sid) => queueService?.pause(id, sid),
-  onRemoved: (id, sid) => { queueService?.forget(id, sid); promptHistoryStore.remove(id, undefined, sid); },
+  onRemoved: (id, sid) => { queueService?.forget(id, sid); promptHistoryStore.remove(id, undefined, sid); live.remove(id, sid); },
 });
 const sessionService = createSessionService({ newWorkspace, lifecycle, startAcp, kiroModelRefreshes, conversations, sessions, kiroModels, rpc, sessionRegistry, saveSessionRegistry, rememberSession, saveConversations, publish });
 const modelService = createModelService({ runner, conversations, acpProcesses, rpc, save, kiroModelRefreshes, kiroModels, publish, lifecycle, reconnectSession, saveConversations });
@@ -158,7 +158,7 @@ const deliverLive = createLiveDelivery({
   conversations, cancellingPrompts, lifecycle, runner, initializations, rpc,
 });
 const live = createLiveService({ DATA, conversations, publish, deliver: deliverLive });
-const promptService = createPromptService({ live, runner, conversations, lifecycle, initializations, reconnectSession, rpc, saveConversations, checkpointConversations, cancellingPrompts, publish });
+const promptService = createPromptService({ runner, conversations, lifecycle, initializations, reconnectSession, rpc, saveConversations, checkpointConversations, cancellingPrompts, publish });
 queueService = createQueueService({ runner, instances, conversations, lifecycle, modelService, compactService, promptService, sessionService, rpc, operation, initializations, saveConversations, publish, reconnectSession, startAcp });
 const maintenance = createMaintenance({ DATA, conversations, saveConversations, lifecycle, runtimes });
 const cleanupAttachments = maintenance.cleanupAttachments;

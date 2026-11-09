@@ -22,6 +22,8 @@ try {
     publish: (...args) => published.push(args),
     deliver: async () => 'delivered'
   });
+  const mailboxDirectory = service.directory('p', 's');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(mailboxDirectory, 'snapshot.json'), 'utf8')).revision, 0);
   let index = 0;
   const request = (
     type,

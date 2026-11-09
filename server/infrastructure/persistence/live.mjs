@@ -40,6 +40,9 @@ export function createLiveStore(DATA) {
         changes: []
       });
       delete state.autoRespond;
+      if (!fs.existsSync(path.join(dir, 'snapshot.json'))) {
+        writeJson(path.join(dir, 'snapshot.json'), state);
+      }
       writeJson(path.join(dir, 'connection.json'), {
         protocol,
         bindingId: key,
@@ -51,6 +54,10 @@ export function createLiveStore(DATA) {
     },
     save(binding) {
       writeJson(path.join(binding.dir, 'snapshot.json'), binding.state);
+    },
+    remove(id, sid) {
+      // Derive the owned directory; never follow an artifact or watch path.
+      fs.rmSync(path.join(root, liveRequestDigest([id, sid])), { recursive: true, force: true });
     },
     event(binding, event) {
       writeJson(path.join(binding.dir, 'events', `${event.seq}.json`), event);

@@ -13,6 +13,7 @@ export function createLiveService({
 }) {
   const store = createLiveStore(DATA);
   const bindings = new Map();
+  let disposed = false;
   function available(id, sid) {
     const entry = conversations.get(id)?.get(sid);
     if (!entry || entry.archivedAt) throw fail('会话不存在或已归档', 'session_unavailable', 404);
@@ -97,6 +98,11 @@ export function createLiveService({
     } catch {
       event.delivery = 'unconfirmed';
     }
+    // Deletion/disposal may happen while delivery is awaiting the provider.
+    if (disposed || bindings.get(JSON.stringify([binding.id, binding.sid])) !== binding)
+      return undefined;
+    const entry = conversations.get(binding.id)?.get(binding.sid);
+    if (!entry || entry.archivedAt) return undefined;
     // A concurrent mailbox acknowledgement is authoritative.
     const current = binding.state.events.find((item) => item.seq === event.seq);
     if (current && current.delivery !== 'processed') current.delivery = event.delivery;
@@ -178,6 +184,11 @@ export function createLiveService({
     scan: () => {
       for (const binding of bindings.values()) scan(binding);
     },
-    dispose: () => clearInterval(timer)
+    remove: (id, sid) => {
+      if (conversations.get(id)?.has(sid)) throw fail('请先永久删除会话');
+      bindings.delete(JSON.stringify([id, sid]));
+      store.remove(id, sid);
+    },
+    dispose: () => { disposed = true; clearInterval(timer); bindings.clear(); }
   };
 }
