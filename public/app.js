@@ -440,6 +440,11 @@ function applyCreatedSession(item, data, activate = true) {
   if (!item.conversations.some(c => c.sessionId === entry.sessionId)) item.conversations.push(entry);
   // /clear deletes the old conversation; the new tab takes its place.
   if (data.previousSessionId && data.previousSessionId !== entry.sessionId) {
+    // Carry the unsent draft into the replacement conversation, including edits made while clearing.
+    if (state.selected === item.id && item.sessionId === data.previousSessionId) {
+      saveDraft();
+      resources.set(`${item.id}:${entry.sessionId}`, { draft: $('#prompt-input').value });
+    }
     saveTabOrder(tabOrder().map(key => key === tabKey(item.id, data.previousSessionId) ? tabKey(item.id, entry.sessionId) : key));
     item.conversations = item.conversations.filter(c => c.sessionId !== data.previousSessionId);
   }
