@@ -1,6 +1,6 @@
 import { flowInstructionToken } from '../../shared/contracts/flow-instruction.js';
 import { draftCites, replaceDraftCites, readCites, citeLocation } from './flow-cites.js';
-import { flowExample, flowInstructionRequest } from './flow-panel-content.js';
+import { flowInstructionRequest } from './flow-panel-content.js';
 import { api } from './api.js';
 import { createFlowLiveClient } from './flow-live.js';
 import { renderMarkdown } from '../output.js';
@@ -14,7 +14,7 @@ export function createFlowPanel({ selected = () => null } = {}) {
   panel.className = 'flow-panel hidden';
   panel.setAttribute('aria-label', '会话框图');
   panel.innerHTML =
-    '<header><b>框图</b><div class="flow-toolbar"><label class="flow-realtime"><input type="checkbox" role="switch" data-realtime>实时</label><button type="button" class="tool-button" data-example aria-pressed="false">示例</button><button type="button" class="tool-button" data-instruction="plan">注入规划</button><button type="button" class="tool-button" data-instruction="analysis">注入分析</button><button type="button" class="tool-button flow-clear" data-clear title="清空当前框图" aria-label="清空当前框图"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m20 3-9 9M9 10l5 5M9 11c-4 0-6 4-6 8 4 2 9 1 11-4M6 20l3-5m1 6 2-4"/></svg></button></div></header><p class="flow-note" role="status"></p><div class="flow-scroll"><div class="flow-canvas"></div></div>';
+    '<header><b>框图</b><div class="flow-toolbar"><label class="flow-realtime"><input type="checkbox" role="switch" data-realtime>实时</label><button type="button" class="tool-button" data-instruction="plan">注入规划</button><button type="button" class="tool-button" data-instruction="analysis">注入分析</button><button type="button" class="tool-button flow-clear" data-clear title="清空当前框图" aria-label="清空当前框图"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m20 3-9 9M9 10l5 5M9 11c-4 0-6 4-6 8 4 2 9 1 11-4M6 20l3-5m1 6 2-4"/></svg></button></div></header><p class="flow-note" role="status"></p><div class="flow-scroll"><div class="flow-canvas"></div></div>';
   const workspace = document.createElement('div');
   workspace.className = 'workspace-bento';
   body.append(workspace);
@@ -32,7 +32,6 @@ export function createFlowPanel({ selected = () => null } = {}) {
   citeHover.setAttribute('role', 'dialog');
   citeHover.setAttribute('aria-label', '编辑框图修改');
   document.body.append(citeHover);
-  let showingExample = false;
   let liveState = null,
     liveOwner = '';
   const live = createFlowLiveClient({
@@ -51,7 +50,7 @@ export function createFlowPanel({ selected = () => null } = {}) {
       if (JSON.stringify(graph) !== record.clearedGraph) accept(graph, true);
     }
   }
-  const displayedGraph = () => (showingExample ? flowExample : record.graph);
+  const displayedGraph = () => record.graph;
   const records = new Map();
   const storageKey = (key) => `fox-flow:${key}`;
   let citeHoverAnchor = null,
@@ -114,9 +113,6 @@ export function createFlowPanel({ selected = () => null } = {}) {
   function render() {
     visibility();
     panel.querySelector('[data-realtime]').checked = !!record.realtime;
-    const exampleButton = panel.querySelector('[data-example]');
-    exampleButton.textContent = showingExample ? '当前' : '示例';
-    exampleButton.setAttribute('aria-pressed', String(showingExample));
     panel.querySelector('header b').textContent = displayedGraph()?.title || '框图';
     const next = JSON.stringify([displayedGraph(), liveState?.events]);
     if (next === signature) {
@@ -278,10 +274,6 @@ export function createFlowPanel({ selected = () => null } = {}) {
         actions.className = 'flow-actions';
         actions.append(citeButton(detail, node));
         detail.append(actions);
-        if (showingExample)
-          detail.querySelectorAll('button').forEach((button) => {
-            button.disabled = true;
-          });
         card.append(detail);
         card.addEventListener('toggle', () => {
           if (!card.open) card.querySelectorAll('video,audio').forEach((media) => media.pause());
@@ -296,14 +288,12 @@ export function createFlowPanel({ selected = () => null } = {}) {
     requestAnimationFrame(lines);
   }
   function accept(graph, automatic = false) {
-    showingExample = false;
     record.graph = graph;
     if (!automatic) record.open = true;
     save();
     render();
   }
   toggle.addEventListener('click', () => {
-    showingExample = false;
     record.open = !record.open;
     record.dismissed = !record.open;
     save();
@@ -312,13 +302,8 @@ export function createFlowPanel({ selected = () => null } = {}) {
   panel.querySelector('[data-clear]').onclick = () => {
     record.clearedGraph = JSON.stringify(record.graph);
     record.graph = null;
-    showingExample = false;
     closeCiteHover();
     save();
-    render();
-  };
-  panel.querySelector('[data-example]').onclick = () => {
-    showingExample = !showingExample;
     render();
   };
   panel.querySelector('[data-realtime]').onchange = (event) => {
@@ -326,7 +311,7 @@ export function createFlowPanel({ selected = () => null } = {}) {
     save();
   };
   function citeTarget(item) {
-    if (showingExample || item.graph !== record.graph?.title) return null;
+    if (item.graph !== record.graph?.title) return null;
     const card = [...canvas.querySelectorAll('.flow-card')].find((el) => el.dataset.id === item.nodeId);
     if (!card) return null;
     const target = item.path
@@ -336,7 +321,6 @@ export function createFlowPanel({ selected = () => null } = {}) {
   }
   function renderNotes() {
     panel.querySelectorAll('.flow-saved-notes').forEach((el) => el.remove());
-    if (showingExample) return;
     for (const item of record.cites || []) {
       const target = citeTarget(item)?.target;
       if (
@@ -392,7 +376,6 @@ export function createFlowPanel({ selected = () => null } = {}) {
     citeHoverAnchor = null;
   }
   function locateCite(item) {
-    showingExample = false;
     record.open = true;
     save();
     render();
@@ -545,7 +528,7 @@ export function createFlowPanel({ selected = () => null } = {}) {
       attach();
       requestAnimationFrame(lines);
     };
-    if (liveState?.graph && record.graphMode !== 'offline' && !showingExample) {
+    if (liveState?.graph && record.graphMode !== 'offline') {
       const send = document.createElement('button');
       send.type = 'button';
       send.className = 'tool-button';
@@ -640,7 +623,6 @@ export function createFlowPanel({ selected = () => null } = {}) {
   return {
     sync(key, messages) {
       if (owner !== key) {
-        showingExample = false;
         owner = key;
         signature = '';
         liveState = null;
