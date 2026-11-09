@@ -1,4 +1,4 @@
-import { browserPreference, rememberBrowserPreference } from './preferences.js';
+import { initChatSplitter } from './chat-splitter.js';
 import { $ } from './ui.js';
 
 export function initLayout() {
@@ -31,44 +31,8 @@ export function initLayout() {
     }
   });
 
-  const alignRail = $('#chat-align');
   const transcript = $('.chat-body');
-  function setChatIndent(value) {
-    const max = Math.max(20, transcript.clientWidth - 100);
-    const indent = Math.max(20, Math.min(max, value));
-    transcript.style.setProperty('--chat-indent', `${indent}px`);
-    transcript.classList.toggle('queue-right', indent < 220);
-    alignRail.setAttribute('aria-valuenow', String(indent));
-    alignRail.setAttribute('aria-valuemax', String(max));
-    return indent;
-  }
-  transcript.addEventListener('workspace-open', () => {
-    if (transcript.classList.contains('flow-open') && savedChatIndent < 300) saveChatIndent(Math.min(510, transcript.clientWidth * .4));
-  });
-  let savedChatIndent = 28;
-  try { savedChatIndent = Number(browserPreference('chat-indent')) || 28; } catch {}
-  function saveChatIndent(value) {
-    savedChatIndent = setChatIndent(value);
-    try { rememberBrowserPreference('chat-indent', String(savedChatIndent)); } catch {}
-  }
-  alignRail.addEventListener('pointerdown', event => {
-    if (event.button !== 0) return;
-    event.preventDefault(); alignRail.setPointerCapture(event.pointerId);
-    alignRail.classList.add('dragging');
-  });
-  alignRail.addEventListener('pointermove', event => {
-    if (alignRail.hasPointerCapture(event.pointerId)) saveChatIndent(event.clientX - transcript.getBoundingClientRect().left);
-  });
-  for (const type of ['pointerup', 'pointercancel']) alignRail.addEventListener(type, event => {
-    if (alignRail.hasPointerCapture(event.pointerId)) alignRail.releasePointerCapture(event.pointerId);
-    alignRail.classList.remove('dragging');
-  });
-  alignRail.addEventListener('keydown', event => {
-    if (!['ArrowLeft', 'ArrowRight', 'Home'].includes(event.key)) return;
-    event.preventDefault();
-    saveChatIndent(event.key === 'Home' ? 28 : Number(alignRail.getAttribute('aria-valuenow')) + (event.key === 'ArrowLeft' ? -4 : 4));
-  });
-  new ResizeObserver(() => setChatIndent(savedChatIndent)).observe(transcript);
+  initChatSplitter({ transcript, alignRail: $('#chat-align') });
   new ResizeObserver(entries => {
     transcript.style.setProperty('--composer-height', `${entries[0].target.getBoundingClientRect().height}px`);
   }).observe($('.composer-wrap'));

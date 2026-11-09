@@ -14,7 +14,7 @@ export function createFlowPanel({ selected = () => null } = {}) {
   panel.className = 'flow-panel hidden';
   panel.setAttribute('aria-label', '会话框图');
   panel.innerHTML =
-    '<header><b>框图</b><label class="flow-realtime"><input type="checkbox" data-realtime>实时</label><button type="button" class="tool-button" data-example aria-pressed="false">示例</button><button type="button" class="tool-button" data-instruction="plan">注入规划</button><button type="button" class="tool-button" data-instruction="analysis">注入分析</button></header><p class="flow-note" role="status"></p><div class="flow-scroll"><div class="flow-canvas"></div></div>';
+    '<header><b>框图</b><label class="flow-realtime"><input type="checkbox" role="switch" data-realtime>实时</label><button type="button" class="tool-button" data-example aria-pressed="false">示例</button><button type="button" class="tool-button" data-instruction="plan">注入规划</button><button type="button" class="tool-button" data-instruction="analysis">注入分析</button></header><p class="flow-note" role="status"></p><div class="flow-scroll"><div class="flow-canvas"></div></div>';
   const workspace = document.createElement('div');
   workspace.className = 'workspace-bento';
   body.append(workspace);
