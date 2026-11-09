@@ -56,7 +56,8 @@
       "installerIcon": "build/fox.ico",
       "uninstallerIcon": "build/fox.ico",
       "installerHeaderIcon": "build/fox.ico",
-      "createDesktopShortcut": true
+      "createDesktopShortcut": true,
+      "differentialPackage": false
     },
     "directories": {
       "output": "release/windows"
@@ -92,7 +93,8 @@
       "recommends": [],
       "afterRemove": "build/deb-after-remove.tpl",
       "afterInstall": "build/deb-after-install.tpl"
-    }
+    },
+    "compression": "normal"
   },
   "desktopName": "fox-cli-manager.desktop",
   "overrides": {

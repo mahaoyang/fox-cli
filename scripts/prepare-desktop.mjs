@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 const destination = path.resolve('.desktop/backend');
 await fs.rm(destination, { recursive: true, force: true });
 await fs.mkdir(destination, { recursive: true });
@@ -11,9 +12,22 @@ await fs.writeFile(path.join(destination, 'package.json'), JSON.stringify({ type
 if (!process.argv.includes('--linux')) {
   // WSL mode has its own Linux runtime and does not depend on the distro's Node install.
   if (process.platform !== 'linux' || process.arch !== 'x64') throw new Error('Windows 双模式包请在 Linux x64 中构建');
-  await fs.copyFile(process.execPath, path.join(destination, 'node-linux'));
+  const digest = createHash('sha256').update(await fs.readFile(process.execPath)).digest('hex');
+  const cache = path.resolve('.desktop/runtime-cache', digest, 'node-linux');
+  try {
+    await fs.access(cache);
+  } catch {
+    await fs.mkdir(path.dirname(cache), { recursive: true });
+    const temporary = cache + '.' + process.pid + '.tmp';
+    try {
+      await fs.copyFile(process.execPath, temporary);
+      execFileSync('strip', ['--strip-unneeded', temporary]);
+      await fs.chmod(temporary, 0o755);
+      await fs.rename(temporary, cache);
+    } finally {
+      await fs.rm(temporary, { force: true });
+    }
+  }
+  await fs.copyFile(cache, path.join(destination, 'node-linux'));
   await fs.chmod(path.join(destination, 'node-linux'), 0o755);
-  // The bundled Node binary includes a large ELF symbol table even after its
-  // debug sections are removed. None of those symbols are needed at runtime.
-  execFileSync('strip', ['--strip-unneeded', path.join(destination, 'node-linux')]);
 }
