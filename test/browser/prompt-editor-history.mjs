@@ -70,6 +70,32 @@ try {
  await sizingStyle.evaluate(el=>el.remove());
  const state=()=>page.evaluate(()=>{const e=document.querySelector('#prompt-input');return [e.value,e.selectionStart,e.selectionEnd];});
  const select=(text,start,end=start)=>page.evaluate(({text,start,end})=>{const e=document.querySelector('#prompt-input');if(text!==null)e.value=text;e.focus();e.setSelectionRange(start,end);},{text,start,end});
+ // Native trailing caret placeholders must never become persisted newlines.
+ for (const text of ['', 'typing', 'line\n', 'line\n\n', '⟦example.txt⟧']) {
+   await select(text,text.length);
+   await page.evaluate(()=>{
+     const e=document.querySelector('#prompt-input');
+     e.querySelector('[data-editor-end]')?.remove();
+     e.append(document.createElement('br'));
+     const range=document.createRange();range.selectNodeContents(e);range.collapse(false);
+     getSelection().removeAllRanges();getSelection().addRange(range);
+     e.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'deleteContentBackward'}));
+   });
+   assert.deepEqual(await state(),[text,text.length,text.length]);
+ }
+ // Clipboard whitespace is intentional, and attachment insertion must preserve it.
+ await select('draft',5);
+ await page.evaluate(()=>{
+   const e=document.querySelector('#prompt-input'),data=new DataTransfer();
+   data.setData('text/plain',' pasted\n\n');
+   e.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:data}));
+ });
+ assert.equal((await state())[0],'draft pasted\n\n');
+ await page.evaluate(()=>{
+   const e=document.querySelector('#prompt-input');e.setRangeText('⟦example.txt⟧');
+   e.dispatchEvent(new InputEvent('input',{bubbles:true}));
+ });
+ assert.equal((await state())[0],'draft pasted\n\n⟦example.txt⟧');
  // Undo insertion in the middle returns to its original position; redo restores its end.
  await select('abcdef',2);await page.keyboard.type('X');await page.keyboard.press('Control+z');
  assert.deepEqual(await state(),['abcdef',2,2]);

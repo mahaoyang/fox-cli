@@ -1,21 +1,32 @@
 // Maps editable DOM to body text and offsets. Annotation projections are excluded.
-function readPromptNode(node) {
+function readPromptNode(node, placeholder) {
+  if (node === placeholder) return '';
   if (node.nodeType === 3) return node.data;
   if (node.dataset?.annotationProjection) return '';
   if (node.dataset?.token) return node.dataset.token;
   if (node.dataset?.editorEnd) return '';
   if (node.nodeName === 'BR') return '\n';
-  return [...node.childNodes].map(readPromptNode).join('');
+  return [...node.childNodes].map(child => readPromptNode(child, placeholder)).join('');
 }
 
 export function createPromptDocument(input) {
-  const value = () => [...input.childNodes].map(readPromptNode).join('');
+  // Native editing can leave an unmarked caret BR at the end, including after
+  // deleting all text or an attachment. Real editor line breaks are text nodes.
+  function placeholder() {
+    const nodes = [...input.childNodes].filter(node =>
+      !node.dataset?.annotationProjection && !node.dataset?.editorEnd &&
+      !(node.nodeType === 3 && !node.data));
+    const last = nodes.at(-1);
+    return last?.nodeName === 'BR' ? last : null;
+  }
+  const read = node => readPromptNode(node, placeholder());
+  const value = () => read(input);
   function offset(node, pos) {
     if (!input.contains(node) && node !== input) return value().length;
     const range = document.createRange();
     range.setStart(input, 0);
     range.setEnd(node, pos);
-    return readPromptNode(range.cloneContents()).length;
+    return Math.min(readPromptNode(range.cloneContents()).length, value().length);
   }
   function selection() {
     const selected = window.getSelection();
@@ -30,7 +41,7 @@ export function createPromptDocument(input) {
   function point(pos) {
     let remain = Math.max(0, pos);
     for (const node of input.childNodes) {
-      const n = readPromptNode(node).length;
+      const n = read(node).length;
       if (remain <= n) {
         if (node.nodeType === 3) return [node, remain];
         const index = [...input.childNodes].indexOf(node);
