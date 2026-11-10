@@ -50,7 +50,7 @@
 .flow-cite-hover { z-index: var(--hover-layer); pointer-events: auto; width: min(300px, calc(100vw - 24px)); padding: 10px 12px; }
 .flow-cite-excerpt { margin: 0 0 6px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; }
 .flow-saved-notes { margin-top: 10px; display: grid; gap: 6px; }
-.flow-saved-note { display: block; width: 100%; border: 0; border-radius: 6px; padding: 7px 8px; text-align: left; color: inherit; background: color-mix(in srgb, var(--text) 4%, transparent); cursor: pointer; font: inherit; }
+.flow-saved-note { display: block; width: 100%; border: 0; border-radius: 6px; padding: 7px 8px; text-align: left; color: var(--muted); background: color-mix(in srgb, var(--text) 4%, transparent); cursor: pointer; font: inherit; }
 .flow-saved-note small { display: block; margin-bottom: 3px; }
 .flow-saved-note span { display: block; white-space: pre-wrap; overflow-wrap: anywhere; }
 .flow-saved-note:hover, .flow-saved-note:focus-visible { background: color-mix(in srgb, var(--text) 8%, transparent); outline: none; }

@@ -404,7 +404,7 @@ export function createFlowPanel({ selected = () => null, annotations, storybook 
     if (showingExample || (item.graphId ? item.graphId !== graphIdentity() : item.graph !== record.graph?.title)) return null;
     const card = [...canvas.querySelectorAll('.flow-card')].find((el) => el.dataset.id === item.nodeId);
     if (!card) return null;
-    const target = item.path
+    const target = item.path && !storybook
       ? [...card.querySelectorAll('.flow-artifact')].find((el) => el.dataset.path === item.path)
       : card.querySelector('.flow-detail');
     return target ? { card, target } : null;
