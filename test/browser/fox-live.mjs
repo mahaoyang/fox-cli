@@ -88,7 +88,12 @@ try {
   );
   await page.getByRole('button', { name: '批注', exact: true }).click();
   await page.getByLabel('批注修改要求').fill('改为生产构建');
-  await page.getByRole('button', { name: '发送调整', exact: true }).click();
+  assert.equal(await page.getByRole('button', { name: '发送调整', exact: true }).count(), 0);
+  // Exercise live delivery independently of the composer submission UI.
+  const response = await page.request.post(`${base}/api/instances/p/live?sessionId=s`, {
+    data: { annotation: { nodeId: 'a', instruction: '改为生产构建' } }
+  });
+  assert.equal(response.ok(), true);
   await page.getByText(/调整 #1 · 已投递/).waitFor();
   send('events.ack', { throughSeq: 1 });
   await page.getByText(/调整 #1 · AI 已确认处理/).waitFor();

@@ -1,5 +1,5 @@
 import { createAnnotationCards } from '../features/composer/annotation-cards.js';
-import { annotationGraphId, createAnnotationDrafts, sameAnnotation } from './annotation-drafts.js';
+import { annotationGraphId, createAnnotationDrafts } from './annotation-drafts.js';
 import { flowInstructionToken } from '../../shared/contracts/flow-instruction.js';
 import { readCites, citeLocation } from './flow-cites.js';
 import { flowExample, flowInstructionRequest } from './flow-panel-content.js';
@@ -592,39 +592,6 @@ export function createFlowPanel({ selected = () => null, annotations } = {}) {
       save();
       attach();
       requestAnimationFrame(lines);
-    }
-    if (liveState?.graph && record.graphMode !== 'offline' && !showingExample && citeTarget(locator)) {
-      const send = document.createElement('button');
-      send.type = 'button';
-      send.className = 'tool-button';
-      send.textContent = '发送调整';
-      send.onpointerdown = (event) => event.preventDefault();
-      send.onclick = async () => {
-        if (composing) { hint.textContent = '请先完成输入法选词'; return; }
-        const item = selected(),
-          key = owner,
-          instruction = input.value.trim(),
-          submitted = draft ? structuredClone(draft) : null;
-        if (!instruction || !item?.sessionId) return;
-        send.disabled = true;
-        try {
-          await live.annotate(item, { ...locator, instruction });
-          const unchanged = submitted && annotations.get(key).some(c => sameAnnotation(c, submitted));
-          if (unchanged) annotations.set(key, annotations.get(key).filter(c => c.id !== submitted.id));
-          if (owner !== key) return;
-          save();
-          attach();
-          if (unchanged) finishEditing();
-          else send.disabled = false;
-          await live.load();
-        } catch (error) {
-          if (owner === key) {
-            hint.textContent = error.message;
-            send.disabled = false;
-          }
-        }
-      };
-      form.append(send);
     }
     form.append(hint, input);
     form.addEventListener('focusout', () => {

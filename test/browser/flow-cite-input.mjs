@@ -107,24 +107,11 @@ try {
     document.querySelector('.flow-actions button').click();
   }, liveGraph);
   await input.fill('实时调整');
-  const sendLive = page.getByRole('button', { name: '发送调整', exact: true });
-  await sendLive.click();
-  for (let i = 0; !releaseLive && i < 100; i++) await new Promise(resolve => setTimeout(resolve, 20));
-  assert.equal(liveRequest.annotation.instruction, '实时调整');
-  await input.fill('投递期间的新修改');
-  releaseLive();
-  await page.waitForFunction(() => ![...document.querySelectorAll('button')].find(el => el.textContent === '发送调整').disabled);
-  assert.equal(await input.inputValue(), '投递期间的新修改');
-  liveMode = 'fail';
-  await sendLive.click();
-  await page.getByText('实时发送失败', { exact: true }).waitFor();
-  assert.equal(await input.inputValue(), '投递期间的新修改');
-  liveMode = 'success';
-  await sendLive.click();
-  await input.waitFor({ state: 'detached' });
-  assert.equal(await page.locator('[data-annotation-projection]').count(), 0);
+  assert.equal(await page.getByRole('button', { name: '发送调整', exact: true }).count(), 0);
+  assert.equal(await input.inputValue(), '实时调整');
+  assert.equal(await page.locator('[data-annotation-projection]').count(), 1);
   assert.equal(await page.locator('#prompt-input').evaluate(el => el.value), '正文保持不动');
-  console.log('PASS browser: separate annotation draft, first character, IME, undo, graph updates, session isolation, edit/removal and live delivery lifecycle');
+  console.log('PASS browser: annotation editing, IME, undo, isolation, removal and live draft without extra send button');
 
 } finally {
   await browser?.close();
