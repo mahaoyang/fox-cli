@@ -8,7 +8,7 @@ export function readCites(encoded) {
 }
 export function citeToken(value) { return `⟦框图修改:${encodeURIComponent(JSON.stringify(value))}⟧`; }
 export function citeInstructions(value) {
-  const protocol = value.items?.some(item => item.protocol === 'fox-storybook') ? '输出完整 fox-storybook JSON，保留分镜及关键帧 ID。' : '存在 fox-live 实时图时通过协议更新并确认事件；否则输出完整 fox-flow JSON。';
+  const protocol = value.items?.some(item => item.protocol === 'fox-storybook') ? '本轮有实时故事书信箱指令时通过 storybook.replace 更新；同时输出完整 fox-storybook JSON，保留分镜及关键帧 ID。' : '存在 fox-live 实时图时通过协议更新并确认事件；否则输出完整 fox-flow JSON。';
   return '\n请按以下逐条批注修改；定位是引用快照，如对象失效请说明，不要改动其他对象。' + protocol + '保留未改节点的 ID。\n' + JSON.stringify(value, null, 2) + '\n';
 }
 

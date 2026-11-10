@@ -28,12 +28,13 @@ export const storybookExample = normalizeStorybook({
   ]
 });
 
-// Storybook always uses a one-shot offline instruction, including shortcuts.
-export function storybookInstructionRequest(mode) {
+// Both toolbar actions and shortcuts share the selected delivery mode.
+export function storybookInstructionRequest(mode, realtime = false) {
+  if (!['plan', 'analysis'].includes(mode)) throw new Error('未知故事书模式');
   const planning = mode === 'plan';
   return {
-    live: false,
+    live: realtime,
     label: planning ? '故事板规划' : '故事板分析',
-    text: planning ? storybookPlanInstruction : storybookInstruction
+    text: (planning ? storybookPlanInstruction : storybookInstruction).replace('非实时', realtime ? '实时' : '非实时') + (realtime ? '\n执行中按实时故事书协议分批提交完整故事书，最终保留完整围栏用于恢复。' : '')
   };
 }

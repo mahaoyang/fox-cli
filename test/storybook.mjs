@@ -53,3 +53,16 @@ for (const mode of ['plan', 'analysis']) {
   assert.match(request.text, /不调用图片生成能力|不要调用图片生成能力/);
 }
 assert.match(storybookInstructionRequest('plan').text, /省略所有 image 字段/);
+
+for (const mode of ['plan', 'analysis']) {
+  const request = storybookInstructionRequest(mode, true);
+  assert.equal(request.live, true);
+  assert.match(request.text, /实时/);
+  assert.doesNotMatch(request.text, /非实时/);
+}
+
+const { flowInstructionToken, readFlowInstruction, flowInstructionLabel } = await import('../shared/contracts/flow-instruction.js');
+const liveToken = flowInstructionToken({ protocol: 'fox-storybook', mode: 'analysis', ...storybookInstructionRequest('analysis', true) });
+const decoded = readFlowInstruction(liveToken.match(/⟦框图指令:([^⟧]+)⟧/)[1]);
+assert.equal(decoded.live, true);
+assert.equal(flowInstructionLabel(decoded), '故事书分析 · 实时');

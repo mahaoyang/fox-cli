@@ -3,7 +3,7 @@ export const flowInstructionPattern = /⟦框图指令:([^⟧\n]+)⟧/g;
 export function readFlowInstruction(encoded) {
   if (encoded.length > 256000) throw new Error('框图指令过长');
   const value = JSON.parse(decodeURIComponent(encoded));
-  if (value?.version !== 1 || !['plan', 'analysis'].includes(value.mode) || typeof value.live !== 'boolean' || typeof value.text !== 'string' || !value.text.trim() || (value.mode === 'analysis' && value.live)) throw new Error('无效的框图指令');
+  if (value?.version !== 1 || !['plan', 'analysis'].includes(value.mode) || typeof value.live !== 'boolean' || typeof value.text !== 'string' || !value.text.trim() || (value.protocol !== 'fox-storybook' && value.mode === 'analysis' && value.live)) throw new Error('无效的框图指令');
   return value;
 }
 export function flowInstructionToken(value) {
@@ -12,7 +12,7 @@ export function flowInstructionToken(value) {
   return `⟦框图指令:${encoded}⟧`;
 }
 export function flowInstructionLabel(value) {
-  return `框图${value.mode === 'plan' ? '规划' : '分析'} · ${value.live ? '实时' : '非实时'}`;
+  return `${value.protocol === 'fox-storybook' ? '故事书' : '框图'}${value.mode === 'plan' ? '规划' : '分析'} · ${value.live ? '实时' : '非实时'}`;
 }
 // Do not guess from natural-language protocol names: users can discuss them.
 // Invalid tokens remain visible, rather than silently dropping user content.

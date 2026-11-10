@@ -39,6 +39,19 @@ try {
   const fullscreenBox = await page.locator('.storybook-panel').boundingBox();
   assert.equal(fullscreenBox.width, 1440);
   assert.equal(fullscreenBox.height, 1000);
+  await page.waitForFunction(() => {
+    const scroll = document.querySelector('.storybook-panel .flow-scroll');
+    const main = document.querySelector('.story-main').getBoundingClientRect();
+    const box = scroll.getBoundingClientRect();
+    return Math.abs(main.left + main.width / 2 - box.left - scroll.clientWidth / 2) < 2;
+  });
+  const scrollBefore = await page.locator('.storybook-panel .flow-scroll').evaluate(el => el.scrollLeft);
+  await page.mouse.move(1000, 500);
+  await page.mouse.down();
+  await page.mouse.move(850, 430, { steps: 8 });
+  await page.mouse.up();
+  const scrollAfter = await page.locator('.storybook-panel .flow-scroll').evaluate(el => el.scrollLeft);
+  assert.ok(scrollAfter > scrollBefore + 100);
   await page.locator('.storybook-panel [data-fullscreen]').click();
   await page.waitForFunction(() => !document.fullscreenElement);
   await page.locator('.storybook-panel [data-fullscreen]').click();
@@ -76,6 +89,11 @@ try {
       }
     })
   );
+  await page.route('**/api/instances/test/live?**', route => route.fulfill({
+    json: route.request().url().includes('instruction=1')
+      ? { instruction: 'storybook.replace 实时信箱' }
+      : { revision: 0, graph: null, events: [] }
+  }));
   await page.evaluate(async () => {
     const { createFlowPanel } = await import('/modules/flow-panel.js');
     const panel = createFlowPanel({
@@ -117,6 +135,27 @@ try {
     assert.match(token.text, /不调用图片生成能力|不要调用图片生成能力/);
     await page.locator('#prompt-input').fill('');
   }
+  await page.locator('.storybook-panel [data-realtime]').check();
+  for (const mode of ['plan', 'analysis']) {
+    await page.locator(`.storybook-panel [data-instruction=${mode}]`).click();
+    await page.waitForFunction(() => document.querySelector('#prompt-input').value.includes('⟦框图指令:'));
+    const text = await page.locator('#prompt-input').inputValue();
+    const token = JSON.parse(decodeURIComponent(text.match(/⟦框图指令:([^⟧]+)⟧/)[1]));
+    assert.equal(token.live, true);
+    assert.match(token.text, /storybook.replace/);
+    await page.locator('#prompt-input').fill('');
+  }
+  await page.evaluate(() => document.dispatchEvent(new CustomEvent('fox-live', { detail: {
+    id: 'test', sessionId: 'test', revision: 1, events: [],
+    graph: { nodes: [{ id: 'wrong', title: '框图' }], edges: [] },
+    storybook: { shots: [{ id: 's', title: '实时分镜', image: '/tmp/frame.png', description: '文本解释' }] }
+  } })));
+  await page.waitForFunction(() => document.querySelector('.story-main').textContent.includes('实时分镜'));
+  await page.evaluate(() => document.dispatchEvent(new CustomEvent('fox-live', { detail: {
+    id: 'test', sessionId: 'test', revision: 0,
+    storybook: { shots: [{ id: 's', title: '过期分镜' }] }
+  } })));
+  assert.match(await page.locator('.story-main').textContent(), /实时分镜/);
   await page.waitForSelector('.story-image img');
   assert.equal(await page.locator('.story-description').last().textContent(), '文本解释');
   await page.locator('.story-zoom').click();

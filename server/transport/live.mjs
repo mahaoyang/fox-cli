@@ -8,7 +8,7 @@ export function createLiveRoutes({ execute }) {
     if (!sessionId) return sendJson(res, 400, { error: '需要 sessionId' });
     if (req.method === 'GET') {
       const result = url.searchParams.get('instruction') === '1'
-        ? { instruction: execute.context(id, sessionId) }
+        ? { instruction: execute.context(id, sessionId, url.searchParams.get('kind')) }
         : execute.snapshot(id, sessionId);
       return sendJson(res, 200, result);
     }

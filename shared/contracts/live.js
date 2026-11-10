@@ -2,6 +2,7 @@ import { ApplicationError } from './errors.js';
 
 export const LIVE_PROTOCOL = 'fox-live/v1';
 export const LIVE_OPERATIONS = Object.freeze([
+  'storybook.replace',
   'flow.replace',
   'flow.patch',
   'node.update',

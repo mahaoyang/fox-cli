@@ -65,6 +65,15 @@ try {
     false
   );
   assert.equal(service.snapshot('p', 's').graph.edges.length, 1);
+  const story = { title: '故事', shots: [{ id: 'a', title: '开场' }] };
+  assert.equal(send(request('storybook.replace', { graph: story })).ok, true);
+  assert.equal(service.snapshot('p', 's').storybook.shots[0].title, '开场');
+  assert.equal(service.snapshot('p', 's').graph.nodes[0].title, '实现');
+  assert.equal(send(request('storybook.replace', { graph: story }, 0)).code, 'revision_conflict');
+  assert.equal(send(request('storybook.replace', { graph: { shots: [] } })).ok, false);
+  assert.equal(service.snapshot('p', 's').storybook.shots[0].title, '开场');
+  assert.match(service.context('p', 's', 'storybook'), /storybook.replace/);
+  assert.equal(service.snapshot('p', 'other').storybook, undefined);
   const progress = path.join(DATA, 'progress.json');
   assert.equal(
     send(
@@ -110,6 +119,7 @@ try {
   service.dispose();
   service = createLiveService({ DATA, conversations, publish: () => {} });
   assert.equal(service.snapshot('p', 's').graph.nodes[0].checks[0].status, 'passed');
+  assert.equal(service.snapshot('p', 's').storybook.shots[0].title, '开场');
   assert.deepEqual(send(initial), {
     protocol: 'fox-live/v1',
     requestId: initial.requestId,

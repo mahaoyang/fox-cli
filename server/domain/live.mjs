@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { normalizeStorybook } from '../../shared/contracts/storybook.js';
 import { normalizeFlow } from '../../shared/contracts/flow.js';
 import { liveError as fail } from '../../shared/contracts/live.js';
 
@@ -12,11 +13,13 @@ export function applyLiveOperation(state, request) {
     return node;
   };
   if (
-    ['flow.replace', 'flow.patch', 'node.update', 'check.update'].includes(type) &&
+    ['storybook.replace', 'flow.replace', 'flow.patch', 'node.update', 'check.update'].includes(type) &&
     request.baseRevision !== state.revision
   )
     throw fail('版本冲突，请重新读取 snapshot.json', 'revision_conflict', 409);
-  if (type === 'flow.replace') {
+  if (type === 'storybook.replace') {
+    state.storybook = normalizeStorybook(payload.graph || payload);
+  } else if (type === 'flow.replace') {
     const graph = normalizeFlow(payload.graph || payload);
     // Observations belong to monitors, never to model narrative updates.
     for (const node of graph.nodes)

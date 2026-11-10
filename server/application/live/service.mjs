@@ -2,7 +2,7 @@ import { LIVE_PROTOCOL as protocol, liveError as fail } from '../../../shared/co
 import { applyLiveOperation } from '../../domain/live.mjs';
 import { createLiveStore, liveRequestDigest } from '../../infrastructure/persistence/live.mjs';
 import { readLiveObservation } from '../../infrastructure/files/live-observation.mjs';
-import { liveContext } from './context.mjs';
+import { liveContext, storybookLiveContext } from './context.mjs';
 
 export function createLiveService({
   DATA,
@@ -180,7 +180,7 @@ export function createLiveService({
         throw fail('批注需要 1–2000 字');
       return recordEvent(binding, 'user.annotation', payload);
     },
-    context: (id, sid) => liveContext(getBinding(id, sid).dir),
+    context: (id, sid, kind) => (kind === 'storybook' ? storybookLiveContext : liveContext)(getBinding(id, sid).dir),
     scan: () => {
       for (const binding of bindings.values()) scan(binding);
     },
