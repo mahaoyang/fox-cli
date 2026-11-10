@@ -94,7 +94,7 @@
       "afterRemove": "build/deb-after-remove.tpl",
       "afterInstall": "build/deb-after-install.tpl"
     },
-    "compression": "normal"
+    "compression": "store"
   },
   "desktopName": "fox-cli-manager.desktop",
   "overrides": {
