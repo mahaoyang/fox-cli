@@ -158,7 +158,15 @@ export function storybookLines(canvas, graph) {
         y1 = a.top + 45 - box.y,
         y2 = b.top + 45 - box.y,
         mid = (x1 + x2) / 2;
-      draw(`M${x1} ${y1}H${mid}V${y2}H${x2}m4 -3 -4 3 4 3`);
+      const radius = Math.min(10, Math.abs(x1 - x2) / 4, Math.abs(y2 - y1) / 2);
+      const direction = Math.sign(y2 - y1);
+      draw(
+        `M${x1} ${y1}H${mid + radius}` +
+          `Q${mid} ${y1} ${mid} ${y1 + direction * radius}` +
+          `V${y2 - direction * radius}` +
+          `Q${mid} ${y2} ${mid - radius} ${y2}` +
+          `H${x2}m4 -3 -4 3 4 3`
+      );
     }
   });
 }

@@ -34,7 +34,9 @@ try {
   await page.locator('#storybook-toggle').click();
   await page.locator('.storybook-panel [data-example]').click();
   assert.equal(await page.locator('.story-main .story-image:visible').count(), 3);
+  const cardWidth = await page.locator('.story-main .story-card').first().evaluate((el) => el.getBoundingClientRect().width);
   await page.locator('.story-expand').click();
+  assert.equal(await page.locator('.story-main .story-card').first().evaluate((el) => el.getBoundingClientRect().width), cardWidth);
   assert.equal(await page.locator('.story-branch .story-card:visible').count(), 2);
   await page.waitForFunction(
     () => document.querySelectorAll('.storybook-panel .flow-canvas path').length === 4

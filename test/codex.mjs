@@ -7,6 +7,7 @@ import { createCodexAdapter } from '../server/infrastructure/providers/codex.mjs
 const child = new EventEmitter(); child.stdin = new PassThrough(); child.stdout = new PassThrough(); child.kill = () => child.emit('exit', 0);
 const requests = [], updates = [], permissions = [], notifications = [];
 const send = (method, params) => child.stdout.write(JSON.stringify({ method, params }) + '\n');
+let itemOnlyCompaction = false;
 let fail = false, autoComplete = false, noCompaction = false, legacyCompaction = false, number = 0, missingRollout = false, releaseModels;
 createInterface({ input: child.stdin }).on('line', line => {
   const m = JSON.parse(line); requests.push(m);
@@ -27,7 +28,7 @@ createInterface({ input: child.stdin }).on('line', line => {
       if (legacyCompaction) { send('thread/compacted', { threadId: 'thread-1' }); return; }
       send('turn/started', { threadId: 'thread-1', turn: { id: 'compact-turn' } });
       if (!noCompaction) send('item/completed', { threadId: 'thread-1', item: { id: 'compaction', type: 'contextCompaction' } });
-      send('turn/completed', { threadId: 'thread-1', turn: { id: 'compact-turn', status: 'completed' } });
+      if (!itemOnlyCompaction) send('turn/completed', { threadId: 'thread-1', turn: { id: 'compact-turn', status: 'completed' } });
     }); return;
   }
   if (m.method === 'account/rateLimits/read') return reply({ rateLimits: { planType: 'plus', primary: { usedPercent: 30, windowDurationMins: 300 }, secondary: { usedPercent: 20, windowDurationMins: 10080, resetsAt: 2000000000 } } });
@@ -74,6 +75,13 @@ let settled = false;
 const running = adapter.call('session/prompt', { sessionId: session.sessionId, prompt: [{ type:'text', text:'hello' },{type:'image',mimeType:'image/png',data:'aGVsbG8='},{type:'text',text:'after image'}] }).then(v => { settled = true; return v; });
 await new Promise(r => setImmediate(r)); assert.equal(settled, false, 'turn/start response is not task completion');
 assert.equal(requests.filter(r=>r.method==='turn/start').at(-1).params.effort,'high');
+send('item/completed', { threadId: 'thread-1', item: { id: 'auto-compaction', type: 'contextCompaction' } });
+await new Promise(r => setImmediate(r));
+assert.equal(settled, false, 'automatic compaction does not complete a running prompt');
+assert.equal(updates.at(-1).update._meta.fox.kind, 'summarization_completed', 'automatic compaction publishes completion immediately');
+const autoCompletionCount = updates.filter(p => p.update._meta?.fox?.kind === 'summarization_completed').length;
+send('item/completed', { threadId: 'thread-1', item: { id: 'auto-compaction', type: 'contextCompaction' } });
+assert.equal(updates.filter(p => p.update._meta?.fox?.kind === 'summarization_completed').length, autoCompletionCount, 'duplicate completion items are ignored');
 assert.deepEqual(requests.filter(r=>r.method==='turn/start').at(-1).params.input.map(b=>b.type),['text','image','text']);
 assert.equal(requests.filter(r=>r.method==='turn/start').at(-1).params.input[1].url,'data:image/png;base64,aGVsbG8=');
 send('item/agentMessage/delta', { threadId: 'thread-1', itemId: 'msg-a', delta: '# Hello\n' });
@@ -107,10 +115,22 @@ autoComplete = true; fail = true;
 await assert.rejects(adapter.call('session/prompt', { sessionId: 'thread-1', prompt: [{ text: 'fail' }] }), /intentional failure/);
 fail = false; assert.equal((await adapter.call('session/prompt', { sessionId: 'thread-1', prompt: [{ text: 'next' }] })).stopReason, 'end_turn');
 assert.equal((await adapter.call('session/compact', { sessionId: 'thread-1' })).compacted, true);
+itemOnlyCompaction = true;
+let compactTimeout;
+try {
+  const result = await Promise.race([
+    adapter.call('session/compact', { sessionId: 'thread-1' }),
+    new Promise((_, reject) => { compactTimeout = setTimeout(() => reject(new Error('manual compaction remained pending after item completion')), 1000); })
+  ]);
+  assert.equal(result.compacted, true, 'completed compaction item settles manual operation without turn/completed');
+} finally { clearTimeout(compactTimeout); }
+itemOnlyCompaction = false;
 noCompaction = true; assert.equal((await adapter.call('session/compact', { sessionId: 'thread-1' })).compacted, false, 'completed turn without compaction item is not successful compaction');
 legacyCompaction = true;
 assert.equal((await adapter.call('session/compact', { sessionId: 'thread-1' })).compacted, true, 'legacy completion notification settles without waiting for a turn');
 legacyCompaction = false;
+send('thread/compacted', { threadId: 'thread-1' });
+assert.equal(updates.at(-1).update._meta.fox.kind, 'summarization_completed', 'legacy automatic compaction also publishes completion');
 // A transferred, unprompted thread may not have a durable rollout yet.
 missingRollout = true;
 await adapter.call('session/load', {sessionId:'transferred',cwd:'/work',allowEmpty:true});

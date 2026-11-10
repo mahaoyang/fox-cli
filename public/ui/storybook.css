@@ -1,8 +1,9 @@
 @layer paper {
-.storybook-panel .flow-canvas { min-width: 290px; }
-.story-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 36px; margin-bottom: 48px; position: relative; }
+.workspace-bento .storybook-panel { max-width: none; grid-column: 1 / -1; }
+.storybook-panel .flow-canvas { min-width: 0; container-type: inline-size; --story-card-width: min(320px, 100cqw); }
+.story-row { display: grid; grid-template-columns: var(--story-card-width); justify-content: end; gap: 36px; margin-bottom: 48px; position: relative; }
 .story-row:last-child { margin-bottom: 0; }
-.flow-canvas:has(.story-branch:not([hidden]) > *) .story-row { grid-template-columns: 220px 260px; }
+.flow-canvas:has(.story-branch:not([hidden]) > *) .story-row { grid-template-columns: repeat(2, var(--story-card-width)); width: max(100%, calc(2 * var(--story-card-width) + 36px)); }
 .story-branch { display: flex; flex-direction: column; gap: 18px; }
 .story-branch[hidden] { display: none; }
 .story-main { grid-column: -2 / -1; min-width: 0; }

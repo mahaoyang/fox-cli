@@ -48,6 +48,12 @@ export function createCodexAdapter(child, { emit, permission, trustSession = () 
     for (const [key] of toolOutput) if (key.startsWith(id + ':')) toolOutput.delete(key);
     for (const key of completedItems) if (key.startsWith(id + ':')) completedItems.delete(key);
   }
+  function completeCompaction(id) {
+    const task = turns.get(id);
+    if (task) task.compactionSeen = true;
+    if (task?.compact) finish(id, { id: task.turnId, status: 'completed' });
+    else info(id, 'summarization_completed');
+  }
   function messageChunk(id, itemId, kind, text, complete = false, replay = false) {
     const key = `${id}:${itemId}:${kind}`, previous = itemText.get(key) || '';
     if (complete) {
@@ -69,7 +75,12 @@ export function createCodexAdapter(child, { emit, permission, trustSession = () 
     if (item.type === 'agentMessage') return messageChunk(id, item.id, 'agent_message_chunk', item.text || '', true, replay);
     if (item.type === 'userMessage') { if (replay) update(id, { sessionUpdate: 'user_message_chunk', content: textContent(textOf(item.content)) }); return; }
     if (item.type === 'reasoning') { if (complete) messageChunk(id, item.id, 'agent_thought_chunk', [...(item.summary || []), ...(item.content || [])].join('\n'), true, replay); return; }
-    if (item.type === 'contextCompaction') { if (complete && turns.get(id)) turns.get(id).compactionSeen = true; return; }
+    if (item.type === 'contextCompaction') {
+      // Both manual and automatic compaction finish at the item boundary.
+      // Automatic compaction confirms its own completion without ending a prompt.
+      if (complete && !replay) completeCompaction(id);
+      return;
+    }
     if (['enteredReviewMode', 'exitedReviewMode', 'plan'].includes(item.type)) { if (complete) messageChunk(id, item.id, 'agent_message_chunk', item.text || '', true, replay); return; }
     let title, output;
     if (item.type === 'commandExecution') { title = item.command; output = item.aggregatedOutput ?? toolOutput.get(key) ?? ''; }
@@ -98,8 +109,7 @@ export function createCodexAdapter(child, { emit, permission, trustSession = () 
     if (msg.method === 'turn/completed') { finish(id, p.turn); return; }
     // Older App Server versions confirm compaction without the item lifecycle.
     if (msg.method === 'thread/compacted') {
-      const task = turns.get(id);
-      if (task?.compact) { task.compactionSeen = true; finish(id, { id: task.turnId, status: 'completed' }); }
+      completeCompaction(id);
       return;
     }
     if (msg.method === 'error') { if (turns.get(id)) turns.get(id).error = p.error?.message; log(p.error?.message || 'Codex 错误'); return; }
