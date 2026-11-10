@@ -1,3 +1,4 @@
+import { sessionTrustAllTools } from '../../../shared/policies/settings.js';
 import { effortOption } from '../../../shared/policies/reasoning.js';
 
 // Configuration/status events do not imply that the CLI persisted a conversation.
@@ -28,7 +29,7 @@ export function createSessionRecovery({ acpProcesses, requireSessionCapability, 
     try {
       const savedModel = entry.session?.configOptions?.find(o => o.id === 'model')?.currentValue;
       const savedOptions = entry.session?.configOptions || [];
-      entry.session = { ...await rpc(id, 'session/load', { sessionId: entry.sessionId, nativeSessionId: entry.session?.nativeSessionId, reasoningEffort: effortOption(entry.session?.configOptions)?.currentValue || entry.settings?.reasoningEffort || undefined, model: entry.session?.configOptions?.find(o => o.id === 'model')?.currentValue, allowEmpty: canReplaceMissingThread(entry, previousEvents), cwd: entry.cwd, mcpServers: [], ...(entry.trustAllTools === true ? { _meta: { kiro: { policyPreset: ['allow-all'] } } } : {}) }), sessionId: entry.sessionId, cwd: entry.cwd };
+      entry.session = { ...await rpc(id, 'session/load', { sessionId: entry.sessionId, nativeSessionId: entry.session?.nativeSessionId, reasoningEffort: effortOption(entry.session?.configOptions)?.currentValue || entry.settings?.reasoningEffort || undefined, model: entry.session?.configOptions?.find(o => o.id === 'model')?.currentValue, allowEmpty: canReplaceMissingThread(entry, previousEvents), cwd: entry.cwd, mcpServers: [], ...(sessionTrustAllTools(entry) ? { _meta: { kiro: { policyPreset: ['allow-all'] } } } : {}) }), sessionId: entry.sessionId, cwd: entry.cwd };
       const modelOption = entry.session.configOptions?.find(o => o.id === 'model');
       if (savedModel && modelOption && (modelOption.options || []).flatMap(o => o.options || [o]).some(o => o.value === savedModel) && modelOption.currentValue !== savedModel) {
         const result = await rpc(id, 'session/set_config_option', { sessionId: entry.sessionId, configId: 'model', value: savedModel });

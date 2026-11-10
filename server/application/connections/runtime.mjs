@@ -1,3 +1,4 @@
+import { sessionTrustAllTools } from '../../../shared/policies/settings.js';
 import { createDeepseekAdapter } from '../../infrastructure/providers/deepseek.mjs';
 import { deepseekCredentials } from '../../infrastructure/providers/deepseek-credentials.mjs';
 import { mergeKiroModelCatalog, kiroModelOptions } from '../../../shared/policies/kiro-model-options.js';
@@ -147,7 +148,7 @@ async function startDeepseek(item, env) {
     directory: path.join(path.dirname(env.CODEX_HOME), '.deepseek', 'sessions'),
     proxy: item.proxyUri ? env.HTTPS_PROXY || env.https_proxy : undefined,
     emit: packet => handleAcpLine(item.id, JSON.stringify({ method: 'session/update', params: packet })),
-    trustSession: sid => conversations.get(item.id)?.get(sid)?.trustAllTools === true,
+    trustSession: sid => sessionTrustAllTools(conversations.get(item.id)?.get(sid)),
     permission: packet => { permissionRequests.set(`${item.id}:${packet.id}`, { instanceId: item.id, requestId: packet.id, sessionId: packet.params.sessionId }); publish(item.id, 'permission', packet); },
   });
   acpProcesses.set(item.id, adapter);
@@ -171,7 +172,7 @@ async function startCodex(item, env) {
   const adapter = createCodexAdapter(child, {
     emit: packet => handleAcpLine(item.id, JSON.stringify({ method: 'session/update', params: packet })),
     initialSessions: [...(conversations.get(item.id)?.values() || [])].map(entry => entry.session),
-    trustSession: sid => conversations.get(item.id)?.get(sid)?.trustAllTools === true,
+    trustSession: sid => sessionTrustAllTools(conversations.get(item.id)?.get(sid)),
     permission: packet => { permissionRequests.set(`${item.id}:${packet.id}`, { instanceId: item.id, requestId: packet.id, sessionId: packet.params.sessionId }); publish(item.id, 'permission', packet); },
     notification: (method, params) => { if (method === 'account/rateLimits/updated') publish(item.id, 'account-usage', { ...params, provider: 'codex' }); if (method === 'fox/modelOptions') { rememberModelCatalog('codex', params); const option = params.configOptions?.find(o => o.id === 'model'); if (option?.options?.some(o => o.value === item.settings.model)) option.currentValue = item.settings.model; publish(item.id, 'model-options', params); } },
     log: text => publish(item.id, 'log', { text }),

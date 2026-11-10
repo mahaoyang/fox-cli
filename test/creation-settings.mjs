@@ -1,3 +1,4 @@
+import { sessionTrustAllTools } from '../shared/policies/settings.js';
 import assert from 'node:assert/strict';
 import { copySettings, normalizeCreationSettings } from '../server/domain/creation-settings.mjs';
 const app = { tools: { kiro: { autoCompact: true, threshold: 72, trustAllTools: false } } };
@@ -92,3 +93,9 @@ for (const template of [{}, ownedProfile, {model:'',reasoningEffort:'',autoResiz
 }
 assert.equal(sessionCreationSettings({model:'',reasoningEffort:''}).reasoningEffort,'');
 assert.deepEqual(sessionCreationSettings(ownedProfile,{autoResize:false,threshold:39}),{...sessionCreationSettings(ownedProfile),autoResize:false,threshold:39});
+
+assert.equal(sessionTrustAllTools({settings:{trustAllTools:true}}),true);
+assert.equal(sessionTrustAllTools({settings:{trustAllTools:false}}),false);
+assert.equal(sessionTrustAllTools({trustAllTools:false,settings:{trustAllTools:true}}),false);
+assert.equal(sessionTrustAllTools({trustAllTools:true,settings:{trustAllTools:false}}),true);
+assert.equal(sessionTrustAllTools(undefined),false);

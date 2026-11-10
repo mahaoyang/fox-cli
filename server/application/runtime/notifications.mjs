@@ -1,3 +1,4 @@
+import { sessionTrustAllTools } from '../../../shared/policies/settings.js';
 import { editHistory } from '../../domain/history.mjs';
 import { appendStoredAcpEvent } from '../../domain/tool-history.mjs';
 
@@ -41,7 +42,7 @@ export function createNotificationHandler({ permissionRequests, cancellingPrompt
         return true;
       }
       const entry = conversations.get(id)?.get(msg.params?.sessionId);
-      if (entry?.trustAllTools === true) {
+      if (sessionTrustAllTools(entry)) {
         // Approve through the standard ACP options, scoped to this session.
         const options = msg.params?.options || [];
         const allow = options.find(option => option.kind === 'allow_once')

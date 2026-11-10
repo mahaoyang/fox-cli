@@ -6,6 +6,10 @@ export const SETTING_SCHEMA = Object.freeze({
   autoCompact: Object.freeze({label:'自动压缩', default:false, levels:['cli','profile','session'], live:true}),
 });
 export const SWITCH_KEYS = Object.freeze(Object.keys(SETTING_SCHEMA));
+// Older session records keep the permission choice only in their snapshot.
+export function sessionTrustAllTools(entry) {
+  return (typeof entry?.trustAllTools === 'boolean' ? entry.trustAllTools : entry?.settings?.trustAllTools) === true;
+}
 export function switchDefaults() {
   return Object.fromEntries(SWITCH_KEYS.map(key => [key, SETTING_SCHEMA[key].default]));
 }
