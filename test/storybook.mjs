@@ -50,9 +50,12 @@ assert.equal(bounded.shots[0].status, 'pending');
 for (const mode of ['plan', 'analysis']) {
   const request = storybookInstructionRequest(mode);
   assert.equal(request.live, false);
-  assert.match(request.text, /不调用图片生成能力|不要调用图片生成能力/);
+
 }
+assert.match(storybookInstructionRequest('plan').text, /不调用图片生成能力/);
 assert.match(storybookInstructionRequest('plan').text, /省略所有 image 字段/);
+assert.match(storybookInstructionRequest('analysis').text, /已完成时直接盘点实际成果/);
+assert.match(storybookInstructionRequest('analysis').text, /先按当前任务要求完成剩余工作，再盘点并写入故事书/);
 
 for (const mode of ['plan', 'analysis']) {
   const request = storybookInstructionRequest(mode, true);
