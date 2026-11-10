@@ -30,6 +30,16 @@ try {
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.goto(base);
+  const markdown = await page.evaluate(async () => {
+    const { renderMarkdown } = await import('/output.js');
+    const body = JSON.stringify({ title: '协议验证', shots: [{ id: 's1', title: '镜头' }] });
+    return {
+      valid: renderMarkdown('```fox-storybook\n' + body + '\n```'),
+      ordinary: renderMarkdown('```json\n' + body + '\n```')
+    };
+  });
+  assert.match(markdown.valid, /data-storybook-json/);
+  assert.doesNotMatch(markdown.ordinary, /data-storybook-json/);
   assert.equal(await page.locator('#storybook-toggle + #flow-toggle').count(), 1);
   await page.locator('#storybook-toggle').click();
   await page.locator('.storybook-panel [data-example]').click();

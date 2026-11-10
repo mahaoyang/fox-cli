@@ -90,7 +90,7 @@ export function renderStorybook(
         retry.type = 'button';
         retry.onclick = () => {
           const prompt = document.querySelector('#prompt-input');
-          prompt.value += `\n请重试故事板 ${graph.title} 中 ${item.id}（${item.title}）的已有图片与说明，不生成图片，完成后输出完整 fox-storybook。`;
+          prompt.value += `\n请重试故事板 ${graph.title} 中 ${item.id}（${item.title}）的已有图片与说明，不生成图片，完成后输出完整 fox-storybook 代码围栏（起始行必须为 \`\`\`fox-storybook，结束行必须为 \`\`\`，不得使用普通 json 围栏）。`;
           prompt.dispatchEvent(new Event('input', { bubbles: true }));
           prompt.focus();
         };

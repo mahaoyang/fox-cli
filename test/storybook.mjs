@@ -66,3 +66,17 @@ const liveToken = flowInstructionToken({ protocol: 'fox-storybook', mode: 'analy
 const decoded = readFlowInstruction(liveToken.match(/⟦框图指令:([^⟧]+)⟧/)[1]);
 assert.equal(decoded.live, true);
 assert.equal(flowInstructionLabel(decoded), '故事书分析 · 实时');
+
+// Only the explicit protocol fence can restore a storybook.
+for (const text of [JSON.stringify(raw), '```json\n' + JSON.stringify(raw) + '\n```', '```\n' + JSON.stringify(raw) + '\n```']) {
+  assert.equal(latestStorybook([{ role: 'assistant', text }]), null);
+}
+for (const mode of ['plan', 'analysis']) {
+  for (const live of [false, true]) {
+    const request = storybookInstructionRequest(mode, live);
+    const example = request.text.match(/```fox-storybook\n([\s\S]*?)\n```/);
+    assert.ok(example);
+    assert.ok(normalizeStorybook(JSON.parse(example[1])).shots.length);
+    assert.match(request.text, /不得使用 json/);
+  }
+}

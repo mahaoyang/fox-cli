@@ -1,3 +1,4 @@
+import { normalizeStorybook } from '../shared/contracts/storybook.js';
 import { normalizeFlow } from './modules/flow-data.js';
 import { localPath } from '../shared/policies/local-paths.js';
 export function renderMarkdown(text) {
@@ -14,6 +15,10 @@ export function renderMarkdown(text) {
   };
   renderer.code = function(token) {
     try {
+      if (token.lang === 'fox-storybook') {
+        const graph = normalizeStorybook(JSON.parse(token.text));
+        return `<button type="button" class="tool-button flow-history" data-storybook-json="${escape(JSON.stringify(graph))}">在故事书中查看 · ${escape(graph.title)}</button>`;
+      }
       if (token.lang === 'fox-flow' || token.lang === 'json' || !token.lang) {
         const graph = normalizeFlow(JSON.parse(token.text));
         return `<button type="button" class="tool-button flow-history" data-flow-json="${escape(JSON.stringify(graph))}">在框图中查看 · ${escape(graph.title)}</button>`;
@@ -26,7 +31,7 @@ export function renderMarkdown(text) {
   const html = globalThis.marked.parse(source, { gfm: true, breaks: true, renderer });
   return globalThis.DOMPurify.sanitize(html, {
     ALLOWED_TAGS: ['p','br','strong','em','del','code','pre','blockquote','ul','ol','li','h1','h2','h3','h4','h5','h6','hr','table','thead','tbody','tr','th','td','a','input','button'],
-    ALLOWED_ATTR: ['href','title','class','start','type','checked','disabled','align','data-local-path','data-flow-json'],
+    ALLOWED_ATTR: ['href','title','class','start','type','checked','disabled','align','data-local-path','data-flow-json','data-storybook-json'],
     FORBID_TAGS: ['img','style','script'],
   });
 }

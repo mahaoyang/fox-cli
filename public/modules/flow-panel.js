@@ -678,11 +678,11 @@ export function createFlowPanel({ selected = () => null, annotations, storybook 
     requestAnimationFrame(lines);
   }
   document.addEventListener('click', (event) => {
-    const history = event.target.closest('[data-flow-json]');
-    if (history && !storybook) {
+    const history = event.target.closest(storybook ? '[data-storybook-json]' : '[data-flow-json]');
+    if (history) {
       try {
         record.dismissed = false;
-        accept(normalize(JSON.parse(history.dataset.flowJson)));
+        accept(normalize(JSON.parse(storybook ? history.dataset.storybookJson : history.dataset.flowJson)));
       } catch (error) {
         note.textContent = error.message;
       }
