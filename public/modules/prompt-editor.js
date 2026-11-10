@@ -56,6 +56,8 @@ export function initPromptEditor() {
     history.rememberSelection(value(), selection());
   }
   function undo(redo) {
+    // Capture pending DOM edits (including the final IME commit) before leaving them.
+    history.record(value(), selection(), annotationItems);
     const entry = history.move(redo);
     if (!entry) return;
     restoring = true;
@@ -86,7 +88,11 @@ export function initPromptEditor() {
     history.record(text, caret, annotationItems);
   });
   input.addEventListener('compositionstart',()=>{rememberSelection();input.classList.remove('is-empty');});
-  input.addEventListener('compositionend',()=>{const caret=selection();if (!projection.present) render(value(),caret);});
+  input.addEventListener('compositionend',()=>{
+    const text=value(), caret=selection();
+    if (!projection.present) render(text,caret);
+    history.record(text, caret, annotationItems);
+  });
   function changed(type) {input.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:type || 'insertText'}));}
   input.addEventListener('beforeinput',e=>{
     if(e.isComposing) return;

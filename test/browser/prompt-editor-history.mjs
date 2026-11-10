@@ -93,6 +93,24 @@ try {
  // A new edit after undo discards the redo branch.
  await page.keyboard.press('Control+z');await page.keyboard.type('!');await page.keyboard.press('Control+y');
  assert.deepEqual(await state(),['ab!ef',3,3]);
+ // IME commits without a trailing input event must survive repeated undo/redo.
+ await select('draft',5);
+ await page.evaluate(()=>{
+   const e=document.querySelector('#prompt-input');
+   e.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true}));
+   e.setRangeText('最后输入');
+   e.dispatchEvent(new InputEvent('input',{bubbles:true,isComposing:true}));
+   e.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true,data:'最后输入'}));
+ });
+ for(let i=0;i<3;i++) {
+   await page.keyboard.press('Control+z');assert.equal((await state())[0],'draft');
+   await page.keyboard.press('Control+y');assert.equal((await state())[0],'draft最后输入');
+ }
+ // Save edits still pending in the DOM before navigating away from them.
+ await select('draft',5);
+ await page.evaluate(()=>document.querySelector('#prompt-input').setRangeText('pending'));
+ await page.keyboard.press('Control+z');assert.equal((await state())[0],'draft');
+ await page.keyboard.press('Control+y');assert.equal((await state())[0],'draftpending');
  // Sent messages reuse the editor's attachment UI, including decoded folder paths.
  await page.evaluate(async()=>{
    const {renderUserText}=await import('/modules/attachment-view.js');
