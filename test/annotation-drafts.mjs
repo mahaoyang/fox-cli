@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { normalizeAnnotations } from '../shared/contracts/annotation-drafts.js';
 import { createAnnotationDrafts, annotationGraphId } from '../public/modules/annotation-drafts.js';
 import { createChatStorage } from '../public/modules/chat-storage.js';
 import { createSessionEditActions } from '../server/application/sessions/edit-actions.mjs';
@@ -72,6 +73,12 @@ await action({ operation: 'work-state', id: 'p', input: { sessionId: 's', value:
 assert.equal(entry.workState.annotations[0].instruction.length, 2000);
 assert.equal(entry.workState.annotations[0].unknown, undefined);
 assert.equal(entry.workState.annotationSubmission, null);
+
+const storyNote = { ...item, protocol: 'fox-storybook', shotId: 'shot-1', frameId: 'frame-1' };
+await action({ operation: 'work-state', id: 'p', input: { sessionId: 's', value: { annotations: [storyNote] } } });
+assert.deepEqual(entry.workState.annotations, [storyNote], 'storyboard routing and frame identity survive persistence');
+assert.deepEqual(transferredWorkState(entry.workState, {}).annotations, [storyNote]);
+assert.equal(normalizeAnnotations([{ ...item, protocol: 'invalid' }])[0].protocol, undefined);
 
 // Body drafts and annotations have separate ownership across navigation and delayed acks.
 const input = { value: '' };
