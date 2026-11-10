@@ -8,6 +8,7 @@ import { $ } from './ui.js';
 export function createConversationView({ annotations, quiet = () => false, state, selected, renderQueue, isCompacting, compactElapsed, aiMarker, icon, esc }) {
   const transcriptWindow = createTranscriptWindow();
   const flowPanel = createFlowPanel({ selected, annotations });
+  const storybookPanel = createFlowPanel({ selected, annotations, storybook: true });
   let replayingHistory = false;
   let loadingEarlier = null, historyRequest = null, owner, source;
   let messageRenderFrame, earlierTimer;
@@ -115,6 +116,7 @@ export function createConversationView({ annotations, quiet = () => false, state
     syncSource();
     renderQueue();
     flowPanel.sync(currentOwner(), state.messages);
+    storybookPanel.sync(currentOwner(), state.messages);
     const item = selected();
 
     const sessionCredits = $('#session-credits');

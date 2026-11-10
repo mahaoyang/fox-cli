@@ -1,0 +1,125 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdtemp, rm } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+const { chromium } = await import(process.env.FOX_PLAYWRIGHT_PATH || 'playwright');
+const directory = await mkdtemp(path.join(os.tmpdir(), 'fox-storybook-'));
+const server = spawn(process.execPath, ['server.mjs'], {
+  env: {
+    ...process.env,
+    FOX_DESKTOP: '0',
+    FOX_DATA_DIR: directory,
+    PORT: '0',
+    HOST: '127.0.0.1'
+  },
+  stdio: ['ignore', 'pipe', 'pipe']
+});
+let browser;
+try {
+  const [ready] = await once(server.stdout, 'data');
+  const base = 'http://127.0.0.1:' + String(ready).match(/FOX_READY:(\d+)/)[1];
+  browser = await chromium.launch({
+    executablePath: process.env.FOX_CHROMIUM_PATH,
+    args: ['--no-sandbox']
+  });
+  const page = await browser.newPage({
+    viewport: { width: 1440, height: 1000 }
+  });
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.goto(base);
+  assert.equal(await page.locator('#storybook-toggle + #flow-toggle').count(), 1);
+  await page.locator('#storybook-toggle').click();
+  await page.locator('.storybook-panel [data-example]').click();
+  assert.equal(await page.locator('.story-main .story-image:visible').count(), 3);
+  await page.locator('.story-expand').click();
+  assert.equal(await page.locator('.story-branch .story-card:visible').count(), 2);
+  await page.waitForFunction(
+    () => document.querySelectorAll('.storybook-panel .flow-canvas path').length === 4
+  );
+  const xs = await page
+    .locator('.story-main')
+    .evaluateAll((els) => els.map((el) => el.getBoundingClientRect().x));
+  assert.ok(xs.every((x) => Math.abs(x - xs[0]) < 1));
+  await page.locator('#flow-toggle').click();
+  assert.equal(await page.locator('.storybook-panel').isVisible(), false);
+  await page.locator('#storybook-toggle').click();
+  await page.locator('.storybook-panel [data-example]').click();
+  await page.route('**/story-fixture', (route) =>
+    route.fulfill({
+      contentType: 'text/html',
+      body: '<html><head><link rel="stylesheet" href="/ui/index.css"></head><body><button id="storybook-toggle">故事板</button><div class="chat-body" style="--chat-indent:600px;height:850px;position:relative;margin-left:600px"><textarea id="prompt-input"></textarea></div></body></html>'
+    })
+  );
+  await page.goto(base + '/story-fixture');
+  await page.route('**/api/instances/test/files?**', (route) =>
+    route.fulfill({
+      json: {
+        kind: 'image',
+        mime: 'image/png',
+        data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII='
+      }
+    })
+  );
+  await page.evaluate(async () => {
+    const { createFlowPanel } = await import('/modules/flow-panel.js');
+    const panel = createFlowPanel({
+      storybook: true,
+      selected: () => ({ id: 'test', sessionId: 'test' })
+    });
+    const raw = {
+      shots: [
+        {
+          id: 's',
+          title: '图片分镜',
+          description: '文本解释',
+          image: '/tmp/frame.png'
+        }
+      ]
+    };
+    window.storyTest = panel;
+    window.storyMessages = [
+      {
+        role: 'assistant',
+        text: '```fox-storybook\n' + JSON.stringify(raw) + '\n```'
+      }
+    ];
+    panel.sync('test', window.storyMessages);
+  });
+  await page.locator('#storybook-toggle').click();
+  assert.equal(
+    await page
+      .locator('.storybook-panel [data-instruction=plan] + [data-instruction=analysis]')
+      .count(),
+    1
+  );
+  for (const mode of ['plan', 'analysis']) {
+    await page.locator(`.storybook-panel [data-instruction=${mode}]`).click();
+    const instruction = await page.locator('#prompt-input').inputValue();
+    const token = JSON.parse(decodeURIComponent(instruction.match(/⟦框图指令:([^⟧]+)⟧/)[1]));
+    assert.equal(token.mode, mode);
+    assert.equal(token.live, false);
+    assert.match(token.text, /不调用图片生成能力|不要调用图片生成能力/);
+    await page.locator('#prompt-input').fill('');
+  }
+  await page.waitForSelector('.story-image img');
+  assert.equal(await page.locator('.story-description').last().textContent(), '文本解释');
+  await page.locator('.story-zoom').click();
+  assert.equal(await page.locator('dialog[open]').count(), 1);
+  await page.locator('dialog button').click();
+  await page.locator('.storybook-panel:visible .flow-detail > button').click();
+  await page.locator('.flow-cite-editor textarea').fill('改成远景');
+  await page.locator('.flow-cite-editor textarea').blur();
+  await page.evaluate(() => storyTest.sync('other', []));
+  await page.evaluate(() => storyTest.sync('test', storyMessages));
+  assert.equal(await page.locator('.storybook-panel:visible .story-main').count(), 1);
+  assert.deepEqual(errors, []);
+  console.log('storybook browser passed');
+} finally {
+  await browser?.close();
+  server.kill('SIGTERM');
+  await once(server, 'exit');
+  await rm(directory, { recursive: true, force: true });
+}

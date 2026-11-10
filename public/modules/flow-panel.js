@@ -1,3 +1,5 @@
+import { storybookExample, storybookInstructionRequest } from './storybook-content.js';
+import { normalizeStorybook, latestStorybook, renderStorybook, storybookLines } from './storybook.js';
 import { createAnnotationCards } from '../features/composer/annotation-cards.js';
 import { annotationGraphId, createAnnotationDrafts } from './annotation-drafts.js';
 import { flowInstructionToken } from '../../shared/contracts/flow-instruction.js';
@@ -9,19 +11,25 @@ import { renderMarkdown } from '../output.js';
 import { latestFlow, normalizeFlow } from './flow-data.js';
 import { positionHoverCard } from './hover-cards.js';
 
-export function createFlowPanel({ selected = () => null, annotations } = {}) {
+export function createFlowPanel({ selected = () => null, annotations, storybook = false } = {}) {
   if (!annotations) {
     const drafts = new Map(); // Standalone views; the app injects durable session resources.
     annotations = createAnnotationDrafts({ get: key => drafts.get(key) || {}, set: (key, patch) => drafts.set(key, { ...drafts.get(key), ...patch }) });
   }
+  const normalize = storybook ? normalizeStorybook : normalizeFlow;
+  const label = storybook ? '故事板' : '框图';
   const body = document.querySelector('.chat-body'),
-    toggle = document.querySelector('#flow-toggle');
+    toggle = document.querySelector(storybook ? '#storybook-toggle' : '#flow-toggle');
   const panel = document.createElement('aside');
-  panel.className = 'flow-panel hidden';
+  panel.className = 'flow-panel hidden' + (storybook ? ' storybook-panel' : '');
   panel.setAttribute('aria-label', '会话框图');
   panel.innerHTML =
     '<header><b>框图</b><div class="flow-toolbar"><label class="flow-realtime"><input type="checkbox" role="switch" data-realtime>实时</label><button type="button" class="tool-button" data-example aria-pressed="false">示例</button><button type="button" class="tool-button" data-instruction="plan">注入规划</button><button type="button" class="tool-button" data-instruction="analysis">注入分析</button><button type="button" class="tool-button flow-clear" data-clear title="清空当前框图" aria-label="清空当前框图"><svg class="lucide" aria-hidden="true"><use href="/icons.svg#brush-cleaning"></use></svg></button></div></header><p class="flow-note" role="status"></p><div class="flow-scroll"><div class="flow-canvas"></div></div>';
-  const workspace = document.createElement('div');
+  if (storybook) {
+    panel.setAttribute('aria-label', '故事板');
+    panel.querySelector('.flow-realtime').hidden = true;
+  }
+  const workspace = body.querySelector('.workspace-bento') || document.createElement('div');
   workspace.className = 'workspace-bento';
   body.append(workspace);
   workspace.append(panel);
@@ -58,9 +66,9 @@ export function createFlowPanel({ selected = () => null, annotations } = {}) {
       if (JSON.stringify(graph) !== record.clearedGraph) accept(graph, true);
     }
   }
-  const displayedGraph = () => (showingExample ? flowExample : record.graph);
+  const displayedGraph = () => (showingExample ? (storybook ? storybookExample : flowExample) : record.graph);
   const records = new Map();
-  const storageKey = (key) => `fox-flow:${key}`;
+  const storageKey = (key) => `${storybook ? 'fox-storybook' : 'fox-flow'}:${key}`;
   let citeHoverAnchor = null,
     citeHoverTimer;
   function save() {
@@ -74,11 +82,16 @@ export function createFlowPanel({ selected = () => null, annotations } = {}) {
     const open = !!record?.open;
     if (!open) panel.querySelectorAll('video,audio').forEach((media) => media.pause());
     panel.classList.toggle('hidden', !open);
-    body.classList.toggle('flow-open', open);
+    body.classList.toggle('flow-open', !!body.querySelector('.flow-panel:not(.hidden)'));
+    if (open) body.dispatchEvent(new CustomEvent('story-view-open', { detail: panel }));
     toggle.setAttribute('aria-expanded', String(open));
     if (open) body.dispatchEvent(new Event('workspace-open'));
   }
+  body.addEventListener('story-view-open', event => {
+    if (event.detail !== panel && record.open) { record.open = false; save(); visibility(); }
+  });
   function lines() {
+    if (storybook) return storybookLines(canvas, renderedGraph);
     const svg = canvas.querySelector('svg');
     if (!svg) return;
     svg.replaceChildren();
@@ -123,7 +136,7 @@ export function createFlowPanel({ selected = () => null, annotations } = {}) {
     const exampleButton = panel.querySelector('[data-example]');
     exampleButton.textContent = showingExample ? '当前' : '示例';
     exampleButton.setAttribute('aria-pressed', String(showingExample));
-    panel.querySelector('header b').textContent = displayedGraph()?.title || '框图';
+    panel.querySelector('header b').textContent = displayedGraph()?.title || label;
     const next = JSON.stringify([displayedGraph(), liveState?.events]);
     if (next === signature) {
       requestAnimationFrame(lines);
@@ -140,11 +153,16 @@ export function createFlowPanel({ selected = () => null, annotations } = {}) {
     canvas.replaceChildren();
     canvas.style.minWidth = '';
     if (!displayedGraph()) {
-      note.textContent = '新任务前注入规划；回答完成后注入分析，再现流程与交付物。';
+      note.textContent = storybook ? '注入规划生成文本故事书预览；注入分析整理当前会话已有图片与分镜说明。' : '新任务前注入规划；回答完成后注入分析，再现流程与交付物。';
       return;
     }
     panel.querySelector('header b').textContent = displayedGraph().title;
     note.textContent = '';
+    if (storybook) {
+      renderStorybook(canvas, renderedGraph, { selected, citeButton, expanded: record.expanded || [], saveExpanded(ids) { record.expanded = ids; save(); }, lines });
+      if (showingExample) canvas.querySelectorAll('.flow-detail button').forEach(button => { button.disabled = true; });
+      renderNotes(); renderAnnotationCards(); scroll.scrollTop = position; requestAnimationFrame(lines); return;
+    }
     const levelCounts = displayedGraph().levels.reduce((counts, level) => {
       counts[level] = (counts[level] || 0) + 1;
       return counts;
@@ -392,7 +410,8 @@ export function createFlowPanel({ selected = () => null, annotations } = {}) {
     }
     requestAnimationFrame(lines);
   }
-  const editorHost = document;
+  document.addEventListener('annotation-locate', event => { if ((event.detail.protocol === 'fox-storybook') === storybook) locateCite(event.detail); });
+  const editorHost = panel;
   let pendingSignature = '';
   function removeAnnotation(id) {
     annotations.set(owner, annotations.get(owner).filter(item => item.id !== id));
@@ -402,7 +421,7 @@ export function createFlowPanel({ selected = () => null, annotations } = {}) {
     if (next === pendingSignature) return;
     pendingSignature = next;
     const cards = createAnnotationCards(annotations.get(owner), {
-      edit: locateCite,
+      edit: item => { if ((item.protocol === 'fox-storybook') === storybook) locateCite(item); else document.dispatchEvent(new CustomEvent('annotation-locate', { detail: item })); },
       remove: removeAnnotation
     });
     const scope = owner;
@@ -446,6 +465,10 @@ export function createFlowPanel({ selected = () => null, annotations } = {}) {
     }
     const { card, target } = location;
     card.open = true;
+    if (storybook) {
+      const branch = card.closest('.story-branch');
+      if (branch?.hidden) branch.parentElement.querySelector('.story-expand')?.click();
+    }
     editCite(target, item, item);
     target.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }
@@ -456,6 +479,7 @@ export function createFlowPanel({ selected = () => null, annotations } = {}) {
     } catch {
       return closeCiteHover();
     }
+    if ((data.items[0]?.protocol === 'fox-storybook') !== storybook) return;
     citeHoverAnchor = anchor;
     citeHover.replaceChildren();
     const text = document.createElement('p');
@@ -509,6 +533,9 @@ export function createFlowPanel({ selected = () => null, annotations } = {}) {
     button.onclick = (event) => {
       event.stopPropagation();
       const locator = {
+        protocol: storybook ? 'fox-storybook' : 'fox-flow',
+        shotId: node?.shotId,
+        frameId: node?.frameId,
         graphId: graphIdentity(),
         graph: displayedGraph()?.title,
         nodeId: node?.id,
@@ -618,16 +645,17 @@ export function createFlowPanel({ selected = () => null, annotations } = {}) {
   }
   document.addEventListener('click', (event) => {
     const history = event.target.closest('[data-flow-json]');
-    if (history) {
+    if (history && !storybook) {
       try {
         record.dismissed = false;
-        accept(normalizeFlow(JSON.parse(history.dataset.flowJson)));
+        accept(normalize(JSON.parse(history.dataset.flowJson)));
       } catch (error) {
         note.textContent = error.message;
       }
     }
     const chip = event.target.closest('.prompt-file');
     if (chip?.dataset.token?.startsWith('⟦框图修改:')) {
+      try { if ((readCites(chip.dataset.token.slice(6, -1)).items[0]?.protocol === 'fox-storybook') !== storybook) return; } catch { return; }
       try {
         readCites(chip.dataset.token.slice(6, -1));
         record.open = true;
@@ -642,7 +670,9 @@ export function createFlowPanel({ selected = () => null, annotations } = {}) {
       key = owner,
       button = event.currentTarget;
     if (!item?.sessionId) return;
-    const mode = flowInstructionRequest(button.dataset.instruction, record.realtime);
+    const mode = storybook
+      ? storybookInstructionRequest(button.dataset.instruction)
+      : flowInstructionRequest(button.dataset.instruction, record.realtime);
     instructionButtons.forEach((entry) => {
       entry.disabled = true;
     });
@@ -678,12 +708,12 @@ export function createFlowPanel({ selected = () => null, annotations } = {}) {
         renderedGraph = null;
         liveState = null;
         liveOwner = '';
-        queueMicrotask(live.load);
+        if (!storybook) queueMicrotask(live.load);
         record = records.get(key);
         if (!record) {
           try {
             record = JSON.parse(sessionStorage.getItem(storageKey(key)));
-            if (record?.graph) record.graph = normalizeFlow(record.graph);
+            if (record?.graph) record.graph = normalize(record.graph);
           } catch {
             record = null;
           }
@@ -697,7 +727,7 @@ export function createFlowPanel({ selected = () => null, annotations } = {}) {
       }
       renderNotes();
       renderAnnotationCards();
-      const graph = latestFlow(messages);
+      const graph = storybook ? latestStorybook(messages) : latestFlow(messages);
       if ((record.graphMode === 'offline' || !liveState?.graph) && graph && JSON.stringify(graph) !== record.source) {
         record.source = JSON.stringify(graph);
         accept(graph, true);

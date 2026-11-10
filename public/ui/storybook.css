@@ -1,0 +1,19 @@
+@layer paper {
+.storybook-panel .flow-canvas { min-width: 290px; }
+.story-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 36px; margin-bottom: 48px; position: relative; }
+.story-row:last-child { margin-bottom: 0; }
+.flow-canvas:has(.story-branch:not([hidden]) > *) .story-row { grid-template-columns: 220px 260px; }
+.story-branch { display: flex; flex-direction: column; gap: 18px; }
+.story-branch[hidden] { display: none; }
+.story-main { grid-column: -2 / -1; min-width: 0; }
+.story-card { position: relative; overflow: hidden; }
+.story-image { aspect-ratio: 16 / 9; display: flex; align-items: center; justify-content: center; background: color-mix(in srgb, var(--text) 5%, transparent); color: var(--muted); font-size: 12px; overflow: hidden; }
+.story-image img { width: 100%; height: 100%; object-fit: contain; }
+.story-zoom { display: block; border: 0; padding: 0; width: 100%; height: 100%; cursor: zoom-in; background: transparent; }
+.story-title { display: block; padding: 10px 12px 0; }
+.story-description { padding: 0 12px; font-size: 12px; line-height: 1.6; white-space: pre-wrap; }
+.story-expand { margin-top: 6px; position: relative; }
+.story-lightbox { border: 0; background: var(--panel); color: var(--text); max-width: 92vw; max-height: 92vh; padding: 12px; }
+.story-lightbox img { display: block; max-width: 85vw; max-height: 80vh; object-fit: contain; }
+.story-lightbox::backdrop { background: var(--palette-neutral-70); }
+}
