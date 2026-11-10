@@ -82,15 +82,35 @@ try {
   await input.pressSequentially('first');
   assert.equal(await input.inputValue(), 'first');
   assert.equal(await input.evaluate(el => document.activeElement === el), true);
+  // Deleting in the annotation editor must never transfer focus to the composer,
+  // including when an empty instruction removes its projected card.
+  await input.press('Control+a');
+  await page.keyboard.press('Backspace');
+  assert.equal(await input.inputValue(), '');
+  assert.equal(await page.locator('[data-annotation-projection]').count(), 0);
+  assert.equal(await input.evaluate(el => document.activeElement === el), true);
+  await page.keyboard.type('first');
+  assert.equal(await input.inputValue(), 'first');
+  assert.equal(await input.evaluate(el => document.activeElement === el), true);
+  await page.evaluate(() => {
+    const item = window.annotations.get('cite-input')[0];
+    window.annotations.set('cite-input', [item, { ...item, id: 'second-note', instruction: '第二条' }]);
+  });
   await page.locator('#prompt-input').focus();
   await page.evaluate(() => {
-    const card = document.querySelector('[data-annotation-projection]');
+    const card = [...document.querySelectorAll('[data-annotation-projection]')].at(-1);
     const range = document.createRange(); range.setStartAfter(card); range.collapse(true);
     const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(range);
   });
-  await page.locator('#prompt-input').press('Backspace');
+  await page.keyboard.press('Backspace');
+  assert.equal(await page.locator('[data-annotation-projection]').count(), 1);
+  assert.equal(await page.locator('#prompt-input').evaluate(el => document.activeElement === el), true);
+  await page.keyboard.press('Backspace');
   assert.equal(await page.locator('[data-annotation-projection]').count(), 0);
-  assert.equal(await page.locator('#prompt-input').evaluate(el => el.value), '正文保持不动');
+  assert.equal(await page.locator('#prompt-input').evaluate(el => document.activeElement === el), true);
+  await page.keyboard.press('Backspace');
+  assert.equal(await page.locator('#prompt-input').evaluate(el => el.value), '正文保持不');
+  await page.evaluate(() => { document.querySelector('#prompt-input').value = '正文保持不动'; });
   // The explicit live action uses the same editor and protects edits made during delivery.
   const liveGraph = { title: '实时图', nodes: [{ id: 'live-node', title: '实时对象', status: 'running' }], edges: [] };
   let releaseLive, liveMode = 'delay', liveRequest;

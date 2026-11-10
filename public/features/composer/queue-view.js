@@ -83,9 +83,7 @@ export function createQueueView({ state, selected, activeQueue, saveDraft, persi
     const kept = new Set();
     let added = false;
     let nextRow = panel.querySelector('.queue-heading').nextElementSibling;
-    // Bottom-left keeps FIFO display order; top-right reverses it so new items stay at the anchored edge.
-    const displayEntries = $('.chat-body').classList.contains('queue-right') ? [...entries].reverse() : entries;
-    displayEntries.forEach(entry => {
+    entries.forEach(entry => {
       let row = existing.get(entry.id);
       if (!row) {
         added = true;
@@ -122,7 +120,7 @@ export function createQueueView({ state, selected, activeQueue, saveDraft, persi
     });
     for (const row of panel.querySelectorAll('.queue-row')) if (!kept.has(row.dataset.queueId)) row.remove();
     if (added && !entries.some(entry => entry.editing)) {
-      panel.scrollTop = $('.chat-body').classList.contains('queue-right') ? 0 : panel.scrollHeight;
+      panel.scrollTop = panel.scrollHeight;
     }
   }
   $('#queue-collapse').onclick = () => {
@@ -133,8 +131,7 @@ export function createQueueView({ state, selected, activeQueue, saveDraft, persi
 
   // Drag a row by its grip to reorder. The server queue is paused around the change, like a text edit.
   bindSortable('#prompt-queue', '.queue-row', async ids => {
-    const fifo = $('.chat-body').classList.contains('queue-right') ? [...ids].reverse() : ids;
-    const order = new Map(fifo.map((id, index) => [id, index]));
+    const order = new Map(ids.map((id, index) => [id, index]));
     const finishEdit = await beginEdit();
     const entries = activeQueue(); // read after the pause: the server snapshot may have replaced the list
     const next = [...entries].sort((a, b) => (order.get(a.id) ?? entries.length) - (order.get(b.id) ?? entries.length));

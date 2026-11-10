@@ -19,15 +19,54 @@ function touchesAnnotation(range, card, backwards) {
   } catch { return false; }
 }
 
+// Projection updates preserve the current selection but never claim focus.
+function preserveSelection(input, nodes) {
+  const selection = window.getSelection();
+  const active = document.activeElement;
+  if (!(active === input || input.contains(active)) || !selection?.rangeCount) return () => {};
+  const range = selection.getRangeAt(0);
+  if (!input.contains(range.commonAncestorContainer)) return () => {};
+  const markers = [];
+  // Insert the end first so the start offset remains valid.
+  for (const atStart of [false, true]) {
+    const boundary = range.cloneRange();
+    boundary.collapse(atStart);
+    const card = nodes.find(node => node.contains(boundary.startContainer));
+    if (card) {
+      if (atStart) boundary.setStartBefore(card);
+      else boundary.setStartAfter(card);
+      boundary.collapse(true);
+    }
+    const marker = document.createComment('caret');
+    boundary.insertNode(marker);
+    markers.push(marker);
+  }
+  return () => {
+    const restored = document.createRange();
+    restored.setStartAfter(markers[1]);
+    restored.setEndBefore(markers[0]);
+    selection.removeAllRanges();
+    selection.addRange(restored);
+    markers.forEach(marker => marker.remove());
+  };
+}
+
 export function createAnnotationProjection(input) {
   let nodes = [];
   return {
     get nodes() { return nodes; },
     get present() { return nodes.length > 0; },
     replace(next) {
-      nodes.forEach(node => node.remove());
+      const restoreSelection = preserveSelection(input, nodes);
+      const replacements = new Map(next.map(node => [node.dataset.annotationProjection, node]));
+      for (const node of nodes) {
+        const replacement = replacements.get(node.dataset.annotationProjection);
+        if (replacement && input.contains(node)) node.replaceWith(replacement);
+        else node.remove();
+      }
       nodes = next;
-      input.append(...nodes);
+      for (const node of nodes) if (!input.contains(node)) input.append(node);
+      restoreSelection();
     },
     restore() {
       for (const node of nodes) if (!input.contains(node)) input.append(node);

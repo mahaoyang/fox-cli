@@ -1,5 +1,7 @@
 import { browserPreference, rememberBrowserPreference } from './preferences.js';
 
+const MIN_INDENT = { empty: 20, queue: 270, flow: 350 };
+
 // Own the separator, ratio persistence and legacy pixel migration together.
 export function initChatSplitter({ transcript, alignRail }) {
   let savedChatRatio = Number(browserPreference('chat-split-ratio'));
@@ -10,10 +12,10 @@ export function initChatSplitter({ transcript, alignRail }) {
     const width = transcript.clientWidth;
     if (!width) return;
     const max = Math.max(20, width - 100);
-    const min = transcript.classList.contains('flow-open') ? Math.min(350, max) : 20;
+    const queueVisible = transcript.querySelector('.prompt-queue:not(.hidden)');
+    const min = Math.min(transcript.classList.contains('flow-open') ? MIN_INDENT.flow : queueVisible ? MIN_INDENT.queue : MIN_INDENT.empty, max);
     const indent = Math.max(min, Math.min(max, value));
     transcript.style.setProperty('--chat-indent', `${indent}px`);
-    transcript.classList.toggle('queue-right', indent < 220);
     alignRail.setAttribute('aria-valuemin', '0');
     alignRail.setAttribute('aria-valuemax', '100');
     alignRail.setAttribute('aria-valuenow', String(Math.round(indent / width * 100)));
@@ -49,6 +51,10 @@ export function initChatSplitter({ transcript, alignRail }) {
     event.preventDefault();
     saveChatIndent(event.key === 'Home' ? 28 : parseFloat(transcript.style.getPropertyValue('--chat-indent')) + (event.key === 'ArrowLeft' ? -4 : 4));
   });
+  const queue = transcript.querySelector('.prompt-queue');
+  if (queue) new MutationObserver(() => {
+    setChatIndent(savedChatRatio === null ? legacyIndent : savedChatRatio * transcript.clientWidth);
+  }).observe(queue, { attributes: true, attributeFilter: ['class'] });
   new ResizeObserver(() => {
     if (!transcript.clientWidth) return;
     // Convert the old pixel preference once; resizing must never overwrite the ratio.
