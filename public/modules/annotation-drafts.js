@@ -1,4 +1,5 @@
 import { draftCites, citePattern, readCites, citeToken } from './flow-cites.js';
+import { createAnnotationRetention } from './annotation-retention.js';
 
 export function sameAnnotation(left, right) {
   const canonical = value => Array.isArray(value) ? value.map(canonical) : value && typeof value === 'object'
@@ -10,10 +11,16 @@ export function sameAnnotation(left, right) {
 export function createAnnotationDrafts(resources) {
   const listeners = new Set();
   const inFlight = new Set();
+  const retention = createAnnotationRetention();
+  const retain = (key, ids) => retention.retain(key, ids);
+  function restore(key, ids) {
+    set(key, retention.resolve(key, ids, get(key)));
+  }
   const get = key => resources.get(key).annotations || [];
-  function set(key, items) {
+  function set(key, items, change) {
+    retention.reconcile(key, get(key), items);
     resources.set(key, { annotations: structuredClone(items) });
-    for (const listener of listeners) listener(key);
+    for (const listener of listeners) listener(key, change);
   }
   function migrate(key, text, fallback = []) {
     const legacy = draftCites(text);
@@ -46,9 +53,9 @@ export function createAnnotationDrafts(resources) {
     if (resources.get(sent.key).annotationSubmission?.id === sent.id) resources.set(sent.key, { annotationSubmission: null });
     const current = get(sent.key);
     const remaining = current.filter(item => !sent.items.some(old => old.id === item.id && sameAnnotation(old, item)));
-    if (remaining.length !== current.length) set(sent.key, remaining);
+    if (remaining.length !== current.length) set(sent.key, remaining, 'consumed');
   }
-  return { get, set, migrate, snapshot, reserve, begin, end, consume, subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); } };
+  return { get, set, retain, restore, migrate, snapshot, reserve, begin, end, consume, subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); } };
 }
 
 // A graph snapshot identity, independent of its display title.

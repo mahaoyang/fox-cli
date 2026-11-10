@@ -397,7 +397,7 @@ export function createFlowPanel({ selected = () => null, annotations } = {}) {
   function removeAnnotation(id) {
     annotations.set(owner, annotations.get(owner).filter(item => item.id !== id));
   }
-  function renderAnnotationCards() {
+  function renderAnnotationCards(change) {
     const next = JSON.stringify([owner, annotations.get(owner), graphIdentity(), showingExample]);
     if (next === pendingSignature) return;
     pendingSignature = next;
@@ -405,17 +405,24 @@ export function createFlowPanel({ selected = () => null, annotations } = {}) {
       edit: locateCite,
       remove: removeAnnotation
     });
-    prompt.setAnnotationCards?.(cards);
+    const scope = owner;
+    prompt.setAnnotationCards?.(cards, {
+      scope,
+      consumed: change === 'consumed',
+      ids: annotations.get(owner).map(item => item.id),
+      retain: ids => annotations.retain(scope, ids),
+      restore: ids => annotations.restore(scope, ids)
+    });
   }
 
-  function attach() {
+  function attach(change) {
     for (const editor of editorHost.querySelectorAll('.flow-cite-editor[data-cite-id]'))
       if (editor.dataset.citeId && !annotations.get(owner).some(item => item.id === editor.dataset.citeId)) { editor.dataset.finished = 'true'; editor.remove(); }
     renderNotes();
     // Do not detach a focused editor: native undo and IME belong to that textarea.
-    renderAnnotationCards();
+    renderAnnotationCards(change);
   }
-  annotations.subscribe(key => { if (key === owner) attach(); });
+  annotations.subscribe((key, change) => { if (key === owner) attach(change); });
   function scheduleCiteClose() {
     clearTimeout(citeHoverTimer);
     citeHoverTimer = setTimeout(closeCiteHover, 220);

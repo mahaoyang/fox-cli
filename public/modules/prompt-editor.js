@@ -19,7 +19,19 @@ export function initPromptEditor() {
   function updateEmptyState() {
     input.classList.toggle('is-empty', !value() && !projection.present);
   }
-  input.setAnnotationCards = nodes => {
+  let annotationItems = [], annotationScope, restoreAnnotations, retainAnnotations, restoring = false;
+  input.setAnnotationCards = (nodes, binding) => {
+    if (binding) {
+      const switched = annotationScope !== binding.scope;
+      const sameBlocks = JSON.stringify(annotationItems) === JSON.stringify(binding.ids);
+      if (switched) retainAnnotations?.([]);
+      annotationScope = binding.scope;
+      annotationItems = [...binding.ids];
+      retainAnnotations = binding.retain;
+      restoreAnnotations = binding.restore;
+      if (switched || binding.consumed) history.reset(value(), annotationItems);
+      else if (!restoring && !sameBlocks) history.record(value(), selection(), annotationItems);
+    }
     projection.replace(nodes);
     updateEmptyState();
   };
@@ -38,7 +50,7 @@ export function initPromptEditor() {
     }
   }
   let disabled = false;
-  const history = createPromptUndo();
+  const history = createPromptUndo(ids => retainAnnotations?.(ids));
   // Moving the caret updates the current snapshot without creating an edit.
   function rememberSelection() {
     history.rememberSelection(value(), selection());
@@ -46,11 +58,15 @@ export function initPromptEditor() {
   function undo(redo) {
     const entry = history.move(redo);
     if (!entry) return;
-    render(entry.text, entry.caret);
+    restoring = true;
+    try {
+      restoreAnnotations?.(entry.annotations);
+      render(entry.text, entry.caret);
+    } finally { restoring = false; }
     changed(redo ? 'historyRedo' : 'historyUndo');
   }
   Object.defineProperties(input,{
-    value:{get:value,set:text=>{text=String(text ?? '');if(text===value()) return;render(text);history.reset(text);input.dispatchEvent(new Event('promptchange'));}},
+    value:{get:value,set:text=>{text=String(text ?? '');if(text===value()) return;render(text);history.reset(text, annotationItems);input.dispatchEvent(new Event('promptchange'));}},
     selectionStart:{get:()=>selection()[0]}, selectionEnd:{get:()=>selection()[1]},
     disabled:{get:()=>disabled,set:v=>{v=!!v;if(v===disabled) return;disabled=v;input.contentEditable=String(!disabled);input.setAttribute('aria-disabled',String(disabled));}}
   });
@@ -67,7 +83,7 @@ export function initPromptEditor() {
     const text=value(), caret=selection();
     // Keep native DOM positions around projected cards while typing.
     if (!projection.present) render(text,document.activeElement === input ? caret : null);
-    history.record(text, caret);
+    history.record(text, caret, annotationItems);
   });
   input.addEventListener('compositionstart',()=>{rememberSelection();input.classList.remove('is-empty');});
   input.addEventListener('compositionend',()=>{const caret=selection();if (!projection.present) render(value(),caret);});
