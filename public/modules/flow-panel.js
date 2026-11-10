@@ -1,5 +1,4 @@
-import { renderAttachment } from './attachment-view.js';
-import { citeToken } from '../../shared/contracts/flow-cites.js';
+import { createAnnotationCards } from '../features/composer/annotation-cards.js';
 import { annotationGraphId, createAnnotationDrafts, sameAnnotation } from './annotation-drafts.js';
 import { flowInstructionToken } from '../../shared/contracts/flow-instruction.js';
 import { readCites, citeLocation } from './flow-cites.js';
@@ -395,30 +394,16 @@ export function createFlowPanel({ selected = () => null, annotations } = {}) {
   }
   const editorHost = document;
   let pendingSignature = '';
+  function removeAnnotation(id) {
+    annotations.set(owner, annotations.get(owner).filter(item => item.id !== id));
+  }
   function renderAnnotationCards() {
     const next = JSON.stringify([owner, annotations.get(owner), graphIdentity(), showingExample]);
     if (next === pendingSignature) return;
     pendingSignature = next;
-    const cards = annotations.get(owner).filter(item => item.instruction.trim()).map(item => {
-      const template = document.createElement('template');
-      template.innerHTML = renderAttachment(citeToken({ title: item.graph, items: [item] }));
-      const card = template.content.firstElementChild;
-      card.dataset.annotationProjection = item.id;
-      card.tabIndex = 0;
-      card.onclick = event => { event.stopPropagation(); locateCite(item); };
-      card.onkeydown = event => {
-        if (event.key === 'Enter') { event.preventDefault(); event.stopPropagation(); locateCite(item); }
-        if (event.key === 'Delete' || event.key === 'Backspace') {
-          event.preventDefault(); event.stopPropagation();
-          annotations.set(owner, annotations.get(owner).filter(c => c.id !== item.id));
-        }
-      };
-      const remove = document.createElement('button');
-      remove.type = 'button'; remove.className = 'annotation-remove';
-      remove.setAttribute('aria-label', '移除批注'); remove.textContent = '×';
-      remove.onclick = event => { event.stopPropagation(); annotations.set(owner, annotations.get(owner).filter(c => c.id !== item.id)); };
-      card.append(remove);
-      return card;
+    const cards = createAnnotationCards(annotations.get(owner), {
+      edit: locateCite,
+      remove: removeAnnotation
     });
     prompt.setAnnotationCards?.(cards);
   }

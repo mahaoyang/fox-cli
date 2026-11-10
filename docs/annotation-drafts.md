@@ -11,6 +11,17 @@
 - 读取旧正文 token 时迁移到结构化批注，并去掉正文中的 token；旧框图缓存中的批注只在尚未迁移时导入。新会话创建及账号切换沿用草稿归属迁移规则。
 - 服务端最多保存 100 条、每条正文 2000 字符；编码后的发送内容超过 200000 字符时提示分批并保留草稿，防止队列截断。
 
+模块边界：
+
+- `modules/annotation-drafts.js`：会话批注数据、持久化、迁移与提交快照，是批注的唯一数据源。
+- `features/composer/annotation-cards.js`：无状态卡片视图，只接收数据和编辑、删除回调，不访问会话和框图。
+- `features/composer/annotation-projection.js`：卡片 DOM 的挂载、恢复与选区删除；通过 `annotationremove` 事件请求删除，不读取按钮结构、不修改草稿。
+- `features/composer/prompt-document.js`：正文 DOM 读取、文本偏移和选区映射，排除批注投影节点。
+- `features/composer/prompt-undo.js`：正文撤销快照、选区恢复与容量限制，不访问 DOM 或批注资源。
+- `modules/prompt-editor.js`：组织正文输入、输入法、撤销和剪贴板，组合文档与投影接口，不操作批注数据。
+- `modules/flow-panel.js`：框图定位、就地编辑、实时更新，并将批注资源与卡片视图连接起来。
+- `features/composer/prompting.js`：发送编排，负责读取提交快照及处理成功、失败，不由视图清理草稿。
+
 验证入口：
 
 - `node test/annotation-drafts.mjs`：快照、重试身份、字段顺序、迁移、持久化、延迟清理与会话归属。
