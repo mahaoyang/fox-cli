@@ -34,6 +34,17 @@ try {
   await page.locator('#storybook-toggle').click();
   await page.locator('.storybook-panel [data-example]').click();
   assert.equal(await page.locator('.story-main .story-image:visible').count(), 3);
+  await page.locator('.storybook-panel [data-fullscreen]').click();
+  await page.waitForFunction(() => document.fullscreenElement?.classList.contains('storybook-panel'));
+  const fullscreenBox = await page.locator('.storybook-panel').boundingBox();
+  assert.equal(fullscreenBox.width, 1440);
+  assert.equal(fullscreenBox.height, 1000);
+  await page.locator('.storybook-panel [data-fullscreen]').click();
+  await page.waitForFunction(() => !document.fullscreenElement);
+  await page.locator('.storybook-panel [data-fullscreen]').click();
+  await page.waitForFunction(() => !!document.fullscreenElement);
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.fullscreenElement);
   const cardWidth = await page.locator('.story-main .story-card').first().evaluate((el) => el.getBoundingClientRect().width);
   await page.locator('.story-expand').click();
   assert.equal(await page.locator('.story-main .story-card').first().evaluate((el) => el.getBoundingClientRect().width), cardWidth);
@@ -117,6 +128,18 @@ try {
   await page.evaluate(() => storyTest.sync('other', []));
   await page.evaluate(() => storyTest.sync('test', storyMessages));
   assert.equal(await page.locator('.storybook-panel:visible .story-main').count(), 1);
+  const headingPadding = await page.evaluate(() => {
+    const heading = document.createElement('div');
+    heading.className = 'queue-heading';
+    heading.textContent = '任务队列 1';
+    document.querySelector('.chat-body').append(heading);
+    const style = getComputedStyle(heading);
+    const padding = [style.paddingTop, style.paddingBottom];
+    heading.remove();
+    return padding;
+  });
+  assert.equal(headingPadding[0], headingPadding[1]);
+  assert.ok(parseFloat(headingPadding[0]) > 0);
   assert.deepEqual(errors, []);
   console.log('storybook browser passed');
 } finally {

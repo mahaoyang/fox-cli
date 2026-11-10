@@ -28,6 +28,34 @@ export function createFlowPanel({ selected = () => null, annotations, storybook 
   if (storybook) {
     panel.setAttribute('aria-label', '故事板');
     panel.querySelector('.flow-realtime').hidden = true;
+    const fullscreen = document.createElement('button');
+    fullscreen.type = 'button';
+    fullscreen.className = 'tool-button flow-clear';
+    fullscreen.dataset.fullscreen = '';
+    fullscreen.innerHTML = '<svg class="lucide" aria-hidden="true"><use href="/icons.svg#maximize"></use></svg>';
+    const syncFullscreen = () => {
+      const active = document.fullscreenElement === panel;
+      fullscreen.title = active ? '退出全屏' : '全屏';
+      fullscreen.setAttribute('aria-label', fullscreen.title);
+      fullscreen.setAttribute('aria-pressed', String(active));
+      requestAnimationFrame(lines);
+    };
+    fullscreen.onclick = async () => {
+      try {
+        if (document.fullscreenElement === panel) await document.exitFullscreen();
+        else await panel.requestFullscreen();
+      } catch (error) {
+        note.textContent = `全屏切换失败：${error.message}`;
+      }
+    };
+    panel.querySelector('.flow-toolbar').append(fullscreen);
+    document.addEventListener('fullscreenchange', syncFullscreen);
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && document.fullscreenElement === panel && !panel.querySelector('dialog[open]')) {
+        document.exitFullscreen().catch(() => {});
+      }
+    });
+    syncFullscreen();
   }
   const workspace = body.querySelector('.workspace-bento') || document.createElement('div');
   workspace.className = 'workspace-bento';
@@ -80,7 +108,10 @@ export function createFlowPanel({ selected = () => null, annotations, storybook 
   }
   function visibility() {
     const open = !!record?.open;
-    if (!open) panel.querySelectorAll('video,audio').forEach((media) => media.pause());
+    if (!open) {
+      panel.querySelectorAll('video,audio').forEach((media) => media.pause());
+      if (document.fullscreenElement === panel) document.exitFullscreen().catch(() => {});
+    }
     panel.classList.toggle('hidden', !open);
     body.classList.toggle('flow-open', !!body.querySelector('.flow-panel:not(.hidden)'));
     if (open) body.dispatchEvent(new CustomEvent('story-view-open', { detail: panel }));

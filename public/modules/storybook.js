@@ -115,9 +115,14 @@ export function renderStorybook(
         requestAnimationFrame(lines);
       };
       toggle.onclick = () => {
+        const scroll = canvas.closest('.flow-scroll');
+        const before = main.getBoundingClientRect();
         open.has(shot.id) ? open.delete(shot.id) : open.add(shot.id);
         saveExpanded([...open]);
         update();
+        const after = main.getBoundingClientRect();
+        scroll.scrollLeft += after.left - before.left;
+        scroll.scrollTop += after.top - before.top;
       };
       main.append(toggle);
       shot.frames.forEach((frame, n) => branch.append(card(frame, `${index + 1}.${n + 1}`)));

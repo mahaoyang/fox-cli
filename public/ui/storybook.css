@@ -1,5 +1,8 @@
 @layer paper {
 .workspace-bento .storybook-panel { max-width: none; grid-column: 1 / -1; }
+.workspace-bento .storybook-panel:fullscreen { width: 100%; height: 100%; max-width: none; max-height: none; background: var(--panel); }
+.storybook-panel:fullscreen .flow-scroll { flex: 1; }
+.storybook-panel .flow-scroll { overflow-anchor: none; scroll-behavior: auto; }
 .storybook-panel .flow-canvas { min-width: 0; container-type: inline-size; --story-card-width: min(320px, 100cqw); }
 .story-row { display: grid; grid-template-columns: var(--story-card-width); justify-content: end; gap: 36px; margin-bottom: 48px; position: relative; }
 .story-row:last-child { margin-bottom: 0; }
