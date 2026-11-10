@@ -80,6 +80,7 @@ export function createPrompting({ annotations, state, selected, activityFor, res
       finally { activity.busy = false; renderCancelReply(); renderQueue(); focusPromptInput(); }
       return;
     }
+    if (sent && !queued) consumeDraft(sent.key, sent.body);
     if (!queued && !sent) $('#prompt-input').value = ''; saveDraft(); state.messages.push({ role: 'user', text }); state.busy = true; renderMessages(true);
     if (text === '/help') { if (sent) consumeSnapshot(sent); state.messages.push({ role: 'assistant', text: `快捷命令\n${state.commands.map(c => `${c.name}  ${c.description}`).join('\n')}\n\n其他 / 命令作为文本发送，具体支持由当前 CLI 决定。` }); state.busy = false; renderMessages(true); renderQueue(); return 'completed'; }
 
@@ -99,6 +100,7 @@ export function createPrompting({ annotations, state, selected, activityFor, res
         if (queueKey() === key) state.messages.push({ role: 'assistant', text: `已切换模式：${mode[1]}` });
       }
     } catch (e) {
+      if (sent && !queued) restoreDraft(sent.key, sent.body);
       if (!activity.cancelRequested && queueKey() === key) {
         state.messages.push({ role: 'assistant', text: `请求失败：${e.message}`, error: true });
         if (!sent && /rate.?limit|too many requests|throttl|sending requests faster/i.test(String(e.message || '')) && !$('#prompt-input').value.trim()) {
@@ -118,7 +120,7 @@ export function createPrompting({ annotations, state, selected, activityFor, res
     return cancelled ? 'cancelled' : 'completed';
   }
 
-  const { consumeDraft, promptQueues, saveDraft, syncDraft, persistChatWork, clearChatWork, migrateNewDraft, carryNewDraft, insertAttachment } = createChatStorage({
+  const { consumeDraft, restoreDraft, promptQueues, saveDraft, syncDraft, persistChatWork, clearChatWork, migrateNewDraft, carryNewDraft, insertAttachment } = createChatStorage({
     selected, resources, annotations,
     getQueueEditor: () => queueView.getEditor(),
     clearQueueEditor: () => queueView.clearEditor(),

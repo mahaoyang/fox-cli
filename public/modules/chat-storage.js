@@ -64,6 +64,14 @@ export function createChatStorage({ selected, getQueueEditor, clearQueueEditor, 
     if (visible) input.value = '';
     persistChatWork();
   }
+  function restoreDraft(key, body) {
+    const input = $('#prompt-input');
+    const visible = draftKey === key;
+    if ((visible ? input.value : drafts.get(key) || '') || !resources.records.has(key)) return;
+    if (body) drafts.set(key, body);
+    if (visible) input.value = body;
+    persistChatWork();
+  }
   // Async attachment results belong to their captured draft, even after navigation.
   function insertAttachment({ profileId, sessionId, before, start, stop }, text) {
     const key = `${profileId}:${sessionId}`;
@@ -149,5 +157,5 @@ export function createChatStorage({ selected, getQueueEditor, clearQueueEditor, 
     persistChatWork();
   }
 
-  return { consumeDraft, promptQueues, saveDraft, syncDraft, persistChatWork, clearChatWork, migrateNewDraft, carryNewDraft, insertAttachment };
+  return { consumeDraft, restoreDraft, promptQueues, saveDraft, syncDraft, persistChatWork, clearChatWork, migrateNewDraft, carryNewDraft, insertAttachment };
 }

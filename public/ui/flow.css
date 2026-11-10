@@ -73,14 +73,4 @@
 .flow-detail > :last-child { margin-bottom: 0; }
 }
 
-.annotation-pending { margin: 8px 16px; padding: 10px 12px; border-top: 1px solid var(--line); max-height: 260px; overflow: auto; }
-.annotation-pending > b { font-size: .85em; }
-.annotation-pending details { margin-top: 8px; }
-.annotation-pending summary { cursor: pointer; overflow-wrap: anywhere; }
-.annotation-pending p { white-space: pre-wrap; overflow-wrap: anywhere; margin: 8px 0; }
-.annotation-pending small { display: block; opacity: .7; }
-.annotation-pending textarea { width: 100%; box-sizing: border-box; }
-
-.flow-annotation-editor { padding: 0 14px; flex: 0 1 auto; min-height: 0; max-height: 280px; overflow: auto; }
-.flow-annotation-editor:empty { display: none; }
-.flow-annotation-editor textarea { max-height: 180px; overflow: auto; }
+.annotation-remove { border: 0; background: transparent; color: inherit; cursor: pointer; padding: 0 3px; }

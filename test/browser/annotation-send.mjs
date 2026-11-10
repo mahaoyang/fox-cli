@@ -37,7 +37,7 @@ try {
   await input.press('Enter');
   await page.getByText('请求失败：测试失败，保留草稿', { exact: true }).waitFor();
   assert.equal(await input.evaluate(el => el.value), '正文');
-  assert.equal(await page.locator('.annotation-pending p').textContent(), '完整中文批注');
+  assert.equal(draftCites(await page.locator('[data-annotation-projection]').getAttribute('data-token'))[0].instruction, '完整中文批注');
   assert.equal(draftCites(requests[0].text)[0].instruction, '完整中文批注');
   mode = 'delay';
   await input.press('Enter');
@@ -45,33 +45,33 @@ try {
   // Wait for the transport, rather than assuming a render means a request was sent.
   for (let i = 0; !release && i < 100; i++) await new Promise(resolve => setTimeout(resolve, 20));
   assert.ok(release);
+  assert.equal(await input.evaluate(el => el.value), '', 'ordinary send clears the body before the reply finishes');
   await input.fill('发送期间新增正文');
-  await page.locator('.annotation-pending summary').click();
-  await page.getByRole('button', { name: '编辑批注', exact: true }).click();
+  await page.locator('[data-annotation-projection]').click();
   await page.getByRole('textbox', { name: '批注修改要求' }).fill('发送期间修改批注');
-  await page.getByRole('button', { name: '完成编辑', exact: true }).click();
+  await page.locator('#prompt-input').focus();
   release();
   await page.waitForFunction(() => !document.querySelector('#cancel-reply').classList.contains('hidden') === false);
   assert.equal(await input.evaluate(el => el.value), '发送期间新增正文');
-  assert.equal(await page.locator('.annotation-pending p').textContent(), '发送期间修改批注');
+  assert.equal(draftCites(await page.locator('[data-annotation-projection]').getAttribute('data-token'))[0].instruction, '发送期间修改批注');
   // Persistence is server-backed, not an in-memory panel cache.
   await page.reload();
   await page.waitForFunction(() => document.querySelector('#prompt-input').value === '发送期间新增正文');
-  assert.equal(await page.locator('.annotation-pending p').textContent(), '发送期间修改批注');
+  assert.equal(draftCites(await page.locator('[data-annotation-projection]').getAttribute('data-token'))[0].instruction, '发送期间修改批注');
   mode = 'success';
   await input.press('Enter');
-  await page.waitForFunction(() => document.querySelector('#prompt-input').value === '' && document.querySelector('.annotation-pending').hidden);
+  await page.waitForFunction(() => document.querySelector('#prompt-input').value === '' && !document.querySelector('[data-annotation-projection]'));
   assert.equal(draftCites(requests.at(-1).text)[0].instruction, '发送期间修改批注');
   // Annotation-only queueing uses a durable, immutable encoded snapshot.
   await input.fill(citeToken({ title: '旧图', items: [note] }));
-  await page.locator('.annotation-pending summary').waitFor();
+  await page.locator('[data-annotation-projection]').waitFor();
   assert.equal(await input.evaluate(el => el.value), '', 'legacy inline token migrates out of the body');
   await page.route('**/api/instances/*/queue', route => route.fulfill({ status: 409, json: { error: '测试中暂停队列消费' } }));
   await input.press('Tab');
-  await page.waitForFunction(() => document.querySelector('.annotation-pending').hidden && document.querySelectorAll('.queue-row').length === 1);
+  await page.waitForFunction(() => !document.querySelector('[data-annotation-projection]') && document.querySelectorAll('.queue-row').length === 1);
   await page.reload();
   await page.waitForFunction(() => document.querySelectorAll('.queue-row').length === 1);
-  assert.equal(await page.locator('.annotation-pending').isVisible(), false);
+  assert.equal(await page.locator('[data-annotation-projection]').count(), 0);
   assert.deepEqual(errors, []);
   console.log('PASS browser app: failed send retains drafts, immutable delayed snapshot, concurrent edits survive, reload, successful consumption and annotation-only durable queue');
 } finally {

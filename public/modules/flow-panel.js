@@ -1,3 +1,5 @@
+import { renderAttachment } from './attachment-view.js';
+import { citeToken } from '../../shared/contracts/flow-cites.js';
 import { annotationGraphId, createAnnotationDrafts, sameAnnotation } from './annotation-drafts.js';
 import { flowInstructionToken } from '../../shared/contracts/flow-instruction.js';
 import { readCites, citeLocation } from './flow-cites.js';
@@ -31,7 +33,8 @@ export function createFlowPanel({ selected = () => null, annotations } = {}) {
   const prompt = document.querySelector('#prompt-input');
   let owner = '',
     record = { graph: null, open: false, dismissed: false, source: '' },
-    signature = '';
+    signature = '',
+    renderedGraph = null;
   const citeHover = document.createElement('section');
   citeHover.className = 'hover-card flow-cite-hover hidden';
   citeHover.setAttribute('role', 'dialog');
@@ -85,7 +88,7 @@ export function createFlowPanel({ selected = () => null, annotations } = {}) {
     svg.setAttribute('height', canvas.clientHeight);
     const box = canvas.getBoundingClientRect();
     const ns = 'http://www.w3.org/2000/svg';
-    for (const edge of displayedGraph().edges) {
+    for (const edge of renderedGraph.edges) {
       const from = [...canvas.querySelectorAll('.flow-card')]
         .find((el) => el.dataset.id === edge.from)
         .getBoundingClientRect();
@@ -127,7 +130,11 @@ export function createFlowPanel({ selected = () => null, annotations } = {}) {
       requestAnimationFrame(lines);
       return;
     }
+    // Keep the native textarea attached while editing (including IME and undo).
+    // Apply graph replacements as soon as the inline edit is finished.
+    if (editorHost.querySelector('.flow-cite-editor')) { renderAnnotationCards(); return; }
     signature = next;
+    renderedGraph = displayedGraph();
     const scroll = panel.querySelector('.flow-scroll'),
       position = scroll.scrollTop;
     const expanded = new Set([...canvas.querySelectorAll('details[open]')].map((el) => el.dataset.id));
@@ -302,7 +309,7 @@ export function createFlowPanel({ selected = () => null, annotations } = {}) {
       canvas.append(row);
     }
     renderNotes();
-    renderPending();
+    renderAnnotationCards();
     scroll.scrollTop = position;
     requestAnimationFrame(lines);
   }
@@ -386,51 +393,42 @@ export function createFlowPanel({ selected = () => null, annotations } = {}) {
     }
     requestAnimationFrame(lines);
   }
-  const pending = document.createElement('section');
-  pending.className = 'annotation-pending';
-  pending.setAttribute('aria-label', '待发送批注');
-  (prompt.closest('.composer') || prompt.parentElement).append(pending);
-  const editorHost = document.createElement('div');
-  editorHost.className = 'flow-annotation-editor';
-  panel.querySelector('.flow-scroll').before(editorHost);
+  const editorHost = document;
   let pendingSignature = '';
-  function renderPending() {
+  function renderAnnotationCards() {
     const next = JSON.stringify([owner, annotations.get(owner), graphIdentity(), showingExample]);
     if (next === pendingSignature) return;
     pendingSignature = next;
-    const expanded = new Set([...pending.querySelectorAll('details[open]')].map(el => el.dataset.id));
-    pending.replaceChildren();
-    pending.hidden = !annotations.get(owner).length;
-    if (pending.hidden) return;
-    const heading = document.createElement('b');
-    heading.textContent = `待发送批注 · ${annotations.get(owner).length}`;
-    pending.append(heading);
-    for (const item of annotations.get(owner)) {
-      const entry = document.createElement('details');
-      entry.dataset.id = item.id;
-      entry.open = expanded.has(item.id);
-      const summary = document.createElement('summary');
-      summary.textContent = item.label || '批注';
-      const text = document.createElement('p');
-      text.textContent = item.instruction;
-      const status = document.createElement('small');
-      status.textContent = citeTarget(item) ? citeLocation(item) : '原对象不在当前图中；批注已保留，可编辑或移除';
-      const edit = document.createElement('button');
-      edit.type = 'button'; edit.className = 'tool-button'; edit.textContent = '编辑批注';
-      edit.onclick = () => { entry.open = true; editCite(entry, item, item); };
+    const cards = annotations.get(owner).filter(item => item.instruction.trim()).map(item => {
+      const template = document.createElement('template');
+      template.innerHTML = renderAttachment(citeToken({ title: item.graph, items: [item] }));
+      const card = template.content.firstElementChild;
+      card.dataset.annotationProjection = item.id;
+      card.tabIndex = 0;
+      card.onclick = event => { event.stopPropagation(); locateCite(item); };
+      card.onkeydown = event => {
+        if (event.key === 'Enter') { event.preventDefault(); event.stopPropagation(); locateCite(item); }
+        if (event.key === 'Delete' || event.key === 'Backspace') {
+          event.preventDefault(); event.stopPropagation();
+          annotations.set(owner, annotations.get(owner).filter(c => c.id !== item.id));
+        }
+      };
       const remove = document.createElement('button');
-      remove.type = 'button'; remove.className = 'tool-button'; remove.textContent = '移除批注';
-      remove.onclick = () => annotations.set(owner, annotations.get(owner).filter(c => c.id !== item.id));
-      entry.append(summary, text, status, edit, remove);
-      pending.append(entry);
-    }
+      remove.type = 'button'; remove.className = 'annotation-remove';
+      remove.setAttribute('aria-label', '移除批注'); remove.textContent = '×';
+      remove.onclick = event => { event.stopPropagation(); annotations.set(owner, annotations.get(owner).filter(c => c.id !== item.id)); };
+      card.append(remove);
+      return card;
+    });
+    prompt.setAnnotationCards?.(cards);
   }
+
   function attach() {
     for (const editor of editorHost.querySelectorAll('.flow-cite-editor[data-cite-id]'))
       if (editor.dataset.citeId && !annotations.get(owner).some(item => item.id === editor.dataset.citeId)) { editor.dataset.finished = 'true'; editor.remove(); }
     renderNotes();
     // Do not detach a focused editor: native undo and IME belong to that textarea.
-    renderPending();
+    renderAnnotationCards();
   }
   annotations.subscribe(key => { if (key === owner) attach(); });
   function scheduleCiteClose() {
@@ -451,6 +449,7 @@ export function createFlowPanel({ selected = () => null, annotations } = {}) {
     const location = citeTarget(item);
     if (!location) {
       note.textContent = '原批注位置不在当前框图中，请从对话记录打开对应框图。';
+      editCite(note, item, item);
       return;
     }
     const { card, target } = location;
@@ -514,6 +513,7 @@ export function createFlowPanel({ selected = () => null, annotations } = {}) {
     button.type = 'button';
     button.className = 'tool-button';
     button.textContent = '批注';
+    button.onpointerdown = event => event.preventDefault();
     button.onclick = (event) => {
       event.stopPropagation();
       const locator = {
@@ -541,7 +541,13 @@ export function createFlowPanel({ selected = () => null, annotations } = {}) {
         range.setEnd(selection.getRangeAt(0).startContainer, selection.getRangeAt(0).startOffset);
         locator.line = range.toString().split('\n').length;
       }
-      editCite(target, locator);
+      if ([...target.children].some(child => child.classList.contains('flow-cite-editor'))) {
+        finishEditing();
+        return;
+      }
+      const existing = annotations.get(owner).find(item =>
+        ['graphId', 'nodeId', 'path', 'kind', 'seconds', 'quote', 'line'].every(key => item[key] === locator[key]));
+      editCite(target, locator, existing || null);
     };
     return button;
   }
@@ -550,10 +556,15 @@ export function createFlowPanel({ selected = () => null, annotations } = {}) {
     if (owner && annotations.get(owner).some(item => !item.instruction.trim()))
       annotations.set(owner, annotations.get(owner).filter(item => item.instruction.trim()));
     renderNotes();
-    renderPending();
+    renderAnnotationCards();
+    render();
   }
   function editCite(target, locator, existing = null) {
     finishEditing();
+    // Finishing a previous edit may have applied a deferred graph refresh.
+    target = citeTarget(locator)?.target || target;
+    if (!target.isConnected) return;
+    target.closest('.flow-card')?.setAttribute('open', '');
     record.open = true;
     visibility();
     const form = document.createElement('div');
@@ -630,11 +641,13 @@ export function createFlowPanel({ selected = () => null, annotations } = {}) {
       };
       form.append(send);
     }
-    const done = document.createElement('button');
-    done.type = 'button'; done.className = 'tool-button'; done.textContent = '完成编辑';
-    done.onclick = () => { if (!composing) { updateCite(); finishEditing(); } };
-    form.append(hint, input, done);
-    editorHost.append(form);
+    form.append(hint, input);
+    form.addEventListener('focusout', () => {
+      setTimeout(() => {
+        if (!composing && !form.contains(document.activeElement)) { updateCite(); finishEditing(); }
+      }, 0);
+    });
+    target.append(form);
     renderNotes();
     input.focus();
     input.style.height = `${input.scrollHeight}px`;
@@ -699,6 +712,7 @@ export function createFlowPanel({ selected = () => null, annotations } = {}) {
         showingExample = false;
         owner = key;
         signature = '';
+        renderedGraph = null;
         liveState = null;
         liveOwner = '';
         queueMicrotask(live.load);
@@ -719,7 +733,7 @@ export function createFlowPanel({ selected = () => null, annotations } = {}) {
         render();
       }
       renderNotes();
-      renderPending();
+      renderAnnotationCards();
       const graph = latestFlow(messages);
       if ((record.graphMode === 'offline' || !liveState?.graph) && graph && JSON.stringify(graph) !== record.source) {
         record.source = JSON.stringify(graph);

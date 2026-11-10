@@ -35,6 +35,7 @@ try {
     document.querySelector('.flow-actions button').click();
   });
   const input = page.getByRole('textbox', { name: '批注修改要求' });
+  assert.equal(await input.evaluate(el => !!el.closest('.flow-detail')), true, 'edit in place beside the annotation');
   await input.pressSequentially('first');
   assert.equal(await input.inputValue(), 'first');
   assert.equal(await input.evaluate(el => document.activeElement === el), true);
@@ -54,8 +55,8 @@ try {
   const draft = await page.evaluate(() => ({ items: window.annotations.get('cite-input'), body: document.querySelector('#prompt-input').value }));
   assert.equal(draft.items[0].instruction, '我a');
   assert.equal(draft.body, '正文保持不动', 'annotation editing never writes composer text');
-  assert.equal(await page.locator('.annotation-pending summary').textContent(), '截图');
-  assert.ok(!(await page.locator('.annotation-pending summary').textContent()).includes('我a'));
+  assert.equal(await page.locator('[data-annotation-projection] .prompt-file-stem').textContent(), '截图');
+  assert.ok(!(await page.locator('[data-annotation-projection] .prompt-file-stem').textContent()).includes('我a'));
   // A transcript refresh and graph replacement cannot detach the native editor or its undo state.
   await page.evaluate(() => window.panel.sync('cite-input', window.messages));
   assert.equal(await input.evaluate(el => document.activeElement === el), true);
@@ -64,27 +65,31 @@ try {
   });
   assert.equal(await input.inputValue(), '我a');
   assert.equal(await input.evaluate(el => document.activeElement === el), true);
-  assert.match(await page.locator('.annotation-pending small').textContent(), /原对象不在/);
+  assert.equal(await input.evaluate(el => !!el.closest('.flow-detail')), true);
   await input.pressSequentially('1234567890');
   await input.press('Control+z');
   assert.equal(await input.inputValue(), '我a123456789', 'native annotation undo remains independent');
   await input.fill('我a123');
-  await page.getByRole('button', { name: '完成编辑', exact: true }).click();
-  assert.equal(await page.locator('.annotation-pending p').textContent(), '我a123');
+  await page.locator('#prompt-input').focus();
+  assert.equal(await page.evaluate(() => window.annotations.get('cite-input')[0].instruction), '我a123');
   // Switching sessions never carries notes or body edits into the other owner.
   await page.evaluate(() => window.panel.sync('other-session', []));
-  assert.equal(await page.locator('.annotation-pending').isVisible(), false);
+  assert.equal(await page.locator('[data-annotation-projection]').count(), 0);
   await page.evaluate(() => window.panel.sync('cite-input', window.messages));
-  assert.equal(await page.locator('.annotation-pending p').textContent(), '我a123');
-  await page.locator('.annotation-pending summary').click();
-  await page.getByRole('button', { name: '编辑批注', exact: true }).click();
+  assert.equal(await page.evaluate(() => window.annotations.get('cite-input')[0].instruction), '我a123');
+  await page.locator('[data-annotation-projection] .prompt-file-stem').click();
   await input.press('Control+a');
   await input.pressSequentially('first');
   assert.equal(await input.inputValue(), 'first');
   assert.equal(await input.evaluate(el => document.activeElement === el), true);
-  await page.getByRole('button', { name: '完成编辑', exact: true }).click();
-  await page.getByRole('button', { name: '移除批注', exact: true }).click();
-  assert.equal(await page.locator('.annotation-pending').isVisible(), false);
+  await page.locator('#prompt-input').focus();
+  await page.evaluate(() => {
+    const card = document.querySelector('[data-annotation-projection]');
+    const range = document.createRange(); range.setStartAfter(card); range.collapse(true);
+    const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(range);
+  });
+  await page.locator('#prompt-input').press('Backspace');
+  assert.equal(await page.locator('[data-annotation-projection]').count(), 0);
   assert.equal(await page.locator('#prompt-input').evaluate(el => el.value), '正文保持不动');
   // The explicit live action uses the same editor and protects edits made during delivery.
   const liveGraph = { title: '实时图', nodes: [{ id: 'live-node', title: '实时对象', status: 'running' }], edges: [] };
@@ -117,7 +122,7 @@ try {
   liveMode = 'success';
   await sendLive.click();
   await input.waitFor({ state: 'detached' });
-  assert.equal(await page.locator('.annotation-pending').isVisible(), false);
+  assert.equal(await page.locator('[data-annotation-projection]').count(), 0);
   assert.equal(await page.locator('#prompt-input').evaluate(el => el.value), '正文保持不动');
   console.log('PASS browser: separate annotation draft, first character, IME, undo, graph updates, session isolation, edit/removal and live delivery lifecycle');
 

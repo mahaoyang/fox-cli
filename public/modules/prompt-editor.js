@@ -11,7 +11,7 @@ export function initPromptEditor() {
   input.setAttribute('role','textbox'); input.setAttribute('aria-multiline','true'); input.setAttribute('aria-label','输入消息'); input.spellcheck = false;
   old.replaceWith(input);
   const layout = createPromptLayout(input);
-  const read = node => node.nodeType === 3 ? node.data : node.dataset?.token || (node.dataset?.editorEnd ? '' : node.nodeName === 'BR' ? '\n' : [...node.childNodes].map(read).join(''));
+  const read = node => node.nodeType === 3 ? node.data : node.dataset?.annotationProjection ? '' : node.dataset?.token || (node.dataset?.editorEnd ? '' : node.nodeName === 'BR' ? '\n' : [...node.childNodes].map(read).join(''));
   const value = () => [...input.childNodes].map(read).join('');
   function offset(node, pos) {
     if (!input.contains(node) && node !== input) return value().length;
@@ -39,6 +39,8 @@ export function initPromptEditor() {
     const range=document.createRange(); range.setStart(...point(start)); range.setEnd(...point(end));
     const s=window.getSelection(); s.removeAllRanges(); s.addRange(range);
   }
+  let annotationNodes = [];
+  input.setAnnotationCards = nodes => { annotationNodes.forEach(node => node.remove()); annotationNodes = nodes; input.append(...nodes); input.classList.toggle('is-empty', !value() && !nodes.length); };
   function render(text, caret) {
     const nodes=[]; let end=0;
     for (const m of text.matchAll(pattern)) {
@@ -47,7 +49,7 @@ export function initPromptEditor() {
       nodes.push(template.content.firstElementChild); end=m.index+m[0].length;
     }
     nodes.push(document.createTextNode(text.slice(end))); if(text.endsWith('\n')) {const br=document.createElement('br');br.dataset.editorEnd='true';nodes.push(br);}
-    input.replaceChildren(...nodes); input.classList.toggle('is-empty',!text);
+    input.replaceChildren(...nodes, ...annotationNodes); input.classList.toggle('is-empty',!text && !annotationNodes.length);
     if(caret) {
       setSelection(...caret);
       layout.revealCaret(text, caret);
@@ -82,18 +84,51 @@ export function initPromptEditor() {
     const before=value(); render(before.slice(0,start)+text+before.slice(end),mode==='select'?[start,start+text.length]:[start+text.length,start+text.length]);
   };
   input.addEventListener('input',e=>{
-    input.classList.toggle('is-empty', !value());
+    for (const node of annotationNodes) if (!input.contains(node)) input.append(node);
+    input.classList.toggle('is-empty', !value() && !annotationNodes.length);
     if(e.isComposing) return;
     // A programmatic draft update must not move selection out of another editor.
-    const text=value(), caret=selection(); render(text,document.activeElement === input ? caret : null);
+    const text=value(), caret=selection();
+    // Keep native DOM positions around projected cards while typing.
+    if (!annotationNodes.length) render(text,document.activeElement === input ? caret : null);
     if (!restoring && history[historyIndex]?.text !== text) {history.splice(historyIndex+1);history.push({text,caret});trimHistory();}
   });
   input.addEventListener('compositionstart',()=>{rememberSelection();input.classList.remove('is-empty');});
-  input.addEventListener('compositionend',()=>{const caret=selection();render(value(),caret);});
+  input.addEventListener('compositionend',()=>{const caret=selection();if (!annotationNodes.length) render(value(),caret);});
   function changed(type) {input.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:type || 'insertText'}));}
   input.addEventListener('beforeinput',e=>{
     if(e.isComposing) return;
     if(e.inputType==='historyUndo'||e.inputType==='historyRedo') {e.preventDefault();undo(e.inputType==='historyRedo');return;}
+    if (e.inputType.startsWith('delete') && annotationNodes.length) {
+      const selected = window.getSelection();
+      if (selected.rangeCount) {
+        const range = selected.getRangeAt(0);
+        const backwards = e.inputType.includes('Backward');
+        const cards = annotationNodes.filter(card => {
+          if (!range.collapsed) return range.intersectsNode(card);
+          const gap = document.createRange();
+          try {
+            if (backwards) { gap.setStartAfter(card); gap.setEnd(range.startContainer, range.startOffset); }
+            else { gap.setStart(range.startContainer, range.startOffset); gap.setEndBefore(card); }
+            return !gap.collapsed && !gap.toString() && !gap.cloneContents().querySelector('[data-annotation-projection]');
+          } catch { return false; }
+        });
+        // An immediately adjacent card also has a collapsed gap.
+        if (range.collapsed) {
+          const node = range.startContainer, pos = range.startOffset;
+          let adjacent = node.nodeType === 1 ? node.childNodes[pos + (backwards ? -1 : 0)] :
+            (backwards && pos === 0 ? node.previousSibling : !backwards && pos === node.length ? node.nextSibling : null);
+          if (annotationNodes.includes(adjacent) && !cards.includes(adjacent)) cards.push(adjacent);
+        }
+        if (cards.length) {
+          e.preventDefault();
+          if (!range.collapsed) range.deleteContents();
+          for (const card of cards) card.querySelector('.annotation-remove')?.click();
+          changed();
+          return;
+        }
+      }
+    }
     rememberSelection();
     const text=value(); let [start,end]=selection();
     if(e.inputType.startsWith('delete')) {
