@@ -46,9 +46,10 @@ try {
   for (let i = 0; !release && i < 100; i++) await new Promise(resolve => setTimeout(resolve, 20));
   assert.ok(release);
   assert.equal(await input.evaluate(el => el.value), '', 'ordinary send clears the body before the reply finishes');
-  await input.fill('发送期间新增正文');
-  await page.locator('[data-annotation-projection]').click();
-  await page.getByRole('textbox', { name: '批注修改要求' }).fill('发送期间修改批注');
+  assert.equal(await page.locator('[data-annotation-projection]').count(), 0, 'sent annotations detach before the reply finishes');
+  assert.equal(draftCites(requests.at(-1).text)[0].instruction, '完整中文批注');
+  await input.fill('发送期间新增正文' + citeToken({ title: '旧图', items: [{ ...note, id: 'new-note', instruction: '发送期间修改批注' }] }));
+  await page.locator('[data-annotation-projection]').waitFor();
   await page.locator('#prompt-input').focus();
   release();
   await page.waitForFunction(() => !document.querySelector('#cancel-reply').classList.contains('hidden') === false);

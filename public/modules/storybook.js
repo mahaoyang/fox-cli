@@ -40,11 +40,6 @@ export function renderStorybook(
       detail
     );
     if (item.image) {
-      const artifact = node.artifacts[0];
-      const entry = element('div', 'flow-artifact');
-      entry.dataset.path = artifact.path;
-      detail.append(entry);
-      entry.append(citeButton(entry, node, artifact, imageHost));
       imageHost.textContent = '图片加载中…';
       const context = selected();
       if (context?.sessionId) {
@@ -97,7 +92,7 @@ export function renderStorybook(
         detail.append(retry);
       }
     }
-    detail.append(citeButton(detail, node));
+    detail.append(citeButton(detail, node, node.artifacts?.[0], imageHost));
     return el;
   };
   graph.shots.forEach((shot, index) => {

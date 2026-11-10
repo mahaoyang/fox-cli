@@ -37,6 +37,19 @@ const deleted = notes.snapshot('deleted:s', '旧请求');
 notes.consume(deleted);
 assert.equal(records.has('deleted:s'), false, 'late success cannot recreate deleted work state');
 
+// Submission detaches immediately; failure restores isolated drafts without losing new work.
+notes.set('p:s', [item]);
+const detached = notes.snapshot('p:s', 'send');
+notes.consume(detached);
+assert.deepEqual(notes.get('p:s'), []);
+notes.set('p:s', [{ ...item, id: 'new-draft', instruction: 'new work' }]);
+notes.restoreSubmission(detached);
+notes.get('p:s')[0].instruction = 'edited retry';
+assert.equal(detached.items[0].instruction, item.instruction);
+assert.equal(draftCites(detached.text)[0].instruction, item.instruction);
+assert.equal(notes.get('p:s')[1].instruction, 'new work');
+notes.set('p:s', []);
+
 const legacy = citeToken({ title: '图', items: [item] });
 assert.equal(notes.migrate('p:s', '正文' + legacy), '正文');
 notes.migrate('p:s', legacy, [item]);

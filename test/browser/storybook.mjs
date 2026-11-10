@@ -142,7 +142,7 @@ try {
     const token = JSON.parse(decodeURIComponent(instruction.match(/⟦框图指令:([^⟧]+)⟧/)[1]));
     assert.equal(token.mode, mode);
     assert.equal(token.live, false);
-    assert.match(token.text, /不调用图片生成能力|不要调用图片生成能力/);
+    assert.match(token.text, mode === 'plan' ? /不调用图片生成能力/ : /不要求调用 AI 图片生成能力/);
     await page.locator('#prompt-input').fill('');
   }
   await page.locator('.storybook-panel [data-realtime]').check();

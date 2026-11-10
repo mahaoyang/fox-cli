@@ -528,7 +528,8 @@ export function createFlowPanel({ selected = () => null, annotations, storybook 
       closeCiteHover();
       locateCite(item);
     };
-    citeHover.append(text, edit);
+    citeHover.append(text);
+    if (anchor.closest('#prompt-input')) citeHover.append(edit);
     citeHover.classList.remove('hidden');
     positionHoverCard(citeHover, anchor);
   }

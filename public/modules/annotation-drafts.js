@@ -49,13 +49,19 @@ export function createAnnotationDrafts(resources) {
     reserve(sent); inFlight.add(sent.id); return true;
   }
   function end(sent) { inFlight.delete(sent.id); }
+  function restoreSubmission(sent) {
+    const current = get(sent.key);
+    const ids = new Set(current.map(item => item.id));
+    const missing = sent.items.filter(item => !ids.has(item.id));
+    if (missing.length) set(sent.key, [...structuredClone(missing), ...current]);
+  }
   function consume(sent) {
     if (resources.get(sent.key).annotationSubmission?.id === sent.id) resources.set(sent.key, { annotationSubmission: null });
     const current = get(sent.key);
     const remaining = current.filter(item => !sent.items.some(old => old.id === item.id && sameAnnotation(old, item)));
     if (remaining.length !== current.length) set(sent.key, remaining, 'consumed');
   }
-  return { get, set, retain, restore, migrate, snapshot, reserve, begin, end, consume, subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); } };
+  return { get, set, retain, restore, migrate, snapshot, reserve, begin, end, consume, restoreSubmission, subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); } };
 }
 
 // A graph snapshot identity, independent of its display title.
