@@ -685,7 +685,10 @@ export function createFlowPanel({ selected = () => null, annotations, storybook 
         record.dismissed = false;
         accept(normalize(JSON.parse(storybook ? history.dataset.storybookJson : history.dataset.flowJson)));
       } catch (error) {
-        note.textContent = error.message;
+        record.open = true;
+        record.dismissed = false;
+        render();
+        note.textContent = `无法显示到${label}：${error.message}`;
       }
     }
     const chip = event.target.closest('.prompt-file');

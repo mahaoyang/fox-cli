@@ -41,7 +41,7 @@ summary:focus-visible { outline-color: var(--green); }
 .active .status-circle .status-ring { visibility: visible; }
 #add-instance { border: 0px; background: transparent; }
 #add-instance:hover { background: var(--panel2); }
-.prompt-queue { position: absolute; z-index: var(--layer-queue); left: 16px; bottom: calc(var(--composer-height, 138px) + 12px); width: min(360px,calc(var(--chat-indent) - 32px)); max-width: calc(100% - 32px); max-height: min(85%,calc(100% - var(--composer-height, 138px) - 24px)); overflow: auto; display: flex; flex-direction: column; gap: 0; padding: 0px 0px var(--space-4); background: var(--panel); background-clip: content-box; }
+.prompt-queue { position: absolute; z-index: var(--layer-queue); left: 16px; bottom: calc(var(--composer-height, 138px) + 12px); width: min(360px,calc(var(--chat-indent) - 32px)); max-width: calc(100% - 32px); max-height: min(85%,calc(100% - var(--composer-height, 138px) - 24px)); overflow: auto; display: flex; flex-direction: column; gap: var(--space-6); padding: 0px 0px var(--space-4); background: var(--panel); background-clip: content-box; }
 .session-credits { font-size: var(--font-size-12); opacity: 0.65; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .session-credits::after { content: "·"; margin-left: var(--space-10); }
 }

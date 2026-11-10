@@ -67,7 +67,7 @@
 .composer-bottom { display: grid; grid-template-columns: minmax(0px, 1fr); align-items: center; min-width: 0px; gap: 0px; }
 .usage-status { grid-area: 1 / 1; display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-8) var(--space-10); min-width: 0px; margin: 0px; color: var(--muted); }
 .usage-status > * { flex: 0 0 auto; white-space: nowrap; }
-.composer-hint { grid-area: 1 / 1; place-self: end; display: block; max-width: 100%; min-width: 0px; white-space: nowrap; visibility: hidden; pointer-events: none; }
+.composer-hint { grid-area: 1 / 1; place-self: end; display: inline-flex; align-items: center; gap: var(--space-4); max-width: 100%; min-width: 0px; white-space: nowrap; visibility: hidden; pointer-events: none; }
 .composer-hint.is-visible { visibility: visible; }
 .auto-compact-controls { display: inline-flex; align-items: center; gap: var(--space-6); white-space: nowrap; }
 .auto-compact { display: inline-flex; align-items: center; gap: var(--space-4); white-space: nowrap; font-size: inherit; color: var(--muted); }
@@ -87,7 +87,8 @@
 /* Both groups are 20px tall rows on the same bottom edge, so their text sits level. */
 .composer-bottom .usage-status { align-self: end; }
 .composer-bottom .composer-hint { align-self: end; justify-self: end; line-height: 20px; height: 20px; }
-.composer-bottom .composer-hint kbd { vertical-align: middle; line-height: 1.4; }
+.composer-bottom .composer-hint kbd { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; height: 20px; line-height: 1; }
+.composer-hint kbd .lucide { display: block; flex: none; }
 }
 @layer semantics {
 :root .usage-high { color: var(--warning-text); }

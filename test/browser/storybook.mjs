@@ -39,7 +39,11 @@ try {
     };
   });
   assert.match(markdown.valid, /data-storybook-json/);
-  assert.doesNotMatch(markdown.ordinary, /data-storybook-json/);
+  assert.match(markdown.ordinary, /data-storybook-json/);
+  assert.match(markdown.ordinary, /data-flow-json/);
+  assert.match(markdown.ordinary, /language-json/);
+  assert.match(markdown.ordinary, /icons.svg#book-open/);
+  assert.match(markdown.ordinary, /icons.svg#network/);
   assert.equal(await page.locator('#storybook-toggle + #flow-toggle').count(), 1);
   await page.locator('#storybook-toggle').click();
   await page.locator('.storybook-panel [data-example]').click();

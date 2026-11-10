@@ -19,19 +19,24 @@ export function renderMarkdown(text) {
         const graph = normalizeStorybook(JSON.parse(token.text));
         return `<button type="button" class="tool-button flow-history" data-storybook-json="${escape(JSON.stringify(graph))}">在故事书中查看 · ${escape(graph.title)}</button>`;
       }
-      if (token.lang === 'fox-flow' || token.lang === 'json' || !token.lang) {
+      if (token.lang === 'fox-flow') {
         const graph = normalizeFlow(JSON.parse(token.text));
         return `<button type="button" class="tool-button flow-history" data-flow-json="${escape(JSON.stringify(graph))}">在框图中查看 · ${escape(graph.title)}</button>`;
       }
     } catch {}
-    return globalThis.marked.Renderer.prototype.code.call(this, token);
+    const code = globalThis.marked.Renderer.prototype.code.call(this, token);
+    if (token.lang === 'json') {
+      const button = (kind, icon, label) => `<button type="button" class="tool-button json-view-button" data-${kind}-json="${escape(token.text)}" title="${label}" aria-label="${label}"><svg class="lucide" aria-hidden="true"><use href="/icons.svg#${icon}"></use></svg></button>`;
+      return `<div class="json-view-actions">${button('storybook', 'book-open', '显示到故事书')}${button('flow', 'network', '显示到框图')}</div>${code}`;
+    }
+    return code;
   };
   let source = String(text || '');
   try { normalizeFlow(JSON.parse(source)); source = '```fox-flow\n' + source + '\n```'; } catch {}
   const html = globalThis.marked.parse(source, { gfm: true, breaks: true, renderer });
   return globalThis.DOMPurify.sanitize(html, {
-    ALLOWED_TAGS: ['p','br','strong','em','del','code','pre','blockquote','ul','ol','li','h1','h2','h3','h4','h5','h6','hr','table','thead','tbody','tr','th','td','a','input','button'],
-    ALLOWED_ATTR: ['href','title','class','start','type','checked','disabled','align','data-local-path','data-flow-json','data-storybook-json'],
+    ALLOWED_TAGS: ['p','br','strong','em','del','code','pre','blockquote','ul','ol','li','h1','h2','h3','h4','h5','h6','hr','table','thead','tbody','tr','th','td','a','input','button','div','svg','use'],
+    ALLOWED_ATTR: ['href','title','class','start','type','checked','disabled','align','data-local-path','data-flow-json','data-storybook-json','aria-label','aria-hidden'],
     FORBID_TAGS: ['img','style','script'],
   });
 }
