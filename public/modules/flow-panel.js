@@ -555,7 +555,7 @@ export function createFlowPanel({ selected = () => null, annotations } = {}) {
     const form = document.createElement('div');
     form.className = 'flow-cite-editor';
     const hint = document.createElement('small');
-    hint.textContent = [locator.label, citeLocation(locator)].filter(Boolean).join(' · ');
+    hint.hidden = true;
     const input = document.createElement('textarea');
     input.maxLength = 2000;
     input.placeholder = '告诉 AI 这里怎么改';
@@ -584,7 +584,11 @@ export function createFlowPanel({ selected = () => null, annotations } = {}) {
         annotations.set(owner, annotations.get(owner).map(item => item.id === draft.id ? draft : item));
       }
       else if (input.value.trim()) {
-        if (annotations.get(owner).length >= 100) { hint.textContent = '最多保存 100 条批注，请先发送或移除部分批注'; return; }
+        if (annotations.get(owner).length >= 100) {
+          hint.textContent = '最多保存 100 条批注，请先发送或移除部分批注';
+          hint.hidden = false;
+          return;
+        }
         draft = { ...locator, id: crypto.randomUUID(), instruction: input.value };
         annotations.set(owner, [...annotations.get(owner), draft]);
       }
