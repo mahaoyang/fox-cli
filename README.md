@@ -183,3 +183,11 @@ Codex 配置图标使用 OpenAI 结形标识（[Simple Icons v13 OpenAI SVG](htt
 ### DeepSeek 官方 API
 
 添加配置时选择 DeepSeek API 并填写 API Key，无需安装 CLI。支持流式聊天、思考输出、本地工具授权、停止及摘要压缩。余额在连接后初始化一次，也可手动刷新；聊天不附带余额或上下文查询。详见 [DeepSeek 接入与请求规则](docs/deepseek-api.md)。
+
+### Factory Droid
+
+提供商选择 Factory Droid，填写 Factory API Key 和已安装的 `droid` 完整路径（或确保后端 PATH 包含它）。当前不自动下载 Droid。官方安装说明：https://docs.factory.com/ide-integrations 。
+
+通过 `droid exec --output-format acp` 接入，复用 ACP 会话、流式消息、取消和权限请求；模型、模式、历史恢复按 CLI 协商能力开放。每份配置使用独立 HOME 和 API Key。图标 `public/factory.svg` 下载自 https://factory.com/favicon.svg 。
+
+Factory 功能边界：已用官方 Droid 1.8.0 验证 initialize 与会话列表（未登录）；它声明图片、嵌入上下文、会话列表与恢复能力，未声明额度查询和压缩扩展。因此 Factory 不显示模型倍率与 Codex 的 5H/周额度，禁用额度刷新及 Fox 的手动/自动压缩阈值控制。上下文百分比仅在收到标准 ACP `usage_update` 时显示；缩图仍使用本地通用处理。模型与思考强度以会话返回的 `configOptions` 为准，同时兼容旧版 ACP `models` / `session/set_model`。新建、恢复和迁移会话不会向 Factory 发送 Kiro 元数据。真实账号下的对话、模型和思考强度切换仍需端到端验证。

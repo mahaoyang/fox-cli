@@ -9,7 +9,7 @@ export function createProfilesController({ state, selected, focusAccount, resour
   function openCreate(item, importOnly = false) {
     $('#modal-delete').classList.toggle('hidden', !item || importOnly);
     const rememberedProvider = browserPreference('creation-provider', 'kiro');
-    const providerId = item ? providerFor(item).id : (['codex', 'deepseek'].includes(rememberedProvider) ? rememberedProvider : 'kiro');
+    const providerId = item ? providerFor(item).id : (['codex', 'deepseek', 'factory'].includes(rememberedProvider) ? rememberedProvider : 'kiro');
     $('#field-provider').value = providerId; $('#field-provider').disabled = !!item; $('#provider-label').classList.toggle('hidden', importOnly);
     $('#field-simulation').checked = item ? !!item.simulation : switchPreference('simulation', false);
     $('#field-simulation').disabled = !!item;
@@ -22,13 +22,18 @@ export function createProfilesController({ state, selected, focusAccount, resour
     if (importOnly) $('#modal-title').textContent = '导入账号';
     $('#field-import').value = ''; $('#import-path-label').classList.remove('hidden'); $('#import-help').classList.remove('hidden'); $('#field-import').placeholder = item?.provider === 'codex' ? '用户目录或 .codex' : state.defaultImportPath || '用户目录、.kiro 或 kiro-cli 登录数据目录';
     updateImportHelp(item?.provider || $('#field-provider').value);
+    $('#field-factory-path').value = item?.factoryPath || 'droid';
     $('#field-api-key').value = '';
     if (item && !importOnly) { $('#import-path-label').classList.add('hidden'); $('#import-help').classList.add('hidden'); }
     if (!item && $('#field-simulation').checked) { $('#import-path-label').classList.add('hidden'); $('#import-help').classList.add('hidden'); }
     $('#field-name').value = item?.name || defaultProfileName(providerId, state.instances); $('#modal-save').innerHTML = item ? `保存 ${icon('save')}` : `添加 ${icon('arrow-up-right')}`; $('#modal-save').dataset.id = item?.id || ''; updateProviderFields();
   }
   function updateProviderFields(reset = false) {
-    const deepseek = $('#field-provider').value === 'deepseek';
+    const factory = $('#field-provider').value === 'factory';
+    const deepseek = factory || $('#field-provider').value === 'deepseek';
+    $('#field-api-key').placeholder = factory ? 'fk-…（编辑时留空保留原 Key）' : 'sk-…（编辑时留空保留原 Key）';
+    $('#factory-path-label').classList.toggle('hidden', !factory);
+    $('#api-key-label').firstChild.textContent = factory ? 'Factory API Key' : 'DeepSeek API Key';
     $('#api-key-label').classList.toggle('hidden', !deepseek);
     if (deepseek) {
       $('#import-path-label').classList.add('hidden'); $('#import-help').classList.add('hidden');
@@ -55,7 +60,8 @@ export function createProfilesController({ state, selected, focusAccount, resour
     $('#modal-save').disabled = true;
     const id = $('#modal-save').dataset.id; const data = { provider: $('#field-provider').value, simulation: $('#field-simulation').checked, importPath: $('#field-import').value.trim().replace(/^["']|["']$/g, '').trim().replaceAll('\\', '/'), name: $('#field-name').value.trim() || defaultProfileName($('#field-provider').value, state.instances) };
 
-    if (data.provider === 'deepseek') { data.apiKey = $('#field-api-key').value.trim(); data.importPath = ''; }
+    if (data.provider === 'factory') data.factoryPath = $('#field-factory-path').value.trim() || 'droid';
+    if (['deepseek', 'factory'].includes(data.provider)) { data.apiKey = $('#field-api-key').value.trim(); data.importPath = ''; }
     const button = $('#modal-save'), label = button.innerHTML;
     button.textContent = id ? '保存中…' : '创建中…'; $('#modal-error').classList.add('hidden');
     try {

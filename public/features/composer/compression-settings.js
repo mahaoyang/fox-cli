@@ -1,3 +1,4 @@
+import { extensions } from '../../../shared/policies/providers.js';
 import { composerWorkSettings } from '../../../shared/policies/settings.js';
 import { $, toast } from '../../modules/ui.js';
 // Per-session auto-compact, threshold and image-resize switches in the composer footer, plus the shared compaction clock.
@@ -23,7 +24,11 @@ export function createCompressionSettings({ state, selected, resources, composer
     autoCompactEnabled = value.autoCompact === true;
     compactThreshold = value.threshold || 80;
     $('#auto-compact').checked = autoCompactEnabled;
-    $('#auto-compact').disabled = !selected();
+    const factoryUnsupported = selected()?.provider === 'factory' && !extensions(state.initialized).includes('session/compact');
+    $('#auto-compact').disabled = !selected() || factoryUnsupported;
+    $('#compact-threshold').disabled = !selected() || factoryUnsupported;
+    $('#compact-threshold-display').disabled = !selected() || factoryUnsupported;
+    $('#auto-compact').closest('label').title = factoryUnsupported ? 'Factory ACP 未公布手动压缩接口，无法按 Fox 阈值自动压缩' : '上下文用量达到阈值时自动压缩对话';
     $('#auto-resize').checked = value.autoResize !== false;
     $('#auto-resize').disabled = !selected();
     $('#compact-threshold').value = compactThreshold;

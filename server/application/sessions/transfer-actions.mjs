@@ -20,7 +20,7 @@ export function createSessionTransferActions({ conversationState, DATA, instance
           const original = conversations.get(id)?.get(data.sessionId);
           if (!original || original.archivedAt) throw new Error('当前会话不可迁移');
           await startAcp(target);
-          if (target.provider !== 'codex' && !target.simulation) await kiroModelRefreshes.get(target.id);
+          if ((!target.provider || target.provider === 'kiro') && !target.simulation) await kiroModelRefreshes.get(target.id);
           let settings = transferSettings(item, target, original);
           const cwd = original.cwd;
           let created, entry, transfer, committed = false;
@@ -28,7 +28,7 @@ export function createSessionTransferActions({ conversationState, DATA, instance
             if (hasActivePrompt(id, data.sessionId)) throw new Error('请先停止回复，再迁移会话');
             await lifecycle.closeRuntime(id, original);
             transfer = await moveTransferFiles(original, DATA);
-            created = { ...await rpc(target.id, 'session/new', { cwd, model: ['codex', 'deepseek'].includes(target.provider) ? target.settings.model || undefined : undefined, mcpServers: [], _meta: { kiro: { ...(settings.trustAllTools ? { policyPreset: ['allow-all'] } : {}), ...(target.provider !== 'codex' && kiroModels.get(target.id)?.configOptions?.find(o => o.id === 'model')?.options?.some(o => o.value === target.settings.model) ? { modelId: target.settings.model } : {}) } } }), cwd };
+            created = { ...await rpc(target.id, 'session/new', { cwd, model: ['codex', 'deepseek'].includes(target.provider) ? target.settings.model || undefined : undefined, mcpServers: [], ...(target.provider === 'factory' ? {} : { _meta: { kiro: { ...(settings.trustAllTools ? { policyPreset: ['allow-all'] } : {}), ...(target.provider !== 'codex' && kiroModels.get(target.id)?.configOptions?.find(o => o.id === 'model')?.options?.some(o => o.value === target.settings.model) ? { modelId: target.settings.model } : {}) } } }) }), cwd };
             const files = await transfer.finalize(created.sessionId);
             settings = await applyTransferSettings(created, settings, target.settings, (configId, value) => rpc(target.id, 'session/set_config_option', { sessionId: created.sessionId, configId, value }));
             const references = await transferReferences(original, files, cwd);

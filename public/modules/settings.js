@@ -163,8 +163,8 @@ export function initSettings({ onProfilesImported = () => {} } = {}) {
   async function renderTemplates() {
     try {
       const { settings } = await api('/api/settings');
-      const catalogs = Object.fromEntries(await Promise.all(['kiro', 'codex', 'deepseek'].map(async provider => [provider, await templateModels(provider, settings.tools[provider].model)])));
-      $('#cli-templates').innerHTML = ['kiro', 'codex', 'deepseek'].map(provider => {
+      const catalogs = Object.fromEntries(await Promise.all(['kiro', 'codex', 'deepseek', 'factory'].map(async provider => [provider, await templateModels(provider, settings.tools[provider].model)])));
+      $('#cli-templates').innerHTML = ['kiro', 'codex', 'deepseek', 'factory'].map(provider => {
         const value = settings.tools[provider];
         return `<div class="creation-template" data-provider="${provider}"><b class="template-provider"><img class="provider-icon ${provider}-icon" src="${providerFor({provider}).icon}" alt="">${providerFor({provider}).name}</b><label>默认模型<select data-setting="model">${catalogs[provider]}</select></label><label>默认思维深度<select data-setting="reasoningEffort">${[['','CLI 默认'],['none','关闭'],['minimal','极低'],['low','低'],['medium','中'],['high','高'],['xhigh','极高'],['max','最高'],['ultra','超高']].map(([key,label]) => `<option value="${key}" ${key === (value.reasoningEffort || '') ? 'selected' : ''}>${label}</option>`).join('')}</select></label><div class="template-options">${settingSwitches(value, {level:'cli', dataSetting:true, threshold:{}})}</div></div>`;
       }).join('');

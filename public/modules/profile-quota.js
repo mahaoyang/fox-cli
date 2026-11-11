@@ -10,6 +10,7 @@ function persistUsage() { try { localStorage.setItem(STORE_KEY, JSON.stringify(O
 export function usageFor(id) { return usageByProfile.get(id); }
 
 export function quotaValues(provider, usage) {
+  if (provider === 'factory') return { top: '', bottom: '' };
   if (provider === 'deepseek') {
     const balance = usage?.balance_infos?.[0];
     return { top: '', bottom: balance ? `${balance.currency === 'CNY' ? '¥' : '$'}${balance.total_balance}` : '' };

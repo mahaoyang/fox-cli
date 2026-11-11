@@ -6,7 +6,7 @@ let now = 100000, tick, requests = 0, fail = false;
 const realNow = Date.now, realInterval = globalThis.setInterval, realFetch = globalThis.fetch;
 Date.now = () => now;
 globalThis.setInterval = callback => { tick = callback; };
-const button = () => ({ innerHTML: 'cached balance', textContent: 'cached balance', title: 'cached title', setAttribute() {}, removeAttribute() {}, hasChildNodes: () => true });
+const button = () => ({ innerHTML: 'cached balance', textContent: 'cached balance', title: 'cached title', dataset: {}, setAttribute() {}, removeAttribute() {}, hasChildNodes: () => true });
 const visible = button();
 globalThis.document = { createElement: button, querySelector: () => visible, querySelectorAll: () => [] };
 globalThis.fetch = async () => {
@@ -52,6 +52,16 @@ try {
   item = { ...item, provider: 'codex' };
   now += 60000;
   await flush(); assert.equal(requests, 7, 'Codex continues automatic refresh during active dialogue');
+  item = { ...item, provider: 'factory' };
+  now += 60000;
+  await flush(); assert.equal(requests, 7, 'Factory does not query unsupported account APIs');
+  await credits.refreshCredits(true); assert.equal(requests, 7, 'Factory manual refresh is blocked');
+  credits.renderCreditPlaceholder();
+  assert.equal(visible.textContent, '额度未提供');
+  assert.equal(visible.disabled, true);
+  item = { ...item, provider: 'deepseek' };
+  credits.renderCreditPlaceholder();
+  assert.equal(visible.disabled, false, 'changing providers re-enables supported quota refresh');
   console.log('PASS: recent current-session dialogue, minute spacing, silent failures, session isolation, Kiro exclusion and manual refresh');
 } finally {
   Date.now = realNow; globalThis.setInterval = realInterval; globalThis.fetch = realFetch;

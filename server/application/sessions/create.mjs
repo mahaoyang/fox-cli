@@ -25,7 +25,7 @@ export function createSessionService({ newWorkspace, lifecycle, startAcp, kiroMo
         const sessionSettings = copySettings(inheritedSettings, { ...data.settings, ...(typeof data.trustAllTools === 'boolean' ? { trustAllTools: data.trustAllTools } : {}) });
         // Only an explicit model needs the external catalog before session/new.
         // Default-model creation can proceed while catalog discovery runs.
-        if (item.provider !== 'codex' && !item.simulation && sessionSettings.model) await kiroModelRefreshes.get(id);
+        if ((!item.provider || item.provider === 'kiro') && !item.simulation && sessionSettings.model) await kiroModelRefreshes.get(id);
         const requestedCwd = action === 'clear' ? previous?.cwd || item.cwd : data.cwd;
         const automatic = !String(requestedCwd || '').trim();
         const cwd = automatic ? newWorkspace() : normalizeDirectory(requestedCwd);
@@ -33,7 +33,7 @@ export function createSessionService({ newWorkspace, lifecycle, startAcp, kiroMo
         if (!fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) throw new ApplicationError('工作目录不存在', { status: 400, code: 'invalid_input' });
         if (action === 'clear' && previous) await lifecycle.closeRuntime(id, previous);
         let created;
-        try { created = { ...await rpc(id, 'session/new', { cwd, model: ['codex', 'deepseek'].includes(item.provider) ? sessionSettings.model || undefined : undefined, reasoningEffort: sessionSettings.reasoningEffort || undefined, mcpServers: [], ...(sessionSettings.trustAllTools ? { _meta: { kiro: { policyPreset: ['allow-all'], ...(item.provider !== 'codex' && kiroModels.get(id)?.configOptions?.find(o => o.id === 'model')?.options?.some(o => o.value === sessionSettings.model) ? { modelId: sessionSettings.model } : {}) } } } : (item.provider !== 'codex' && kiroModels.get(id)?.configOptions?.find(o => o.id === 'model')?.options?.some(o => o.value === sessionSettings.model) ? { _meta: { kiro: { modelId: sessionSettings.model } } } : {})) }), cwd }; }
+        try { created = { ...await rpc(id, 'session/new', { cwd, model: ['codex', 'deepseek'].includes(item.provider) ? sessionSettings.model || undefined : undefined, reasoningEffort: sessionSettings.reasoningEffort || undefined, mcpServers: [], ...(item.provider === 'factory' ? {} : sessionSettings.trustAllTools ? { _meta: { kiro: { policyPreset: ['allow-all'], ...(item.provider !== 'codex' && kiroModels.get(id)?.configOptions?.find(o => o.id === 'model')?.options?.some(o => o.value === sessionSettings.model) ? { modelId: sessionSettings.model } : {}) } } } : (item.provider !== 'codex' && kiroModels.get(id)?.configOptions?.find(o => o.id === 'model')?.options?.some(o => o.value === sessionSettings.model) ? { _meta: { kiro: { modelId: sessionSettings.model } } } : {})) }), cwd }; }
         catch (error) { if (automatic) { try { fs.rmdirSync(cwd); } catch {} } throw error; }
         const modelOption = created.configOptions?.find(o => o.id === 'model');
         if (sessionSettings.model && modelOption && (modelOption.options || []).flatMap(o => o.options || [o]).some(o => o.value === sessionSettings.model) && modelOption.currentValue !== sessionSettings.model) {

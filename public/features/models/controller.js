@@ -9,6 +9,7 @@ export function createModelsController({ state, selected, resources, queueKey, a
   bindModelKeyboard($('#model-modal'));
   function modelRate(model) {
     if (selected()?.provider === 'codex') return codexModelRate(model, modelChoices());
+    if (selected()?.provider === 'factory') return '';
     if (selected()?.provider === 'deepseek') return '按 token 计费';
     const rate = model?._meta?.kiro?.rateMultiplier;
     return typeof rate === 'number' && Number.isFinite(rate) && rate >= 0 ? `${rate}×` : '倍率未知';
@@ -70,7 +71,7 @@ export function createModelsController({ state, selected, resources, queueKey, a
     $('#model-price-note').classList.toggle('hidden', !codex);
     $('#model-options').classList.add('model-grid');
     $('#model-options').classList.toggle('model-price-grid', codex);
-    const header = codex ? '<div class="model-grid-row model-grid-head"><span></span><span>倍率</span><span>输入</span><span>输出</span><span>缓存输入</span></div>' : '<div class="model-grid-row model-grid-head"><span></span><span>倍率</span></div>';
+    const header = selected()?.provider === 'factory' ? '<div class="model-grid-row model-grid-head"><span>模型</span><span></span></div>' : codex ? '<div class="model-grid-row model-grid-head"><span></span><span>倍率</span><span>输入</span><span>输出</span><span>缓存输入</span></div>' : '<div class="model-grid-row model-grid-head"><span></span><span>倍率</span></div>';
     const rows = modelChoices().map(o => {
       const current = o.value === (pending?.model || (!selected()?.sessionId ? selected()?.settings?.model : '') || option?.currentValue);
       const name = `${current ? '<svg class="model-current-dot" viewBox="0 0 8 8" aria-hidden="true"><circle cx="4" cy="4" r="3"/></svg>' : ''}${esc(o.name || o.value)}${o.isDefault === true ? '<span class="model-default-badge" role="img" aria-label="CLI 默认" title="CLI 默认">◇</span>' : ''}`;
@@ -79,7 +80,7 @@ export function createModelsController({ state, selected, resources, queueKey, a
     }).join('');
     $('#model-options').innerHTML = rows ? `${codex ? '<div class="model-price-unit" title="标准速度、短上下文 API 单价；不代表套餐额度消耗，不含长上下文及加速加价。">$/M token · 标准档</div>' : ''}${header}${rows}` : '<p>当前 CLI 未提供模型列表</p>';
     const depthOptions = pending?.model && pending.model !== option?.currentValue ? [] : state.configOptions.filter(o => o.id !== 'model' && o.type === 'select' && (o.category === 'thought_level' || /effort|thinking|reasoning|思考|深度/i.test(o.id + ' ' + o.name)));
-    if (!codex && (pending?.model || (!selected()?.sessionId ? selected()?.settings?.model : '') || option?.currentValue) === 'auto') $('#model-options').insertAdjacentHTML('beforeend', '<p class="settings-note">思考强度：自动。Kiro auto 不支持手动设置；请选择具体模型以查看其支持的档位。</p>');
+    if (selected()?.provider === 'kiro' && (pending?.model || (!selected()?.sessionId ? selected()?.settings?.model : '') || option?.currentValue) === 'auto') $('#model-options').insertAdjacentHTML('beforeend', '<p class="settings-note">思考强度：自动。Kiro auto 不支持手动设置；请选择具体模型以查看其支持的档位。</p>');
     $('#model-options').insertAdjacentHTML('beforeend', depthOptions.map(o => `<div class="effort-options"><span>思考程度</span><div>${effortButtons(o, 'data-effort')}</div></div>`).join(''));
     $('#model-options').insertAdjacentHTML('beforeend', '<p class="settings-note">↑ ↓ 选择模型 · ← → 选择思考强度 · Enter 确认</p>');
     document.querySelectorAll('[data-effort]').forEach(b => b.onclick = () => changeModel(b.dataset.effort, b.dataset.effortConfig));

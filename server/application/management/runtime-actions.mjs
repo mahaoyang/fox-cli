@@ -21,10 +21,11 @@ export function createRuntimeActions({ instances, instanceHome, ensureProfile, r
     if (command === 'cli-command') {
       const data = input, item = instances.get(data.id);
       if (!item) return actionResult( 404, { error: '配置不存在' });
-      if (item.provider !== 'codex') await prepareKiro(item, ensureProfile(item.id));
+      if (!item.provider || item.provider === 'kiro') await prepareKiro(item, ensureProfile(item.id));
       const provider = providerFor(item);
       const env = agentEnv(instanceHome(item.id), {});
-      return actionResult( 200, { binary: await runtimes.resolve(provider.binary, item[provider.pathKey]), env: Object.fromEntries(['HOME', 'USERPROFILE', 'KIRO_HOME', 'CODEX_HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_STATE_HOME', 'APPDATA', 'LOCALAPPDATA'].map(key => [key, env[key]])) });
+      if (item.provider === 'factory') { env.HOME = instanceHome(item.id); env.USERPROFILE = env.HOME; }
+      return actionResult( 200, { binary: item.provider === 'factory' ? item.factoryPath || 'droid' : await runtimes.resolve(provider.binary, item[provider.pathKey]), env: Object.fromEntries(['HOME', 'USERPROFILE', 'KIRO_HOME', 'CODEX_HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_STATE_HOME', 'APPDATA', 'LOCALAPPDATA'].map(key => [key, env[key]])) });
     }
   };
 }
