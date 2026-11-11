@@ -1,4 +1,5 @@
 import { renderTranscriptMessage, enhanceTranscript } from './transcript.js';
+import { transcriptKey } from './transcript-key.js';
 
 // Retain unchanged DOM, including disclosure state and text selections, during streaming.
 export function createTranscriptRenderer() {
@@ -28,7 +29,7 @@ export function createTranscriptRenderer() {
   function foldRuns(messages, start, quiet, busy) {
     const box = lastArgs[0];
     box.querySelectorAll('.quiet-summary').forEach(node => node.remove());
-    const keyOf = (message, index) => String(message.id ?? message.messageId ?? index);
+    const keyOf = transcriptKey;
     const nodeAt = index => index < messages.length ? records.get(keyOf(messages[index], index))?.node : undefined;
     // Re-establishes message order, so DOM moves made by earlier renders or clicks cannot leave steps out of place.
     // Steps of an expanded finished run wait until the assistant text that hosts its bubble has been placed.
@@ -107,7 +108,7 @@ export function createTranscriptRenderer() {
     let previous = null;
     for (let index = start; index < messages.length; index++) {
       const message = messages[index];
-      const key = String(message.id ?? message.messageId ?? index);
+      const key = transcriptKey(message, index);
       const values = [message.role, message.text, message.title, message.status, message.input, message.output, message.error, message.final, message.credits, message.creditsEstimated, busy && index === messages.length - 1];
       let record = records.get(key);
       if (!record || values.some((value, i) => value !== record.values[i])) {

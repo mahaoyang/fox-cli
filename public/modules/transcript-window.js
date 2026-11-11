@@ -1,3 +1,5 @@
+import { transcriptKey } from './transcript-key.js';
+
 // Bound initial Markdown/DOM work by approximate visual rows, not chunk count.
 export function createTranscriptWindow() {
   let source, start = 0, hadMessages = false;
@@ -16,7 +18,7 @@ export function createTranscriptWindow() {
       }
       hadMessages = messages.length > 0;
       if (anchorKey != null) {
-        const anchor = messages.findIndex((message, index) => String(message.id ?? message.messageId ?? index) === anchorKey);
+        const anchor = messages.findIndex((message, index) => transcriptKey(message, index) === anchorKey);
         if (anchor >= 0) start = Math.min(start, anchor);
       }
       return start;
