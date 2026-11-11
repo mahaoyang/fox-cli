@@ -11,12 +11,12 @@ import { randomUUID } from 'node:crypto';
 export function createAccountProfileActions({ profileState, conversationState, DATA, managedWorkspace, forgetProxyDiagnostics, runner, queueService, instances, closeStreams, loginProcesses, proxyProcesses, importingProfiles, instanceHome, save, lifecycle, runtimeResources, importProfile, conversations, saveConversations, sanitize, kiroModelRefreshes, kiroModels, hasActivePrompt, markDisconnected, publish, stopAcpAndWait, compactWaiters, starts, codexLogin, checkProxyConfig, initializations, diagnostics, proxyDefaults }) {
   return async ({ operation: command, input = {}, query = new URLSearchParams(), id, variant, item }) => {
       if (command === 'update') { const data = input;
-      if (['deepseek', 'factory'].includes(item.provider) && data.apiKey) {
+      if (['deepseek', 'factory'].includes(item.provider) && data.apiKey && !(item.provider === 'factory' && data.importPath)) {
         if (hasActivePrompt(id) || [...compactWaiters.keys()].some(key => key.startsWith(`${id}:`))) return actionResult(409, { error: '请等待任务完成后再修改 API Key' });
         (item.provider === 'factory' ? saveFactoryCredentials : saveDeepseekCredentials)(instanceHome(id), data.apiKey);
         await stopAcpAndWait(id); markDisconnected(id); publish(id, 'status', { status: 'stopped' });
       }
-      if (['deepseek', 'factory'].includes(item.provider) && data.importPath) return actionResult(400, { error: '此提供商请使用 API Key' });
+      if (item.provider === 'deepseek' && data.importPath) return actionResult(400, { error: '此提供商请使用 API Key' });
       const nextSettings = data.settings ? copySettings(item.settings, data.settings) : item.settings; let importResult; if (data.importPath) {
         if (hasActivePrompt(id) || [...compactWaiters.keys()].some(key => key.startsWith(`${id}:`))) return actionResult( 409, { error: '请等待回复或压缩完成后再导入' });
         importingProfiles.add(id);
@@ -29,7 +29,8 @@ export function createAccountProfileActions({ profileState, conversationState, D
           await Promise.all([stopAcpAndWait(id, loginProcesses), stopAcpAndWait(id, proxyProcesses)]);
           markDisconnected(id);
           publish(id, 'status', { status: 'stopped', loginPending: false });
-          for (const entry of (item.provider === 'codex' ? ['.codex'] : ['.kiro', '.config/kiro', '.local/share/kiro-cli', 'AppData/Local/kiro-cli', 'AppData/Roaming/kiro-cli'])) {
+          if (item.provider === 'factory') fs.rmSync(path.join(instanceHome(id), '.factory', 'fox-credentials.json'), { force: true });
+          for (const entry of (item.provider === 'factory' ? ['.factory'] : item.provider === 'codex' ? ['.codex'] : ['.kiro', '.config/kiro', '.local/share/kiro-cli', 'AppData/Local/kiro-cli', 'AppData/Roaming/kiro-cli'])) {
             const src = path.join(instanceHome(stagingId), entry);
             if (fs.existsSync(src)) { fs.mkdirSync(path.dirname(path.join(instanceHome(id), entry)), { recursive: true }); await fs.promises.cp(src, path.join(instanceHome(id), entry), { recursive: true }); }
           }

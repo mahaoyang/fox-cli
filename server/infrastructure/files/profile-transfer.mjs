@@ -12,6 +12,9 @@ export function exportProfile(item, home) {
   const result = { name: item.name, provider: item.provider || 'kiro', settings: copySettings(item.settings), settingsSource: item.settingsSource, proxyUri: item.proxyUri || '', proxyEnabled: item.proxyEnabled !== false };
   if (result.provider === 'factory') {
     result.apiKey = factoryCredentials(home).apiKey || '';
+    if (['auth.v2.file', 'auth.v2.key'].every(name => fs.existsSync(path.join(home, '.factory', name)))) {
+      result.files = Object.fromEntries(['auth.v2.file', 'auth.v2.key'].map(name => [name, fs.readFileSync(path.join(home, '.factory', name)).toString('base64')]));
+    }
   } else if (result.provider === 'deepseek') {
     result.apiKey = deepseekCredentials(home).apiKey || '';
   } else if (result.provider === 'codex') {
@@ -51,8 +54,15 @@ export function validateProfileBundleHeader(bundle) {
 export function validateProfileEntry(value) {
   if (!value || !['kiro', 'codex', 'deepseek', 'factory'].includes(value.provider) || typeof value.name !== 'string' || !value.name.trim() || value.name.length > 48 || typeof value.proxyUri !== 'string' || value.proxyUri.length > 1000000 || typeof value.proxyEnabled !== 'boolean') throw new Error('配置内容无效');
   const profile = { name: value.name.trim(), provider: value.provider, proxyUri: value.proxyUri, proxyEnabled: value.proxyEnabled, settings: copySettings({}, value.settings), settingsSource: value.settingsSource === 'global' ? 'global' : 'remembered' };
-  if (['deepseek', 'factory'].includes(value.provider)) {
-    if (typeof value.apiKey !== 'string' || !value.apiKey.trim() || value.apiKey.length > 4096 || /\s/.test(value.apiKey.trim())) throw new Error('DeepSeek API Key 无效');
+  if (value.provider === 'factory' && !value.apiKey) {
+    profile.files = {};
+    for (const name of ['auth.v2.file', 'auth.v2.key']) {
+      const content = value.files?.[name];
+      if (typeof content !== 'string' || !content.length || content.length > 2000000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(content) || Buffer.from(content, 'base64').toString('base64') !== content) throw new Error('Factory 登录凭据无效');
+      profile.files[name] = content;
+    }
+  } else if (['deepseek', 'factory'].includes(value.provider)) {
+    if (typeof value.apiKey !== 'string' || !value.apiKey.trim() || value.apiKey.length > 4096 || /\s/.test(value.apiKey.trim())) throw new Error(`${value.provider === 'factory' ? 'Factory' : 'DeepSeek'} API Key 无效`);
     profile.apiKey = value.apiKey.trim();
   } else if (value.provider === 'codex') {
     if (!value.files || typeof value.files !== 'object' || Array.isArray(value.files)) throw new Error('Codex 登录配置无效');
@@ -75,7 +85,11 @@ export function validateProfileBundle(bundle) {
 }
 
 export async function restoreProfile(profile, home, initializeKiro) {
-  if (['deepseek', 'factory'].includes(profile.provider)) {
+  if (profile.provider === 'factory' && !profile.apiKey) {
+    const dir = path.join(home, '.factory');
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    for (const name of ['auth.v2.file', 'auth.v2.key']) fs.writeFileSync(path.join(dir, name), Buffer.from(profile.files[name], 'base64'), { mode: 0o600 });
+  } else if (['deepseek', 'factory'].includes(profile.provider)) {
     (profile.provider === 'factory' ? saveFactoryCredentials : saveDeepseekCredentials)(home, profile.apiKey);
   } else if (profile.provider === 'codex') {
     const dir = path.join(home, '.codex');

@@ -78,8 +78,8 @@ async function startAcpOnce(item) {
   const binary = factory ? (item.factoryPath || 'droid') : await runtimes.resolve('kiro-cli', item.kiroPath);
   if (factory) {
     const key = factoryCredentials(path.dirname(env.CODEX_HOME)).apiKey;
-    if (!key) throw new Error('请在编辑配置中设置 Factory API Key');
-    env.FACTORY_API_KEY = key;
+    if (key) env.FACTORY_API_KEY = key;
+    else delete env.FACTORY_API_KEY;
     env.HOME = path.dirname(env.CODEX_HOME);
     env.USERPROFILE = env.HOME;
   }

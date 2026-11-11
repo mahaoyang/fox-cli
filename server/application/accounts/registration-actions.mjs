@@ -55,10 +55,10 @@ export function createAccountRegistrationActions({ profileState, sharedWorkspace
       const item = { id, settingsSource: data.settings ? 'remembered' : 'global', settings: copySettings(appSettings.tools[data.provider || 'kiro'], data.settings), provider: data.provider || 'kiro', factoryPath: data.factoryPath || 'droid', codexPath: data.codexPath || 'codex', simulation: data.simulation === true, name: String(data.name?.trim() || defaultProfileName(data.provider, instances.values())).slice(0, 48), cwd, kiroPath: data.kiroPath || 'kiro-cli', singboxPath: data.singboxPath || 'sing-box', proxyUri: '', proxyEnabled: true };
       let importResult;
       try {
-        if (data.importPath && ['deepseek', 'factory'].includes(item.provider)) throw new Error('此提供商请使用 API Key');
+        if (data.importPath && item.provider === 'deepseek') throw new Error('此提供商请使用 API Key');
         if (data.importPath && !item.simulation) importResult = await importProfile(String(data.importPath), id, item.provider);
         ensureProfile(id);
-        if (['deepseek', 'factory'].includes(item.provider) && !item.simulation) (item.provider === 'factory' ? saveFactoryCredentials : saveDeepseekCredentials)(instanceHome(id), data.apiKey);
+        if (['deepseek', 'factory'].includes(item.provider) && !item.simulation && !(item.provider === 'factory' && data.importPath)) (item.provider === 'factory' ? saveFactoryCredentials : saveDeepseekCredentials)(instanceHome(id), data.apiKey);
       } catch (error) { fs.rmSync(instanceHome(id), { recursive: true, force: true }); throw error; }
       item.name = uniqueProfileName(item.name, instances.values());
       try { profileState.put(item); save(); } catch (error) { profileState.remove(item.id); fs.rmSync(instanceHome(id), { recursive: true, force: true }); throw error; } return actionResult( 201, { instance: sanitize(item), loginImported: importResult?.loginImported });

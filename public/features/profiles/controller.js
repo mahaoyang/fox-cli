@@ -35,10 +35,15 @@ export function createProfilesController({ state, selected, focusAccount, resour
     $('#factory-path-label').classList.toggle('hidden', !factory);
     $('#api-key-label').firstChild.textContent = factory ? 'Factory API Key' : 'DeepSeek API Key';
     $('#api-key-label').classList.toggle('hidden', !deepseek);
-    if (deepseek) {
+    if (deepseek && !factory) {
       $('#import-path-label').classList.add('hidden'); $('#import-help').classList.add('hidden');
       $('#config-account-methods').classList.add('hidden'); $('#simulation-label').classList.add('hidden');
       $('#field-import').value = ''; $('#field-simulation').checked = false;
+    } else if (factory) {
+      $('#import-path-label').classList.remove('hidden'); $('#import-help').classList.remove('hidden');
+      $('#config-account-methods').classList.add('hidden'); $('#simulation-label').classList.add('hidden');
+      $('#field-simulation').checked = false;
+      $('#field-import').placeholder = '用户目录或 .factory';
     } else if (reset) {
       $('#import-path-label').classList.toggle('hidden', !!$('#modal-save').dataset.id || $('#field-simulation').checked);
       $('#import-help').classList.toggle('hidden', !!$('#modal-save').dataset.id || $('#field-simulation').checked);
@@ -46,7 +51,7 @@ export function createProfilesController({ state, selected, focusAccount, resour
     }
   }
   function updateImportHelp(provider) {
-    $('#import-help').textContent = provider === 'codex'
+    $('#import-help').textContent = provider === 'factory' ? '选择已登录 Droid 的用户目录或 .factory 目录，自动导入登录凭据；也可留空并填写 API Key。' : provider === 'codex'
       ? 'Codex 登录信息位于用户目录的 .codex/auth.json；可选用户目录或 .codex。'
       : 'Kiro CLI 登录库在 Windows %LOCALAPPDATA%\\kiro-cli 或 Linux ~/.local/share/kiro-cli；选择 .kiro 只导入 IDE 设置。代理需单独配置，账号限制出口 IP 时登录和使用保持同一代理。';
   }
@@ -61,7 +66,7 @@ export function createProfilesController({ state, selected, focusAccount, resour
     const id = $('#modal-save').dataset.id; const data = { provider: $('#field-provider').value, simulation: $('#field-simulation').checked, importPath: $('#field-import').value.trim().replace(/^["']|["']$/g, '').trim().replaceAll('\\', '/'), name: $('#field-name').value.trim() || defaultProfileName($('#field-provider').value, state.instances) };
 
     if (data.provider === 'factory') data.factoryPath = $('#field-factory-path').value.trim() || 'droid';
-    if (['deepseek', 'factory'].includes(data.provider)) { data.apiKey = $('#field-api-key').value.trim(); data.importPath = ''; }
+    if (['deepseek', 'factory'].includes(data.provider)) { data.apiKey = $('#field-api-key').value.trim(); if (data.provider === 'deepseek') data.importPath = ''; }
     const button = $('#modal-save'), label = button.innerHTML;
     button.textContent = id ? '保存中…' : '创建中…'; $('#modal-error').classList.add('hidden');
     try {
