@@ -113,3 +113,5 @@
 .transfer-targets label:has(input:checked) { background: var(--panel2); border-color: var(--green); }
 .transfer-targets label:has(input:focus-visible) { outline: 2px solid var(--green); outline-offset: 2px; }
 }
+
+.modal-content label.hidden { display: none !important; }

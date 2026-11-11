@@ -32,7 +32,7 @@ export function createProfilesController({ state, selected, focusAccount, resour
     const factory = $('#field-provider').value === 'factory';
     const deepseek = factory || $('#field-provider').value === 'deepseek';
     $('#field-api-key').placeholder = factory ? 'fk-…（编辑时留空保留原 Key）' : 'sk-…（编辑时留空保留原 Key）';
-    $('#factory-path-label').classList.toggle('hidden', !factory);
+    $('#factory-path-label').classList.add('hidden');
     $('#api-key-label').firstChild.textContent = factory ? 'Factory API Key' : 'DeepSeek API Key';
     $('#api-key-label').classList.toggle('hidden', !deepseek);
     if (deepseek && !factory) {

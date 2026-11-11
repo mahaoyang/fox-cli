@@ -9,7 +9,7 @@ import { pipeline } from 'node:stream/promises';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 const execute = promisify(execFile);
-const names = ['kiro-cli', 'sing-box', 'codex'];
+const names = ['kiro-cli', 'sing-box', 'codex', 'droid'];
 const validVersion = v => /^\d+\.\d+\.\d+$/.test(v);
 
 // Extract only regular executable files to fixed destinations; never trust archive paths.
@@ -165,6 +165,18 @@ export class RuntimeManager {
   async release(name, versionOverride) {
     this.check(name);
     if (!['linux', 'win32'].includes(this.platform) || !['x64', 'arm64'].includes(this.arch)) throw new Error('当前平台暂不支持自动下载');
+    if (name === 'droid') {
+      if (this.platform !== 'linux') throw new Error('Droid 自动安装目前需要 Linux 后端');
+      const response = await this.fetch('https://app.factory.ai/cli', { signal: AbortSignal.timeout(30000) });
+      if (!response.ok) throw new Error('无法查询 Droid 官方版本');
+      const version = (await response.text()).match(/VER=["'](\d+\.\d+\.\d+)["']/)?.[1];
+      if (!validVersion(version || '')) throw new Error('Droid 官方版本无效');
+      const arch = this.arch === 'x64' ? 'x64-baseline' : 'arm64';
+      const url = `https://downloads.factory.ai/factory-cli/releases/${version}/linux/${arch}/droid`;
+      const checksum = await this.fetch(url + '.sha256', { signal: AbortSignal.timeout(30000) });
+      if (!checksum.ok) throw new Error('无法获取 Droid 校验信息');
+      return { version, url, sha256: (await checksum.text()).trim(), raw: true };
+    }
     if (name === 'kiro-cli') {
       const base = 'https://prod.download.cli.kiro.dev/stable/';
       const m = await this.json(base + 'latest/manifest.json');
@@ -243,7 +255,7 @@ export class RuntimeManager {
       const { stdout: help } = await execute(path.join(directory, 'codex' + (this.platform === 'win32' ? '.exe' : '')), ['app-server', '--help'], { windowsHide: true, timeout: 15000, maxBuffer: 65536 });
       if (!help.includes('stdio://')) throw new Error('此 Codex 版本不支持 App Server');
     }
-    if (name === 'codex' || name === 'kiro-cli') await this.probe(name, path.join(directory, name + (this.platform === 'win32' ? '.exe' : '')));
+    if (name === 'codex' || name === 'kiro-cli' || name === 'droid') await this.probe(name, path.join(directory, name + (this.platform === 'win32' ? '.exe' : '')));
   }
   start(name, { user = false } = {}) {
     this.check(name);
@@ -282,7 +294,10 @@ export class RuntimeManager {
       await pipeline(Readable.from((async function* () { for await (const part of response.body) { received += part.length; if (received > 1024 ** 3) throw new Error('下载文件过大'); activity.downloaded = received; hash.update(part); yield part; } })()), fs.createWriteStream(archive, { flags: 'wx', mode: 0o600 }));
       if (hash.digest('hex') !== release.sha256.toLowerCase()) throw new Error('SHA256 校验失败，已保留原版本');
       this.activity[name].phase = '校验程序';
-      if (this.platform === 'win32') {
+      if (release.raw) {
+        await fs.promises.rename(archive, path.join(unpacked, name));
+        await fs.promises.chmod(path.join(unpacked, name), 0o700);
+      } else if (this.platform === 'win32') {
         const extracted = path.join(stage, 'extracted');
         await fs.promises.mkdir(extracted);
         if (name === 'kiro-cli') {

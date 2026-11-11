@@ -105,7 +105,7 @@ try {
   check(!four.status().find(r => r.name === 'codex').currentValidated);
   four.records.codex.current = '2.0.0';
   let updateQueries = 0; four.release = async () => { updateQueries++; return { version: '7.0.0' }; };
-  await four.checkUpdates(); check(updateQueries === 3); check(four.status().every(r => r.latest.version === '7.0.0'));
+  await four.checkUpdates(); check(updateQueries === 4); check(four.status().every(r => r.latest.version === '7.0.0'));
   check(four.records.codex.current === '2.0.0');
   await manager.rollback('kiro-cli', '1.3.0');
   manager.inUse = name => name === 'kiro-cli';

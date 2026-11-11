@@ -17,17 +17,17 @@ export async function probeRuntime(name, binary, { profileHome } = {}) {
   const started = Date.now();
   try {
     const codex = name === 'codex';
-    if (!codex && name !== 'kiro-cli') throw new Error('Unsupported runtime probe');
+    if (!codex && name !== 'kiro-cli' && name !== 'droid') throw new Error('Unsupported runtime probe');
     if (profileHome) {
       const store = createProfileStore(home, new Set());
-      await store.importProfile(profileHome, 'probe', codex ? 'codex' : 'kiro');
+      await store.importProfile(profileHome, 'probe', codex ? 'codex' : name === 'droid' ? 'factory' : 'kiro');
     }
     const accountHome = profileHome ? path.join(home, 'profiles', 'probe') : home;
     const env = { ...process.env, HOME: accountHome, USERPROFILE: accountHome, CODEX_HOME: path.join(accountHome, '.codex'), KIRO_HOME: path.join(accountHome, '.kiro'), XDG_CONFIG_HOME: path.join(accountHome, '.config'), XDG_DATA_HOME: path.join(accountHome, '.local', 'share'), XDG_STATE_HOME: home, XDG_CACHE_HOME: home, APPDATA: path.join(accountHome, 'AppData', 'Roaming'), LOCALAPPDATA: path.join(accountHome, 'AppData', 'Local'), PATH: path.dirname(binary) + path.delimiter + (process.env.PATH || '') };
     for (const key of Object.keys(env)) if (/TOKEN|API_KEY|SECRET|AWS_ACCESS|AWS_PROFILE|AWS_SHARED|AWS_CONFIG/i.test(key)) delete env[key];
     await fs.mkdir(env.CODEX_HOME, { recursive: true });
     await fs.mkdir(env.KIRO_HOME, { recursive: true });
-    child = spawn(binary, codex ? ['app-server', '--listen', 'stdio://'] : ['acp', '--agent-engine=v3'], { env, cwd: home, stdio: ['pipe', 'pipe', 'pipe'] });
+    child = spawn(binary, codex ? ['app-server', '--listen', 'stdio://'] : name === 'droid' ? ['exec', '--output-format', 'acp'] : ['acp', '--agent-engine=v3'], { env, cwd: home, stdio: ['pipe', 'pipe', 'pipe'] });
     exited = once(child, 'exit').catch(() => {});
     let stderr = '';
     child.stderr.on('data', chunk => { stderr = (stderr + chunk).slice(-4000); });

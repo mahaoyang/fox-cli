@@ -75,7 +75,7 @@ async function startAcpOnce(item) {
   if (item.provider === 'deepseek') return startDeepseek(item, env);
   if (item.provider === 'codex') return startCodex(item, env);
   const factory = item.provider === 'factory';
-  const binary = factory ? (item.factoryPath || 'droid') : await runtimes.resolve('kiro-cli', item.kiroPath);
+  const binary = factory ? await runtimes.resolve('droid') : await runtimes.resolve('kiro-cli', item.kiroPath);
   if (factory) {
     const key = factoryCredentials(path.dirname(env.CODEX_HOME)).apiKey;
     if (key) env.FACTORY_API_KEY = key;

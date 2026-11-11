@@ -186,7 +186,7 @@ Codex 配置图标使用 OpenAI 结形标识（[Simple Icons v13 OpenAI SVG](htt
 
 ### Factory Droid
 
-提供商选择 Factory Droid，选择已登录 Droid 的用户目录或 `.factory` 目录导入登录凭据，或填写 Factory API Key，并指定已安装的 `droid` 完整路径（或确保后端 PATH 包含它）。当前不自动下载 Droid。官方安装说明：https://docs.factory.com/ide-integrations 。
+提供商选择 Factory Droid，选择已登录 Droid 的用户目录或 `.factory` 目录导入登录凭据，或填写 Factory API Key。Droid 由 Fox 在首次使用时自动下载、校验并独立管理，不使用系统安装的 Droid。官方安装说明：https://docs.factory.com/ide-integrations 。
 
 通过 `droid exec --output-format acp` 接入，复用 ACP 会话、流式消息、取消和权限请求；模型、模式、历史恢复按 CLI 协商能力开放。每份配置使用独立 HOME，登录凭据支持随配置导出和恢复。目录与 API Key 同时填写时优先导入目录。图标 `public/factory.svg` 下载自 https://factory.com/favicon.svg 。
 
