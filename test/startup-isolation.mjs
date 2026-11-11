@@ -24,7 +24,7 @@ for (const failure of ['pending', 'rejected']) {
   let renders = 0;
   const startup = createStartup({
     state, selected: () => state.instances.find(item => item.id === state.selected),
-    ensureConnected: async () => { if (failure === 'rejected') throw new Error('缺少 Kiro chat 程序'); return waiting; },
+    ensureConnected: async () => { calls.push('ensureConnected'); if (failure === 'rejected') throw new Error('缺少 Kiro chat 程序'); return waiting; },
     loadSession: async () => { if (failure === 'rejected') throw new Error('history unavailable'); await waiting; },
     activityFor: () => ({}), resources: {hydrate() {}}, restoreActiveTab: () => null,
     render: () => { renders++; }, renderList() {}, renderAccount() {}, connectEvents() {},
@@ -42,6 +42,8 @@ for (const failure of ['pending', 'rejected']) {
   assert.equal(state.instances.length, 2);
   assert.ok(calls.includes('/api/instances/codex/start'), 'Codex must start despite Kiro failure or pending download');
   assert.equal(codex.status, 'running');
+  assert.ok(!calls.includes('ensureConnected'), 'Selected Kiro must not connect during startup warmup');
+  assert.ok(!calls.includes('/api/instances/kiro/start'), 'Kiro must not start in the background');
   if (failure === 'rejected') assert.deepEqual(errors, ['history unavailable']);
   finish(false); await tick();
 }

@@ -28,7 +28,7 @@ export function createStartup({ acceptInit, activityFor, connectEvents, ensureCo
     }
     void warmProcesses().catch(error => toast(error));
   }
-  // Warm each provider independently: a failed or slow Kiro install cannot block Codex.
+  // Warm other providers independently; Kiro connects on demand through session actions.
   let warmed = false;
   async function warmProcesses() {
     if (warmed) return; warmed = true;
@@ -36,6 +36,7 @@ export function createStartup({ acceptInit, activityFor, connectEvents, ensureCo
     const groups = new Map();
     for (const item of [first, ...state.instances].filter(Boolean)) {
       const kind = family(item);
+      if (kind === 'kiro') continue;
       if (!groups.has(kind)) groups.set(kind, []);
       if (!groups.get(kind).includes(item)) groups.get(kind).push(item);
     }
