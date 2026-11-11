@@ -43,7 +43,7 @@ export function createPrompting({ annotations, state, selected, activityFor, res
       if (!promptQueues.has(key)) promptQueues.set(key, entries);
       entries.push({ id: crypto.randomUUID(), kind: 'compact', text: '压缩' });
       renderQueue();
-      if (resume) await queueClient.resume(selected(), selected()?.sessionId);
+      if (resume) await queueClient.wake(selected(), selected()?.sessionId);
       else void resources.flush();
       return;
     }
@@ -155,23 +155,25 @@ export function createPrompting({ annotations, state, selected, activityFor, res
   } });
   function renderQueue() { queueView.renderQueue(); renderSaveStatus(); }
   $('#queue-resume').onclick = async () => {
-    if (state.busy || state.queueDraining || !activeQueue().length) return;
-    if (!await ensureSession(selected())) return;
-    await queueClient.resume(selected(), selected()?.sessionId);
+    const item = selected(), sid = item?.sessionId;
+    if (!sid) return;
+    const button = $('#queue-resume');
+    button.disabled = true;
+    try {
+      if (activityFor(`${item.id}:${sid}`).queueMayContinue !== false) await queueClient.pause(item, sid);
+      else await queueClient.resume(item, sid);
+    } catch (error) { toast(error); }
+    finally { button.disabled = false; }
   };
   function shouldResumeQueue(key) {
-    const activity = activityFor(key);
-    return !activity.cancelRequested && !activity.queuePauseReason;
+    return activityFor(key).queueMayContinue !== false;
   }
   async function addPromptToQueue(text, target = selected(), { resume = true, sent = null } = {}) {
     const input = $('#prompt-input'), key = target?.sessionId ? `${target.id}:${target.sessionId}` : null;
     if (!text || !key) return;
     if (text === '/compact' && queueKey() === key) { input.value = ''; saveDraft(); void requestCompression(); return; }
     const activity = activityFor(key), queue = promptQueues.get(key) || [];
-    const wasEmpty = queue.length === 0;
-    const start = resume && (shouldResumeQueue(key) || (
-      wasEmpty && activity.lastTaskStatus === 'succeeded' && !activity.busy && !activity.replyPending && !activity.cancelRequested
-    ));
+    const start = resume && shouldResumeQueue(key);
     if (!promptQueues.has(key)) promptQueues.set(key, []);
     if (sent && !annotations.begin(sent)) return;
     if (!sent || !queue.some(entry => entry.id === sent.id)) queue.push({ id: sent?.id || crypto.randomUUID(), text });
@@ -184,7 +186,7 @@ export function createPrompting({ annotations, state, selected, activityFor, res
         consumeSnapshot(sent);
       } finally { annotations.end(sent); }
     }
-    if (start) void queueClient.resume(target, target.sessionId);
+    if (start) void queueClient.wake(target, target.sessionId);
     else void resources.flush();
   }
   async function ensureSession(item) {
@@ -249,7 +251,7 @@ export function createPrompting({ annotations, state, selected, activityFor, res
   }
   async function drainQueue() {
     if (!state.queueMayContinue || !activeQueue().length) return;
-    return queueClient.resume(selected(), selected()?.sessionId);
+    return queueClient.wake(selected(), selected()?.sessionId);
   }
   const steeringRequests = new Map();
   async function steerPrompt() {
@@ -278,7 +280,7 @@ export function createPrompting({ annotations, state, selected, activityFor, res
         annotations.end(sent);
         // The target is captured before awaiting: fallback never moves a
         // message into the conversation selected while the CLI was replying.
-        addPromptToQueue(text, { ...item, sessionId }, { sent, resume: !activity.cancelRequested && activity.lastTaskStatus !== 'cancelled' });
+        addPromptToQueue(text, { ...item, sessionId }, { sent, resume: shouldResumeQueue(key) });
       } else toast(error);
     } finally { annotations.end(sent); steeringRequests.delete(key); }
   }

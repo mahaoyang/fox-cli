@@ -1,3 +1,4 @@
+import { initAttachmentLibrary } from './modules/attachment-library.js';
 import { createAnnotationDrafts } from './modules/annotation-drafts.js';
 import { createComposerFocus } from './features/composer/focus.js';
 import { compactionText } from '../shared/policies/compaction.js';
@@ -145,18 +146,18 @@ function syncFocusEvents() {
 }
 bindLocalPaths({ selected, api, toast });
 bindTranscriptCopy();
+initAttachmentLibrary({ sessionId: () => selected()?.sessionId, legacyFiles: sid => state.instances.flatMap(item => item.conversations || []).find(entry => entry.sessionId === sid)?.files });
 function renderCancelReply() { const button = $('#cancel-reply'), active = state.replyPending || state.compacting, label = state.cancelRequested ? (state.compacting ? '正在停止压缩…' : '正在停止…') : state.compacting ? '停止压缩' : '停止回复'; button.classList.toggle('hidden', !active || selected()?.status !== 'running'); button.disabled = state.cancelRequested; button.title = label; button.setAttribute('aria-label', label); }
 async function cancelReply() {
   const item = selected();
   const compacting = state.compacting;
   if ((!state.replyPending && !compacting) || state.cancelRequested || !item?.sessionId) return;
   const activity = activityFor(), key = queueKey();
-  state.cancelRequested = true; state.queueMayContinue = false; state.queuePauseReason = 'user';
+  state.cancelRequested = true;
   if (!compacting) for (const message of state.messages) if (message.role === 'tool' && !['completed', 'failed', 'cancelled'].includes(message.status)) message.status = 'cancelled';
   renderMessages(true); renderCancelReply();
-  // Invalidate unsent resumes immediately; the server cancel also pauses its queue.
-  const paused = pauseQueue(item, item.sessionId);
-  try { await Promise.all([paused, api(`/api/instances/${item.id}/cancel`, 'POST', { sessionId: item.sessionId })]); }
+  // Cancel this reply only; queue run/stop is controlled by its header button.
+  try { await api(`/api/instances/${item.id}/cancel`, 'POST', { sessionId: item.sessionId }); }
   catch (error) { activity.cancelRequested = false; if (queueKey() === key) renderCancelReply(); toast(error, { prefix: compacting ? '停止压缩失败：' : '停止失败：', suffix: '' }); }
 }
 function updateSessionDot() { const item = selected(); const dot = $('.live-dot'); const active = item?.status === 'running' && !!item.sessionId; dot.dataset.state = active ? 'connected' : 'idle'; dot.title = active ? '会话已连接' : '无活动会话'; }

@@ -12,7 +12,7 @@ export function createQueueClient({ api, resources, persist, onSnapshot, report 
     if (action === 'pause') control.epoch++;
     const epoch = control.epoch;
     const request = control.pending.catch(() => {}).then(async () => {
-      if (action === 'resume' || action === 'finish-edit') {
+      if (action === 'resume' || action === 'wake' || action === 'finish-edit') {
         if (action === 'resume' && epoch !== control.epoch) return;
         persist();
         if (!await resources.flush()) throw new Error('保存中...');
@@ -32,5 +32,5 @@ export function createQueueClient({ api, resources, persist, onSnapshot, report 
   }
   function pause(item, sessionId, reason, commandId, editToken) { return schedule(item, sessionId, 'pause', reason, commandId, editToken); }
   function finishEditing(item, sessionId, editToken) { return schedule(item, sessionId, 'finish-edit', null, null, editToken); }
-  return { resume, pause, finishEditing };
+  return { resume, pause, finishEditing, wake: (item, sid) => schedule(item, sid, 'wake').catch(error => report(error, `${item?.id}:${sid}`)) };
 }

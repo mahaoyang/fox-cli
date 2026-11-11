@@ -27,11 +27,13 @@ export function createBackendActions(deps) {
     runtimes: deps.runtimes,
     prepareKiro: deps.prepareKiro,
     cleanupAttachments: deps.cleanupAttachments,
+    conversations: deps.conversations,
     importProfile: deps.importProfile,
     sanitize: deps.sanitize,
     publish: deps.publish,
   });
   const profiles = [createSessionActions({
+    queueService: deps.queueService,
     profileState: deps.profileState,
     conversationState: deps.conversationState,
     DATA: deps.DATA,

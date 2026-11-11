@@ -1,12 +1,33 @@
+import { attachmentToken, readAttachmentToken } from '../../shared/contracts/attachment.js';
 import { readFlowInstruction, flowInstructionLabel } from '../../shared/contracts/flow-instruction.js';
 // Copy keeps attachment/directory tokens in a private clipboard format so pasting into the composer restores chips.
 // text/plain stays readable for other apps: chips become their real paths (or file names).
 export const PROMPT_MIME = 'application/x-fox-prompt';
 const tokenPattern = /⟦[^⟧\n]+⟧/g;
+let libraryFiles = [], currentSession = () => null, legacyFiles = () => ({});
+export function setClipboardAttachments(files, sessionId, resolveLegacy = () => ({})) { libraryFiles = files; currentSession = sessionId; legacyFiles = resolveLegacy; }
+function portableText(text, sessionId = currentSession()) {
+  return String(text).replace(tokenPattern, token => {
+    if (readAttachmentToken(token)) return token;
+    const alias = JSON.stringify([sessionId, token]);
+    const ref = legacyFiles(sessionId)?.[token];
+    return libraryFiles.find(file => file.aliases?.includes(alias))?.token || (ref?.path && !ref.local ? attachmentToken(ref.path, ref.name) : token);
+  });
+}
+function restorePaths(text) {
+  // The plain clipboard from external editors contains real paths, not private formats.
+  for (const file of [...libraryFiles].sort((a, b) => b.path.length - a.path.length)) {
+    if (text.includes(file.path)) text = text.split(file.path).join(file.token);
+  }
+  return text;
+}
+
 const safeDecode = value => { try { return decodeURIComponent(value); } catch { return value; } };
 
 export function plainText(text) {
   return String(text ?? '').replace(tokenPattern, token => {
+    const attachment = readAttachmentToken(token);
+    if (attachment) return attachment.path;
     const raw = token.slice(1, -1);
     if (raw.startsWith('框图指令:')) {
       try { return `[${flowInstructionLabel(readFlowInstruction(raw.slice(5)))}]`; } catch {}
@@ -17,7 +38,8 @@ export function plainText(text) {
 
 // Fallback for clipboards that drop custom formats: remember what this app last wrote.
 let last = null;
-export function writePromptClipboard(data, tokenText) {
+export function writePromptClipboard(data, tokenText, sessionId) {
+  tokenText = portableText(tokenText, sessionId);
   const plain = plainText(tokenText);
   data.setData('text/plain', plain);
   if (plain !== tokenText) {
@@ -27,9 +49,9 @@ export function writePromptClipboard(data, tokenText) {
 }
 export function readPromptClipboard(data) {
   const custom = data.getData(PROMPT_MIME);
-  if (custom) return custom;
+  if (custom) return portableText(custom);
   const plain = data.getData('text/plain');
-  return last && last.plain === plain ? last.tokenText : plain;
+  return last && last.plain === plain ? last.tokenText : restorePaths(plain);
 }
 
 // Copying chips out of the transcript or history preview.
@@ -47,6 +69,7 @@ export function bindTranscriptCopy({ roots = '.messages, #history-preview-messag
     holder.style.cssText = 'position:fixed;left:-99999px;top:0;white-space:pre-wrap;';
     holder.append(fragment); doc.body.append(holder);
     const tokenText = holder.innerText; holder.remove();
-    event.preventDefault(); writePromptClipboard(event.clipboardData, tokenText);
+    const context = (host.nodeType === 1 ? host : host.parentElement)?.closest('[data-session-context]');
+    event.preventDefault(); writePromptClipboard(event.clipboardData, tokenText, context?.dataset.sessionContext);
   });
 }

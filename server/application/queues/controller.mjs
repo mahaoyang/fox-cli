@@ -22,10 +22,11 @@ export function createQueueService({ runner, instances, conversations, lifecycle
         entry.workState.queue = [command, ...(entry.workState.queue || []).filter(value => value.id !== command.id)];
         entry.workState.queueRunning = null;
       }
-      const control = { enabled: false, draining: false, pauseReason: null, editing: false, editingId: null, editToken: null, wake: null, pendingAutoCompact: null };
+      const control = { enabled: entry?.workState?.queueEnabled !== false, draining: false, pauseReason: entry?.workState?.queueEnabled === false ? 'user' : null, editing: false, editingId: null, editToken: null, wake: null, pendingAutoCompact: null };
       controllers.set(key, control);
       if (!profiles.has(id)) profiles.set(id, new Map());
       profiles.get(id).set(sid, control);
+      if (control.enabled && entry && !entry.archivedAt && entry.workState?.queue?.length) waitForLifecycle(id, sid, control);
     }
     return controllers.get(key);
   }
@@ -37,7 +38,7 @@ export function createQueueService({ runner, instances, conversations, lifecycle
     if (!profile?.size) profiles.delete(id);
   }
   function snapshot(id, sid) {
-    const control = controllers.get(keyFor(id, sid));
+    const control = state(id, sid);
     return { generation, revision: versions.get(id)?.get(sid) || 0, sessionId: sid, enabled: control?.enabled === true, draining: control?.draining === true, pauseReason: control?.pauseReason || null, workState: get(id, sid)?.workState || {} };
   }
   function emit(id, sid) {
@@ -64,9 +65,10 @@ export function createQueueService({ runner, instances, conversations, lifecycle
     if (reason === 'editing') {
       control.editingId = commandId; control.editToken = editToken;
       control.editing = true;
-      if (control.pauseReason !== 'user') control.enabled = true;
       if (control.pauseReason !== 'user') control.pauseReason = editingNext(control, entry) ? 'editing' : null;
-    } else { control.enabled = false; control.pauseReason = 'user'; }
+    } else { control.enabled = false; control.pauseReason = 'user';
+      if (entry) { entry.workState ||= {}; entry.workState.queueEnabled = false; }
+    }
     emit(id, sid);
   }
   function resume(id, sid) {
@@ -75,6 +77,7 @@ export function createQueueService({ runner, instances, conversations, lifecycle
     const control = state(id, sid);
     if (entry.workState) delete entry.workState.queueRetryAt;
     control.enabled = true; control.pauseReason = null;
+    entry.workState ||= {}; entry.workState.queueEnabled = true;
     emit(id, sid);
     void drain(id, sid);
     return snapshot(id, sid);
@@ -122,7 +125,6 @@ export function createQueueService({ runner, instances, conversations, lifecycle
       return false;
     }
     work.queue = [{ id: randomUUID(), kind: 'compact', text: '压缩', autoCompact: true }, ...(work.queue || [])];
-    control.enabled = true;
     return true;
   }
   function contextChanged(id, sid) {
@@ -139,7 +141,7 @@ export function createQueueService({ runner, instances, conversations, lifecycle
   }
   function taskChanged(task) {
     if (task.status === 'running') return;
-    let control = controllers.get(keyFor(task.profileId, task.sessionId));
+    let control = get(task.profileId, task.sessionId) ? state(task.profileId, task.sessionId) : null;
     if (task.kind === 'compact' && control?.pendingAutoCompact) {
       // Whether it succeeded or failed, the latest action was a compression
       // attempt. That is the other explicit rejection condition.
@@ -249,7 +251,12 @@ export function createQueueService({ runner, instances, conversations, lifecycle
           entry.workState.queueConsumed = [...(entry.workState.queueConsumed || []), command.id].slice(-1000);
         };
         try {
-          await persist(id, sid);
+          try { await persist(id, sid); }
+          catch (error) {
+            unavailable = true;
+            publish(id, 'queue-attention', { sessionId: sid, message: `队列保存失败，等待重试：${error.message}` });
+            break; // No dispatch: finally restores this item without consuming it.
+          }
           if (!control.enabled) break;
           if (entry.disconnected) { await startAcp(item); await reconnectSession(id, entry); }
           await applyPending(item, sid, entry);
@@ -274,7 +281,6 @@ export function createQueueService({ runner, instances, conversations, lifecycle
       unavailable = true;
       publish(id, 'queue-attention', { sessionId: sid, message: `队列暂不可执行：${error.message}` });
     } finally {
-      if (!entry?.workState?.queue?.length) control.enabled = false;
       try { await persist(id, sid); } catch (error) {
         // Storage failure must not masquerade as a user stop.
         emit(id, sid);
@@ -284,8 +290,17 @@ export function createQueueService({ runner, instances, conversations, lifecycle
       emit(id, sid);
       // Keep this controller through async persistence: a concurrent resume must
       // not be deleted by the previous drain's finalizer. Pauses survive empty queues.
-      if (!unavailable && control.enabled && !editingNext(control, entry) && !lifecycle.isLocked(id, sid) && entry?.workState?.queue?.length) queueMicrotask(() => { void drain(id, sid); });
+      if (control.enabled && entry && !entry.archivedAt && !editingNext(control, entry) && entry.workState?.queue?.length && !runner.busy(id, sid)) {
+        if (unavailable || lifecycle.isLocked(id, sid)) waitForLifecycle(id, sid, control);
+        else queueMicrotask(() => { void drain(id, sid); });
+      }
     }
+  }
+  function workChanged(id, sid) {
+    if (!get(id, sid)) return;
+    const control = state(id, sid);
+    emit(id, sid);
+    if (control.enabled) void drain(id, sid);
   }
   function busy(id, sid) {
     const profile = profiles.get(id);
@@ -299,7 +314,8 @@ export function createQueueService({ runner, instances, conversations, lifecycle
     else versions.delete(id);
   }
   function list(id) {
+    for (const [sid, entry] of conversations.get(id) || []) if (!entry.archivedAt) state(id, sid);
     return [...(profiles.get(id)?.keys() || [])].map(sid => { const { workState, ...runtime } = snapshot(id, sid); return runtime; });
   }
-  return { resume, pause, finishEditing, snapshot, taskChanged, contextChanged, busy, forget, list };
+  return { workChanged, saveControl: persist, resume, pause, finishEditing, snapshot, taskChanged, contextChanged, busy, forget, list };
 }

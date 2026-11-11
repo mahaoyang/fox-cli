@@ -226,7 +226,7 @@ export function initSettings({ onProfilesImported = () => {} } = {}) {
     try {
       const preview = await api('/api/history-clear');
       if (!preview.archived) return settingsNotice('没有历史会话', undefined, feedbackScope);
-      const scope = `<div class="delete-scope"><p>将永久删除 <b>${preview.archived} 条历史会话</b>，包括标记保留项。</p><div><b>会话与附件副本</b><p>全部删除。</p></div><div><b>本项目会话目录</b><p>没有其他会话引用时删除；仍被引用的目录保留。</p></div><div><b>导入及外部目录</b><p>保留，不删除。</p></div></div>`;
+      const scope = `<div class="delete-scope"><p>将永久删除 <b>${preview.archived} 条历史会话</b>，包括标记保留项。</p><div><b>会话记录</b><p>全部删除。附件独立保留，可在附件管理中删除。</p></div><div><b>本项目会话目录</b><p>没有其他会话引用时删除；仍被引用的目录保留。</p></div><div><b>导入及外部目录</b><p>保留，不删除。</p></div></div>`;
       if (!await confirmAction({ title: '清空历史会话', danger: true, confirmLabel: '永久删除', body: scope })) return;
       const result = await api('/api/history-clear', 'POST', {});
       const pending = result.pendingNative ? ` · CLI 资源待回收 ${result.pendingNative}` : '';

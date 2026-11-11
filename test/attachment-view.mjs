@@ -1,3 +1,4 @@
+import { attachmentToken } from '../shared/contracts/attachment.js';
 import assert from 'node:assert/strict';
 import { renderTranscriptMessage } from '../public/modules/transcript.js';
 const path='\\\\wsl.localhost\\Ubuntu\\home\\中文目录';
@@ -11,4 +12,7 @@ assert.ok(html.includes('你好\n&lt;script&gt;'));
 assert.ok(!html.includes('<script>'));
 assert.equal(renderTranscriptMessage({role:'user',text:'普通文本\n第二行'},1).includes('普通文本\n第二行'),true);
 assert.ok(renderTranscriptMessage({role:'user',text:'⟦目录:%broken⟧'},2).includes('%broken'));
+const globalHtml = renderTranscriptMessage({ role: 'user', text: attachmentToken('/data/attachments/library/uuid.png', '图像.png') }, 3);
+assert.ok(globalHtml.includes('图像.png'));
+assert.ok(globalHtml.includes('data-path="/data/attachments/library/uuid.png"'));
 console.log('PASS: shared attachment formatting in user transcript, decoded paths, escaped text and malformed references');

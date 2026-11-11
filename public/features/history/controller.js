@@ -211,10 +211,10 @@ export function createHistoryController({ openSessionTab, state, selected, conve
     const cleanFiles = !input.disabled && input.checked;
     $('#delete-session-files').classList.toggle('hidden', !cleanFiles);
     $('#delete-session-preserve').textContent = input.disabled
-      ? '外部工作目录及全部文件、所属配置、登录信息及其他会话。'
+      ? '全局附件、外部工作目录及全部文件、所属配置、登录信息及其他会话。'
       : cleanFiles
-        ? '所属配置、登录信息及其他会话。'
-        : '此会话的目录及全部文件、所属配置、登录信息及其他会话。';
+        ? '全局附件、所属配置、登录信息及其他会话。'
+        : '全局附件、此会话的目录及全部文件、所属配置、登录信息及其他会话。';
   }
   function showDeleteSession(profileId, entry) {
     deleteTarget = { profileId, sessionId: entry.sessionId };
@@ -239,7 +239,7 @@ export function createHistoryController({ openSessionTab, state, selected, conve
         const keptNote = preview.kept ? `<p>${preview.kept} 条已开启“保留”的历史会话会保留。</p>` : '';
         if (!await confirmAction({
           title: '清理未保留的历史会话', danger: true, confirmLabel: '永久删除',
-          body: `<p>将永久删除 ${preview.archived} 条未保留的历史会话、聊天记录及附件副本。</p>${keptNote}<p>没有其他会话引用时，同时删除本项目会话目录；导入及外部目录保留。</p>`
+          body: `<p>将永久删除 ${preview.archived} 条未保留的历史会话及聊天记录。附件独立保留。</p>${keptNote}<p>没有其他会话引用时，同时删除本项目会话目录；导入及外部目录保留。</p>`
         })) return;
         historyResult = await api('/api/history-clear-unkept', 'POST', {});
       }

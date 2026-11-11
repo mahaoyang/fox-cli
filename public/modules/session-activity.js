@@ -1,7 +1,7 @@
 // Runtime flags belong to conversations. Visible state is only a projection.
 export function createSessionActivity(state, currentKey) {
   const entries = new Map();
-  const defaults = { busy: false, replyPending: false, cancelRequested: false, applyingModelOptions: false, compacting: false, compactStartedAt: 0, queueMayContinue: false, queuePauseReason: null, queueDraining: false };
+  const defaults = { busy: false, replyPending: false, cancelRequested: false, applyingModelOptions: false, compacting: false, compactStartedAt: 0, queueMayContinue: true, queuePauseReason: null, queueDraining: false };
   function activityFor(key = currentKey()) {
     if (!entries.has(key)) entries.set(key, { ...defaults });
     return entries.get(key);

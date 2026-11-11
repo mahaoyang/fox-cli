@@ -13,7 +13,6 @@ async function cleanupAttachments() {
 }
 const history = createPeriodicTask({ intervalMs: 60 * 60 * 1000, initialMs: 10000, async run() {
   await Promise.all([
-    cleanupAttachments().catch(error => console.error('附件清理失败：', error.message)),
     lifecycle.cleanup().catch(error => console.error('历史清理失败：', error.message)),
   ]);
 } });

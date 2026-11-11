@@ -4,8 +4,6 @@ import { contentText } from '../../../shared/policies/content.js';
 import { transferSettings, applyTransferSettings, transferredWorkState } from './transfer-settings.mjs';
 import { transferContextPlan, moveTransferFiles } from './transfer-files.mjs';
 import { actionResult } from '../result.mjs';
-import fs from 'node:fs';
-import path from 'node:path';
 
 export function createSessionTransferActions({ conversationState, DATA, instances, instanceHome, lifecycle, conversations, sessions, saveConversations, sanitize, startAcp, kiroModelRefreshes, kiroModels, rpc, hasActivePrompt, publish, rememberSession, sessionRegistry, saveSessionRegistry }) {
   return async ({ operation: command, input = {}, query = new URLSearchParams(), id, variant, item }) => {
@@ -49,7 +47,6 @@ export function createSessionTransferActions({ conversationState, DATA, instance
             if (!committed) {
               if (entry) conversationState.remove(target.id, entry.sessionId);
               await transfer?.rollback();
-              if (created) fs.rmSync(path.join(DATA, 'attachments', encodeURIComponent(created.sessionId).replace(/\./g, '%2E')), { recursive: true, force: true });
             }
             throw error;
           }

@@ -58,37 +58,8 @@ export async function transferContextPlan(entry, home, provider, references) {
   plan.seed.eventIndex = entry.events?.length || 0;
   return plan;
 }
-// Only the attachment folder moves (to the new session id); session directories stay where they are.
-// The move is reversible and never falls back to copying.
-export async function moveTransferFiles(entry, data) {
-  const inside = (root, file) => { const relative = path.relative(root, file); return relative === '' || (!relative.startsWith('..' + path.sep) && relative !== '..' && !path.isAbsolute(relative)); };
-  const attachmentsOf = sessionId => path.join(data, 'attachments', encodeURIComponent(sessionId).replace(/\./g, '%2E'));
-  const sourceAttachments = attachmentsOf(entry.sessionId);
+// Account transfers share global attachments; original paths remain valid for saved copies.
+export async function moveTransferFiles(entry) {
   const files = structuredClone(entry.files || {});
-  for (const file of Object.values(files)) {
-    if (typeof file.path !== 'string' || !file.path) continue;
-    if (!inside(file.local ? entry.cwd : sourceAttachments, file.path)) throw new Error('附件路径不属于当前会话，请移除后重试');
-  }
-  let attachmentTarget;
-  const rename = async (source, target) => {
-    await fs.mkdir(path.dirname(target), { recursive: true, mode: 0o700 });
-    try { await fs.rename(source, target); }
-    catch (error) {
-      if (error.code === 'EXDEV') throw new Error('源目录与目标目录不在同一磁盘，无法直接移动；迁移未完成，源文件保留');
-      throw error;
-    }
-  };
-  return {
-    async finalize(sessionId) {
-      const targetAttachments = attachmentsOf(sessionId);
-      if (await fs.lstat(sourceAttachments).then(() => true, error => { if (error.code === 'ENOENT') return false; throw error; })) {
-        await rename(sourceAttachments, targetAttachments); attachmentTarget = targetAttachments;
-      }
-      for (const file of Object.values(files)) if (typeof file.path === 'string' && file.path && !file.local) file.path = path.join(targetAttachments, path.relative(sourceAttachments, file.path));
-      return files;
-    },
-    async rollback() {
-      if (attachmentTarget) { await rename(attachmentTarget, sourceAttachments); attachmentTarget = undefined; }
-    }
-  };
+  return { async finalize() { return files; }, async rollback() {} };
 }

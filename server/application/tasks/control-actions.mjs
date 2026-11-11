@@ -12,7 +12,6 @@ export function createTaskControlActions({ runner, queueService, compaction, acp
         const key = promptKey(id, sessionId);
         const task = runner?.list(id).find(active => active.sessionId === sessionId);
         if (task?.kind === 'compact') {
-          queueService.pause(id, sessionId);
           if (item.provider === 'codex') await rpc(id, 'session/cancel', { sessionId });
           else notify(id, 'session/cancel', { sessionId });
           compaction.requestCancel(id, sessionId);
@@ -20,7 +19,6 @@ export function createTaskControlActions({ runner, queueService, compaction, acp
           return actionResult( 200, { requested: true, kind: 'compact' });
         }
         if (!hasActivePrompt(id, sessionId)) return actionResult( 409, { error: '当前没有正在回复的任务' });
-        queueService.pause(id, sessionId);
         cancellingPrompts.add(key);
         try { if (item.provider === 'codex') await rpc(id, 'session/cancel', { sessionId }); else notify(id, 'session/cancel', { sessionId }); } catch (error) { cancellingPrompts.delete(key); throw error; }
         for (const request of permissionRequests.values()) if (request.instanceId === id && request.sessionId === sessionId) answerPermission(id, request.requestId, { outcome: 'cancelled' });

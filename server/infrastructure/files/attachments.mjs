@@ -1,8 +1,9 @@
+import { attachmentToken } from '../../../shared/contracts/attachment.js';
+import { registerAttachment, attachmentDirectory, resolveAttachment } from './attachment-library.mjs';
 import { readFlowInstruction } from '../../../shared/contracts/flow-instruction.js';
 import { readCites, citeInstructions } from '../../../shared/contracts/flow-cites.js';
 import { attachmentAdapter, attachmentMode, PATH_FALLBACK_UPLOAD_BYTES } from '../../../shared/policies/attachment-adapters/index.js';
 import fs from 'node:fs/promises';
-import syncFs from 'node:fs';
 import path from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
@@ -80,7 +81,7 @@ export async function addFile(entry, root, data, provider) {
         const stat = await fs.stat(ref.path);
         if (stat.size > FILE_LIMIT) continue;
         ref.hash ||= createHash('sha256').update(await fs.readFile(ref.path)).digest('hex');
-        if (ref.hash === hash) return { token, name: ref.name, reused: true };
+        if (ref.hash === hash) { registerAttachment(root, ref, entry.sessionId, token); return { token: attachmentToken(ref.path, ref.name), name: ref.name, reused: true }; }
       } catch (error) { if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') throw error; }
     }
   }
@@ -91,20 +92,19 @@ export async function addFile(entry, root, data, provider) {
   const bytes = Buffer.from(encoded, 'base64');
   if (bytes.length > FILE_LIMIT) throw new Error('大文件请直接引用本机路径，不上传或复制');
   if (attachmentMode(provider,{name,size:bytes.length}) === 'path' && bytes.length > PATH_FALLBACK_UPLOAD_BYTES) throw new Error('该文件应直接引用本机路径，不上传或复制');
-  const dir = path.join(root, 'attachments', encodeURIComponent(entry.sessionId).replace(/\./g,'%2E')); await fs.mkdir(dir,{recursive:true,mode:0o700});
+  const dir = attachmentDirectory(root);
   file = path.join(dir, key + path.extname(name)); await fs.writeFile(file,bytes,{mode:0o600});
   // Validate before exposing a token; unsupported binary files never become prompts.
   try { await fileBlock(file, name, {provider}); } catch(error) { await fs.rm(file,{force:true}); throw error; }
   entry.files ||= {};
-  const label = path.basename(name).replace(/[⟦⟧]/g,'_');
-  let token = `⟦${label}⟧`, n = 2;
-  while (entry.files[token]) token = `⟦${label} (${n++})⟧`;
+  const token = attachmentToken(file, name);
   entry.files[token] = { path:file, name, local:false, ...(hash ? {hash} : {}) };
+  registerAttachment(root, entry.files[token], entry.sessionId);
   return { token, name };
 }
 // Preview reads only a bounded amount; path attachments stay references (never copied).
 export async function previewFile(entry, token) {
-  let ref = entry.files?.[token], file;
+  let ref = resolveAttachment(token) || entry.files?.[token], file;
   if (!ref && token.startsWith('⟦路径:') && token.endsWith('⟧')) {
     let target;
     try { target = referencePath(decodeURIComponent(token.slice(4,-1))); }
@@ -183,7 +183,7 @@ export async function promptBlocks(text, entry, caps = {}) {
       } catch { /* Invalid directory references use the ordinary unavailable fallback. */ }
     }
     if (++count > policy.maxMappedFiles) throw new Error(`单条消息最多添加 ${policy.maxMappedFiles} 个文件`);
-    const ref = entry.files?.[match[0]];
+    const ref = resolveAttachment(match[0]) || entry.files?.[match[0]];
     let block;
     try {
       if (ref) {
@@ -212,37 +212,7 @@ export async function promptBlocks(text, entry, caps = {}) {
   return blocks;
 }
 
-// Attachments live in one global folder, DATA/attachments/<sessionId>.
-// Never scan local references or follow replaced attachment directories.
-export function collectAttachments(data, entries) {
-  const root = path.join(data, 'attachments');
-  const result = { cleaned: 0, bytes: 0, errors: [] };
-  if (!syncFs.existsSync(root)) return result;
-  if (syncFs.lstatSync(root).isSymbolicLink() || syncFs.realpathSync(root) !== path.resolve(root)) throw new Error('附件目录路径已改变，未清理');
-  const sessions = new Map([...entries].map(entry => [encodeURIComponent(entry.sessionId).replace(/\./g,'%2E'), entry]));
-  for (const dir of syncFs.readdirSync(root, { withFileTypes: true })) {
-    if (!dir.isDirectory() || dir.isSymbolicLink()) continue;
-    const entry = sessions.get(dir.name), folder = path.join(root, dir.name);
-    // Reference counting is per session: any live session, archived included, keeps its folder. Only deleted sessions lose it.
-    if (entry?.archivedAt) continue;
-    const text = JSON.stringify({ events: entry?.events, workState: entry?.workState, session: entry?.session });
-    const referenced = new Set(Object.values(entry?.transferReferences || {}).filter(ref => typeof ref.path === 'string').map(ref => path.resolve(ref.path)));
-    for (const [token, ref] of Object.entries(entry?.files || {})) {
-      if (typeof ref.path === 'string' && text.includes(JSON.stringify(token).slice(1, -1)) && !ref.local) referenced.add(path.resolve(ref.path));
-    }
-    for (const file of syncFs.readdirSync(folder, { withFileTypes: true })) {
-      if (!file.isFile() || file.isSymbolicLink()) continue;
-      const target = path.join(folder, file.name);
-      try {
-        const stat = syncFs.statSync(target);
-        if (referenced.has(target)) continue;
-        syncFs.unlinkSync(target); result.cleaned++; result.bytes += stat.size;
-        if (entry?.files) for (const [token, ref] of Object.entries(entry.files)) {
-          if (!ref.local && typeof ref.path === 'string' && path.resolve(ref.path) === target) delete entry.files[token];
-        }
-      } catch (error) { result.errors.push(error.message); }
-    }
-    if (!syncFs.readdirSync(folder).length) syncFs.rmdirSync(folder);
-  }
-  return result;
+// Kept for older callers: cache cleanup never owns attachment deletion.
+export function collectAttachments() {
+  return { cleaned: 0, bytes: 0, errors: [] };
 }

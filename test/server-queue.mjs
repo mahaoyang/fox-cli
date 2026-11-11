@@ -21,7 +21,7 @@ try {
   const sid = first.sessionId;
   const active = await api(route + '/prompt', { sessionId: sid, text: 'first task', queued: true, async: true, requestId: 'first-request' });
   await api(route + '/work-state', { sessionId: sid, value: { queue: [{ id: 'next', text: 'runs with no browser' }], queueBase: [] } }, 'PATCH');
-  await api(route + '/queue', { sessionId: sid, action: 'resume' });
+  // Saving pending work starts it by default; no browser resume is needed.
   // Creation and selection must not redirect the running queue.
   const second = await api(route + '/sessions', {});
   assert.notEqual(second.sessionId, sid);
@@ -50,6 +50,21 @@ try {
   // Saving a stale queue snapshot cannot replay a dispatched task.
   const saved = await api(route + '/work-state', { sessionId: sid, value: { queue: [{ id: 'next', text: 'old value' }], queueBase: [] } }, 'PATCH');
   assert.equal(saved.workState.queue.length, 0);
+  await api(route + '/queue', { sessionId: sid, action: 'pause' });
+  await api(route + '/work-state', { sessionId: sid, value: { queue: [{id:'held',text:'/help'}], queueBase: [] } }, 'PATCH');
+  const stopped = await api(route + '/queue', { sessionId: sid, action: 'wake' });
+  assert.equal(stopped.enabled, false, 'automatic wake cannot override the stop button');
+  assert.equal(stopped.workState.queue[0].id, 'held');
+  assert.equal(stopped.workState.queueEnabled, false, 'stop intent is durable');
+  await api(route + '/queue', { sessionId: sid, action: 'resume' });
+  let resumed;
+  for(let n=0;n<100;n++) {
+    resumed = await api(route + '/queue', {sessionId:sid,action:'wake'});
+    if(resumed.workState.queueConsumed?.includes('held') && !resumed.draining) break;
+    await delay(20);
+  }
+  assert.ok(resumed.workState.queueConsumed?.includes('held'));
+  assert.equal(resumed.enabled,true,'empty queue stays running');
   console.log('PASS: detached server queue, independent creation, durable messages, request deduplication and stale queue saves');
 } finally {
   server.kill(); await once(server, 'exit'); await fs.rm(directory, { recursive: true, force: true });

@@ -1,0 +1,101 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { addFile, promptBlocks, collectAttachments } from '../server/infrastructure/files/attachments.mjs';
+import { listAttachments, deleteAttachments } from '../server/infrastructure/files/attachment-library.mjs';
+import { readAttachmentToken } from '../shared/contracts/attachment.js';
+import { setClipboardAttachments, writePromptClipboard, readPromptClipboard } from '../public/modules/prompt-clipboard.js';
+const root = await fs.mkdtemp(path.join(os.tmpdir(), 'fox-library-'));
+let child;
+try {
+  const entry = { sessionId: 'old', cwd: root, events: [], workState: {} };
+  const upload = await addFile(entry, root, { name: 'note.txt', data: Buffer.from('CONTINUATION BODY').toString('base64') });
+  const file = readAttachmentToken(upload.token).path;
+  const png = await addFile(entry, root, { name: 'picture.png', data: Buffer.from([137,80,78,71,13,10,26,10]).toString('base64') });
+  assert.ok((await promptBlocks(png.token, { cwd: root }, {})).some(block => block.type === 'image'), 'inline images survive without the old session file map');
+  assert.equal(path.dirname(file), path.join(root, 'attachments', 'library'));
+  assert.match((await promptBlocks(upload.token, { cwd: root }, {}))[0].text, /CONTINUATION BODY/);
+  assert.equal(collectAttachments(root, []).cleaned, 0);
+  // Adopt legacy files without renaming; old tokens are portable on copy.
+  const folder = path.join(root, 'attachments', 'legacy'); await fs.mkdir(folder);
+  const legacyPath = path.join(folder, 'original.txt'); await fs.writeFile(legacyPath, 'LEGACY BODY');
+  const legacy = { sessionId: 'legacy', files: { '⟦original.txt⟧': { path: legacyPath, name: 'original.txt' } }, events: [{ text: '⟦original.txt⟧' }] };
+  let files = listAttachments(root, [entry, legacy]);
+  assert.equal(files.find(row => row.path === legacyPath).references.length, 1);
+  setClipboardAttachments(files, () => 'legacy');
+  const data = new Map(), clipboard = { setData: (type, value) => data.set(type, value), getData: type => data.get(type) || '' };
+  writePromptClipboard(clipboard, 'continue ⟦original.txt⟧');
+  assert.equal(data.get('text/plain'), 'continue ' + legacyPath);
+  const restored = readPromptClipboard(clipboard);
+  assert.match((await promptBlocks(restored, { cwd: root }, {}))[1].text, /LEGACY BODY/);
+  // Copy through an external editor and restart (private clipboard formats unavailable).
+  const plain = 'saved elsewhere ' + legacyPath;
+  writePromptClipboard(clipboard, 'reset clipboard fallback');
+  const pasted = readPromptClipboard({ getData: type => type === 'text/plain' ? plain : '' });
+  const continued = { sessionId: 'new', workState: { draft: pasted, queue: [{ text: upload.token }] }, events: [] };
+  files = listAttachments(root, [continued]);
+  assert.equal(files.find(row => row.path === file).references.length, 1);
+  assert.equal(files.find(row => row.path === legacyPath).references.length, 1);
+  assert.equal(files.find(row => row.path === legacyPath).name, 'original.txt');
+  assert.throws(() => deleteAttachments(root, [legacyPath], [continued], false), /确认/);
+  assert.throws(() => deleteAttachments(root, [path.join(root, 'outside')], [], true), /不存在/);
+  const outside = path.join(root, 'outside.txt'); await fs.writeFile(outside, 'keep');
+  await fs.symlink(outside, path.join(folder, 'link.txt'));
+  assert.ok(!listAttachments(root, []).some(row => row.path.endsWith('link.txt')));
+  const deleted = deleteAttachments(root, [file], [continued], true);
+  assert.equal(deleted.cleaned, 1); await fs.stat(legacyPath); await fs.stat(outside);
+  // Exercise the actual clear/account-delete/API chain, not just standalone storage.
+  child = spawn(process.execPath, ['server.mjs'], { env: { ...process.env, FOX_DESKTOP: '0', FOX_DATA_DIR: path.join(root, 'api'), PORT: '0' }, stdio: ['ignore', 'pipe', 'pipe'] });
+  let output = '', errors = '';
+  child.stderr.on('data', chunk => errors += chunk);
+  const port = await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(errors || 'startup timeout')), 15000);
+    child.stdout.on('data', chunk => { output += chunk; const match = output.match(/FOX_READY:(\d+)/); if (match) { clearTimeout(timer); resolve(match[1]); } });
+    child.once('exit', () => { clearTimeout(timer); reject(new Error(errors)); });
+  });
+  const api = async (url, input, method = 'POST') => {
+    const res = await fetch(`http://127.0.0.1:${port}${url}`, { method, headers: { 'content-type': 'application/json' }, ...(input ? { body: JSON.stringify(input) } : {}) });
+    const value = await res.json(); assert.ok(res.ok, JSON.stringify(value)); return value;
+  };
+  const profile = (await api('/api/instances', { name: 'Attachments', provider: 'kiro', simulation: true })).instance;
+  const base = `/api/instances/${profile.id}`;
+  const session = await api(base + '/sessions', {});
+  const image = await api(`${base}/files?sessionId=${session.sessionId}`, { name: 'sample.png', data: Buffer.from([137,80,78,71,13,10,26,10]).toString('base64') });
+  const imagePath = readAttachmentToken(image.token).path;
+  const next = await api(base + '/clear', { sessionId: session.sessionId });
+  await fs.stat(imagePath);
+  const preview = await api(`${base}/files?sessionId=${next.sessionId}&preview=${encodeURIComponent(image.token)}`, null, 'GET');
+  assert.equal(preview.kind, 'image'); assert.equal(preview.path, imagePath);
+  await api(base + '/work-state', { sessionId: next.sessionId, value: { draft: image.token } }, 'PATCH');
+  let listing = await api('/api/attachments', null, 'GET');
+  assert.equal(listing.files[0].references[0].sessionId, next.sessionId);
+  assert.equal((await api('/api/attachments/cleanup', {})).cleaned, 0);
+  // Permanently delete the owning session, then reuse its attachment elsewhere.
+  await api(base + '/archive-session', { sessionId: next.sessionId });
+  await api(base + '/delete-session', { sessionId: next.sessionId });
+  await fs.stat(imagePath);
+  listing = await api('/api/attachments', null, 'GET');
+  assert.equal(listing.files[0].path, imagePath);
+  assert.equal(listing.files[0].references.length, 0, 'deleted session no longer counts as an internal reference');
+  const replacement = await api(base + '/sessions', {});
+  const reused = await api(`${base}/files?sessionId=${replacement.sessionId}&preview=${encodeURIComponent(image.token)}`, null, 'GET');
+  assert.equal(reused.kind, 'image');
+  assert.equal(reused.path, imagePath, 'permanent session deletion preserves the original path');
+  await api(base + '/work-state', { sessionId: replacement.sessionId, value: { draft: image.token } }, 'PATCH');
+  listing = await api('/api/attachments', null, 'GET');
+  assert.equal(listing.files[0].references[0].sessionId, replacement.sessionId);
+  assert.equal((await api('/api/attachments/cleanup', {})).cleaned, 0);
+  await fs.stat(imagePath);
+  await api(base, null, 'DELETE'); await fs.stat(imagePath);
+  listing = await api('/api/attachments', null, 'GET');
+  assert.equal(listing.files[0].path, imagePath); assert.equal(listing.files[0].references.length, 0);
+  assert.equal((await api('/api/attachments/delete', { paths: [imagePath], confirmed: true })).cleaned, 1);
+  await assert.rejects(fs.stat(imagePath), /ENOENT/);
+  console.log('PASS global attachments: stable paths, legacy adoption, external clipboard continuation, draft/queue references, clear, permanent session deletion and reuse, account deletion, explicit deletion and symlink boundaries');
+} finally {
+  child?.kill();
+  if (child && child.exitCode === null) await new Promise(resolve => child.once('exit', resolve));
+  await fs.rm(root, { recursive: true, force: true });
+}

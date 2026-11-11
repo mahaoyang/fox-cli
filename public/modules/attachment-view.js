@@ -1,3 +1,4 @@
+import { readAttachmentToken } from '../../shared/contracts/attachment.js';
 import { readFlowInstruction, flowInstructionLabel } from '../../shared/contracts/flow-instruction.js';
 import { readCites, citeSummary } from './flow-cites.js';
 import { esc } from './ui.js';
@@ -25,6 +26,8 @@ const paths = {
   video:'M3 5h13v14H3z M16 10l5-3v10l-5-3'
 };
 function attachmentLabel(token) {
+  const attachment = readAttachmentToken(token);
+  if (attachment) return { name: attachment.name, path: attachment.path, kind: fileKind(attachment.name) };
   const raw = token.slice(1, -1);
   if (raw.startsWith('框图指令:')) {
     try { return { name: flowInstructionLabel(readFlowInstruction(raw.slice(5))), kind: 'instruction' }; } catch {}

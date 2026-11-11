@@ -50,3 +50,19 @@ assert.equal(activity.busy, false);
 assert.equal(activity.replyPending, false);
 assert.equal(activity.cancelRequested, false, 'stop completes independently of the prompt HTTP response');
 console.log('PASS: ordered queue controls, stop during save, save failure, Kiro/Codex rejection and uncertain delivery');
+
+for (const kind of ['prompt', 'compact']) {
+  let cancellations = 0;
+  const cancel = createTaskControlActions({
+    runner: { list: () => [{sessionId:'s',kind}] },
+    queueService: { pause: () => { throw new Error('reply cancellation must not stop the queue'); } },
+    compaction: { requestCancel: () => { cancellations++; } },
+    sessions: new Map([['p','s']]), hasActivePrompt: () => true,
+    promptKey: (id,sid) => `${id}:${sid}`, cancellingPrompts: new Set(),
+    rpc: async () => { cancellations++; }, permissionRequests: new Map(),
+  });
+  const result = await cancel({operation:'cancel',id:'p',item:{provider:'codex'},input:{sessionId:'s'}});
+  assert.equal(result.status,200);
+  assert.ok(cancellations > 0);
+}
+console.log('PASS: stopping a reply or compaction leaves queue run/stop intent untouched');

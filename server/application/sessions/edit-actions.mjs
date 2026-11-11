@@ -4,7 +4,7 @@ import { liveSettingPatch } from '../../../shared/policies/settings.js';
 import { actionResult } from '../result.mjs';
 import { copySettings } from '../../domain/creation-settings.mjs';
 
-export function createSessionEditActions({ save, lifecycle, conversations, saveConversations, sanitize, publish }) {
+export function createSessionEditActions({ save, lifecycle, conversations, saveConversations, sanitize, publish, queueService }) {
   return async ({ operation: command, input = {}, query = new URLSearchParams(), id, variant, item }) => {
       if (command === 'session-title') {
         const data = input, entry = conversations.get(id)?.get(data.sessionId);
@@ -55,6 +55,7 @@ export function createSessionEditActions({ save, lifecycle, conversations, saveC
           ...liveSettingPatch(clean),
           ...(clean.threshold !== undefined ? { threshold: clean.threshold } : {}) });
         if (sessionId === '@new') save(); else await saveConversations();
+        if (sessionId !== '@new' && Array.isArray(value.queue)) queueService?.workChanged(id, sessionId);
         return actionResult( 200, { ok: true, workState: target.workState });
       }
 

@@ -33,7 +33,7 @@ entry.workState.queue = [{ id: 'd', text: 'cancel me' }, { id: 'e', text: 'must 
 queue.resume('p', 's');
 for (let n = 0; n < 10; n++) await setImmediate();
 assert.deepEqual(entry.workState.queue.map(e => e.text), []);
-assert.equal(queue.snapshot('p', 's').enabled, false);
+assert.equal(queue.snapshot('p', 's').enabled, true);
 assert.ok(events.some(([, type]) => type === 'queue'));
 // A queued compression must suppress another automatic compression before the next prompt.
 entry.workState = { queue: [{ id: 'compact-again', kind: 'compact', text: '压缩' }, { id: 'after', text: 'after compact' }], autoCompact: true };
@@ -56,7 +56,7 @@ for (const outcome of ['failed', 'unconfirmed', 'throw', 'cancelled']) {
  queue.resume('p','s');
  for (let n=0;n<30;n++) await setImmediate();
  assert.deepEqual(entry.workState.queue.map(value=>value.text), [], outcome);
- assert.equal(queue.snapshot('p','s').enabled,false);
+ assert.equal(queue.snapshot('p','s').enabled,true);
  assert.equal(operations.at(-1),'after '+outcome);
 }
 assert.ok(entry.events.some(packet => packet.update?.sessionUpdate === 'fox_compaction' && packet.update.error === 'RPC timeout'), 'failed compaction remains visible in history without blocking the queue');
@@ -70,7 +70,7 @@ queue.pause('p', 's');
 assert.equal(queue.list('p')[0].pauseReason, 'user');
 queue.resume('p', 's');
 for (let n = 0; n < 5; n++) await setImmediate();
-assert.equal(queue.snapshot('p', 's').enabled, false);
+assert.equal(queue.snapshot('p', 's').enabled, true);
 assert.equal(queue.snapshot('p', 's').pauseReason, null, 'empty drain is idle, not paused');
 
 // A new enqueue/resume while the previous drain is saving its final snapshot
@@ -105,7 +105,7 @@ raceQueue.resume('p', 'r');
 finishSave();
 for (let n = 0; n < 20; n++) await setImmediate();
 assert.deepEqual(raceEntry.workState.queueConsumed, ['during-save']);
-assert.equal(raceQueue.snapshot('p', 'r').enabled, false);
+assert.equal(raceQueue.snapshot('p', 'r').enabled, true);
 raceQueue.pause('p', 'r');
 raceQueue.pause('p', 'r', 'editing');
 assert.equal(raceQueue.snapshot('p', 'r').pauseReason, 'user', 'editing cannot replace an existing stop');
@@ -260,9 +260,9 @@ for (const scenario of ['below','missing','invalidated','blocked','stopped','can
  service.taskChanged(task);
  if(scenario==='duplicate') service.taskChanged(task);
  for(let n=0;n<20;n++) await setImmediate();
- assert.equal(attempts,['blocked','stopped','duplicate'].includes(scenario)?1:0,scenario);
+ assert.equal(attempts,['blocked','duplicate'].includes(scenario)?1:0,scenario);
 }
-console.log('PASS: reply auto-compaction respects usage and terminal status, ignores legacy locks and pauses, and deduplicates completion');
+console.log('PASS: reply auto-compaction respects usage and terminal status, ignores legacy locks, honors user stops, and deduplicates completion');
 
 // Missing and explicitly invalidated usage defer the same reply's decision;
 // neither may reuse an older high snapshot or lose the later usage update.
@@ -291,3 +291,49 @@ for (const invalidated of [false, true]) {
  assert.equal(attempts, 1, 'duplicate completion cannot repeat delayed compaction');
 }
 console.log('PASS: missing and invalidated usage wait for a fresh snapshot and resume exactly once');
+
+// The header run/stop intent is independent of empty queues, reply results,
+// editing and stale automatic wakeups. It survives controller recreation.
+{
+  const profile = { id: 'continuous' }, seen = [];
+  const entry = { workState: { queue: [] } };
+  const dependencies = {
+    runner: createSessionRunner(), instances: new Map([[profile.id, profile]]),
+    conversations: new Map([[profile.id, new Map([['s', entry]])]]),
+    lifecycle: { isLocked: () => false }, saveConversations() {}, publish() {},
+    promptService: { start: (_item, _sid, data) => ({ promise: Promise.resolve().then(() => {
+      seen.push(data.text); data.onAccepted();
+      if (data.text === 'fail') throw new Error('rejected');
+      return { stopReason: data.text === 'cancel' ? 'cancelled' : 'max_tokens' };
+    }) }) },
+  };
+  let service = createQueueService(dependencies);
+  assert.equal(service.snapshot(profile.id, 's').enabled, true);
+  entry.workState.queue = [{id:'a',text:'a'}];
+  service.workChanged(profile.id, 's');
+  for(let n=0;n<15;n++) await setImmediate();
+  assert.deepEqual(seen,['a']);
+  assert.equal(service.snapshot(profile.id, 's').enabled,true,'empty queue keeps run intent');
+  entry.workState.queue = ['cancel','fail','after'].map(text=>({id:text,text}));
+  service.workChanged(profile.id,'s');
+  for(let n=0;n<20;n++) await setImmediate();
+  assert.deepEqual(seen,['a','cancel','fail','after'],'terminal results do not stop subsequent work');
+  service.pause(profile.id,'s');
+  await service.saveControl(profile.id,'s');
+  entry.workState.queue=[{id:'held',text:'held'}];
+  service.workChanged(profile.id,'s');
+  service.pause(profile.id,'s','editing','held','edit');
+  service.finishEditing(profile.id,'s','edit');
+  for(let n=0;n<10;n++) await setImmediate();
+  assert.equal(seen.at(-1),'after','saving or editing cannot override stop');
+  service = createQueueService(dependencies);
+  assert.equal(service.snapshot(profile.id,'s').enabled,false,'persisted stop survives recreation');
+  service.workChanged(profile.id,'s');
+  for(let n=0;n<5;n++) await setImmediate();
+  assert.equal(seen.at(-1),'after');
+  service.resume(profile.id,'s');
+  for(let n=0;n<15;n++) await setImmediate();
+  assert.equal(seen.at(-1),'held');
+  assert.equal(service.snapshot(profile.id,'s').enabled,true);
+}
+console.log('PASS: continuous run across empty queues and terminal results; explicit stop survives edits, saves, wakeups and recreation');

@@ -1,10 +1,23 @@
+import { listAttachments, deleteAttachments } from '../../infrastructure/files/attachment-library.mjs';
+import { previewFile } from '../../infrastructure/files/attachments.mjs';
+import { openInFileManager } from '../../infrastructure/files/file-manager.mjs';
 import { actionResult } from '../result.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { validateRetention } from '../../domain/retention.mjs';
 
-export function createMaintenanceActions({ profileState, DATA, instances, loginProcesses, proxyProcesses, acpProcesses, importingProfiles, instanceHome, save, lifecycle, cleanupAttachments }) {
+export function createMaintenanceActions({ profileState, DATA, instances, loginProcesses, proxyProcesses, acpProcesses, importingProfiles, instanceHome, save, lifecycle, cleanupAttachments, conversations }) {
   return async ({ operation: command, input = {}, query = new URLSearchParams(), id, variant, item }) => {
+    const entries = () => [...(conversations?.values() || [])].flatMap(rows => [...rows.values()]);
+    if (command === 'list-attachments') return actionResult(200, { files: listAttachments(DATA, entries()) });
+    if (command === 'delete-attachments') return actionResult(200, deleteAttachments(DATA, input.paths, entries(), input.confirmed));
+    if (command === 'preview-attachment' || command === 'open-attachment') {
+      const row = listAttachments(DATA, entries()).find(row => row.path === (query.get('path') || input.path));
+      if (!row) return actionResult(404, { error: '附件不存在' });
+      if (command === 'preview-attachment') return actionResult(200, await previewFile({}, row.token));
+      await openInFileManager(path.dirname(row.path), { cwd: DATA });
+      return actionResult(200, { ok: true });
+    }
     if (command === 'preview-cleanup') return actionResult( 200, lifecycle.expirationPreview(query.has('days') ? validateRetention({ enabled: true, days: Number(query.get('days')) }) : undefined));
     if (command === 'cleanup-history') {
       const result = await lifecycle.cleanup();

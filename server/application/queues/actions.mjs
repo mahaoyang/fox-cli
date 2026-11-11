@@ -6,8 +6,10 @@ export function createQueueActions({ queueService }) {
         const data = input;
         if (data.action === 'pause') queueService.pause(id, data.sessionId, data.reason === 'editing' ? 'editing' : 'user', data.commandId || null, data.editToken || null);
         else if (data.action === 'finish-edit') queueService.finishEditing(id, data.sessionId, data.editToken || null);
+        else if (data.action === 'wake') queueService.workChanged(id, data.sessionId);
         else if (data.action === 'resume') queueService.resume(id, data.sessionId);
         else return actionResult( 400, { error: '无效队列操作' });
+        if (['pause', 'resume'].includes(data.action) && data.reason !== 'editing') await queueService.saveControl(id, data.sessionId);
         return actionResult( 200, queueService.snapshot(id, data.sessionId));
       }
   };

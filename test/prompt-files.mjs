@@ -151,7 +151,7 @@ try {
  const outside=path.join(home,'outside.txt');await fs.writeFile(outside,'secret');await fs.symlink(outside,path.join(cwd,'link.txt'));
  await assert.rejects(localFile(cwd,'link.txt'),/会话目录/);
  const restored=JSON.parse(JSON.stringify(entry));assert.equal((await promptBlocks(upload.token,restored,{}))[0].type,'text');
- // Old unreferenced copies are reclaimed, but draft/queue/sent references survive.
+ // Cache cleanup must not delete attachments, including externally copied/unreferenced files.
  const abandoned = await addFile(entry,home,{name:'unused.txt',data:Buffer.from('unused').toString('base64')});
  const queued = await addFile(entry,home,{name:'queued.txt',data:Buffer.from('queued').toString('base64')});
  entry.events=[{text:[binary.token,upload.token,generic.token,long.token,html.token].join(' ')}]; entry.workState={draft:png.token,queue:[{text:queued.token}]};
@@ -159,10 +159,10 @@ try {
  for(const ref of Object.values(entry.files)) if(!ref.local) await fs.utimes(ref.path,old,old);
  const recent=await addFile(entry,home,{name:'recent.txt',data:Buffer.from('recent').toString('base64')});
  const abandonedPath=entry.files[abandoned.token].path;
- const result=collectAttachments(home,[entry]);assert.equal(result.cleaned,2);
- await assert.rejects(fs.stat(abandonedPath),/ENOENT/);
- await assert.rejects(fs.stat(entry.files[recent.token]?.path||'/nonexistent'),/ENOENT/);
- assert.ok(!entry.files[abandoned.token]);
+ const result=collectAttachments(home,[entry]);assert.equal(result.cleaned,0);
+ await fs.stat(abandonedPath);
+ await fs.stat(entry.files[recent.token].path);
+ assert.ok(entry.files[abandoned.token]);
  for(const token of [upload.token,png.token,queued.token]) await fs.stat(entry.files[token].path);
  await fs.stat(path.join(cwd,'hello world.txt'));
  assert.equal(collectAttachments(home,[entry]).cleaned,0);

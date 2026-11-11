@@ -78,7 +78,12 @@ export function createQueueView({ state, selected, activeQueue, saveDraft, persi
     collapse.querySelector('span').textContent = `任务队列 ${entries.length}`;
     collapse.querySelector('use').setAttribute('href', queueCollapsed ? '/icons.svg#chevron-right' : '/icons.svg#chevron-down');
     const resume = $('#queue-resume');
-    resume.classList.toggle('hidden', !entries.length || state.busy || state.queueDraining || state.queueMayContinue || selected()?.status !== 'running');
+    const running = state.queueMayContinue !== false;
+    resume.classList.remove('hidden');
+    resume.innerHTML = icon(running ? 'square' : 'play');
+    resume.title = running ? '停止队列（当前回复继续）' : '运行队列';
+    resume.setAttribute('aria-label', resume.title);
+    resume.setAttribute('aria-pressed', String(running));
     const existing = new Map([...panel.querySelectorAll('.queue-row')].map(row => [row.dataset.queueId, row]));
     const kept = new Set();
     let added = false;

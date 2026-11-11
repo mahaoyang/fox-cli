@@ -1,3 +1,4 @@
+import { listAttachments } from '../../infrastructure/files/attachment-library.mjs';
 import { validateRetention } from '../../domain/retention.mjs';
 export { validateRetention } from '../../domain/retention.mjs';
 import { createConversationState } from '../state/catalog.mjs';
@@ -205,7 +206,7 @@ export function createSessionLifecycle(deps) {
       if (tombstones[id][sid].nativePending) warning = `会话已删除，CLI 资源待回收：${tombstones[id][sid].nativeError}`;
       if (e.session?.nativeSessionId && e.session.nativeSessionId !== sid) tombstones[id][e.session.nativeSessionId] = { deletedAt: now() };
       writeJson(file, tombstones);
-      fs.rmSync(path.join(DATA, 'attachments', encodeURIComponent(sid).replace(/\./g,'%2E')), { recursive: true, force: true });
+      listAttachments(DATA, [...conversations.values()].flatMap(rows => [...rows.values()]));
       conversationState.remove(id, sid);
       deps.onRemoved?.(id, sid);
       if (sessions.get(id) === sid) conversationState.select(id, null);
@@ -301,6 +302,7 @@ export function createSessionLifecycle(deps) {
     // collect an owned CLI session now, and leave the durable tombstone for retry
     // if the CLI is unavailable or deletion fails.
     await collectNative(id, e.sessionId, tombstones[id][e.sessionId]);
+    listAttachments(DATA, [...conversations.values()].flatMap(rows => [...rows.values()]));
     conversationState.remove(id, e.sessionId);
     // Resource cleanup requires the conversation to have left the catalog,
     // just as it does for permanent deletion from history.
@@ -308,7 +310,6 @@ export function createSessionLifecycle(deps) {
     if (sessions.get(id) === e.sessionId) conversationState.select(id, null);
     const registry = sessionRegistry(); delete registry[e.sessionId]; saveSessionRegistry(registry);
     await save(id);
-    fs.rmSync(path.join(DATA, 'attachments', encodeURIComponent(e.sessionId).replace(/\./g, '%2E')), { recursive: true, force: true });
     return tombstones[id][e.sessionId].nativePending
       ? { warning: `CLI 会话资源待回收：${tombstones[id][e.sessionId].nativeError}` }
       : {};

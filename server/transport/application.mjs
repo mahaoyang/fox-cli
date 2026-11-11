@@ -4,6 +4,10 @@ export function createApplicationRoutes({ execute }) {
   return async ({ req, res, url, id, action, item }) => {
     const runtimeRoute = url.pathname.match(/^\/api\/runtimes\/(kiro-cli|sing-box|codex)\/(install|rollback|uninstall)$/);
     let operation;
+    if (url.pathname === '/api/attachments' && req.method === 'GET') operation = 'list-attachments';
+    if (url.pathname === '/api/attachments/delete' && req.method === 'POST') operation = 'delete-attachments';
+    if (url.pathname === '/api/attachments/preview' && req.method === 'GET') operation = 'preview-attachment';
+    if (url.pathname === '/api/attachments/open' && req.method === 'POST') operation = 'open-attachment';
     if (url.pathname === '/api/profile-transfer' && req.method === 'GET') operation = 'export-profiles';
     if (url.pathname === '/api/profile-transfer' && req.method === 'POST') operation = 'import-profiles';
     if (url.pathname === '/api/app-update' && req.method === 'GET') operation = 'app-version';
