@@ -1,3 +1,4 @@
+import { readContextUpdate } from '../../../shared/policies/context-usage/index.js';
 import { kiroModelOptions } from '../../../shared/policies/kiro-model-options.js';
 import { extensions } from '../../../shared/policies/providers.js';
 import { actionResult } from '../result.mjs';
@@ -25,6 +26,17 @@ export function createTaskQueryActions({ runner, acpProcesses, conversations, se
         const data = input; const sessionId = data.sessionId || sessions.get(id);
         const entry = conversations.get(id)?.get(sessionId);
         if (!entry) return actionResult( 409, { error: '请先创建会话' });
+        // Droid pushes context counters over ACP. Reading stored events costs no
+        // provider request and must not reconnect an idle/disconnected session.
+        if (item.provider === 'factory') {
+          let context = null;
+          for (const event of [...(entry.events || [])].reverse()) {
+            if (event.historyOnly) continue;
+            const value = readContextUpdate(event.update, { provider: 'factory' });
+            if (value !== undefined) { context = value; break; }
+          }
+          return actionResult(200, { result: { context, cached: true } });
+        }
         if (entry.disconnected) await reconnectSession(id, entry);
         const methods = extensions(initializations.get(id));
         if (!methods.includes(operation(id, 'context'))) return actionResult( 409, { error: '当前 CLI 未提供上下文查询' });

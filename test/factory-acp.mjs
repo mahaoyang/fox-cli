@@ -38,3 +38,23 @@ assert.deepEqual(wire[2].params, { sessionId: 's', cwd: '/tmp', mcpServers: [] }
 const modern = createFactoryAdapter({ call: async () => ({ sessionId: 'modern', configOptions: [{ id: 'model', currentValue: 'native' }] }) });
 assert.equal((await modern.call('session/new', {})).configOptions[0].currentValue, 'native');
 console.log('PASS Factory ACP: native capability gates, clean lifecycle parameters, legacy and modern models, images and usage updates');
+
+// Factory context refresh reads the last native event without waking Droid.
+const { createTaskQueryActions } = await import('../server/application/queries/task-actions.mjs');
+const { contextTooltip } = await import('../shared/policies/context-usage/index.js');
+const entry = { disconnected: true, events: [
+  { update: { sessionUpdate: 'usage_update', used: 25, size: 100 } },
+  { historyOnly: true, update: { sessionUpdate: 'usage_update', used: 99, size: 100 } },
+] };
+const queryContext = createTaskQueryActions({
+  conversations: new Map([['factory', new Map([['s', entry]])]]), sessions: new Map(),
+  rpc: () => assert.fail('context refresh must not call provider'),
+  reconnectSession: () => assert.fail('context refresh must not reconnect'),
+});
+const cached = await queryContext({ operation: 'context', input: { sessionId: 's' }, id: 'factory', item: { provider: 'factory' } });
+assert.equal(cached.value.result.context.percentage, 25);
+assert.equal(cached.value.result.cached, true);
+assert.match(contextTooltip(cached.value.result.context), /压缩阈值/);
+entry.events.push({ update: { sessionUpdate: 'session_info_update', _meta: { fox: { contextUsageInvalidated: true } } } });
+assert.equal((await queryContext({ operation: 'context', input: { sessionId: 's' }, id: 'factory', item: { provider: 'factory' } })).value.result.context, null);
+console.log('PASS Factory context: cached native counters, history filtering, invalidation, zero provider requests');

@@ -1,3 +1,4 @@
+import { factoryUsage } from '../../infrastructure/providers/factory-usage.mjs';
 import { createFactoryAdapter } from '../../infrastructure/providers/factory.mjs';
 import { sessionTrustAllTools } from '../../../shared/policies/settings.js';
 import { createDeepseekAdapter } from '../../infrastructure/providers/deepseek.mjs';
@@ -107,7 +108,7 @@ async function startAcpOnce(item) {
       });
     },
   });
-  if (factory) createFactoryAdapter(p);
+  if (factory) createFactoryAdapter(p, { usage: () => factoryUsage({ home: env.HOME, proxy: item.proxyUri ? env.HTTPS_PROXY || env.https_proxy : undefined, assertProxy: () => assertProxy(item, env) }) });
   p.modelEnvironment = env; p.spawnfile = binary;
   acpProcesses.set(item.id, p);
   try {

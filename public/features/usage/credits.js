@@ -6,19 +6,13 @@ import { $ } from '../../modules/ui.js';
 import { api } from '../../modules/api.js';
 // Refresh active Codex/DeepSeek conversations at most once a minute; Kiro reuses the cache.
 export function createCredits({ state, selected, activityFor, focused, renderList, renderAccountStats, maybeAutoSwitch }) {
-  function buttonFactoryPlaceholder() {
-    const button = $('#credit-usage'), factory = selected()?.provider === 'factory';
-    button.disabled = factory;
-    if (factory) { button.textContent = '额度未提供'; button.title = 'Factory ACP 未提供账号额度查询'; }
-  }
   function renderCreditPlaceholder() {
-    const codex = selected()?.provider === 'codex';
-    buttonFactoryPlaceholder();
+    const codex = ['codex', 'factory'].includes(selected()?.provider);
+    $('#credit-usage').disabled = false;
     const cached = creditRefreshes.get(state.selected);
     const button = $('#credit-usage');
-    if (selected()?.provider === 'factory') { button.dataset.provider = 'factory'; return; }
     button.dataset.profile = state.selected || '';
-    button.dataset.provider = codex ? 'codex' : 'kiro';
+    button.dataset.provider = codex ? selected().provider : 'kiro';
     if (cached?.html) button.innerHTML = cached.html;
     else if (codex) renderCodexCredit(button);
     else button.textContent = cached?.text || (selected()?.provider === 'deepseek' ? '余额 —' : selected() ? '积分 —' : '—');
@@ -42,9 +36,9 @@ export function createCredits({ state, selected, activityFor, focused, renderLis
   }
   function applyUsage(item, usage, button, cached) {
       storeProfileUsage(item, usage); renderList(); if (item.id === focused()?.id) renderAccountStats(item); void maybeAutoSwitch(item);
-      if (usage.provider === 'codex') {
+      if (['codex', 'factory'].includes(usage.provider)) {
         const limits = codexLimits(usage);
-        const windows = [limits?.primary, limits?.secondary].filter(w => w && Number.isFinite(w.usedPercent));
+        const windows = [limits?.primary, limits?.secondary, limits?.monthly].filter(w => w && Number.isFinite(w.usedPercent));
         if (windows.length || !cached?.html) {
           renderCodexCredit(button, windows);
           button.title = [limits?.planType ? `套餐 ${limits.planType}` : '套餐未知', ...windows.map(w => w.resetsAt ? '重置 ' + new Date(w.resetsAt * 1000).toLocaleString('zh-CN') : ''), '点击刷新'].filter(Boolean).join('\n');
@@ -80,7 +74,7 @@ export function createCredits({ state, selected, activityFor, focused, renderLis
     if (state.selected === item.id) { $('#credit-usage').innerHTML = next.html; $('#credit-usage').title = next.title; }
   }
   async function refreshCredits(force = false, item = selected(), silent = false) {
-    if (!item || item.status !== 'running' || item.provider === 'factory') return;
+    if (!item || item.status !== 'running') return;
     if (!force) { if (state.selected === item.id) renderCreditPlaceholder(); return; }
     const id = item.id;
     const button = document.createElement('button');
@@ -117,7 +111,7 @@ export function createCredits({ state, selected, activityFor, focused, renderLis
   }
   setInterval(() => {
     const item = selected();
-    if (!item?.sessionId || item.status !== 'running' || !['codex', 'deepseek'].includes(item.provider)) return;
+    if (!item?.sessionId || item.status !== 'running' || !['codex', 'deepseek', 'factory'].includes(item.provider)) return;
     const now = Date.now(), activity = activityFor(`${item.id}:${item.sessionId}`);
     if (activity.replyPending) activity.lastDialogueAt = now;
     if (!activity.lastDialogueAt || now - activity.lastDialogueAt >= 60000) return;

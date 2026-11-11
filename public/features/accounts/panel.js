@@ -28,7 +28,7 @@ export function createAccountPanel({ state, focused, focusAccount, refreshProxyE
   function renderAccountStats(item = focused()) {
     const box = $('#account-stats'); if (!box || !item) return;
     const quota = quotaValues(item.provider, usageFor(item.id));
-    const cells = item.provider === 'codex'
+    const cells = ['codex', 'factory'].includes(item.provider)
       ? [['5 小时剩余', quota.top], ['每周剩余', quota.bottom]]
       : [[item.provider === 'deepseek' ? '可用余额' : '剩余积分', quota.bottom]];
     const pool = state.instances.filter(usable);

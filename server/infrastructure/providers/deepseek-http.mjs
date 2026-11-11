@@ -3,18 +3,18 @@ import https from 'node:https';
 import tls from 'node:tls';
 
 // Keep transport profile-local: never change global proxy settings or retry a billable request.
-export function deepseekTransport({ apiKey, proxy, baseUrl = 'https://api.deepseek.com' }) {
+export function deepseekTransport({ apiKey, proxy, baseUrl = 'https://api.deepseek.com', label = 'DeepSeek' }) {
   const agent = proxy ? new https.Agent() : undefined;
   if (agent) agent.createConnection = (options, callback) => {
     const endpoint = new URL(proxy);
     const tunnel = http.request({ hostname: endpoint.hostname, port: endpoint.port, method: 'CONNECT', path: `${options.host}:${options.port}`, timeout: 20000 });
     tunnel.once('connect', (response, socket) => {
-      if (response.statusCode !== 200) { socket.destroy(); callback(new Error('DeepSeek 代理连接失败')); return; }
+      if (response.statusCode !== 200) { socket.destroy(); callback(new Error(`${label} 代理连接失败`)); return; }
       const secure = tls.connect({ socket, servername: options.host });
       secure.once('secureConnect', () => callback(null, secure));
       secure.once('error', callback);
     });
-    tunnel.once('timeout', () => tunnel.destroy(new Error('DeepSeek 代理连接超时')));
+    tunnel.once('timeout', () => tunnel.destroy(new Error(`${label} 代理连接超时`)));
     tunnel.once('error', callback); tunnel.end();
   };
   async function request(route, body, signal) {
@@ -31,7 +31,7 @@ export function deepseekTransport({ apiKey, proxy, baseUrl = 'https://api.deepse
         try { for await (const chunk of response) { text += chunk; if (text.length > 64000) break; } } catch {}
         let message; try { message = JSON.parse(text).error?.message; } catch {}
         const code = response.statusCode;
-        reject(Object.assign(new Error(`DeepSeek ${code}: ${message || response.statusMessage}`), { rpcRejected: true, status: code }));
+        reject(Object.assign(new Error(`${label} ${code}: ${message || response.statusMessage}`), { rpcRejected: true, status: code }));
       });
       req.once('error', reject);
       req.setTimeout(180000, () => req.destroy(new Error('DeepSeek 请求等待超时；不会自动重发')));

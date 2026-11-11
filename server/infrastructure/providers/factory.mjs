@@ -1,6 +1,6 @@
 // Factory uses standard ACP. Keep Fox/Kiro-only lifecycle fields off the wire,
 // and bridge the older ACP model API when configOptions are not advertised.
-export function createFactoryAdapter(processes) {
+export function createFactoryAdapter(processes, { usage } = {}) {
   const sessions = new Map();
   const call = processes.call.bind(processes);
   function normalize(result, sessionId) {
@@ -17,6 +17,7 @@ export function createFactoryAdapter(processes) {
     return result;
   }
   processes.call = async (method, params = {}) => {
+    if (method === 'account/usage' && usage) return { success: true, data: await usage() };
     if (method === 'session/new' || method === 'session/load') {
       const result = await call(method, {
         cwd: params.cwd, mcpServers: params.mcpServers || [],
@@ -36,6 +37,10 @@ export function createFactoryAdapter(processes) {
       }
     }
     const result = await call(method, params);
+    if (method === 'initialize' && usage) {
+      const caps = result.agentCapabilities ||= {}; caps._meta ||= {}; caps._meta.fox ||= {};
+      caps._meta.fox.extensionMethods = [...(caps._meta.fox.extensionMethods || []), 'account/usage'];
+    }
     if (result?.configOptions && sessions.has(params.sessionId)) {
       sessions.set(params.sessionId, { ...sessions.get(params.sessionId), configOptions: result.configOptions });
     }
