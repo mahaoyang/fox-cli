@@ -1,3 +1,4 @@
+import { initEditorFiles } from './editor-files.js';
 import { createStorybookViewport } from './storybook-viewport.js';
 import { storybookExample, storybookInstructionRequest } from './storybook-content.js';
 import { normalizeStorybook, latestStorybook, renderStorybook, storybookLines } from './storybook.js';
@@ -667,6 +668,21 @@ export function createFlowPanel({ selected = () => null, annotations, storybook 
       requestAnimationFrame(lines);
     }
     form.append(hint, input);
+    initEditorFiles({
+      input,
+      wrap: form,
+      selected,
+      ensureSession: async () => false,
+      insertAttachment: (target, token) => {
+        // Uploads may finish after switching sessions or closing this editor.
+        if (owner !== editingOwner || form.dataset.finished === 'true' || !input.isConnected) return;
+        const unchanged = input.value === target.before;
+        input.setRangeText(token, unchanged ? target.start : input.value.length,
+          unchanged ? target.stop : input.value.length, 'end');
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.focus();
+      }
+    });
     form.addEventListener('focusout', () => {
       setTimeout(() => {
         if (!composing && !form.contains(document.activeElement)) { updateCite(); finishEditing(); }
