@@ -139,8 +139,7 @@ export class RuntimeManager {
       try {
         const parent = this.safeParent(name);
         if (kind === 'versions') { cleaned += this.prune(name, 0); continue; }
-        // Successful and failed downloads normally remove these automatically.
-        // This also recovers leftovers from a forcibly interrupted download.
+        // Remove resumable package files and abandoned installation staging directories.
         for (const entry of fs.existsSync(parent) ? fs.readdirSync(parent) : []) {
           if (!entry.startsWith('.download-')) continue;
           try { fs.rmSync(path.join(parent, entry), { recursive: true, force: true }); cleaned++; }
@@ -268,6 +267,53 @@ export class RuntimeManager {
     }).finally(() => this.jobs.delete(name));
     this.jobs.set(name, job); return job;
   }
+  async downloadPackage(release, file, activity) {
+    const digest = async () => {
+      const hash = createHash('sha256');
+      for await (const chunk of fs.createReadStream(file)) hash.update(chunk);
+      return hash.digest('hex');
+    };
+    for (let attempt = 0; attempt < 3; attempt++) {
+      let offset = fs.existsSync(file) ? fs.statSync(file).size : 0;
+      if (offset && await digest() === release.sha256.toLowerCase()) return;
+      const controller = new AbortController();
+      let timer;
+      const touch = () => { clearTimeout(timer); timer = setTimeout(() => controller.abort(new Error('下载连续 90 秒无进展，已保留断点，请重试')), 90000); };
+      touch();
+      try {
+        activity.downloaded = offset;
+        const response = await this.fetch(release.url, { signal: controller.signal, headers: offset ? { Range: `bytes=${offset}-` } : {} });
+        if (response.status === 416) { await fs.promises.rm(file, { force: true }); throw new Error('下载断点已失效，重新下载'); }
+        if (!response.ok || !response.body) throw new Error(`下载失败 HTTP ${response.status}`);
+        if (response.status === 206) {
+          const range = response.headers.get('content-range')?.match(/^bytes (\d+)-(\d+)\/(\d+)$/);
+          if (!range || Number(range[1]) !== offset || Number(range[2]) < offset || Number(range[2]) >= Number(range[3])) throw new Error('服务器返回的续传范围无效');
+          activity.total = Number(range[3]);
+        } else {
+          offset = 0;
+          activity.total = Number(response.headers.get('content-length')) || null;
+        }
+        let received = offset;
+        activity.downloaded = received;
+        await pipeline(Readable.from((async function* () {
+          for await (const part of response.body) {
+            touch(); received += part.length;
+            if (received > 1024 ** 3) throw new Error('下载文件过大');
+            activity.downloaded = received; yield part;
+          }
+        })()), fs.createWriteStream(file, { flags: offset ? 'a' : 'w', mode: 0o600 }));
+        if (await digest() !== release.sha256.toLowerCase()) {
+          await fs.promises.rm(file, { force: true });
+          throw new Error('SHA256 校验失败，重新下载；已保留原版本');
+        }
+        return;
+      } catch (error) {
+        controller.abort();
+        if (attempt === 2) throw error;
+        activity.phase = '下载重试中（保留断点）';
+      } finally { clearTimeout(timer); }
+    }
+  }
   async install(name, { user = false } = {}) {
     const release = await this.release(name);
     if (!validVersion(release.version) || !/^[a-f0-9]{64}$/i.test(release.sha256 || '')) throw new Error('官方版本或 SHA256 校验信息无效');
@@ -284,15 +330,12 @@ export class RuntimeManager {
     await fs.promises.mkdir(parent, { recursive: true, mode: 0o700 });
     const stage = await fs.promises.mkdtemp(path.join(parent, '.download-'));
     const archive = path.join(stage, 'package.tar.gz'), unpacked = path.join(stage, 'bin');
+    const partial = path.join(parent, '.download-' + release.version + '-' + release.sha256.toLowerCase() + '.part');
     try {
       await fs.promises.mkdir(unpacked);
       this.activity[name] = { phase: '下载中', error: null, downloaded: 0 };
-      const response = await this.fetch(release.url, { signal: AbortSignal.timeout(600000) });
-      if (!response.ok || !response.body) throw new Error(`下载失败 HTTP ${response.status}`);
-      const hash = createHash('sha256'); let received = 0;
-      const activity = this.activity[name]; activity.total = Number(response.headers.get('content-length')) || null;
-      await pipeline(Readable.from((async function* () { for await (const part of response.body) { received += part.length; if (received > 1024 ** 3) throw new Error('下载文件过大'); activity.downloaded = received; hash.update(part); yield part; } })()), fs.createWriteStream(archive, { flags: 'wx', mode: 0o600 }));
-      if (hash.digest('hex') !== release.sha256.toLowerCase()) throw new Error('SHA256 校验失败，已保留原版本');
+      await this.downloadPackage(release, partial, this.activity[name]);
+      await fs.promises.copyFile(partial, archive);
       this.activity[name].phase = '校验程序';
       if (release.raw) {
         await fs.promises.rename(archive, path.join(unpacked, name));
@@ -321,6 +364,7 @@ export class RuntimeManager {
       this.records[name] = { ...this.installedRecord(previous, release.version, user), versions: [...previous.versions, { version: release.version, installedAt: new Date().toISOString(), sha256: release.sha256 }] };
       try { this.save(); } catch (error) { this.records[name] = previous; await fs.promises.rm(destination, { recursive: true, force: true }); throw error; }
       this.prune(name);
+      await fs.promises.rm(partial, { force: true });
       this.activity[name] = { phase: '就绪', error: null };
     } finally {
       try { await fs.promises.rm(stage, { recursive: true, force: true }); }
