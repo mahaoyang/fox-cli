@@ -176,7 +176,7 @@ try {
   assert.equal(await page.locator('dialog[open]').count(), 1);
   await page.locator('dialog button').click();
   await page.locator('.storybook-panel:visible .flow-detail > button').click();
-  await page.locator('.flow-cite-editor textarea').fill('改成远景');
+  await page.locator('.flow-cite-editor .prompt-editor').fill('改成远景');
   await page.locator('.storybook-panel:visible .flow-detail > button').click();
   assert.equal(await page.locator('.flow-cite-editor').count(), 0);
   const savedNote = page.locator('.storybook-panel .flow-saved-note');
@@ -184,7 +184,7 @@ try {
   assert.equal(await savedNote.evaluate(el => getComputedStyle(el).color),
     await page.locator('.storybook-panel .flow-note').evaluate(el => getComputedStyle(el).color));
   await savedNote.click();
-  assert.equal(await page.locator('.flow-cite-editor textarea').inputValue(), '改成远景');
+  assert.equal(await page.locator('.flow-cite-editor .prompt-editor').evaluate(el => el.value), '改成远景');
   await page.locator('.storybook-panel:visible .flow-detail > button').click();
   assert.equal(await savedNote.count(), 1);
 

@@ -1,3 +1,4 @@
+import { initPromptEditor } from './prompt-editor.js';
 import { initEditorFiles } from './editor-files.js';
 import { createStorybookViewport } from './storybook-viewport.js';
 import { storybookExample, storybookInstructionRequest } from './storybook-content.js';
@@ -626,14 +627,14 @@ export function createFlowPanel({ selected = () => null, annotations, storybook 
     form.className = 'flow-cite-editor';
     const hint = document.createElement('small');
     hint.hidden = true;
-    const input = document.createElement('textarea');
-    input.maxLength = 2000;
-    input.placeholder = '告诉 AI 这里怎么改';
+    const source = document.createElement('textarea');
+    form.append(source);
+    const input = initPromptEditor(source);
+    input.dataset.placeholder = '告诉 AI 这里怎么改';
     input.setAttribute('aria-label', '批注修改要求');
     if (existing?.id) form.dataset.citeId = existing.id;
     let draft = existing;
     input.value = existing?.instruction || '';
-    input.rows = 2;
     input.addEventListener('keydown', (event) => event.stopPropagation());
     const editingOwner = owner;
     input.addEventListener('blur', () => { updateCite(); });
@@ -667,7 +668,7 @@ export function createFlowPanel({ selected = () => null, annotations, storybook 
       attach();
       requestAnimationFrame(lines);
     }
-    form.append(hint, input);
+    form.prepend(hint);
     initEditorFiles({
       input,
       wrap: form,

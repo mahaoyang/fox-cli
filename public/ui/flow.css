@@ -40,7 +40,7 @@
 }
 @layer paper {
 .flow-cite-editor { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 0; }
-.flow-cite-editor textarea { width: 100%; min-height: 64px; box-sizing: border-box; background: var(--panel); color: inherit; border: 0; outline: none; box-shadow: none; border-radius: 6px; padding: 8px; resize: vertical; }
+.flow-cite-editor .prompt-editor { width: 100%; min-height: 64px; box-sizing: border-box; background: var(--panel); color: inherit; border: 0; outline: none; box-shadow: none; border-radius: 6px; padding: 8px; white-space: pre-wrap; overflow-wrap: anywhere; cursor: text; }
 .flow-cite-editor small { width: 100%; }
 .workspace-bento .flow-panel, .chat-body .workspace-bento .prompt-queue { justify-self: right; }
 }
@@ -55,7 +55,7 @@
 .flow-saved-note span { display: block; white-space: pre-wrap; overflow-wrap: anywhere; }
 .flow-saved-note:hover, .flow-saved-note:focus-visible { background: color-mix(in srgb, var(--text) 8%, transparent); outline: none; }
 .flow-artifact .flow-saved-notes { margin-left: 10px; }
-.flow-cite-editor textarea:focus { outline: none; box-shadow: none; background: color-mix(in srgb, currentColor 8%, transparent); }
+.flow-cite-editor .prompt-editor:focus { outline: none; box-shadow: none; background: color-mix(in srgb, currentColor 8%, transparent); }
 }
 
 
@@ -78,3 +78,5 @@
 .json-view-actions { display: flex; align-items: center; gap: var(--space-4); }
 .json-view-button { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: var(--space-4); }
 .json-view-button .lucide { display: block; width: 14px; height: 14px; }
+
+.flow-cite-editor .prompt-editor.is-empty::before { content: attr(data-placeholder); color: var(--muted); pointer-events: none; }

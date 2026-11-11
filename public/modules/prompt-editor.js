@@ -8,8 +8,8 @@ import { readPromptClipboard, writePromptClipboard } from './prompt-clipboard.js
 // Keep persisted drafts as tokens while exposing atomic inline attachments to the editor.
 const pattern = /⟦[^⟧\n]+⟧/g;
 
-export function initPromptEditor() {
-  const old = document.querySelector('#prompt-input'), input = document.createElement('div');
+export function initPromptEditor(old = document.querySelector('#prompt-input')) {
+  const input = document.createElement('div');
   input.id = old.id; input.className = 'prompt-editor'; input.contentEditable = 'true';
   input.setAttribute('role','textbox'); input.setAttribute('aria-multiline','true'); input.setAttribute('aria-label','输入消息'); input.spellcheck = false;
   old.replaceWith(input);
