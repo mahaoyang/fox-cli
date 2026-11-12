@@ -245,8 +245,19 @@ export function initSettings({ onProfilesImported = () => {} } = {}) {
     for (const item of cleanupItems) {
       if (typeof settings.cleanup?.[item.kind] === 'boolean') item.enabled = settings.cleanup[item.kind];
     }
+    $('#attachment-cleanup-hours').value = settings.cleanup?.attachmentHours ?? 72;
     renderCleanup();
   }).catch(error => { settingsNotice(error, { prefix: '清理设置读取失败：', suffix: '' }); throw error; });
+  $('#attachment-cleanup-hours').onchange = async event => {
+    const input = event.target;
+    if (!input.reportValidity()) return;
+    const hours = Number(input.value);
+    try {
+      await cleanupReady;
+      const { settings } = await api('/api/settings', 'PATCH', { cleanup: { attachmentHours: hours } });
+      input.value = settings.cleanup.attachmentHours;
+    } catch (error) { settingsNotice(error); }
+  };
   // A failed load must not enable cleanup with potentially incorrect defaults.
   cleanupReady.catch(() => {});
   $('#cleanup-run').disabled = true;

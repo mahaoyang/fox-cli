@@ -18,6 +18,24 @@ try {
   assert.equal(path.dirname(file), path.join(root, 'attachments', 'library'));
   assert.match((await promptBlocks(upload.token, { cwd: root }, {}))[0].text, /CONTINUATION BODY/);
   assert.equal(collectAttachments(root, []).cleaned, 0);
+  // Cleanup uses creation time and preserves references, including drafts and queues.
+  const now = Date.now();
+  const indexPath = path.join(root, 'attachment-library.json');
+  const index = JSON.parse(await fs.readFile(indexPath, 'utf8'));
+  index[file].createdAt = new Date(now - 259200001).toISOString();
+  index[readAttachmentToken(png.token).path].createdAt = new Date(now - 259200000).toISOString();
+  await fs.writeFile(indexPath, JSON.stringify(index));
+  const referenced = { sessionId: 'active', workState: { draft: upload.token }, events: [] };
+  assert.equal(collectAttachments(root, [referenced], now).cleaned, 0);
+  const orphan = await addFile(entry, root, { name: 'orphan.txt', data: Buffer.from('old orphan').toString('base64') });
+  const orphanPath = readAttachmentToken(orphan.token).path;
+  const updated = JSON.parse(await fs.readFile(indexPath, 'utf8'));
+  updated[orphanPath].createdAt = new Date(now - 259200001).toISOString();
+  await fs.writeFile(indexPath, JSON.stringify(updated));
+  assert.equal(collectAttachments(root, [referenced], now).cleaned, 1);
+  await assert.rejects(fs.stat(orphanPath), { code: 'ENOENT' });
+  await fs.stat(file);
+  await fs.stat(readAttachmentToken(png.token).path);
   // Adopt legacy files without renaming; old tokens are portable on copy.
   const folder = path.join(root, 'attachments', 'legacy'); await fs.mkdir(folder);
   const legacyPath = path.join(folder, 'original.txt'); await fs.writeFile(legacyPath, 'LEGACY BODY');

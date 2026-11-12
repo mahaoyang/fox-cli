@@ -1,11 +1,11 @@
 import { collectAttachments } from '../../infrastructure/files/attachments.mjs';
 import { createPeriodicTask } from '../../foundation/periodic-task.mjs';
 
-export function createMaintenance({ DATA, conversations, saveConversations, lifecycle, runtimes }) {
+export function createMaintenance({ DATA, conversations, saveConversations, lifecycle, runtimes, appSettings }) {
 async function cleanupAttachments() {
   const result = { cleaned: 0, bytes: 0, errors: [] };
   try {
-    const next = collectAttachments(DATA, [...conversations.values()].flatMap(rows => [...rows.values()]));
+    const next = collectAttachments(DATA, [...conversations.values()].flatMap(rows => [...rows.values()]), Date.now(), appSettings?.cleanup?.attachmentHours ?? 72);
     result.cleaned += next.cleaned; result.bytes += next.bytes; result.errors.push(...next.errors);
   } catch (error) { result.errors.push(error.message); }
   if (result.cleaned) await saveConversations();

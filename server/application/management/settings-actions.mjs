@@ -15,6 +15,11 @@ export function createSettingsActions({ instances, formDefaults, save, appSettin
         for (const key of ['packages', 'orphans', 'versions', 'attachments']) {
           if (typeof data.cleanup?.[key] === 'boolean') cleanup[key] = data.cleanup[key];
         }
+        if (data.cleanup?.attachmentHours !== undefined) {
+          const hours = data.cleanup.attachmentHours;
+          if (!Number.isInteger(hours) || hours < 1 || hours > 876000) throw new Error('附件清理时间须为 1 至 876000 小时的整数');
+          cleanup.attachmentHours = hours;
+        }
         const historyRetention = data.historyRetention ? validateRetention({ ...appSettings.historyRetention, ...data.historyRetention }) : appSettings.historyRetention;
         const tools = { ...appSettings.tools };
         if (data.tools) for (const [provider, patch] of Object.entries(data.tools)) {

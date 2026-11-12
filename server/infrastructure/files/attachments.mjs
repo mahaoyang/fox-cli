@@ -1,5 +1,5 @@
 import { attachmentToken } from '../../../shared/contracts/attachment.js';
-import { registerAttachment, attachmentDirectory, resolveAttachment } from './attachment-library.mjs';
+import { registerAttachment, attachmentDirectory, resolveAttachment, listAttachments, deleteAttachments } from './attachment-library.mjs';
 import { readFlowInstruction } from '../../../shared/contracts/flow-instruction.js';
 import { readCites, citeInstructions } from '../../../shared/contracts/flow-cites.js';
 import { attachmentAdapter, attachmentMode, PATH_FALLBACK_UPLOAD_BYTES } from '../../../shared/policies/attachment-adapters/index.js';
@@ -213,6 +213,10 @@ export async function promptBlocks(text, entry, caps = {}) {
 }
 
 // Kept for older callers: cache cleanup never owns attachment deletion.
-export function collectAttachments() {
-  return { cleaned: 0, bytes: 0, errors: [] };
+export function collectAttachments(data, entries = [], now = Date.now(), hours = 72) {
+  const rows = [...entries];
+  const paths = listAttachments(data, rows)
+    .filter(row => !row.references.length && Number.isFinite(Date.parse(row.createdAt)) && now - Date.parse(row.createdAt) > hours * 60 * 60 * 1000)
+    .map(row => row.path);
+  return paths.length ? deleteAttachments(data, paths, rows, true) : { cleaned: 0, bytes: 0, errors: [] };
 }
