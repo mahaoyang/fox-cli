@@ -9,7 +9,6 @@ export function createModelsController({ state, selected, resources, queueKey, a
   bindModelKeyboard($('#model-modal'));
   function modelRate(model) {
     if (selected()?.provider === 'codex') return codexModelRate(model, modelChoices());
-    if (selected()?.provider === 'factory') return '';
     if (selected()?.provider === 'deepseek') return '按 token 计费';
     const rate = model?._meta?.kiro?.rateMultiplier;
     return typeof rate === 'number' && Number.isFinite(rate) && rate >= 0 ? `${rate}×` : '倍率未知';
@@ -71,7 +70,7 @@ export function createModelsController({ state, selected, resources, queueKey, a
     $('#model-price-note').classList.toggle('hidden', !codex);
     $('#model-options').classList.add('model-grid');
     $('#model-options').classList.toggle('model-price-grid', codex);
-    const header = selected()?.provider === 'factory' ? '<div class="model-grid-row model-grid-head"><span>模型</span><span></span></div>' : codex ? '<div class="model-grid-row model-grid-head"><span></span><span>倍率</span><span>输入</span><span>输出</span><span>缓存输入</span></div>' : '<div class="model-grid-row model-grid-head"><span></span><span>倍率</span></div>';
+    const header = codex ? '<div class="model-grid-row model-grid-head"><span></span><span>倍率</span><span>输入</span><span>输出</span><span>缓存输入</span></div>' : '<div class="model-grid-row model-grid-head"><span></span><span>倍率</span></div>';
     const rows = modelChoices().map(o => {
       const current = o.value === (pending?.model || (!selected()?.sessionId ? selected()?.settings?.model : '') || option?.currentValue);
       const name = `${current ? '<svg class="model-current-dot" viewBox="0 0 8 8" aria-hidden="true"><circle cx="4" cy="4" r="3"/></svg>' : ''}${esc(o.name || o.value)}${o.isDefault === true ? '<span class="model-default-badge" role="img" aria-label="CLI 默认" title="CLI 默认">◇</span>' : ''}`;

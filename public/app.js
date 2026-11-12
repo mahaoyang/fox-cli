@@ -329,7 +329,7 @@ function renderUsage() {
   const modelName = model?.name || value || '模型待确认';
   const modelLabel = selected()?.provider === 'codex' ? modelName.replace(/^gpt-/i, '') : modelName;
   $('#current-model').textContent = `${modelLabel}${value && modelRate(model) ? ` · ${modelRate(model)}` : ''}`;
-  $('#current-model').title = value ? `${value}${selected()?.provider === 'factory' ? '' : selected()?.provider === 'codex' ? ` · 价格估算 ${modelRate(model)}` : ` · 积分倍率 ${modelRate(model)}`} · ${pending?.model ? '待当前任务结束后生效' : '点击切换模型'}` : '切换模型';
+  $('#current-model').title = value ? `${value}${selected()?.provider === 'codex' ? ` · 价格估算 ${modelRate(model)}` : ` · 积分倍率 ${modelRate(model)}`} · ${pending?.model ? '待当前任务结束后生效' : '点击切换模型'}` : '切换模型';
   const depth = effortOption(state.configOptions);
   $('#current-effort').classList.toggle('hidden', !effortChoices(depth).length || !!(pending?.model && pending.model !== option?.currentValue));
   $('#current-model').classList.toggle('setting-pending', !!pending?.model && pending.model !== option?.currentValue);

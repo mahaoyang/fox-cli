@@ -1,5 +1,3 @@
-import { factoryUsage } from '../../infrastructure/providers/factory-usage.mjs';
-import { createFactoryAdapter } from '../../infrastructure/providers/factory.mjs';
 import { sessionTrustAllTools } from '../../../shared/policies/settings.js';
 import { createDeepseekAdapter } from '../../infrastructure/providers/deepseek.mjs';
 import { deepseekCredentials } from '../../infrastructure/providers/deepseek-credentials.mjs';
@@ -13,7 +11,6 @@ import { createCodexAdapter } from '../../infrastructure/providers/codex.mjs';
 import { createSimulation } from '../../infrastructure/providers/simulation.mjs';
 import { restorePendingKiroCredentials } from '../../infrastructure/providers/kiro-credentials.mjs';
 import { agentEnv, agentDirectories } from '../../infrastructure/processes/agent-env.mjs';
-import { factoryCredentials } from '../../infrastructure/providers/factory-credentials.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -75,20 +72,12 @@ async function startAcpOnce(item) {
   }
   if (item.provider === 'deepseek') return startDeepseek(item, env);
   if (item.provider === 'codex') return startCodex(item, env);
-  const factory = item.provider === 'factory';
-  const binary = factory ? await runtimes.resolve('droid') : await runtimes.resolve('kiro-cli', item.kiroPath);
-  if (factory) {
-    const key = factoryCredentials(path.dirname(env.CODEX_HOME)).apiKey;
-    if (key) env.FACTORY_API_KEY = key;
-    else delete env.FACTORY_API_KEY;
-    env.HOME = path.dirname(env.CODEX_HOME);
-    env.USERPROFILE = env.HOME;
-  }
+  const binary = await runtimes.resolve('kiro-cli', item.kiroPath);
+
   assertProxy(item, env);
   const initialize = { protocolVersion: 1, clientInfo: { name: 'Fox CLI Manager', version: appInfo.version }, clientCapabilities: { session: { compaction: {} }, _meta: { kiro: { openExternalUrl: true } } } };
-  if (factory) initialize.clientCapabilities = {};
   const p = createSessionProcesses({
-    spawn: () => { assertProxy(item, env); return spawn(binary, factory ? ['exec', '--output-format', 'acp'] : ['acp', '--agent-engine=v3'], { cwd: item.cwd, env, stdio: ['pipe', 'pipe', 'pipe'] }); },
+    spawn: () => { assertProxy(item, env); return spawn(binary, ['acp', '--agent-engine=v3'], { cwd: item.cwd, env, stdio: ['pipe', 'pipe', 'pipe'] }); },
     initialize,
     dispatch: packet => handleAcpLine(item.id, JSON.stringify(packet)),
     retired: sid => {
@@ -108,7 +97,6 @@ async function startAcpOnce(item) {
       });
     },
   });
-  if (factory) createFactoryAdapter(p, { usage: () => factoryUsage({ home: env.HOME, proxy: item.proxyUri ? env.HTTPS_PROXY || env.https_proxy : undefined, assertProxy: () => assertProxy(item, env) }) });
   p.modelEnvironment = env; p.spawnfile = binary;
   acpProcesses.set(item.id, p);
   try {
@@ -116,7 +104,6 @@ async function startAcpOnce(item) {
     initializations.set(item.id, init);
     publish(item.id, 'initialized', init);
     publish(item.id, 'status', { status: 'running', init });
-    if (factory) return { init };
     const refresh = refreshKiroModels(item, env, p);
     kiroModelRefreshes.set(item.id, refresh);
     void refresh.finally(() => { if (kiroModelRefreshes.get(item.id) === refresh) kiroModelRefreshes.delete(item.id); });

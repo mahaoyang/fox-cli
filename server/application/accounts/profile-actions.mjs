@@ -1,5 +1,4 @@
 import { listAttachments } from '../../infrastructure/files/attachment-library.mjs';
-import { saveFactoryCredentials } from '../../infrastructure/providers/factory-credentials.mjs';
 import { saveDeepseekCredentials } from '../../infrastructure/providers/deepseek-credentials.mjs';
 import { uniqueProfileName } from '../../../shared/policies/names.js';
 import { actionResult } from '../result.mjs';
@@ -12,9 +11,9 @@ import { randomUUID } from 'node:crypto';
 export function createAccountProfileActions({ profileState, conversationState, DATA, managedWorkspace, forgetProxyDiagnostics, runner, queueService, instances, closeStreams, loginProcesses, proxyProcesses, importingProfiles, instanceHome, save, lifecycle, runtimeResources, importProfile, conversations, saveConversations, sanitize, kiroModelRefreshes, kiroModels, hasActivePrompt, markDisconnected, publish, stopAcpAndWait, compactWaiters, starts, codexLogin, checkProxyConfig, initializations, diagnostics, proxyDefaults }) {
   return async ({ operation: command, input = {}, query = new URLSearchParams(), id, variant, item }) => {
       if (command === 'update') { const data = input;
-      if (['deepseek', 'factory'].includes(item.provider) && data.apiKey && !(item.provider === 'factory' && data.importPath)) {
+      if (item.provider === 'deepseek' && data.apiKey) {
         if (hasActivePrompt(id) || [...compactWaiters.keys()].some(key => key.startsWith(`${id}:`))) return actionResult(409, { error: '请等待任务完成后再修改 API Key' });
-        (item.provider === 'factory' ? saveFactoryCredentials : saveDeepseekCredentials)(instanceHome(id), data.apiKey);
+        saveDeepseekCredentials(instanceHome(id), data.apiKey);
         await stopAcpAndWait(id); markDisconnected(id); publish(id, 'status', { status: 'stopped' });
       }
       if (item.provider === 'deepseek' && data.importPath) return actionResult(400, { error: '此提供商请使用 API Key' });
@@ -30,8 +29,7 @@ export function createAccountProfileActions({ profileState, conversationState, D
           await Promise.all([stopAcpAndWait(id, loginProcesses), stopAcpAndWait(id, proxyProcesses)]);
           markDisconnected(id);
           publish(id, 'status', { status: 'stopped', loginPending: false });
-          if (item.provider === 'factory') fs.rmSync(path.join(instanceHome(id), '.factory', 'fox-credentials.json'), { force: true });
-          for (const entry of (item.provider === 'factory' ? ['.factory'] : item.provider === 'codex' ? ['.codex'] : ['.kiro', '.config/kiro', '.local/share/kiro-cli', 'AppData/Local/kiro-cli', 'AppData/Roaming/kiro-cli'])) {
+          for (const entry of (item.provider === 'codex' ? ['.codex'] : ['.kiro', '.config/kiro', '.local/share/kiro-cli', 'AppData/Local/kiro-cli', 'AppData/Roaming/kiro-cli'])) {
             const src = path.join(instanceHome(stagingId), entry);
             if (fs.existsSync(src)) { fs.mkdirSync(path.dirname(path.join(instanceHome(id), entry)), { recursive: true }); await fs.promises.cp(src, path.join(instanceHome(id), entry), { recursive: true }); }
           }
@@ -40,7 +38,7 @@ export function createAccountProfileActions({ profileState, conversationState, D
         await stopAcpAndWait(id); await stopAcpAndWait(id, loginProcesses); await stopAcpAndWait(id, proxyProcesses);
         markDisconnected(id); publish(id, 'status', { status: 'stopped', loginPending: false });
       }
-      item.settings = nextSettings; if (data.settings) item.settingsSource = 'remembered'; item.name = uniqueProfileName(data.name || item.name, instances.values(), id); item.factoryPath = data.factoryPath || item.factoryPath; item.codexPath = data.codexPath || item.codexPath; item.kiroPath = data.kiroPath || item.kiroPath; item.singboxPath = data.singboxPath || item.singboxPath; if (data.proxyUri !== undefined) item.proxyUri = data.proxyUri; if (data.proxyEnabled !== undefined) item.proxyEnabled = Boolean(data.proxyEnabled); save(); return actionResult( 200, { instance: sanitize(item), loginImported: importResult?.loginImported }); }
+      item.settings = nextSettings; if (data.settings) item.settingsSource = 'remembered'; item.name = uniqueProfileName(data.name || item.name, instances.values(), id); item.codexPath = data.codexPath || item.codexPath; item.kiroPath = data.kiroPath || item.kiroPath; item.singboxPath = data.singboxPath || item.singboxPath; if (data.proxyUri !== undefined) item.proxyUri = data.proxyUri; if (data.proxyEnabled !== undefined) item.proxyEnabled = Boolean(data.proxyEnabled); save(); return actionResult( 200, { instance: sanitize(item), loginImported: importResult?.loginImported }); }
 
       if (command === 'delete') return await lifecycle.exclusive(id, async () => {
         const home = instanceHome(id);

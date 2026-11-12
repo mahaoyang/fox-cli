@@ -31,18 +31,6 @@ export function createProfileStore(DATA, importingProfiles) {
     await ensureImportDrive(source);
     if (!fs.existsSync(source) || !fs.statSync(source).isDirectory()) throw new Error(`导入目录不存在：${source}`);
     const home = instanceHome(id);
-    if (provider === 'factory') {
-      const root = fs.existsSync(path.join(source, 'auth.v2.file')) ? source : path.join(source, '.factory');
-      const files = ['auth.v2.file', 'auth.v2.key'];
-      for (const file of files) {
-        const stat = fs.lstatSync(path.join(root, file), { throwIfNoEntry: false });
-        if (!stat?.isFile() || stat.isSymbolicLink() || !stat.size) throw new Error('请选择包含 auth.v2.file 和 auth.v2.key 的 .factory 目录或用户目录');
-      }
-      const target = path.join(home, '.factory');
-      fs.mkdirSync(target, { recursive: true, mode: 0o700 });
-      for (const file of files) { fs.copyFileSync(path.join(root, file), path.join(target, file)); fs.chmodSync(path.join(target, file), 0o600); }
-      return { loginImported: true };
-    }
     if (provider === 'codex') {
       const root = fs.existsSync(path.join(source, 'config.toml')) || fs.existsSync(path.join(source, 'auth.json')) ? source : path.join(source, '.codex');
       fs.mkdirSync(path.join(home, '.codex'), { recursive: true, mode: 0o700 });

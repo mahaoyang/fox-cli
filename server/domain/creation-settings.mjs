@@ -13,7 +13,7 @@ export function copySettings(source = {}, patch = {}) {
 }
 // Normalizes global and account templates at startup. Sessions own their settings.
 export function normalizeCreationSettings(app, profiles) {
-  app.tools = Object.fromEntries(['kiro', 'codex', 'deepseek', 'factory'].map(provider => [provider, copySettings({ ...app.tools?.[provider], ...persistedSwitches(app.tools?.[provider]) })]));
+  app.tools = Object.fromEntries(['kiro', 'codex', 'deepseek'].map(provider => [provider, copySettings({ ...app.tools?.[provider], ...persistedSwitches(app.tools?.[provider]) })]));
   for (const profile of profiles.values()) {
     const template = app.tools[profile.provider || 'kiro'];
     profile.settingsSource = profile.settingsSource === 'global' ? 'global' : 'remembered';

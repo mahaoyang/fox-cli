@@ -9,7 +9,7 @@ import { pipeline } from 'node:stream/promises';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 const execute = promisify(execFile);
-const names = ['kiro-cli', 'sing-box', 'codex', 'droid'];
+const names = ['kiro-cli', 'sing-box', 'codex'];
 const validVersion = v => /^\d+\.\d+\.\d+$/.test(v);
 
 // Extract only regular executable files to fixed destinations; never trust archive paths.
@@ -164,18 +164,6 @@ export class RuntimeManager {
   async release(name, versionOverride) {
     this.check(name);
     if (!['linux', 'win32'].includes(this.platform) || !['x64', 'arm64'].includes(this.arch)) throw new Error('当前平台暂不支持自动下载');
-    if (name === 'droid') {
-      if (this.platform !== 'linux') throw new Error('Droid 自动安装目前需要 Linux 后端');
-      const response = await this.fetch('https://app.factory.ai/cli', { signal: AbortSignal.timeout(30000) });
-      if (!response.ok) throw new Error('无法查询 Droid 官方版本');
-      const version = (await response.text()).match(/VER=["'](\d+\.\d+\.\d+)["']/)?.[1];
-      if (!validVersion(version || '')) throw new Error('Droid 官方版本无效');
-      const arch = this.arch === 'x64' ? 'x64-baseline' : 'arm64';
-      const url = `https://downloads.factory.ai/factory-cli/releases/${version}/linux/${arch}/droid`;
-      const checksum = await this.fetch(url + '.sha256', { signal: AbortSignal.timeout(30000) });
-      if (!checksum.ok) throw new Error('无法获取 Droid 校验信息');
-      return { version, url, sha256: (await checksum.text()).trim(), raw: true };
-    }
     if (name === 'kiro-cli') {
       const base = 'https://prod.download.cli.kiro.dev/stable/';
       const m = await this.json(base + 'latest/manifest.json');
@@ -254,7 +242,7 @@ export class RuntimeManager {
       const { stdout: help } = await execute(path.join(directory, 'codex' + (this.platform === 'win32' ? '.exe' : '')), ['app-server', '--help'], { windowsHide: true, timeout: 15000, maxBuffer: 65536 });
       if (!help.includes('stdio://')) throw new Error('此 Codex 版本不支持 App Server');
     }
-    if (name === 'codex' || name === 'kiro-cli' || name === 'droid') await this.probe(name, path.join(directory, name + (this.platform === 'win32' ? '.exe' : '')));
+    if (name === 'codex' || name === 'kiro-cli') await this.probe(name, path.join(directory, name + (this.platform === 'win32' ? '.exe' : '')));
   }
   start(name, { user = false } = {}) {
     this.check(name);

@@ -52,13 +52,6 @@ try {
   item = { ...item, provider: 'codex' };
   now += 60000;
   await flush(); assert.equal(requests, 7, 'Codex continues automatic refresh during active dialogue');
-  item = { ...item, provider: 'factory' };
-  now += 60000;
-  await flush(); assert.equal(requests, 7, 'Factory does not query unsupported account APIs');
-  await credits.refreshCredits(true); assert.equal(requests, 7, 'Factory manual refresh is blocked');
-  credits.renderCreditPlaceholder();
-  assert.equal(visible.textContent, '额度未提供');
-  assert.equal(visible.disabled, true);
   item = { ...item, provider: 'deepseek' };
   credits.renderCreditPlaceholder();
   assert.equal(visible.disabled, false, 'changing providers re-enables supported quota refresh');

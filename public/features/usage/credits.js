@@ -7,7 +7,7 @@ import { api } from '../../modules/api.js';
 // Refresh active Codex/DeepSeek conversations at most once a minute; Kiro reuses the cache.
 export function createCredits({ state, selected, activityFor, focused, renderList, renderAccountStats, maybeAutoSwitch }) {
   function renderCreditPlaceholder() {
-    const codex = ['codex', 'factory'].includes(selected()?.provider);
+    const codex = ['codex'].includes(selected()?.provider);
     $('#credit-usage').disabled = false;
     const cached = creditRefreshes.get(state.selected);
     const button = $('#credit-usage');
@@ -36,7 +36,7 @@ export function createCredits({ state, selected, activityFor, focused, renderLis
   }
   function applyUsage(item, usage, button, cached) {
       storeProfileUsage(item, usage); renderList(); if (item.id === focused()?.id) renderAccountStats(item); void maybeAutoSwitch(item);
-      if (['codex', 'factory'].includes(usage.provider)) {
+      if (['codex'].includes(usage.provider)) {
         const limits = codexLimits(usage);
         const windows = [limits?.primary, limits?.secondary, limits?.monthly].filter(w => w && Number.isFinite(w.usedPercent));
         if (windows.length || !cached?.html) {
@@ -111,7 +111,7 @@ export function createCredits({ state, selected, activityFor, focused, renderLis
   }
   setInterval(() => {
     const item = selected();
-    if (!item?.sessionId || item.status !== 'running' || !['codex', 'deepseek', 'factory'].includes(item.provider)) return;
+    if (!item?.sessionId || item.status !== 'running' || !['codex', 'deepseek'].includes(item.provider)) return;
     const now = Date.now(), activity = activityFor(`${item.id}:${item.sessionId}`);
     if (activity.replyPending) activity.lastDialogueAt = now;
     if (!activity.lastDialogueAt || now - activity.lastDialogueAt >= 60000) return;
