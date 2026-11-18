@@ -14,3 +14,67 @@ assert.equal(formatDollarPrice(.02), '$0.02');
 assert.equal(formatDollarPrice(undefined), '—');
 assert.equal(formatDollarPrice(0), '$0');
 console.log('PASS: adaptive precision, price normalization, unknown models and dated aliases');
+
+const storage = new Map();
+Object.defineProperty(globalThis, 'localStorage', { value: {
+  getItem: key => storage.get(key) ?? null,
+  setItem: (key, value) => storage.set(key, value),
+} });
+const { refreshMissingCodexPrices } = await import('../public/modules/model-pricing.js?cache-test');
+const missing = [{ value: 'gpt-new' }];
+let requests = 0;
+const load = async () => { requests++; throw new Error('offline'); };
+assert.equal(await refreshMissingCodexPrices(choices.slice(0, 2), load), false);
+assert.equal(requests, 0);
+await Promise.all([refreshMissingCodexPrices(missing, load), refreshMissingCodexPrices(missing, load)]);
+assert.equal(requests, 1);
+
+const reloaded = await import('../public/modules/model-pricing.js?restart-test');
+await reloaded.refreshMissingCodexPrices(missing, load);
+assert.equal(requests, 1);
+const now = Date.now;
+try {
+  Date.now = () => now() + 3600000;
+  await reloaded.refreshMissingCodexPrices(missing, async () => ({ 'gpt-new': [2, 10, null] }));
+} finally { Date.now = now; }
+const cached = await import('../public/modules/model-pricing.js?persisted-test');
+assert.deepEqual(cached.codexModelPrice(missing[0]), [2, 10, null]);
+assert.equal(await cached.refreshMissingCodexPrices(missing, load), false);
+assert.equal(requests, 1);
+console.log('PASS: missing-only fetch, concurrent requests, persistent cooldown and cached prices');
+
+const { createCodexPriceCache } = await import('../server/infrastructure/codex-pricing.mjs');
+const { mkdtemp, rm } = await import('node:fs/promises');
+const { tmpdir } = await import('node:os');
+const { join } = await import('node:path');
+const directory = await mkdtemp(join(tmpdir(), 'fox-codex-prices-'));
+const originalFetch = globalThis.fetch;
+let upstreamRequests = 0;
+globalThis.fetch = async () => {
+  upstreamRequests++;
+  return new Response(`### Standard pricing data
+
+| Model | Short context input | Short context output | Short context cached input | Long context input |
+| --- | --- | --- | --- | --- |
+| gpt-new | $2 | $10 | - | $4 |
+
+### Fast pricing data
+
+| Model | Input | Output | Cached input |
+| --- | --- | --- | --- |
+| gpt-new | $4 | $20 | $0.2 |
+`);
+};
+try {
+  const loadPrices = createCodexPriceCache(directory);
+  const results = await Promise.all([loadPrices(['gpt-new']), loadPrices(['gpt-new'])]);
+  for (const result of results) assert.deepEqual(result['gpt-new'], [2, 10, null]);
+  const restarted = createCodexPriceCache(directory);
+  assert.deepEqual((await restarted(['gpt-new']))['gpt-new'], [2, 10, null]);
+  assert.equal((await restarted(['gpt-unlisted']))['gpt-unlisted'], undefined);
+  assert.equal(upstreamRequests, 1);
+} finally {
+  globalThis.fetch = originalFetch;
+  await rm(directory, { recursive: true, force: true });
+}
+console.log('PASS: backend price persistence and Standard short-context parsing');

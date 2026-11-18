@@ -1,3 +1,4 @@
+import { createCodexPriceCache } from '../infrastructure/codex-pricing.mjs';
 import { createLiveService } from '../application/live/service.mjs';
 import { createLiveDelivery } from '../application/live/delivery.mjs';
 import { createPromptHistoryStore } from '../infrastructure/persistence/prompt-history.mjs';
@@ -186,7 +187,7 @@ const eventStreams = createEventStreams({ streams, runtimeResources, exists: id 
 const actions = createBackendActions({ ...backendDependencies, closeStreams: eventStreams.close });
 const queries = createBackendQueries({ ...backendDependencies, defaultImportPath: os.homedir(), machineId: machineSeed() });
 const promptHistory = createPromptHistoryActions({ store: promptHistoryStore, instances });
-const server = http.createServer(createHttpHandler({ live, ROOT, accessToken, promptHistory, actions, queries, eventStreams, orderProfiles: ids => { profileState.reorder(ids); save(); } }));
+const server = http.createServer(createHttpHandler({ codexPrices: createCodexPriceCache(DATA), live, ROOT, accessToken, promptHistory, actions, queries, eventStreams, orderProfiles: ids => { profileState.reorder(ids); save(); } }));
 const HOST = process.env.HOST || '127.0.0.1';
 await conversationPersistence.save();
 server.listen(PORT, HOST, () => console.log(`FOX_READY:${server.address().port}${accessToken ? `:${accessToken}` : ''}`));

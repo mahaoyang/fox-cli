@@ -28,6 +28,9 @@ return async (req, res) => {
       return sendJson(res, 200, { ok: true });
     } catch (error) { return sendJson(res, 400, { error: error.message || String(error) }); }
   }
+  if (req.method === 'GET' && url.pathname === '/api/codex-prices' && deps.codexPrices) {
+    return sendJson(res, 200, await deps.codexPrices(url.searchParams.getAll('model')));
+  }
   if (req.method === 'GET' && url.pathname === '/api/state') return sendJson(res, 200, queries.state());
   if (req.method === 'GET' && url.pathname.startsWith('/api/events/')) {
     const id = url.pathname.split('/').pop(), ready = queries.ready(id);

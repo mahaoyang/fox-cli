@@ -1,7 +1,7 @@
 // JSON-RPC correlation and wire operations; no conversation or permission policy.
 export function createRpcChannel({ acpProcesses, pending = new Map(), logRuntime = () => {} }) {
   function rpc(id, method, params, timeout = 120000) {
-    const proc = acpProcesses.get(id); if (!proc) return Promise.reject(new Error('Kiro ACP 未运行'));
+    const proc = acpProcesses.get(id); if (!proc) return Promise.reject(new Error('当前会话的服务未连接'));
     if (proc.call) { try { return Promise.resolve(proc.call(method, params)); } catch (error) { return Promise.reject(error); } }
     const callId = `${id}-${Date.now()}-${Math.random().toString(16).slice(2)}`;
     return new Promise((resolve, reject) => {
@@ -23,7 +23,7 @@ export function createRpcChannel({ acpProcesses, pending = new Map(), logRuntime
   }
   function notify(id, method, params) {
     const proc = acpProcesses.get(id);
-    if (!proc) throw new Error('Kiro ACP 未运行');
+    if (!proc) throw new Error('当前会话的服务未连接');
     if (proc.call) { proc.call(method, params).catch(() => {}); return; }
     proc.stdin.write(JSON.stringify({ jsonrpc: '2.0', method, params }) + '\n');
   }

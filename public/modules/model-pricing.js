@@ -14,9 +14,56 @@ const CODEX_PRICES = Object.freeze({
   'gpt-rosalind-research': [5, 25, .5],
   'gpt-rosalind-discovery': [5, 25, .5],
 });
+const cacheKey = 'fox-cli.codex-prices.v1';
+const retryDelay = 60 * 60 * 1000;
+let prices = Object.create(null);
+let lastAttempt = 0;
+let pending;
+
+function mergePrices(rows) {
+  for (const [key, row] of Object.entries(rows || {})) {
+    if (/^[a-z0-9][a-z0-9.-]*$/.test(key) && Array.isArray(row) && row.length === 3
+      && row.every((value, index) => (index === 2 && value === null) || (Number.isFinite(value) && value >= 0))) {
+      prices[key] = row;
+    }
+  }
+}
+
+function readCache() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(cacheKey));
+    mergePrices(saved?.prices);
+    if (Number.isFinite(saved?.lastAttempt)) lastAttempt = Math.max(lastAttempt, saved.lastAttempt);
+  } catch {}
+}
+
+function saveCache() {
+  try { localStorage.setItem(cacheKey, JSON.stringify({ prices, lastAttempt })); } catch {}
+}
+
+readCache();
+
+export async function refreshMissingCodexPrices(models, loadPrices) {
+  readCache();
+  const missing = models.filter(model => model?.value && !codexModelPrice(model));
+  if (!missing.length) return false;
+  if (pending) return pending;
+  const now = Date.now();
+  if (now >= lastAttempt && now - lastAttempt < retryDelay) return false;
+  lastAttempt = now;
+  saveCache();
+  pending = Promise.resolve().then(() => loadPrices(missing)).then(rows => {
+    mergePrices(rows);
+    saveCache();
+    return true;
+  }).catch(() => false).finally(() => { pending = undefined; });
+  return pending;
+}
+
 export function codexModelPrice(model) {
-  const key = String(model?.value || '').toLowerCase().replace(/-\d{4}-\d{2}-\d{2}$/, '');
-  return CODEX_PRICES[key] || null;
+  const id = String(model?.value || '').toLowerCase();
+  const key = id.replace(/-\d{4}-\d{2}-\d{2}$/, '');
+  return prices[id] || prices[key] || (Object.hasOwn(CODEX_PRICES, key) ? CODEX_PRICES[key] : null);
 }
 export function formatDollarPrice(value) {
   return Number.isFinite(value) && value >= 0 ? `$${value}` : '—';

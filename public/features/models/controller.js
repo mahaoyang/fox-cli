@@ -2,7 +2,7 @@ import { restoreRunningTask } from '../../modules/session-activity.js';
 import { $, esc, toast } from '../../modules/ui.js';
 import { api } from '../../modules/api.js';
 import { effortNames, effortChoices, effortOption } from '../../../shared/policies/reasoning.js';
-import { codexModelRate, codexModelPrice, formatDollarPrice } from '../../modules/model-pricing.js';
+import { codexModelRate, codexModelPrice, formatDollarPrice, refreshMissingCodexPrices } from '../../modules/model-pricing.js';
 import { bindModelKeyboard } from './keyboard.js';
 
 export function createModelsController({ state, selected, resources, queueKey, activityFor, renderUsage, setConfigOptions, rebuildCommands, modelChoices, refreshProfileModels, ensureSession, rememberDefaults }) {
@@ -85,6 +85,21 @@ export function createModelsController({ state, selected, resources, queueKey, a
     document.querySelectorAll('[data-effort]').forEach(b => b.onclick = () => changeModel(b.dataset.effort, b.dataset.effortConfig));
     $('#model-error').classList.add('hidden'); $('#model-modal').classList.remove('hidden');
     document.querySelectorAll('[data-model]').forEach(b => b.onclick = () => changeModel(b.dataset.model));
+    if (codex) void refreshMissingCodexPrices(modelChoices(), missing => {
+      const query = new URLSearchParams(missing.map(model => ['model', model.value.toLowerCase()]));
+      return api(`/api/codex-prices?${query}`, 'GET', undefined, { retry: false });
+    }).then(updated => {
+      if (!updated || selected()?.provider !== 'codex' || $('#model-modal').classList.contains('hidden')) return;
+      const choices = modelChoices();
+      const models = new Map(choices.map(model => [model.value, model]));
+      for (const button of $('#model-options').querySelectorAll('[data-model]')) {
+        const model = models.get(button.dataset.model);
+        if (!model) continue;
+        button.children[1].textContent = codexModelRate(model, choices);
+        const price = codexModelPrice(model);
+        for (let i = 0; i < 3; i++) button.children[i + 2].textContent = formatDollarPrice(price?.[i]);
+      }
+    });
   }
   async function changeModel(value, configId = 'model') {
     if (state.busy && !state.replyPending && !state.compacting) return;
