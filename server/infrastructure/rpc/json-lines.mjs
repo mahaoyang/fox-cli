@@ -1,4 +1,4 @@
-import { createInterface } from 'node:readline';
+import { readLines } from './read-lines.mjs';
 
 // App-server owns its own wire format. No ACP envelopes or headers on this transport.
 export function createJsonLines(child, onMessage, { jsonrpc = false } = {}) {
@@ -13,14 +13,15 @@ export function createJsonLines(child, onMessage, { jsonrpc = false } = {}) {
     for (const p of pending.values()) { clearTimeout(p.timer); p.reject(error); }
     pending.clear();
   };
-  createInterface({ input: child.stdout }).on('line', line => {
+  readLines(child.stdout, line => {
     let message; try { message = JSON.parse(line); } catch { return; }
+    if (!message || typeof message !== 'object' || Array.isArray(message)) return;
     const p = message.id != null && (message.result !== undefined || message.error) && pending.get(String(message.id));
     if (p) {
       pending.delete(String(message.id)); clearTimeout(p.timer);
       message.error ? p.reject(Object.assign(new Error(message.error.message || 'Codex RPC 失败'), { rpcRejected: true })) : p.resolve(message.result);
     } else onMessage(message);
-  });
+  }, error => { close(error); child.kill(); });
   child.once('error', close);
   child.once('exit', (code, signal) => close(new Error(`Codex 已断开 (${signal || code})`)));
   child.stdin.on('error', close);

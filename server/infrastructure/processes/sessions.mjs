@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import { createInterface } from 'node:readline';
+import { readLines } from '../rpc/read-lines.mjs';
 
 // One manager belongs to one profile. Sessions share its ACP process, while
 // RPC IDs, permissions and session state retain their own routing boundaries.
@@ -37,8 +37,9 @@ export function createSessionProcesses({ spawn, initialize, dispatch, retired, l
       catch (error) { pending.delete(id); clearTimeout(timer); reject(error); }
     });
     w.write = write;
-    createInterface({ input: child.stdout }).on('line', line => {
+    readLines(child.stdout, line => {
       let packet; try { packet = JSON.parse(line); } catch { return; }
+      if (!packet || typeof packet !== 'object' || Array.isArray(packet)) return;
       const p = pending.get(String(packet.id));
       if (packet.id != null && (packet.result !== undefined || packet.error)) {
         if (!p) return; // Ignore late responses to locally settled requests.
@@ -56,7 +57,7 @@ export function createSessionProcesses({ spawn, initialize, dispatch, retired, l
           dispatch(packet); write({ id: packet.id, result: {} });
         } else write({ id: packet.id, error: { code: -32601, message: 'Unsupported client method' } });
       } else dispatch(packet);
-    });
+    }, error => { close(error); child.kill(); });
     child.once('error', close);
     child.once('exit', (code, signal) => close(new Error(`会话进程已退出 (${signal || code})`)));
     child.stdin.on('error', close);
