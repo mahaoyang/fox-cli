@@ -363,7 +363,10 @@ function renderUsage() {
   const percentage = hasSession ? state.contextUsage : null;
   const showEstimatedPercentage = state.contextDetails?.percentageEstimated && state.contextDetails?.source !== 'deepseek';
   $('#context-usage').innerHTML = percentage == null ? '上下文 —' : `上下文 <strong class="context-percentage">${showEstimatedPercentage ? '≈' : ''}${percentage.toFixed(1)}%</strong>`;
-  $('#context-usage').title = contextTooltip(hasSession ? state.contextDetails : null);
+  const context = hasSession ? state.contextDetails : null;
+  $('#context-usage').title = selected()?.provider === 'ccr'
+    ? percentage == null ? '等待 CLI 上报上下文用量' : `已用 ${percentage.toFixed(1)}% · 剩余 ${(100 - percentage).toFixed(1)}%`
+    : contextTooltip(context);
   $('#context-usage').classList.toggle('usage-high', percentage >= 80);
 }
 let quietMode = browserPreference('quiet') === 'true';

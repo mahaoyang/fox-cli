@@ -194,6 +194,7 @@ async function startCcr(item, env) {
     CLAUDE_CONFIG_DIR: path.join(home, '.ccr', 'claude'),
     ANTHROPIC_BASE_URL: baseUrl + '/api/anthropic',
     ANTHROPIC_AUTH_TOKEN: apiKey,
+    ANTHROPIC_CUSTOM_HEADERS: 'X-CCR-Usage: raw',
     DISABLE_AUTOUPDATER: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
   });
   const claude = createClaudeAdapter({
