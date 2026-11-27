@@ -9,10 +9,10 @@ import { bindModelKeyboard } from './keyboard.js';
 export function createModelsController({ state, selected, resources, queueKey, activityFor, renderUsage, setConfigOptions, rebuildCommands, modelChoices, refreshProfileModels, refreshCredits, ensureSession, rememberDefaults }) {
   bindModelKeyboard($('#model-modal'));
   function modelPrice(model) {
+    if (!model?.value) return null;
     const item = selected();
-    const direct = usageFor(item?.id)?.model_reference_prices?.[model.value];
     return item?.provider === 'ccr'
-      ? direct || codexModelPrice(model)
+      ? usageFor(item.id)?.model_reference_prices?.[model.value] || codexModelPrice(model)
       : codexModelPrice(model);
   }
   function modelRate(model) {

@@ -78,3 +78,31 @@ try {
   await rm(directory, { recursive: true, force: true });
 }
 console.log('PASS: backend price persistence and Standard short-context parsing');
+
+const { createModelsController } = await import('../public/features/models/controller.js');
+const { storeProfileUsage } = await import('../public/modules/profile-quota.js');
+const profile = { id: 'ccr-profile', provider: 'ccr' };
+const originalDocument = globalThis.document;
+try {
+  const controls = new Map();
+  globalThis.document = {
+    addEventListener() {},
+    querySelectorAll: () => [],
+    querySelector(selector) {
+      if (!controls.has(selector)) controls.set(selector, {});
+      return controls.get(selector);
+    },
+  };
+  storeProfileUsage(profile, { model_reference_prices: { 'claude-test': [1, 3, null] } });
+  const { modelRate } = createModelsController({
+    selected: () => profile,
+    modelChoices: () => choices,
+  });
+  // The selected model ID can be rendered before its catalog entry is available.
+  assert.equal(modelRate(undefined), '价格未知');
+  assert.equal(modelRate(choices[0]), '1×');
+} finally {
+  if (originalDocument === undefined) delete globalThis.document;
+  else globalThis.document = originalDocument;
+}
+console.log('PASS: CCR model rate when the selected model is missing from the catalog');
