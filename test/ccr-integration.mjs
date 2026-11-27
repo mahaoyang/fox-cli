@@ -13,7 +13,7 @@ const gateway = http.createServer((req, res) => {
   assert.equal(req.method, 'GET');
   if (req.url === '/api/key/usage') { res.end(JSON.stringify(ccrUsage)); return; }
   assert.match(req.url, /^\/api\/(openai|anthropic)\/v1\/models$/);
-  res.end(JSON.stringify({ data: [{ id: req.url.includes('anthropic') ? 'claude-test' : 'gpt-test' }] }));
+  res.end(JSON.stringify({ data: [{ id: req.url.includes('anthropic') ? 'claude-sonnet-4-6' : 'gpt-test' }] }));
 });
 gateway.listen(0, '127.0.0.1');
 await once(gateway, 'listening');
@@ -57,23 +57,27 @@ try {
   assert.equal(init.agentInfo.name, 'CCR 客户端');
   assert.deepEqual((await api(`${profile}/usage`, {})).usage, { provider: 'ccr', ...ccrUsage });
   const catalog = await api(`${profile}/model-options`);
-  assert.deepEqual(catalog.configOptions[0].options.map(option => option.value), ['gpt-test', 'claude-test']);
+  assert.deepEqual(catalog.configOptions[0].options.map(option => option.value), ['gpt-test', 'claude-sonnet-4-6']);
+  const preview = await api(`${profile}/model-options?model=claude-sonnet-4-6`);
+  assert.deepEqual(preview.configOptions[1].options.map(option => option.value), ['auto', 'low', 'medium', 'high']);
   const codex = await api(`${profile}/sessions`, { settings: { model: 'gpt-test' } });
-  const claude = await api(`${profile}/sessions`, { settings: { model: 'claude-test' } });
+  const claude = await api(`${profile}/sessions`, { settings: { model: 'claude-sonnet-4-6' } });
+  const effort = await api(`${profile}/model`, { sessionId: claude.sessionId, configId: 'reasoning_effort', value: 'high' });
+  assert.equal(effort.session.configOptions[1].currentValue, 'high');
   for (const { sessionId } of [codex, claude]) {
     assert.equal((await api(`${profile}/prompt`, { sessionId, text: 'First' })).result.stopReason, 'end_turn');
   }
   for (const { session } of [codex, claude]) {
-    assert.deepEqual(session.configOptions[0].options.map(option => option.value), ['gpt-test', 'claude-test']);
+    assert.deepEqual(session.configOptions[0].options.map(option => option.value), ['gpt-test', 'claude-sonnet-4-6']);
   }
   async function switchModel(sessionId, value) {
     const { session } = await api(`${profile}/model`, { sessionId, value });
     assert.equal(session.sessionId, sessionId);
     assert.equal(session.configOptions[0].currentValue, value);
-    assert.deepEqual(session.configOptions[0].options.map(option => option.value), ['gpt-test', 'claude-test']);
+    assert.deepEqual(session.configOptions[0].options.map(option => option.value), ['gpt-test', 'claude-sonnet-4-6']);
     return session;
   }
-  const switched = await switchModel(codex.sessionId, 'claude-test');
+  const switched = await switchModel(codex.sessionId, 'claude-sonnet-4-6');
   assert.equal(switched.ccrThreads.codex, codex.session.nativeSessionId);
   assert.notEqual(switched.nativeSessionId, codex.session.nativeSessionId);
   await api(`${profile}/prompt`, { sessionId: codex.sessionId, text: 'After switching to Claude' });
@@ -86,7 +90,7 @@ try {
   const restored = await switchModel(codex.sessionId, 'gpt-test');
   assert.equal(restored.nativeSessionId, codex.session.nativeSessionId);
   await api(`${profile}/prompt`, { sessionId: codex.sessionId, text: 'Resume Codex' });
-  const backToClaude = await switchModel(codex.sessionId, 'claude-test');
+  const backToClaude = await switchModel(codex.sessionId, 'claude-sonnet-4-6');
   assert.equal(backToClaude.nativeSessionId, switched.ccrThreads.claude);
   await api(`${profile}/prompt`, { sessionId: codex.sessionId, text: 'Reuse Claude' });
   assert.equal((await switchModel(codex.sessionId, 'gpt-test')).nativeSessionId, codex.session.nativeSessionId);

@@ -61,9 +61,9 @@ export function createModelService({ runner, conversations, acpProcesses, rpc, s
       if (result.ccrThreads) {
         entry.session.nativeSessionId = result.nativeSessionId;
         entry.session.ccrThreads = result.ccrThreads;
-        entry.settings.reasoningEffort = effortOption(result.configOptions)?.currentValue || '';
       }
       if (result.configOptions) entry.session.configOptions = result.configOptions;
+      if (configId === 'model' && item.provider === 'ccr') entry.settings.reasoningEffort = effortOption(entry.session.configOptions)?.currentValue || '';
       if (configId === 'model') entry.settings.model = entry.session.configOptions?.find(o => o.id === 'model')?.currentValue || data.value;
       if (configId !== 'model' && effortOption(entry.session.configOptions)?.id === configId) entry.settings.reasoningEffort = data.value;
       await saveConversations();

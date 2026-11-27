@@ -1,4 +1,5 @@
 import { EventEmitter } from 'node:events';
+import { claudeModelOptions } from './claude.mjs';
 import { deepseekTransport } from './deepseek-http.mjs';
 
 export async function discoverCcrModels({ baseUrl, apiKey, proxy }) {
@@ -90,7 +91,7 @@ export function createCcrClientAdapter({ models, defaultModel, claude, startCode
       protocolVersion: 1, agentInfo: { name: 'CCR 客户端', protocol: 'Codex App Server / Claude Code' },
       agentCapabilities: { loadSession: true, promptCapabilities: { image: true }, sessionCapabilities: { close: {}, delete: {} }, _meta: { fox: { extensionMethods: ['account/usage'] } } },
     };
-    if (method === 'fox/modelOptions') return { configOptions: [modelOption(preferred)] };
+    if (method === 'fox/modelOptions') return { configOptions: [modelOption(preferred), ...claudeModelOptions(preferred, params.reasoningEffort)] };
     if (method === 'session/new' || method === 'session/load') {
       if (method === 'session/load' && !params.nativeSessionId && !params.allowEmpty) throw new Error('旧 CCR 直连会话请通过新会话继续');
       if (params.model && !models.includes(params.model)) throw new Error('该模型已不在 CCR 可用列表中');

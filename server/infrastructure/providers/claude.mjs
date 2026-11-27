@@ -3,6 +3,24 @@ import { existsSync, lstatSync, mkdirSync, readdirSync, rmSync, writeFileSync } 
 import path from 'node:path';
 import { readLines } from '../rpc/read-lines.mjs';
 
+// Effort is available on Sonnet 4.6 and newer, and Opus 4.5 and newer.
+function effortChoices(model) {
+  const version = /^claude-(sonnet|opus)-(\d+)(?:-(\d+))?(?:-|$)/.exec(model);
+  if (!version) return [];
+  const [, tier, major, minor = '0'] = version;
+  return +major > 4 || (+major === 4 && +minor >= (tier === 'opus' ? 5 : 6))
+    ? ['auto', 'low', 'medium', 'high'] : [];
+}
+
+export function claudeModelOptions(model, effort) {
+  const choices = effortChoices(model);
+  return choices.length ? [{
+    id: 'reasoning_effort', category: 'thought_level', name: '思考深度', type: 'select',
+    currentValue: choices.includes(effort) ? effort : 'auto',
+    options: choices.map((value, index) => ({ value, name: ['自动', '低', '中', '高'][index] })),
+  }] : [];
+}
+
 export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, configDirectory, emit, redact }) {
   const sessions = new Map();
   const active = new Map();
@@ -50,6 +68,7 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
     const marker = path.join(directory, state.nativeId);
     const args = [
       '--print', '--verbose', '--input-format', 'stream-json', '--output-format', 'stream-json', '--include-partial-messages',
+      ...(effortChoices(state.model).includes(state.effort) && state.effort !== 'auto' ? ['--effort', state.effort] : []),
       '--model', state.model, '--strict-mcp-config', '--setting-sources', '',
       '--permission-mode', state.trusted ? 'bypassPermissions' : 'dontAsk',
       existsSync(marker) ? '--resume' : '--session-id', state.nativeId,
@@ -135,8 +154,8 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
         if (!/^[0-9a-f-]{36}$/i.test(nativeId)) throw new Error('Claude Code 会话 ID 无效');
         const id = sessionId || nativeId;
         const binary = await resolveBinary();
-        sessions.set(id, { binary, nativeId, cwd, model, trusted: params._meta?.kiro?.policyPreset?.includes('allow-all') === true });
-        return { sessionId: id, nativeSessionId: nativeId, cwd };
+        sessions.set(id, { binary, nativeId, cwd, model, effort: params.reasoningEffort, trusted: params._meta?.kiro?.policyPreset?.includes('allow-all') === true });
+        return { sessionId: id, nativeSessionId: nativeId, cwd, configOptions: claudeModelOptions(model, params.reasoningEffort) };
       }
       const state = sessions.get(sessionId);
       if (method === 'session/delete') {
@@ -148,7 +167,12 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
       if (method === 'session/close') { stop(sessionId); sessions.delete(sessionId); return {}; }
       if (method === 'session/cancel') { stop(sessionId); return {}; }
       if (!state) throw new Error('Claude Code 会话未连接');
-      if (method === 'session/set_config_option' && params.configId === 'model') { state.model = params.value; return {}; }
+      if (method === 'session/set_config_option') {
+        if (params.configId === 'model') state.model = params.value;
+        else if (params.configId === 'reasoning_effort' && effortChoices(state.model).includes(params.value)) state.effort = params.value;
+        else throw Object.assign(new Error('此 Claude 模型不支持该思考档位'), { rpcRejected: true });
+        return { configOptions: claudeModelOptions(state.model, state.effort) };
+      }
       if (method === 'session/prompt') return prompt(sessionId, state, params.prompt);
       throw new Error(`Claude Code 不支持操作 ${method}`);
     },
