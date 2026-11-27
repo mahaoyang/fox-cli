@@ -10,9 +10,9 @@ export function uniqueProfileName(value, profiles, excludeId) {
 }
 
 export function defaultProfileName(provider, profiles) {
-  const prefix = provider === 'deepseek' ? 'ds' : provider === 'codex' ? 'codex' : 'kiro';
+  const prefix = provider === 'ccr' ? 'ccr' : provider === 'deepseek' ? 'ds' : provider === 'codex' ? 'codex' : 'kiro';
   const names = new Set(Array.from(profiles).filter(item => !item.archived).map(item => item.name));
-  const first = provider === 'deepseek' ? 'DeepSeek' : provider === 'codex' ? 'Codex' : 'Kiro';
+  const first = provider === 'ccr' ? 'CCR' : provider === 'deepseek' ? 'DeepSeek' : provider === 'codex' ? 'Codex' : 'Kiro';
   if (!names.has(first)) return first;
   let index = 1;
   while (names.has(`${prefix}-${index}`)) index++;

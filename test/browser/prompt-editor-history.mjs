@@ -163,5 +163,29 @@ try {
  // Assigning a new draft drops the previous draft's undo snapshots.
  await select('fresh',5);await page.keyboard.press('Control+z');
  assert.equal((await state())[0],'fresh');
+ // Arrow navigation uses the same attachment chip before and after accepting history.
+ const filePath='/data/attachments/library/uuid.png';
+ const fileName='截图.png';
+ const historyText='Windows 要安装什么 <b>原样显示</b> ⟦附件:'+encodeURIComponent(JSON.stringify({path:filePath,name:fileName}))+'⟧';
+ await page.route('http://fox.test/api/prompt-history**', route=>route.fulfill({json:{entries:[{text:historyText}]}}));
+ await page.evaluate(async text=>{
+   const {createComposerHistory}=await import('/features/composer/history-controller.js');
+   const input=document.querySelector('#prompt-input');
+   const history=createComposerHistory({ input, selected:()=>({id:'profile',sessionId:'session'}), confirm:value=>{input.value=value;} });
+   input.addEventListener('keydown',history.handle);
+   input.value='';
+   input.focus();
+   await history.record(text);
+ },historyText);
+ await page.keyboard.press('ArrowUp');
+ const preview=page.locator('.prompt-history-preview');
+ const chip=preview.locator('.prompt-file[data-kind=image]');
+ assert.equal(await chip.locator('.prompt-file-name').textContent(),fileName);
+ assert.equal(await chip.getAttribute('data-path'),filePath);
+ assert.equal(await preview.textContent(),'Windows 要安装什么 <b>原样显示</b> '+fileName);
+ assert.equal(await preview.locator('b').count(),0);
+ await page.keyboard.press('Enter');
+ assert.equal((await state())[0],historyText);
+ assert.equal(await page.locator('#prompt-input .prompt-file-name').textContent(),fileName);
  console.log('prompt editor history browser PASS');
 } finally {await browser.close();}

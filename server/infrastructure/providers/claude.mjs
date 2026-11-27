@@ -1,0 +1,123 @@
+import { randomUUID } from 'node:crypto';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { readLines } from '../rpc/read-lines.mjs';
+
+export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, emit, redact }) {
+  const sessions = new Map();
+  const active = new Map();
+  mkdirSync(directory, { recursive: true, mode: 0o700 });
+
+  function stop(id, signal = 'SIGTERM') {
+    const task = active.get(id);
+    if (!task) return;
+    task.cancelled = true;
+    task.child.kill(signal);
+    const timer = setTimeout(() => task.child.kill('SIGKILL'), 3000);
+    timer.unref();
+    task.child.once('close', () => clearTimeout(timer));
+  }
+
+  function prompt(id, state, blocks) {
+    if (active.has(id)) throw new Error('会话已有运行任务');
+    const marker = path.join(directory, state.nativeId);
+    const args = [
+      '--print', '--verbose', '--input-format', 'stream-json', '--output-format', 'stream-json', '--include-partial-messages',
+      '--model', state.model, '--strict-mcp-config', '--setting-sources', '',
+      '--permission-mode', state.trusted ? 'bypassPermissions' : 'dontAsk',
+      existsSync(marker) ? '--resume' : '--session-id', state.nativeId,
+    ];
+    const child = spawn(state.binary, args, state.cwd);
+    const task = { child, cancelled: false };
+    active.set(id, task);
+    const content = blocks.map(block => block.type === 'image'
+      ? { type: 'image', source: { type: 'base64', media_type: block.mimeType, data: block.data } }
+      : { type: 'text', text: block.type === 'resource' ? block.resource.text : block.text });
+    return new Promise((resolve, reject) => {
+      let result, error, stdoutMessage, stderr = '';
+      const streamed = new Map();
+      const update = value => emit({ sessionId: id, update: value });
+      const fail = cause => { error ||= cause; child.kill(); };
+      child.once('error', cause => { error ||= cause; });
+      child.stdin.on('error', cause => { error ||= cause; });
+      child.stderr.on('data', chunk => { stderr = (stderr + chunk).slice(-4000); });
+      readLines(child.stdout, line => {
+        if (task.cancelled || !line) return;
+        try {
+          const event = JSON.parse(line);
+          if (event.type === 'result') { result = event; return; }
+          if (event.type === 'stream_event') {
+            const stream = event.event;
+            if (stream?.type === 'message_start') stdoutMessage = stream.message?.id;
+            if (stream?.type === 'content_block_delta' && stdoutMessage) {
+              const messageId = `${stdoutMessage}:${stream.index}`;
+              const text = stream.delta?.text || stream.delta?.thinking;
+              if (text) {
+                streamed.set(messageId, (streamed.get(messageId) || 0) + text.length);
+                update({
+                  sessionUpdate: stream.delta.type === 'thinking_delta' ? 'agent_thought_chunk' : 'agent_message_chunk',
+                  messageId, content: { type: 'text', text },
+                });
+              }
+            }
+          }
+          if (event.type === 'assistant') {
+            for (const [index, block] of (event.message?.content || []).entries()) {
+              const messageId = `${event.message.id || event.uuid || randomUUID()}:${index}`;
+              if (block.type === 'text' || block.type === 'thinking') {
+                const text = (block.text || block.thinking || '').slice(streamed.get(messageId) || 0);
+                streamed.delete(messageId);
+                if (text) update({
+                  sessionUpdate: block.type === 'text' ? 'agent_message_chunk' : 'agent_thought_chunk',
+                  messageId, content: { type: 'text', text },
+                });
+                update({ sessionUpdate: 'session_info_update', _meta: { fox: { kind: 'message_completed', messageId } } });
+              }
+              if (block.type === 'tool_use') update({ sessionUpdate: 'tool_call', toolCallId: block.id, title: block.name, status: 'in_progress', rawInput: block.input });
+            }
+          }
+          if (event.type === 'user' && Array.isArray(event.message?.content)) {
+            for (const block of event.message.content.filter(part => part.type === 'tool_result')) {
+              update({ sessionUpdate: 'tool_call_update', toolCallId: block.tool_use_id, status: block.is_error ? 'failed' : 'completed' });
+            }
+          }
+        } catch (cause) { fail(cause); }
+      }, fail);
+      child.once('close', code => {
+        active.delete(id);
+        if (result?.session_id === state.nativeId && !result.is_error) {
+          try { writeFileSync(marker, '', { mode: 0o600 }); } catch (cause) { error ||= cause; }
+        }
+        if (task.cancelled) return resolve({ stopReason: 'cancelled' });
+        if (error || code !== 0 || result?.subtype !== 'success' || result.is_error) {
+          return reject(new Error(redact(error?.message || result?.errors?.join('\n') || result?.result || stderr.trim() || `Claude Code 回复未完成 (${code})`)));
+        }
+        resolve({ stopReason: 'end_turn' });
+      });
+      child.stdin.end(JSON.stringify({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null }) + '\n');
+    });
+  }
+
+  return {
+    kill(signal) { for (const id of active.keys()) stop(id, signal); },
+    async call(method, params) {
+      const { sessionId, nativeSessionId, cwd, model } = params;
+      if (method === 'session/new' || method === 'session/load') {
+        if (method === 'session/load' && !nativeSessionId && !params.allowEmpty) throw new Error('旧 CCR 直连会话请通过新会话继续');
+        const nativeId = nativeSessionId || randomUUID();
+        if (!/^[0-9a-f-]{36}$/i.test(nativeId)) throw new Error('Claude Code 会话 ID 无效');
+        const id = sessionId || nativeId;
+        const binary = await resolveBinary();
+        sessions.set(id, { binary, nativeId, cwd, model, trusted: params._meta?.kiro?.policyPreset?.includes('allow-all') === true });
+        return { sessionId: id, nativeSessionId: nativeId, cwd };
+      }
+      const state = sessions.get(sessionId);
+      if (method === 'session/close') { stop(sessionId); sessions.delete(sessionId); return {}; }
+      if (method === 'session/cancel') { stop(sessionId); return {}; }
+      if (!state) throw new Error('Claude Code 会话未连接');
+      if (method === 'session/set_config_option' && params.configId === 'model') { state.model = params.value; return {}; }
+      if (method === 'session/prompt') return prompt(sessionId, state, params.prompt);
+      throw new Error(`Claude Code 不支持操作 ${method}`);
+    },
+  };
+}

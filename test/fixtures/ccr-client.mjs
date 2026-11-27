@@ -1,0 +1,54 @@
+#!/usr/bin/env node
+import assert from 'node:assert/strict';
+import readline from 'node:readline';
+import { appendFileSync } from 'node:fs';
+import path from 'node:path';
+import { randomUUID } from 'node:crypto';
+
+const args = process.argv.slice(2);
+const lines = readline.createInterface({ input: process.stdin });
+const send = packet => process.stdout.write(JSON.stringify(packet) + '\n');
+const record = value => appendFileSync(path.join(process.env.FOX_DATA_DIR, 'client-invocations'), value + '\n');
+
+if (args.includes('--print')) {
+  assert.equal(process.env.ANTHROPIC_AUTH_TOKEN, 'test-ccr-key');
+  assert.match(process.env.ANTHROPIC_BASE_URL, /^http:\/\/127\.0\.0\.1:\d+\/api\/anthropic$/);
+  assert.equal(args[args.indexOf('--model') + 1], 'claude-test');
+  const resume = args.includes('--resume');
+  const sessionId = args[args.indexOf(resume ? '--resume' : '--session-id') + 1];
+  for await (const line of lines) {
+    assert.equal(JSON.parse(line).type, 'user');
+    record(resume ? 'claude/resume' : 'claude/new');
+    send({ type: 'stream_event', event: { type: 'message_start', message: { id: 'fixture-message' } } });
+    send({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Claude ' } } });
+    send({ type: 'assistant', message: { id: 'fixture-message', content: [{ type: 'text', text: 'Claude reply' }] } });
+    send({ type: 'result', subtype: 'success', session_id: sessionId });
+  }
+} else {
+  assert.equal(process.env.FOX_CCR_API_KEY, 'test-ccr-key');
+  assert(args.includes('model_provider="fox_ccr"'));
+  assert(args.some(arg => /^model_providers\.fox_ccr\.base_url="http:\/\/127\.0\.0\.1:\d+\/api\/openai\/v1"$/.test(arg)));
+  let threadId;
+  for await (const line of lines) {
+    const { id, method, params } = JSON.parse(line);
+    if (id === undefined) continue;
+    if (method === 'thread/start') threadId = randomUUID();
+    if (method === 'thread/resume' || method === 'turn/start') threadId = params.threadId;
+    const result = {
+      initialize: { userAgent: 'fixture' },
+      'config/read': { config: {} },
+      'model/list': { data: [] },
+      'thread/start': { thread: { id: threadId }, model: 'gpt-test' },
+      'thread/resume': { thread: { id: threadId }, model: 'gpt-test' },
+      'turn/start': { turn: { id: 'turn' } },
+    }[method];
+    assert(result, method);
+    send({ id, result });
+    if (method === 'thread/start') assert.equal(params.model, 'gpt-test');
+    if (method === 'turn/start') {
+      record('codex/turn');
+      send({ method: 'item/agentMessage/delta', params: { threadId, itemId: 'message', delta: 'Codex reply' } });
+      send({ method: 'turn/completed', params: { threadId, turn: { id: 'turn', status: 'completed' } } });
+    }
+  }
+}

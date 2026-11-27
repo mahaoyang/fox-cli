@@ -9,14 +9,14 @@ const input = text => codexInput([{type:'text',text}]);
 const textOf = values => (values || []).map(v => v.text || (['image','localImage'].includes(v.type) ? '[图片]' : '')).join('\n');
 
 // Converts Codex items to the application's chat updates, not to the ACP wire protocol.
-export function createCodexAdapter(child, { emit, permission, trustSession = () => false, notification = () => {}, log = () => {}, initialSessions = [] }) {
+export function createCodexAdapter(child, { emit, permission, trustSession = () => false, notification = () => {}, log = () => {}, initialSessions = [], cwd, discoverGatewayModels }) {
   const adapter = new EventEmitter();
   const aliases = new Map(), reverseAliases = new Map();
   for (const session of initialSessions) if (session.nativeSessionId && session.sessionId) { aliases.set(session.sessionId, session.nativeSessionId); reverseAliases.set(session.nativeSessionId, session.sessionId); }
   const physical = id => aliases.get(id) || id;
   const states = new Map(), turns = new Map(), approvals = new Map();
   const itemText = new Map(), toolOutput = new Map(), completedItems = new Set();
-  let models = [], defaultModel, dead, modelDiscovery;
+  let models = [], defaultModel, dead, modelDiscovery, configReady, gatewayCatalog = false, refreshAfter = 0;
   const contextByThread = new Map();
   function publishContext(id) {
     const state = states.get(id), context = codexContext(state?.usage, state?.model);
@@ -142,15 +142,31 @@ export function createCodexAdapter(child, { emit, permission, trustSession = () 
   };
   adapter.request = wire.request;
   function discoverModels() {
-    if (modelDiscovery) return modelDiscovery;
+    if (modelDiscovery && (!gatewayCatalog || Date.now() < refreshAfter)) return modelDiscovery;
+    refreshAfter = Infinity;
     modelDiscovery = (async () => {
-      const found = []; let cursor;
-      do {
-        const r = await wire.request('model/list', { limit: 100, ...(cursor ? { cursor } : {}) }, 10000);
-        found.push(...r.data); cursor = r.nextCursor;
-      } while (cursor);
-      models = found;
-      notification('fox/modelOptions', { configOptions: modelOptions(defaultModel) });
+      const native = (async () => {
+        const found = []; let cursor;
+        do {
+          const r = await wire.request('model/list', { limit: 100, ...(cursor ? { cursor } : {}) }, 10000);
+          found.push(...r.data); cursor = r.nextCursor;
+        } while (cursor);
+        return found;
+      })();
+      const [gateway, local] = await Promise.allSettled([
+        discoverGatewayModels ? Promise.resolve(configReady).then(discoverGatewayModels) : null,
+        native,
+      ]);
+      if (gateway.status === 'rejected') throw gateway.reason;
+      gatewayCatalog = Array.isArray(gateway.value);
+      if (!gatewayCatalog && local.status === 'rejected') throw local.reason;
+      const found = local.status === 'fulfilled' ? local.value : [];
+      if (gatewayCatalog) {
+        const metadata = new Map(found.map(model => [model.model, model]));
+        models = gateway.value.map(id => ({ ...metadata.get(id), model: id, hidden: false }));
+        refreshAfter = Date.now() + 60000;
+      } else models = found;
+      notification('fox/modelOptions', { configOptions: modelOptions(defaultModel), ...(gatewayCatalog ? { gatewayCatalog: true } : {}) });
       for (const [sessionId, state] of states) update(sessionId, { sessionUpdate: 'config_option_update', configOptions: modelOptions(state.model, state.effort) });
     })().catch(error => {
       modelDiscovery = undefined;
@@ -166,8 +182,11 @@ export function createCodexAdapter(child, { emit, permission, trustSession = () 
       await wire.request('initialize', { clientInfo: { name: 'fox_cli_manager', title: 'Fox CLI', version: appInfo.version }, capabilities: { experimentalApi: false } });
       wire.notify('initialized');
       // Model discovery may involve a network refresh; it must not hold the connection open.
+      configReady = wire.request('config/read', { includeLayers: false, ...(cwd ? { cwd } : {}) }, 5000).then(result => {
+        defaultModel ||= result.config?.model || undefined;
+        return result.config;
+      }).catch(error => { log(`模型配置读取失败：${error.message}`); });
       discoverModels().catch(() => {});
-      void wire.request('config/read', { includeLayers: false }, 5000).then(result => { defaultModel ||= result.config?.model || undefined; }).catch(error => log(`模型配置读取失败：${error.message}`));
       return { agentInfo: { name: 'Codex', protocol: 'App Server' }, agentCapabilities: { promptCapabilities: { image: true }, loadSession: true, sessionCapabilities: { list: {}, close: {}, delete: {} }, _meta: { fox: { extensionMethods: ['session/compact', 'session/context', 'account/usage', '_session/steer'] } } } };
     }
     if (method === 'fox/modelOptions') {
@@ -184,7 +203,7 @@ export function createCodexAdapter(child, { emit, permission, trustSession = () 
     if (method === 'session/new' || method === 'session/load') {
       const trusted = params._meta?.kiro?.policyPreset?.includes('allow-all') || false;
       params = { ...params, model: modelOptions(params.model || defaultModel)[0].currentValue || undefined };
-      let r; try { r = await wire.request(method === 'session/new' ? 'thread/start' : 'thread/resume', { ...(id ? { threadId: params.nativeSessionId || physical(id) } : {}), cwd: params.cwd, ...((params.model || (method === 'session/new' && defaultModel)) ? { model: params.model || defaultModel } : {}), approvalPolicy: trusted ? 'never' : 'on-request', sandbox: trusted ? 'danger-full-access' : 'workspace-write', ...(id ? { excludeTurns: false } : {}) });
+      let r; try { r = await wire.request(method === 'session/new' ? 'thread/start' : 'thread/resume', { ...(method === 'session/load' ? { threadId: params.nativeSessionId || physical(id) } : {}), cwd: params.cwd, ...((params.model || (method === 'session/new' && defaultModel)) ? { model: params.model || defaultModel } : {}), approvalPolicy: trusted ? 'never' : 'on-request', sandbox: trusted ? 'danger-full-access' : 'workspace-write', ...(method === 'session/load' ? { excludeTurns: params.skipHistory === true } : {}) });
       } catch (error) {
         if (method !== 'session/load' || !params.allowEmpty || !/no rollout found/i.test(error.message)) throw error;
         r = await wire.request('thread/start', { cwd: params.cwd, ...(params.model ? { model: params.model } : {}), approvalPolicy: trusted ? 'never' : 'on-request', sandbox: trusted ? 'danger-full-access' : 'workspace-write' });
@@ -192,7 +211,7 @@ export function createCodexAdapter(child, { emit, permission, trustSession = () 
       const sid = id || r.thread.id;
       if (id) { aliases.set(id, r.thread.id); reverseAliases.set(r.thread.id, id); }
       states.set(sid, { usage: contextByThread.get(r.thread.id), cwd: r.cwd || params.cwd, model: r.model, effort: params.reasoningEffort || r.reasoningEffort, trusted });
-      if (id) for (const turn of r.thread.turns || []) for (const item of turn.items || []) itemEvent(sid, item, true, true);
+      if (id && !params.skipHistory) for (const turn of r.thread.turns || []) for (const item of turn.items || []) itemEvent(sid, item, true, true);
       return { sessionId: sid, nativeSessionId: r.thread.id, cwd: r.cwd || params.cwd, configOptions: modelOptions(r.model, states.get(sid).effort) };
     }
     if (method === 'session/list') {

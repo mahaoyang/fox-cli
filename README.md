@@ -148,6 +148,28 @@ Kiro 品牌图标来源：https://kiro.dev/icon.svg 。
 目前 ACP 恢复历史仍由 Kiro 回放，管理器保留完整事件；懒加载裁剪的是前端 Markdown/DOM 工作，并不截断会话数据。
 同一数据目录只允许一个新版本后端持有存储锁；异常退出后的过期锁自动回收。
 
+## CCR
+
+CCR 提供 Codex 和 Claude 两条 API 路由。普通 API Key 转发模式只需要运行 CCR 服务。若 CCR 启用了依赖 Codex App Server 的 OAuth 中继，CCR 服务端还需要 Codex 可执行文件。
+
+在 Fox CLI 添加配置时选择「CCR 客户端」，填入 CCR 服务根地址和 API Key。新建会话时选择模型，Fox 会按模型启动 Codex App Server 或 Claude Code，使用专属配置目录和子进程环境。Codex 和 Claude Code 都由 Fox 的运行时管理器按需安装，可在「运行时」中管理版本。CCR 会话内可以切换 Codex 和 Claude 模型。Fox 保留同一聊天记录，两个客户端各自保留对话上下文。旧版 CCR 直连会话的聊天记录仍可查看，请新建客户端会话继续。
+
+Claude Code 在普通会话中按自身非交互权限规则执行工具，开启「信任所有工具」时使用 Claude Code 的信任权限模式。
+
+也可以使用原生 Codex 会话。创建 Codex 配置，将下面的内容写入该配置的 `config.toml`，并在同一配置的 `auth.json` 中设置 `{"OPENAI_API_KEY":"<CCR API Key>"}`。地址示例使用本机 CCR，远程部署时替换为实际 HTTPS 地址。Fox CLI 可自动下载本地 Codex 运行时。
+
+```toml
+model_provider = "ccr"
+
+[model_providers.ccr]
+name = "CCR"
+base_url = "http://127.0.0.1:3000/api/openai"
+wire_api = "responses"
+requires_openai_auth = true
+```
+
+如需使用原生 Claude Code，可通过独立的 `claude` 客户端连接。在启动它的环境中设置 `ANTHROPIC_BASE_URL=http://127.0.0.1:3000/api/anthropic` 和 `ANTHROPIC_AUTH_TOKEN=<CCR API Key>`，远程部署时相应替换地址。
+
 ## Codex
 
 创建配置时选择 Codex。目录导入支持用户目录或 `.codex`，仅复制 `auth.json`、`config.toml`、`AGENTS.md` 和 `rules`，不复制历史与缓存。各配置独立使用 `CODEX_HOME`，凭据存储强制使用文件，避免系统钥匙串串号。

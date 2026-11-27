@@ -1,4 +1,5 @@
 import { createPromptHistory } from './prompt-history.js';
+import { renderUserText } from '../../modules/attachment-view.js';
 import { api } from '../../modules/api.js';
 import { toast } from '../../modules/ui.js';
 
@@ -14,7 +15,7 @@ export function createComposerHistory({ input, selected, confirm }) {
   const navigation = createPromptHistory({ input, scope: () => `${selected()?.id}:${selected()?.sessionId}`,
     entries: () => (cache.get(`${selected()?.id}:${selected()?.sessionId}`) || []).map(row => row.text), confirm,
     preview: text => {
-      preview.textContent = text === null ? '' : text.replace(/\s*\r?\n\s*/g, ' ↵ ');
+      preview.innerHTML = text === null ? '' : renderUserText(text.replace(/\s*\r?\n\s*/g, ' ↵ '));
       preview.classList.toggle('hidden', text === null);
       input.classList.toggle('is-history-preview', text !== null);
     },

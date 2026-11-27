@@ -1,13 +1,14 @@
 import { ApplicationError } from '../../../shared/contracts/errors.js';
+import { sessionTrustAllTools } from '../../../shared/policies/settings.js';
 import { effortOption } from '../../../shared/policies/reasoning.js';
 
 export function createModelService({ runner, conversations, acpProcesses, rpc, save, kiroModelRefreshes, kiroModels, publish, lifecycle, reconnectSession, saveConversations }) {
   async function change(item, sessionId, data) {
     const id = item.id;
     const entry = conversations.get(id)?.get(sessionId);
-    if (!entry && item.provider === 'deepseek' && !item.simulation && acpProcesses.has(id)) {
+    if (!entry && ['deepseek', 'ccr'].includes(item.provider) && !item.simulation && acpProcesses.has(id)) {
       const catalog = await rpc(id, 'fox/modelOptions', { model: data.value });
-      if (!catalog.configOptions[0].options.some(o => o.value === data.value)) throw new ApplicationError('不支持的 DeepSeek 模型');
+      if (!catalog.configOptions[0].options.some(o => o.value === data.value)) throw new ApplicationError('模型不在当前可用列表中');
       item.settings.model = data.value; save(); return { session: catalog };
     }
     if (!entry && item.provider === 'codex' && !item.simulation && acpProcesses.has(id)) {
@@ -33,7 +34,12 @@ export function createModelService({ runner, conversations, acpProcesses, rpc, s
       // Codex model discovery runs in the background at startup. The UI can
       // still show its cached list while a new session has an empty snapshot;
       // refresh authoritative options before validating that selection.
-      if (configId === 'model' && item.provider === 'codex') {
+      if (configId === 'model' && item.provider === 'ccr' && !item.simulation) {
+        const current = entry.session.configOptions || [];
+        const model = current.find(o => o.id === 'model');
+        const catalog = await rpc(id, 'fox/modelOptions', { model: model?.currentValue });
+        entry.session.configOptions = [catalog.configOptions[0], ...current.filter(o => o.id !== 'model')];
+      } else if (configId === 'model' && item.provider === 'codex') {
         const fresh = await rpc(id, 'fox/modelOptions', { sessionId });
         if (fresh.configOptions) entry.session.configOptions = fresh.configOptions;
       } else if (configId === 'model' && item.provider === 'kiro' && !item.simulation) {
@@ -51,7 +57,12 @@ export function createModelService({ runner, conversations, acpProcesses, rpc, s
       const option = entry.session.configOptions?.find(o => o.id === configId);
       const choices = (option?.options || []).flatMap(o => o.options || [o]);
       if (!choices.some(o => o.value === data.value)) throw new ApplicationError('模型不在当前可用列表中', { code: 'invalid_input', status: 400 });
-      const result = await rpc(id, 'session/set_config_option', { sessionId, configId, value: data.value });
+      const result = await rpc(id, 'session/set_config_option', { sessionId, configId, value: data.value, ...(item.provider === 'ccr' && sessionTrustAllTools(entry) ? { _meta: { kiro: { policyPreset: ['allow-all'] } } } : {}) });
+      if (result.ccrThreads) {
+        entry.session.nativeSessionId = result.nativeSessionId;
+        entry.session.ccrThreads = result.ccrThreads;
+        entry.settings.reasoningEffort = effortOption(result.configOptions)?.currentValue || '';
+      }
       if (result.configOptions) entry.session.configOptions = result.configOptions;
       if (configId === 'model') entry.settings.model = entry.session.configOptions?.find(o => o.id === 'model')?.currentValue || data.value;
       if (configId !== 'model' && effortOption(entry.session.configOptions)?.id === configId) entry.settings.reasoningEffort = data.value;

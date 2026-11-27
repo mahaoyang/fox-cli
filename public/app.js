@@ -198,7 +198,7 @@ async function ensureConnected(item) {
   try { return await task; } finally { connecting.delete(item.id); }
 }
 function setStatus(status) { status = connectionStatus(selected(), status); updateConnectionGate(); updateSessionDot(); renderAccountStatus(); }
-function renderAccountStatus() { const item = focused(); const status = connectionStatus(item, item?.status); $('#cancel-login').classList.toggle('hidden', !(item?.loginPending || status === 'login')); $('#login-button').classList.toggle('hidden', !!(item?.loginPending || status === 'login' || item?.simulation || item?.provider === 'deepseek')); $('#import-account').classList.toggle('hidden', item?.provider === 'deepseek'); const chip = $('#status-chip'); chip.dataset.state = statusTone(status); chip.classList.toggle('running', status === 'running'); chip.innerHTML = `<i></i>${status === 'running' ? '已连接' : status === 'connecting' ? '连接中…' : status === 'error' ? '连接失败' : status === 'login' ? '等待授权' : '未连接'}`; const connectButton = $('#connect-button'); connectButton.classList.toggle('hidden', !item || status === 'running' || status === 'login'); connectButton.disabled = status === 'connecting'; connectButton.textContent = status === 'connecting' ? '连接中…' : status === 'error' ? '重试' : '连接'; $('#stop-button').classList.toggle('hidden', status !== 'running'); }
+function renderAccountStatus() { const item = focused(); const status = connectionStatus(item, item?.status); $('#cancel-login').classList.toggle('hidden', !(item?.loginPending || status === 'login')); $('#login-button').classList.toggle('hidden', !!(item?.loginPending || status === 'login' || item?.simulation || ['deepseek', 'ccr'].includes(item?.provider))); $('#import-account').classList.toggle('hidden', ['deepseek', 'ccr'].includes(item?.provider)); const chip = $('#status-chip'); chip.dataset.state = statusTone(status); chip.classList.toggle('running', status === 'running'); chip.innerHTML = `<i></i>${status === 'running' ? '已连接' : status === 'connecting' ? '连接中…' : status === 'error' ? '连接失败' : status === 'login' ? '等待授权' : '未连接'}`; const connectButton = $('#connect-button'); connectButton.classList.toggle('hidden', !item || status === 'running' || status === 'login'); connectButton.disabled = status === 'connecting'; connectButton.textContent = status === 'connecting' ? '连接中…' : status === 'error' ? '重试' : '连接'; $('#stop-button').classList.toggle('hidden', status !== 'running'); }
 const { renderList, renderAccount, renderAccountStats } = createAccountPanel({ state, focused, focusAccount, refreshProxyExit: item => refreshProxyExit(item), renderAccountStatus, refreshCredits: (...args) => refreshCredits(...args), render });
 function render() {
   if ($('#credit-usage').dataset.profile !== (state.selected || '')) renderCreditPlaceholder();
@@ -236,8 +236,27 @@ async function refreshProfileModels(item) {
   void refreshCliDefault(item);
   const hasModels = () => state.configOptions.some(o => o.id === 'model' && o.options?.length);
   // A saved session whose options have not loaded yet still needs the profile catalog, so the model is switchable at once.
-  if (item?.simulation || item.status !== 'running' || (item.sessionId && hasModels())) return;
-  try { const data = await api(`/api/instances/${item.id}/model-options?model=${encodeURIComponent(item.settings.model || '')}`); if (state.selected === item.id && (!item.sessionId || !hasModels())) { if (data.configOptions?.some(o => o.id === 'model' && o.options?.length)) { setConfigOptions(data.configOptions); rebuildCommands(); if (!$('#model-modal').classList.contains('hidden')) openModels(); } } } catch (error) { if (state.selected === item.id) toast(error, { prefix: '模型列表加载失败：', suffix: '' }); }
+  const ccrSession = item.provider === 'ccr' && item.sessionId;
+  if (item.simulation || item.status !== 'running' || (item.sessionId && hasModels() && !ccrSession)) return;
+  const sessionId = item.sessionId;
+  try {
+    const data = await api(`/api/instances/${item.id}/model-options?model=${encodeURIComponent(item.settings.model || '')}`);
+    if (state.selected !== item.id || item.sessionId !== sessionId) return;
+    const catalog = data.configOptions?.find(o => o.id === 'model' && o.options?.length);
+    if (!catalog) return;
+    if (ccrSession) {
+      const current = state.configOptions.find(o => o.id === 'model');
+      if (JSON.stringify(current?.options) === JSON.stringify(catalog.options)) return;
+      setConfigOptions([{ ...catalog, currentValue: current?.currentValue || catalog.currentValue }, ...state.configOptions.filter(o => o.id !== 'model')]);
+    } else {
+      if (sessionId && hasModels()) return;
+      setConfigOptions(data.configOptions);
+    }
+    rebuildCommands();
+    if (!$('#model-modal').classList.contains('hidden')) openModels();
+  } catch (error) {
+    if (state.selected === item.id) toast(error, { prefix: '模型列表加载失败：', suffix: '' });
+  }
 }
 function rebuildCommands() {
   state.commands = cliCommands({ provider: selected()?.provider, compact: supports('compact'), modes: state.modes, advertised: state.advertisedCommands });
@@ -277,7 +296,7 @@ const { renderCreditPlaceholder, refreshCredits, acceptUsage } = createCredits({
 const composerDefaults = createComposerDefaults({ state, selected, resources, render: () => { syncCompressionSettings(); renderUsage(); } });
 const compression = createCompressionSettings({ state, selected, resources, composerDefaults });
 const { compactElapsed, syncCompressionSettings, compressionKey } = compression;
-const { modelRate, pendingModelOptions, applyPendingModelOptions, openModels, changeModel } = createModelsController({ state, selected, resources, queueKey: () => queueKey(), activityFor, renderUsage, setConfigOptions, rebuildCommands, modelChoices, refreshProfileModels, ensureSession: (...args) => ensureSession(...args), rememberDefaults: composerDefaults.remember });
+const { modelRate, pendingModelOptions, applyPendingModelOptions, openModels, changeModel } = createModelsController({ state, selected, resources, queueKey: () => queueKey(), activityFor, renderUsage, setConfigOptions, rebuildCommands, modelChoices, refreshProfileModels, refreshCredits, ensureSession: (...args) => ensureSession(...args), rememberDefaults: composerDefaults.remember });
 function handleUpdate(packet) {
   if (packet.sessionId && packet.sessionId !== selected()?.sessionId) return;
   const u = packet.update || packet; const kind = u.sessionUpdate;
@@ -434,7 +453,7 @@ $('#composer-defaults').onclick = async () => {
 
 
 const { pauseQueue, executePrompt, saveDraft, syncDraft, persistChatWork, clearChatWork, migrateNewDraft, carryNewDraft, insertAttachment, queueKey, renderQueue, ensureSession, acceptQueueSnapshot, drainQueue } = createPrompting({ annotations, state, selected, activityFor, resources, composerDefaults, compression, acceptInit, acceptSession, cancelReply, changeModel, compressionKey, openModels, refreshCredits, replayHistory, sessionDialogScope, sessionLoads, renderMessages, renderUsage, renderSaveStatus, renderCancelReply, applyPendingModelOptions, ensureConnected, supports, focusPromptInput, applyCreatedSession, renderSessions, conversationScope });
-const { connectEvents } = createSessionEvents({ acceptUsage, acceptInit, acceptQueueSnapshot, acceptSession, activityFor, applyCreatedSession, composerDefaults, focused, handleUpdate, hasSessionLoad, loginInfo, openModels, queueKey, rebuildCommands, refreshProfileModels, rememberActiveTab, renderCancelReply, renderCreditPlaceholder, renderList, renderMessages, renderQueue, renderSessions, resetLogin, resources, sessionActivity, setConfigOptions, setContextUsage, setStatus, showExternalUrl, showLogin, showPermission, state });
+const { connectEvents } = createSessionEvents({ acceptUsage, acceptInit, acceptQueueSnapshot, acceptSession, activityFor, applyCreatedSession, composerDefaults, focused, handleUpdate, hasSessionLoad, loginInfo, openModels, queueKey, rebuildCommands, refreshCredits, refreshProfileModels, rememberActiveTab, renderCancelReply, renderCreditPlaceholder, renderList, renderMessages, renderQueue, renderSessions, resetLogin, resources, sessionActivity, setConfigOptions, setContextUsage, setStatus, showExternalUrl, showLogin, showPermission, state });
 function applyCreatedSession(item, data, activate = true) {
   const entry = data.entry || { sessionId: data.sessionId, title: `会话 ${1 + Math.max(0, ...state.instances.flatMap(profile => (profile.conversations || []).map(row => Number(/^会话 (\d+)$/.exec(row.title || '')?.[1]) || 0)))}`, cwd: data.session.cwd, createdAt: new Date().toISOString(), session: data.session };
   if (entry.workState) resources.accept(`${item.id}:${entry.sessionId}`, entry.workState);

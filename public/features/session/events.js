@@ -2,7 +2,7 @@ import { acceptTaskActivity } from '../../modules/session-activity.js';
 import { $ } from '../../modules/ui.js';
 
 // The per-account server-sent event stream: tasks, activity, queue, status and ACP updates for the selected account.
-export function createSessionEvents({ acceptUsage, acceptInit, acceptQueueSnapshot, acceptSession, activityFor, applyCreatedSession, composerDefaults, focused, handleUpdate, hasSessionLoad, loginInfo, openModels, queueKey, rebuildCommands, refreshProfileModels, rememberActiveTab, renderCancelReply, renderCreditPlaceholder, renderList, renderMessages, renderQueue, renderSessions, resetLogin, resources, sessionActivity, setConfigOptions, setContextUsage, setStatus, showExternalUrl, showLogin, showPermission, state }) {
+export function createSessionEvents({ acceptUsage, acceptInit, acceptQueueSnapshot, acceptSession, activityFor, applyCreatedSession, composerDefaults, focused, handleUpdate, hasSessionLoad, loginInfo, openModels, queueKey, rebuildCommands, refreshCredits, refreshProfileModels, rememberActiveTab, renderCancelReply, renderCreditPlaceholder, renderList, renderMessages, renderQueue, renderSessions, resetLogin, resources, sessionActivity, setConfigOptions, setContextUsage, setStatus, showExternalUrl, showLogin, showPermission, state }) {
   function connectEvents(item) {
     const src = new EventSource(`/api/events/${item.id}`); state.source = src;
     const onEvent = (name, handler) => src.addEventListener(name, event => {
@@ -15,7 +15,13 @@ export function createSessionEvents({ acceptUsage, acceptInit, acceptQueueSnapsh
     onEvent('queue', e => acceptQueueSnapshot(item, JSON.parse(e.data)));
     onEvent('queue-attention', e => { const data = JSON.parse(e.data); activityFor(`${item.id}:${data.sessionId}`).queueAttention = data.message; if (data.sessionId === item.sessionId) renderQueue(); });
     onEvent('session-created', e => { const data = JSON.parse(e.data); applyCreatedSession(item, data, item.sessionId === data.previousSessionId); });
-    onEvent('task', e => acceptTaskSnapshot(item, JSON.parse(e.data)));
+    onEvent('task', e => {
+      const task = JSON.parse(e.data);
+      acceptTaskSnapshot(item, task);
+      if (item.provider === 'ccr' && task.kind === 'prompt' && task.finishedAt) {
+        void refreshCredits(true, item, true, true);
+      }
+    });
     onEvent('activity', e => {
       const { sessionId, running } = JSON.parse(e.data);
       item.activeSessionIds = (item.activeSessionIds || []).filter(id => id !== sessionId);

@@ -1,0 +1,97 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import fs from 'node:fs/promises';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+
+const root = await fs.mkdtemp(path.join(os.tmpdir(), 'fox-ccr-'));
+const ccrUsage = { currency: 'USD', used_micros: '1250000', remaining_micros: '8750000', model_reference_prices: { 'claude-sonnet-4-6': [3, 15, 0.3] } };
+const gateway = http.createServer((req, res) => {
+  assert.equal(req.headers.authorization, 'Bearer test-ccr-key');
+  assert.equal(req.method, 'GET');
+  if (req.url === '/api/key/usage') { res.end(JSON.stringify(ccrUsage)); return; }
+  assert.match(req.url, /^\/api\/(openai|anthropic)\/v1\/models$/);
+  res.end(JSON.stringify({ data: [{ id: req.url.includes('anthropic') ? 'claude-test' : 'gpt-test' }] }));
+});
+gateway.listen(0, '127.0.0.1');
+await once(gateway, 'listening');
+
+let child;
+try {
+  const source = await fs.readFile(new URL('./fixtures/ccr-client.mjs', import.meta.url), 'utf8');
+  const codexPath = path.join(root, 'codex-fixture');
+  const runtime = path.join(root, 'runtimes', 'claude', '1.0.0');
+  await fs.mkdir(runtime, { recursive: true });
+  await fs.writeFile(codexPath, source, { mode: 0o700 });
+  await fs.writeFile(path.join(runtime, 'claude'), source, { mode: 0o700 });
+  await fs.writeFile(path.join(root, 'runtimes', 'versions.json'), JSON.stringify({ claude: { current: '1.0.0' } }));
+  child = spawn(process.execPath, ['server.mjs'], {
+    env: { ...process.env, FOX_DATA_DIR: root, FOX_DESKTOP: '0', FOX_HOME_MODE: 'isolated', PORT: '0' },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let output = '', errors = '';
+  child.stderr.on('data', chunk => errors += chunk);
+  const port = await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(errors || 'startup timeout')), 15000);
+    child.stdout.on('data', chunk => {
+      output += chunk;
+      const match = output.match(/FOX_READY:(\d+)/);
+      if (match) { clearTimeout(timer); resolve(match[1]); }
+    });
+    child.once('exit', () => { clearTimeout(timer); reject(new Error(errors)); });
+  });
+  async function api(route, body) {
+    const response = await fetch(`http://127.0.0.1:${port}/api/instances${route}`, body === undefined ? {} : {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+    });
+    const value = await response.json();
+    assert(response.ok, JSON.stringify(value));
+    assert(!JSON.stringify(value).includes('test-ccr-key'));
+    return value;
+  }
+  const { instance } = await api('', { provider: 'ccr', ccrUrl: `http://127.0.0.1:${gateway.address().port}`, apiKey: 'test-ccr-key', codexPath });
+  const profile = `/${instance.id}`;
+  const { init } = await api(`${profile}/start`, {});
+  assert.equal(init.agentInfo.name, 'CCR 客户端');
+  assert.deepEqual((await api(`${profile}/usage`, {})).usage, { provider: 'ccr', ...ccrUsage });
+  const catalog = await api(`${profile}/model-options`);
+  assert.deepEqual(catalog.configOptions[0].options.map(option => option.value), ['gpt-test', 'claude-test']);
+  const codex = await api(`${profile}/sessions`, { settings: { model: 'gpt-test' } });
+  const claude = await api(`${profile}/sessions`, { settings: { model: 'claude-test' } });
+  for (const { sessionId } of [codex, claude]) {
+    assert.equal((await api(`${profile}/prompt`, { sessionId, text: 'First' })).result.stopReason, 'end_turn');
+  }
+  for (const { session } of [codex, claude]) {
+    assert.deepEqual(session.configOptions[0].options.map(option => option.value), ['gpt-test', 'claude-test']);
+  }
+  async function switchModel(sessionId, value) {
+    const { session } = await api(`${profile}/model`, { sessionId, value });
+    assert.equal(session.sessionId, sessionId);
+    assert.equal(session.configOptions[0].currentValue, value);
+    assert.deepEqual(session.configOptions[0].options.map(option => option.value), ['gpt-test', 'claude-test']);
+    return session;
+  }
+  const switched = await switchModel(codex.sessionId, 'claude-test');
+  assert.equal(switched.ccrThreads.codex, codex.session.nativeSessionId);
+  assert.notEqual(switched.nativeSessionId, codex.session.nativeSessionId);
+  await api(`${profile}/prompt`, { sessionId: codex.sessionId, text: 'After switching to Claude' });
+  const reverse = await switchModel(claude.sessionId, 'gpt-test');
+  assert.equal(reverse.ccrThreads.claude, claude.session.nativeSessionId);
+  await api(`${profile}/prompt`, { sessionId: claude.sessionId, text: 'After switching to Codex' });
+  await api(`${profile}/stop`, {});
+  await api(`${profile}/select-session`, { sessionId: codex.sessionId, connect: true });
+  await api(`${profile}/prompt`, { sessionId: codex.sessionId, text: 'Resume Claude' });
+  const restored = await switchModel(codex.sessionId, 'gpt-test');
+  assert.equal(restored.nativeSessionId, codex.session.nativeSessionId);
+  await api(`${profile}/prompt`, { sessionId: codex.sessionId, text: 'Resume Codex' });
+  assert.deepEqual((await fs.readFile(path.join(root, 'client-invocations'), 'utf8')).trim().split('\n'), [
+    'codex/turn', 'claude/new', 'claude/new', 'codex/turn', 'claude/resume', 'codex/turn',
+  ]);
+  console.log('PASS: CCR model discovery, key usage, bidirectional client switching and session recovery');
+} finally {
+  if (child && child.exitCode == null) { child.kill('SIGTERM'); await once(child, 'exit'); }
+  gateway.close();
+  await fs.rm(root, { recursive: true, force: true });
+}

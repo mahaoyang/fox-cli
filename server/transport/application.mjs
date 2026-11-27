@@ -2,7 +2,7 @@ import { body, sendJson } from './http.mjs';
 
 export function createApplicationRoutes({ execute }) {
   return async ({ req, res, url, id, action, item }) => {
-    const runtimeRoute = url.pathname.match(/^\/api\/runtimes\/(kiro-cli|sing-box|codex)\/(install|rollback|uninstall)$/);
+    const runtimeRoute = url.pathname.match(/^\/api\/runtimes\/(kiro-cli|sing-box|codex|claude)\/(install|rollback|uninstall)$/);
     let operation;
     if (url.pathname === '/api/attachments' && req.method === 'GET') operation = 'list-attachments';
     if (url.pathname === '/api/attachments/delete' && req.method === 'POST') operation = 'delete-attachments';

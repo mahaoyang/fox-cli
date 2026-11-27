@@ -23,6 +23,7 @@ export function createRuntimeActions({ instances, instanceHome, ensureProfile, r
       if (!item) return actionResult( 404, { error: '配置不存在' });
       if (!item.provider || item.provider === 'kiro') await prepareKiro(item, ensureProfile(item.id));
       const provider = providerFor(item);
+      if (!provider.binary) return actionResult(400, { error: '此配置由 Fox 管理连接' });
       const env = agentEnv(instanceHome(item.id), {});
       return actionResult( 200, { binary: await runtimes.resolve(provider.binary, item[provider.pathKey]), env: Object.fromEntries(['HOME', 'USERPROFILE', 'KIRO_HOME', 'CODEX_HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_STATE_HOME', 'APPDATA', 'LOCALAPPDATA'].map(key => [key, env[key]])) });
     }

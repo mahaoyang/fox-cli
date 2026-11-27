@@ -9,7 +9,17 @@ function persistUsage() { try { localStorage.setItem(STORE_KEY, JSON.stringify(O
 
 export function usageFor(id) { return usageByProfile.get(id); }
 
+export function formatCcrPoints(micros) {
+  const value = BigInt(micros);
+  const fraction = (value % 1000000n).toString().padStart(6, '0').replace(/0{1,4}$/, '');
+  return `${value / 1000000n}.${fraction}`;
+}
+
 export function quotaValues(provider, usage) {
+  if (provider === 'ccr') {
+    const remaining = usage?.remaining_micros;
+    return { top: '', bottom: remaining === null ? '不限额' : typeof remaining === 'string' && /^\d+$/.test(remaining) ? formatCcrPoints(remaining) : '' };
+  }
   if (provider === 'deepseek') {
     const balance = usage?.balance_infos?.[0];
     return { top: '', bottom: balance ? `${balance.currency === 'CNY' ? '¥' : '$'}${balance.total_balance}` : '' };

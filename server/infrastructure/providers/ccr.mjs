@@ -1,0 +1,142 @@
+import { EventEmitter } from 'node:events';
+import { deepseekTransport } from './deepseek-http.mjs';
+
+export async function discoverCcrModels({ baseUrl, apiKey, proxy }) {
+  if (!apiKey) throw new Error('请先设置 CCR API Key');
+  const transport = deepseekTransport({ apiKey, proxy, baseUrl, label: 'CCR', headers: { 'User-Agent': 'Fox CLI', 'anthropic-version': '2023-06-01' } });
+  async function discover(family) {
+    const response = await transport.request(`/api/${family}/v1/models`, undefined, AbortSignal.timeout(20000));
+    response.setEncoding('utf8');
+    let body = '';
+    for await (const chunk of response) {
+      body += chunk;
+      if (body.length > 2 * 1024 * 1024) throw new Error('CCR 模型列表过长');
+    }
+    const { data } = JSON.parse(body);
+    if (!Array.isArray(data)) throw new Error('CCR 模型列表格式无效');
+    return data.map(model => model?.id).filter(id => typeof id === 'string' && id.length <= 160 && (family === 'anthropic' ? id.startsWith('claude-') : /^(gpt-|codex-)/.test(id) && id !== 'codex-auto-review'));
+  }
+  const families = ['openai', 'anthropic'];
+  const results = await Promise.allSettled(families.map(discover));
+  const catalogErrors = results.flatMap((result, index) => result.status === 'rejected'
+    ? [`CCR ${families[index]} 模型列表查询失败：${result.reason.message}`] : []);
+  const models = [...new Set(results.flatMap(result => result.status === 'fulfilled' ? result.value : []))];
+  if (!models.length) {
+    transport.close();
+    throw new Error(results.find(result => result.status === 'rejected')?.reason?.message || 'CCR 没有可用的 Codex 或 Claude 模型');
+  }
+  transport.close();
+  return { models, catalogErrors };
+}
+
+export async function getCcrUsage(options) {
+  const transport = deepseekTransport({ ...options, label: 'CCR' });
+  try {
+    const response = await transport.request('/api/key/usage', undefined, AbortSignal.timeout(20000));
+    response.setEncoding('utf8');
+    let body = '';
+    for await (const chunk of response) {
+      body += chunk;
+      if (body.length > 131072) throw new Error('CCR 余额响应过长');
+    }
+    const { currency, used_micros, remaining_micros, model_reference_prices } = JSON.parse(body);
+    const valid = value => typeof value === 'string' && /^\d{1,20}$/.test(value);
+    if (currency !== 'USD' || !valid(used_micros) || (remaining_micros !== null && !valid(remaining_micros))) {
+      throw new Error('CCR 余额响应格式无效');
+    }
+    const prices = Object.fromEntries(Object.entries(model_reference_prices || {}).filter(([id, rates]) =>
+      /^(claude-|gpt-|codex-)[a-z0-9.-]+$/.test(id) && Array.isArray(rates) && rates.length === 3
+      && rates.every(rate => rate === null || (Number.isFinite(rate) && rate >= 0))
+      && rates[0] !== null && rates[1] !== null));
+    return { provider: 'ccr', currency, used_micros, remaining_micros, ...(Object.keys(prices).length ? { model_reference_prices: prices } : {}) };
+  } finally {
+    transport.close();
+  }
+}
+
+export function createCcrClientAdapter({ models, defaultModel, claude, startCodex, getUsage }) {
+  const adapter = new EventEmitter();
+  const sessions = new Map();
+  const family = model => model.startsWith('claude-') ? 'claude' : 'codex';
+  const modelOption = model => ({
+    id: 'model', name: '模型', type: 'select', currentValue: model,
+    options: models.map(value => ({ value, name: value })),
+  });
+  let codex, startup, closed;
+  function getCodex() {
+    startup ||= startCodex().then(client => {
+      if (closed) { client.kill(); throw new Error('CCR 已断开'); }
+      codex = client;
+      client.once('exit', () => adapter.kill());
+      return client;
+    }).catch(error => { startup = undefined; throw error; });
+    return startup;
+  }
+  adapter.kill = signal => {
+    if (closed) return;
+    closed = true;
+    codex?.kill(signal);
+    claude.kill(signal);
+    adapter.emit('exit');
+  };
+  adapter.answerPermission = (...args) => codex?.answerPermission(...args);
+  const optionsFor = (model, result) => [modelOption(model), ...(result.configOptions || []).filter(option => option.id !== 'model')];
+  adapter.call = async (method, params = {}) => {
+    if (closed) throw new Error('CCR 已断开');
+    if (method === 'account/usage') return { success: true, data: await getUsage() };
+    const { sessionId } = params;
+    const preferred = [params.model, defaultModel, models[0]].find(model => models.includes(model));
+    if (method === 'initialize') return {
+      protocolVersion: 1, agentInfo: { name: 'CCR 客户端', protocol: 'Codex App Server / Claude Code' },
+      agentCapabilities: { loadSession: true, promptCapabilities: { image: true }, sessionCapabilities: { close: {} }, _meta: { fox: { extensionMethods: ['account/usage'] } } },
+    };
+    if (method === 'fox/modelOptions') return { configOptions: [modelOption(preferred)] };
+    if (method === 'session/new' || method === 'session/load') {
+      if (method === 'session/load' && !params.nativeSessionId && !params.allowEmpty) throw new Error('旧 CCR 直连会话请通过新会话继续');
+      if (params.model && !models.includes(params.model)) throw new Error('该模型已不在 CCR 可用列表中');
+      const client = family(preferred) === 'claude' ? claude : await getCodex();
+      const result = await client.call(method, { ...params, model: preferred });
+      if (closed) throw new Error('CCR 已断开');
+      const kind = family(preferred);
+      const ccrThreads = { ...params.ccrThreads, [kind]: result.nativeSessionId };
+      sessions.set(result.sessionId, { model: preferred, client, cwd: result.cwd || params.cwd, ccrThreads, linked: new Map([[kind, client]]) });
+      return { ...result, ccrThreads, configOptions: optionsFor(preferred, result) };
+    }
+    const state = sessions.get(sessionId);
+    if (!state && ['session/close', 'session/cancel'].includes(method)) return {};
+    if (!state) throw new Error('CCR 会话未连接');
+    if (method === 'session/close') {
+      const results = await Promise.allSettled([...state.linked.values()].map(client => client.call(method, params)));
+      sessions.delete(sessionId);
+      const failure = results.find(result => result.status === 'rejected');
+      if (failure) throw failure.reason;
+      return {};
+    }
+    if (method === 'session/set_config_option' && params.configId === 'model') {
+      if (!models.includes(params.value)) throw Object.assign(new Error('模型不在当前可用列表中'), { rpcRejected: true });
+      const kind = family(params.value);
+      if (kind !== family(state.model)) {
+        const client = kind === 'claude' ? claude : await getCodex();
+        const nativeSessionId = state.ccrThreads[kind];
+        const linked = state.linked.has(kind);
+        const result = linked
+          ? await client.call(method, params)
+          : await client.call(nativeSessionId ? 'session/load' : 'session/new', {
+            sessionId, nativeSessionId, cwd: state.cwd, model: params.value,
+            skipHistory: true, allowEmpty: true, _meta: params._meta,
+          });
+        if (closed) throw new Error('CCR 已断开');
+        state.linked.set(kind, client);
+        state.client = client;
+        state.model = params.value;
+        state.ccrThreads = { ...state.ccrThreads, [kind]: result.nativeSessionId || nativeSessionId };
+        return { configOptions: optionsFor(state.model, result), nativeSessionId: state.ccrThreads[kind], ccrThreads: state.ccrThreads };
+      }
+    }
+    const result = await state.client.call(method, params);
+    if (method !== 'session/set_config_option') return result;
+    if (params.configId === 'model') state.model = params.value;
+    return { configOptions: optionsFor(state.model, result) };
+  };
+  return adapter;
+}

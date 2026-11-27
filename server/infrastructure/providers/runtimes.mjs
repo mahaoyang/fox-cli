@@ -9,7 +9,7 @@ import { pipeline } from 'node:stream/promises';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 const execute = promisify(execFile);
-const names = ['kiro-cli', 'sing-box', 'codex'];
+const names = ['kiro-cli', 'sing-box', 'codex', 'claude'];
 const validVersion = v => /^\d+\.\d+\.\d+$/.test(v);
 
 // Extract only regular executable files to fixed destinations; never trust archive paths.
@@ -164,6 +164,18 @@ export class RuntimeManager {
   async release(name, versionOverride) {
     this.check(name);
     if (!['linux', 'win32'].includes(this.platform) || !['x64', 'arm64'].includes(this.arch)) throw new Error('当前平台暂不支持自动下载');
+    if (name === 'claude') {
+      const base = 'https://downloads.claude.ai/claude-code-releases';
+      const response = await this.fetch(base + '/latest', { signal: AbortSignal.timeout(30000) });
+      if (!response.ok) throw new Error(`Claude Code 版本查询失败 HTTP ${response.status}`);
+      const version = (await response.text()).trim();
+      if (!validVersion(version)) throw new Error('Claude Code 版本无效');
+      const manifest = await this.json(`${base}/${version}/manifest.json`);
+      const libc = this.platform === 'linux' && process.report?.getReport().header.glibcVersionRuntime === undefined ? '-musl' : '';
+      const platform = `${this.platform}-${this.arch}${libc}`;
+      const executable = this.platform === 'win32' ? 'claude.exe' : 'claude';
+      return { version, url: `${base}/${version}/${platform}/${executable}`, sha256: manifest.platforms?.[platform]?.checksum, raw: true };
+    }
     if (name === 'kiro-cli') {
       const base = 'https://prod.download.cli.kiro.dev/stable/';
       const m = await this.json(base + 'latest/manifest.json');
@@ -326,8 +338,9 @@ export class RuntimeManager {
       await fs.promises.copyFile(partial, archive);
       this.activity[name].phase = '校验程序';
       if (release.raw) {
-        await fs.promises.rename(archive, path.join(unpacked, name));
-        await fs.promises.chmod(path.join(unpacked, name), 0o700);
+        const executable = path.basename(this.binary(name, release.version));
+        await fs.promises.rename(archive, path.join(unpacked, executable));
+        await fs.promises.chmod(path.join(unpacked, executable), 0o700);
       } else if (this.platform === 'win32') {
         const extracted = path.join(stage, 'extracted');
         await fs.promises.mkdir(extracted);

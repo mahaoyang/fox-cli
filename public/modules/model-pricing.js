@@ -75,12 +75,12 @@ export function formatRelativePrice(ratio) {
   const value = String(Number(ratio.toFixed(digits)));
   return `${value}×`;
 }
-function price(model) {
-  const row = codexModelPrice(model);
+function price(model, lookup) {
+  const row = lookup(model);
   return row ? row[0] + row[1] : null;
 }
-export function codexModelRate(model, choices) {
-  const cost = price(model);
-  const baseline = Math.max(0, ...choices.map(price).filter(Number.isFinite));
+export function codexModelRate(model, choices, lookup = codexModelPrice) {
+  const cost = price(model, lookup);
+  const baseline = Math.max(0, ...choices.map(choice => price(choice, lookup)).filter(Number.isFinite));
   return cost && baseline ? formatRelativePrice(cost / baseline) : '价格未知';
 }

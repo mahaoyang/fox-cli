@@ -1,5 +1,5 @@
 import { codexLimits, codexRemaining } from '../../modules/codex-usage.js';
-import { storeProfileUsage, usageFor } from '../../modules/profile-quota.js';
+import { storeProfileUsage, usageFor, quotaValues, formatCcrPoints } from '../../modules/profile-quota.js';
 import { resetCountdown, billingResetCountdown } from '../../modules/usage.js';
 import { loadingRegion } from '../../modules/loading.js';
 import { $ } from '../../modules/ui.js';
@@ -12,11 +12,11 @@ export function createCredits({ state, selected, activityFor, focused, renderLis
     const cached = creditRefreshes.get(state.selected);
     const button = $('#credit-usage');
     button.dataset.profile = state.selected || '';
-    button.dataset.provider = codex ? selected().provider : 'kiro';
+    button.dataset.provider = selected()?.provider || 'kiro';
     if (cached?.html) button.innerHTML = cached.html;
     else if (codex) renderCodexCredit(button);
-    else button.textContent = cached?.text || (selected()?.provider === 'deepseek' ? '余额 —' : selected() ? '积分 —' : '—');
-    $('#credit-usage').title = codex ? '刷新额度' : selected()?.provider === 'deepseek' ? '刷新余额' : selected() ? '刷新积分' : '选择配置后显示用量';
+    else button.textContent = cached?.text || (selected()?.provider === 'ccr' ? '剩余积分 —' : selected()?.provider === 'deepseek' ? '余额 —' : selected() ? '积分 —' : '—');
+    button.title = cached?.title || (codex ? '刷新额度' : selected()?.provider === 'ccr' ? '刷新积分' : selected()?.provider === 'deepseek' ? '刷新余额' : selected() ? '刷新积分' : '选择配置后显示用量');
   }
   const creditRefreshes = new Map();
   function renderCodexCredit(button, windows = []) {
@@ -43,6 +43,11 @@ export function createCredits({ state, selected, activityFor, focused, renderLis
           renderCodexCredit(button, windows);
           button.title = [limits?.planType ? `套餐 ${limits.planType}` : '套餐未知', ...windows.map(w => w.resetsAt ? '重置 ' + new Date(w.resetsAt * 1000).toLocaleString('zh-CN') : ''), '点击刷新'].filter(Boolean).join('\n');
         }
+        return;
+      }
+      if (usage.provider === 'ccr') {
+        button.textContent = `剩余积分 ${quotaValues('ccr', usage).bottom}`;
+        button.title = `Key 已消费 ${formatCcrPoints(usage.used_micros)} 积分 · 点击刷新`;
         return;
       }
       if (usage.provider === 'deepseek') {
@@ -73,18 +78,23 @@ export function createCredits({ state, selected, activityFor, focused, renderLis
     creditRefreshes.set(item.id, next);
     if (state.selected === item.id) { $('#credit-usage').innerHTML = next.html; $('#credit-usage').title = next.title; }
   }
-  async function refreshCredits(force = false, item = selected(), silent = false) {
+  async function refreshCredits(force = false, item = selected(), silent = false, afterTurn = false) {
     if (!item || item.status !== 'running') return;
-    if (!force) { if (state.selected === item.id) renderCreditPlaceholder(); return; }
+    if (!force) {
+      if (state.selected === item.id) renderCreditPlaceholder();
+      const cached = creditRefreshes.get(item.id);
+      if (item.provider !== 'ccr' || cached?.pending || Date.now() - (cached?.checkedAt || 0) < 60000) return;
+    }
     const id = item.id;
     const button = document.createElement('button');
     const cached = creditRefreshes.get(id);
     if (cached?.html) { button.innerHTML = cached.html; button.title = cached.title; }
     if (cached?.pending) {
+      if (afterTurn) cached.refreshAfterTurn = true;
       if (state.selected === id && cached.html) { $('#credit-usage').innerHTML = cached.html; $('#credit-usage').title = cached.title; }
       return;
     }
-    const refresh = { ...cached, pending: true, checkedAt: Date.now() };
+    const refresh = { ...cached, pending: true, refreshAfterTurn: false, checkedAt: Date.now() };
     creditRefreshes.set(id, refresh);
     let failed = false;
     const done = loadingRegion(button);
@@ -98,6 +108,7 @@ export function createCredits({ state, selected, activityFor, focused, renderLis
     finally {
       done();
       refresh.pending = false;
+      if (refresh.refreshAfterTurn) queueMicrotask(() => refreshCredits(true, item, true));
       if (failed) return;
       if (creditRefreshes.get(id) !== refresh) { creditRefreshes.get(id).pending = false; return; }
       refresh.text = button.textContent; refresh.html = button.innerHTML; refresh.title = button.title;
@@ -111,7 +122,7 @@ export function createCredits({ state, selected, activityFor, focused, renderLis
   }
   setInterval(() => {
     const item = selected();
-    if (!item?.sessionId || item.status !== 'running' || !['codex', 'deepseek'].includes(item.provider)) return;
+    if (!item?.sessionId || item.status !== 'running' || !['codex', 'ccr', 'deepseek'].includes(item.provider)) return;
     const now = Date.now(), activity = activityFor(`${item.id}:${item.sessionId}`);
     if (activity.replyPending) activity.lastDialogueAt = now;
     if (!activity.lastDialogueAt || now - activity.lastDialogueAt >= 60000) return;

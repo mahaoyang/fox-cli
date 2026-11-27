@@ -1,12 +1,15 @@
 import { sessionTrustAllTools } from '../../../shared/policies/settings.js';
+import { createCcrClientAdapter, discoverCcrModels, getCcrUsage } from '../../infrastructure/providers/ccr.mjs';
+import { createClaudeAdapter } from '../../infrastructure/providers/claude.mjs';
 import { createDeepseekAdapter } from '../../infrastructure/providers/deepseek.mjs';
-import { deepseekCredentials } from '../../infrastructure/providers/deepseek-credentials.mjs';
+import { ccrOrigin, deepseekCredentials } from '../../infrastructure/providers/deepseek-credentials.mjs';
 import { mergeKiroModelCatalog, kiroModelOptions } from '../../../shared/policies/kiro-model-options.js';
 import { discoverKiroModelTemplate } from '../../infrastructure/providers/kiro-model-template.mjs';
 import { createSessionRecovery } from './session-recovery.mjs';
 import { createSessionProcesses } from '../../infrastructure/processes/sessions.mjs';
 import appInfo from '../../../shared/app-info.cjs';
 import { readCliLogs } from '../../infrastructure/logging/cli.mjs';
+import { createCcrModelDiscovery } from '../../infrastructure/providers/codex-ccr-models.mjs';
 import { createCodexAdapter } from '../../infrastructure/providers/codex.mjs';
 import { createSimulation } from '../../infrastructure/providers/simulation.mjs';
 import { restorePendingKiroCredentials } from '../../infrastructure/providers/kiro-credentials.mjs';
@@ -70,7 +73,8 @@ async function startAcpOnce(item) {
     await prepareKiro(item, env);
     await restorePendingKiroCredentials(path.dirname(env.CODEX_HOME), stage => initializeKiroCredentials(item, stage));
   }
-  if (item.provider === 'deepseek') return startDeepseek(item, env);
+  if (item.provider === 'ccr') return startCcr(item, env);
+  if (item.provider === 'deepseek') return startHttpProvider(item, env);
   if (item.provider === 'codex') return startCodex(item, env);
   const binary = await runtimes.resolve('kiro-cli', item.kiroPath);
 
@@ -142,20 +146,22 @@ async function refreshKiroModels(item, env, processRef) {
     rememberModelCatalog('kiro', data); kiroModels.set(item.id, data); publish(item.id, 'model-options', data);
   } catch (error) { if (acpProcesses.get(item.id) === processRef) publish(item.id, 'log', { text: `Kiro 模型列表查询失败：${error.message}` }); }
 }
-async function startDeepseek(item, env) {
+async function startHttpProvider(item, env) {
   assertProxy(item, env);
+  const home = path.dirname(env.CODEX_HOME);
+  const { apiKey } = deepseekCredentials(home, item.provider);
+  const proxy = item.proxyUri ? env.HTTPS_PROXY || env.https_proxy : undefined;
   const adapter = createDeepseekAdapter({
-    apiKey: deepseekCredentials(path.dirname(env.CODEX_HOME)).apiKey,
-    directory: path.join(path.dirname(env.CODEX_HOME), '.deepseek', 'sessions'),
-    proxy: item.proxyUri ? env.HTTPS_PROXY || env.https_proxy : undefined,
+    apiKey, proxy,
+    directory: path.join(home, '.deepseek', 'sessions'),
     emit: packet => handleAcpLine(item.id, JSON.stringify({ method: 'session/update', params: packet })),
     trustSession: sid => sessionTrustAllTools(conversations.get(item.id)?.get(sid)),
-    permission: packet => { permissionRequests.set(`${item.id}:${packet.id}`, { instanceId: item.id, requestId: packet.id, sessionId: packet.params.sessionId }); publish(item.id, 'permission', packet); },
+    permission: packet => publishPermission(item, packet),
   });
   acpProcesses.set(item.id, adapter);
   adapter.once('exit', () => {
     if (acpProcesses.get(item.id) !== adapter) return;
-    rejectPending(item.id, new Error('DeepSeek 已断开'));
+    rejectPending(item.id, new Error('API 连接已断开'));
     acpProcesses.delete(item.id); markDisconnected(item.id);
     publish(item.id, 'status', { status: 'stopped' });
   });
@@ -165,19 +171,108 @@ async function startDeepseek(item, env) {
   publish(item.id, 'model-options', catalog); publish(item.id, 'initialized', init);
   publish(item.id, 'status', { status: 'running', init }); return { init };
 }
-async function startCodex(item, env) {
+function publishPermission(item, packet) {
+  permissionRequests.set(`${item.id}:${packet.id}`, { instanceId: item.id, requestId: packet.id, sessionId: packet.params.sessionId });
+  publish(item.id, 'permission', packet);
+}
+async function startCcr(item, env) {
+  assertProxy(item, env);
+  const home = path.dirname(env.CODEX_HOME);
+  const baseUrl = ccrOrigin(item.ccrUrl);
+  const { apiKey } = deepseekCredentials(home, 'ccr');
+  const proxy = item.proxyUri ? env.HTTPS_PROXY : undefined;
+  const { models, catalogErrors } = await discoverCcrModels({ apiKey, baseUrl, proxy });
+  assertProxy(item, env);
+  for (const message of catalogErrors) publish(item.id, 'log', { text: message });
+  const update = packet => handleAcpLine(item.id, JSON.stringify({ method: 'session/update', params: packet }));
+  const redact = value => String(value).replaceAll(apiKey, '[CCR API Key]');
+  const claudeEnv = { ...env };
+  for (const key of Object.keys(claudeEnv)) {
+    if (key.toUpperCase() !== 'CLAUDE_CODE_GIT_BASH_PATH' && /^(?:ANTHROPIC_|CLAUDE_CODE_|CLAUDE_CONFIG_DIR$|CLAUDECODE$)/i.test(key)) delete claudeEnv[key];
+  }
+  Object.assign(claudeEnv, {
+    CLAUDE_CONFIG_DIR: path.join(home, '.ccr', 'claude'),
+    ANTHROPIC_BASE_URL: baseUrl + '/api/anthropic',
+    ANTHROPIC_AUTH_TOKEN: apiKey,
+    DISABLE_AUTOUPDATER: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+  });
+  const claude = createClaudeAdapter({
+    directory: path.join(home, '.ccr', 'claude-sessions'), emit: update, redact,
+    resolve: () => runtimes.resolve('claude'),
+    spawn(binary, args, cwd) {
+      assertProxy(item, env);
+      return spawn(binary, args, { cwd, env: claudeEnv, stdio: ['pipe', 'pipe', 'pipe'] });
+    },
+  });
+  const adapter = createCcrClientAdapter({
+    models, defaultModel: item.settings.model, claude,
+    getUsage: () => getCcrUsage({ apiKey, baseUrl, proxy }),
+    async startCodex() {
+      const codexEnv = { ...env, FOX_CCR_API_KEY: apiKey };
+      const overrides = [
+        'model_provider="fox_ccr"',
+        'model_providers.fox_ccr.name="CCR"',
+        `model_providers.fox_ccr.base_url=${JSON.stringify(baseUrl + '/api/openai/v1')}`,
+        'model_providers.fox_ccr.env_key="FOX_CCR_API_KEY"',
+        'model_providers.fox_ccr.wire_api="responses"',
+      ];
+      const client = await launchCodex(item, codexEnv, {
+        overrides, redact, discoverGatewayModels: async () => models.filter(model => !model.startsWith('claude-')), publishCatalog: false,
+      });
+      try {
+        await client.call('initialize');
+        await client.call('fox/modelOptions');
+        return client;
+      } catch (error) { client.kill(); throw new Error(redact(error.message)); }
+    },
+  });
+  acpProcesses.set(item.id, adapter);
+  adapter.once('exit', () => {
+    if (acpProcesses.get(item.id) !== adapter) return;
+    rejectPending(item.id, new Error('CCR 已断开'));
+    acpProcesses.delete(item.id); markDisconnected(item.id);
+    publish(item.id, 'status', { status: 'stopped' });
+  });
+  const init = await adapter.call('initialize');
+  initializations.set(item.id, init);
+  publish(item.id, 'model-options', await adapter.call('fox/modelOptions'));
+  publish(item.id, 'initialized', init);
+  publish(item.id, 'status', { status: 'running', init });
+  return { init };
+}
+async function launchCodex(item, env, { overrides = [], redact = text => text, discoverGatewayModels, publishCatalog = true } = {}) {
   const binary = await runtimes.resolve('codex', item.codexPath);
   assertProxy(item, env);
-  const child = spawn(binary, ['app-server', '--listen', 'stdio://', '-c', 'cli_auth_credentials_store="file"'], { cwd: item.cwd, env, stdio: ['pipe','pipe','pipe'] });
-  readCliLogs(child.stderr, text => { diagnostics.set(item.id, text.slice(-4000)); publish(item.id, 'log', { text }); });
-  const adapter = createCodexAdapter(child, {
-    emit: packet => handleAcpLine(item.id, JSON.stringify({ method: 'session/update', params: packet })),
+  const child = spawn(binary, ['app-server', '--listen', 'stdio://', '-c', 'cli_auth_credentials_store="file"', ...overrides.flatMap(value => ['-c', value])], { cwd: item.cwd, env, stdio: ['pipe','pipe','pipe'] });
+  readCliLogs(child.stderr, raw => { const text = redact(raw); diagnostics.set(item.id, text.slice(-4000)); publish(item.id, 'log', { text }); });
+  return createCodexAdapter(child, {
+    cwd: item.cwd,
+    discoverGatewayModels: discoverGatewayModels || createCcrModelDiscovery(env, { getProxy: () => {
+      assertProxy(item, env);
+      return item.proxyUri ? env.HTTPS_PROXY : undefined;
+    } }),
+    emit: packet => {
+      if (!publishCatalog && packet.update.sessionUpdate === 'config_option_update') return;
+      handleAcpLine(item.id, JSON.stringify({ method: 'session/update', params: packet }));
+    },
     initialSessions: [...(conversations.get(item.id)?.values() || [])].map(entry => entry.session),
     trustSession: sid => sessionTrustAllTools(conversations.get(item.id)?.get(sid)),
-    permission: packet => { permissionRequests.set(`${item.id}:${packet.id}`, { instanceId: item.id, requestId: packet.id, sessionId: packet.params.sessionId }); publish(item.id, 'permission', packet); },
-    notification: (method, params) => { if (method === 'account/rateLimits/updated') publish(item.id, 'account-usage', { ...params, provider: 'codex' }); if (method === 'fox/modelOptions') { rememberModelCatalog('codex', params); const option = params.configOptions?.find(o => o.id === 'model'); if (option?.options?.some(o => o.value === item.settings.model)) option.currentValue = item.settings.model; publish(item.id, 'model-options', params); } },
-    log: text => publish(item.id, 'log', { text }),
+    permission: packet => publishPermission(item, packet),
+    notification: (method, params) => {
+      if (!publishCatalog) return;
+      if (method === 'account/rateLimits/updated') publish(item.id, 'account-usage', { ...params, provider: 'codex' });
+      if (method !== 'fox/modelOptions') return;
+      const { gatewayCatalog, configOptions } = params;
+      if (!gatewayCatalog) rememberModelCatalog('codex', { configOptions });
+      const option = configOptions?.find(o => o.id === 'model');
+      if (option?.options?.some(o => o.value === item.settings.model)) option.currentValue = item.settings.model;
+      publish(item.id, 'model-options', { configOptions });
+    },
+    log: text => publish(item.id, 'log', { text: redact(text) }),
   });
+}
+async function startCodex(item, env) {
+  const adapter = await launchCodex(item, env);
   acpProcesses.set(item.id, adapter);
   adapter.once('exit', () => {
     if (acpProcesses.get(item.id) !== adapter) return;
