@@ -9,13 +9,17 @@ import path from 'node:path';
 const root = await fs.mkdtemp(path.join(os.tmpdir(), 'fox-ccr-'));
 const ccrUsage = { currency: 'USD', used_micros: '1250000', remaining_micros: '8750000', model_reference_prices: { 'claude-sonnet-4-6': [3, 15, 0.3] } };
 let catalogRequests = 0;
+let codexCatalogRequests = 0;
 const gateway = http.createServer((req, res) => {
   assert.equal(req.headers.authorization, 'Bearer test-ccr-key');
   assert.equal(req.method, 'GET');
   if (req.url === '/api/key/usage') { res.end(JSON.stringify(ccrUsage)); return; }
   catalogRequests++;
   assert.match(req.url, /^\/api\/(openai|anthropic)\/v1\/models$/);
-  res.end(JSON.stringify({ data: req.url.includes('anthropic') ? [{ id: 'claude-sonnet-4-6' }, { id: 'claude-haiku-5-5' }] : [{ id: 'gpt-test' }] }));
+  const data = req.url.includes('anthropic')
+    ? [{ id: 'claude-sonnet-4-6' }, { id: 'claude-haiku-5-5' }]
+    : [{ id: 'gpt-test' }, ...(++codexCatalogRequests === 1 ? [] : [{ id: 'gpt-5.6-luna' }])];
+  res.end(JSON.stringify({ data }));
 });
 gateway.listen(0, '127.0.0.1');
 await once(gateway, 'listening');
@@ -60,7 +64,7 @@ try {
   assert.equal(init.agentInfo.name, 'CCR 客户端');
   assert.deepEqual((await api(`${profile}/usage`, {})).usage, { provider: 'ccr', ...ccrUsage });
   const catalog = await api(`${profile}/model-options`);
-  assert.deepEqual(catalog.configOptions[0].options.map(option => option.value), ['gpt-test', 'claude-sonnet-4-6', 'claude-haiku-5-5']);
+  assert.deepEqual(catalog.configOptions[0].options.map(option => option.value), ['gpt-test', 'claude-sonnet-4-6', 'claude-haiku-5-5', 'gpt-5.6-luna']);
   const preview = await api(`${profile}/model-options?model=claude-haiku-5-5`);
   assert.deepEqual(preview.configOptions[1].options.map(option => option.value), ['auto', 'low', 'medium', 'high']);
   const codex = await api(`${profile}/sessions`, { settings: { model: 'gpt-test' } });
@@ -105,13 +109,13 @@ try {
   clearTimeout(timeout);
   streamAbort.abort();
   for (const { session } of [codex, claude]) {
-    assert.deepEqual(session.configOptions[0].options.map(option => option.value), ['gpt-test', 'claude-sonnet-4-6', 'claude-haiku-5-5']);
+    assert.deepEqual(session.configOptions[0].options.map(option => option.value), ['gpt-test', 'claude-sonnet-4-6', 'claude-haiku-5-5', 'gpt-5.6-luna']);
   }
   async function switchModel(sessionId, value) {
     const { session } = await api(`${profile}/model`, { sessionId, value });
     assert.equal(session.sessionId, sessionId);
     assert.equal(session.configOptions[0].currentValue, value);
-    assert.deepEqual(session.configOptions[0].options.map(option => option.value), ['gpt-test', 'claude-sonnet-4-6', 'claude-haiku-5-5']);
+    assert.deepEqual(session.configOptions[0].options.map(option => option.value), ['gpt-test', 'claude-sonnet-4-6', 'claude-haiku-5-5', 'gpt-5.6-luna']);
     return session;
   }
   const switched = await switchModel(codex.sessionId, 'claude-sonnet-4-6');
@@ -124,7 +128,7 @@ try {
   await api(`${profile}/prompt`, { sessionId: claude.sessionId, text: 'After switching to Codex' });
   await api(`${profile}/stop`, {});
   await api(`${profile}/select-session`, { sessionId: codex.sessionId, connect: true });
-  assert.equal(catalogRequests, 2, 'reconnect should reuse the on-disk CCR model catalog');
+  assert.equal(catalogRequests, 6, 'initial discovery should recover an omitted model and reconnect should reuse the cache');
   await api(`${profile}/prompt`, { sessionId: codex.sessionId, text: 'Resume Claude' });
   const restored = await switchModel(codex.sessionId, 'gpt-test');
   assert.equal(restored.nativeSessionId, codex.session.nativeSessionId);

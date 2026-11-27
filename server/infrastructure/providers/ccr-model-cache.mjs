@@ -4,6 +4,7 @@ import path from 'node:path';
 import { discoverCcrModels } from './ccr.mjs';
 
 const day = 24 * 60 * 60 * 1000;
+const retryInterval = day / 24;
 const refreshes = new Map();
 
 export async function cachedCcrModels(home, options) {
@@ -17,21 +18,38 @@ export async function cachedCcrModels(home, options) {
     ? stored.entries.filter(entry => typeof entry?.id === 'string' && Number.isFinite(entry.seenAt))
     : [];
   const now = Date.now();
-  if (previous.length && now - stored.checkedAt < (stored.partial ? day / 24 : day)) {
+  if (previous.length && stored.sampled && now - stored.checkedAt < (stored.partial ? retryInterval : day)) {
     return { models: previous.map(entry => entry.id), catalogErrors: [] };
   }
 
   let refresh = refreshes.get(file);
   if (!refresh) {
     refresh = (async () => {
-      const result = await discoverCcrModels(options);
+      const first = await Promise.allSettled([discoverCcrModels(options)]);
+      const initial = first[0].status === 'fulfilled' ? first[0].value : null;
+      const needsConfirmation = !previous.length || !stored?.sampled || !initial
+        || initial.catalogErrors.length || previous.some(entry => !initial.models.includes(entry.id));
+      const samples = needsConfirmation
+        ? first.concat(await Promise.allSettled([discoverCcrModels(options), discoverCcrModels(options)]))
+        : first;
+      const models = new Set();
+      const catalogErrors = new Set();
+      for (const sample of samples) {
+        if (sample.status === 'fulfilled') {
+          for (const id of sample.value.models) models.add(id);
+          for (const message of sample.value.catalogErrors) catalogErrors.add(message);
+        } else {
+          catalogErrors.add(sample.reason.message);
+        }
+      }
+      if (!models.size && !previous.length) throw new Error([...catalogErrors].join('；'));
       const checkedAt = Date.now();
-      const partial = result.catalogErrors.length > 0;
       const entries = new Map(previous
-        .filter(entry => checkedAt - entry.seenAt < 7 * day || partial)
+        .filter(entry => checkedAt - entry.seenAt < 7 * day || catalogErrors.size)
         .map(entry => [entry.id, entry]));
-      for (const id of result.models) entries.set(id, { id, seenAt: checkedAt });
-      const catalog = { scope, checkedAt, partial, entries: [...entries.values()] };
+      const partial = !!catalogErrors.size || [...entries.keys()].some(id => !models.has(id));
+      for (const id of models) entries.set(id, { id, seenAt: checkedAt });
+      const catalog = { scope, checkedAt, partial, sampled: true, entries: [...entries.values()] };
       const temporary = path.join(directory, `model-catalog-${randomUUID()}.tmp`);
       try {
         await mkdir(directory, { recursive: true, mode: 0o700 });
@@ -41,7 +59,7 @@ export async function cachedCcrModels(home, options) {
         // Discovery still works when the profile directory is read-only.
         await rm(temporary, { force: true }).catch(() => {});
       }
-      return { models: catalog.entries.map(entry => entry.id), catalogErrors: result.catalogErrors };
+      return { models: catalog.entries.map(entry => entry.id), catalogErrors: [...catalogErrors] };
     })().finally(() => refreshes.delete(file));
     refreshes.set(file, refresh);
   }
