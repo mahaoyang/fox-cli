@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { contextSnapshot, count } from '../../../shared/policies/context-usage/common.js';
 import { readLines } from '../rpc/read-lines.mjs';
 
 // Effort starts at Haiku 5.5, Sonnet 4.6, and Opus 4.5.
@@ -64,6 +65,13 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
     task.child.once('close', () => clearTimeout(timer));
   }
 
+  function publishContext(id, context) {
+    emit({ sessionId: id, update: {
+      sessionUpdate: 'session_info_update',
+      _meta: { fox: context ? { kind: 'context_usage', context } : { contextUsageInvalidated: true } },
+    } });
+  }
+
   function prompt(id, state, blocks) {
     if (active.has(id)) throw new Error('会话已有运行任务');
     const marker = path.join(directory, state.nativeId);
@@ -81,7 +89,7 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
       ? { type: 'image', source: { type: 'base64', media_type: block.mimeType, data: block.data } }
       : { type: 'text', text: block.type === 'resource' ? block.resource.text : block.text });
     return new Promise((resolve, reject) => {
-      let result, error, stdoutMessage, stderr = '';
+      let result, error, lastUsage, stdoutMessage, stderr = '';
       const streamed = new Map();
       const update = value => emit({ sessionId: id, update: value });
       const fail = cause => { error ||= cause; child.kill(); };
@@ -109,6 +117,10 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
             }
           }
           if (event.type === 'assistant') {
+            const usage = event.message?.usage;
+            if (!event.isSynthetic && count(usage?.input_tokens) != null && count(usage?.output_tokens) != null) {
+              lastUsage = { usage, model: event.message.model };
+            }
             for (const [index, block] of (event.message?.content || []).entries()) {
               const messageId = `${event.message.id || event.uuid || randomUUID()}:${index}`;
               if (block.type === 'text' || block.type === 'thinking') {
@@ -139,6 +151,16 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
         if (error || code !== 0 || result?.subtype !== 'success' || result.is_error) {
           return reject(new Error(redact(error?.message || result?.errors?.join('\n') || result?.result || stderr.trim() || `Claude Code 回复未完成 (${code})`)));
         }
+        if (lastUsage) {
+          // The result's token totals include all requests in the turn. Use only
+          // the latest assistant message for the current context occupancy.
+          const { usage, model } = lastUsage;
+          const size = result.modelUsage?.[model]?.contextWindow ?? result.modelUsage?.[state.model]?.contextWindow;
+          const used = usage.input_tokens + usage.output_tokens +
+            (count(usage.cache_creation_input_tokens) ?? 0) + (count(usage.cache_read_input_tokens) ?? 0);
+          state.context = contextSnapshot({ used, size, source: 'claude', provider: 'claude', model: state.model });
+          publishContext(id, state.context);
+        }
         resolve({ stopReason: 'end_turn' });
       });
       child.stdin.end(JSON.stringify({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null }) + '\n');
@@ -168,8 +190,18 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
       if (method === 'session/close') { stop(sessionId); sessions.delete(sessionId); return {}; }
       if (method === 'session/cancel') { stop(sessionId); return {}; }
       if (!state) throw new Error('Claude Code 会话未连接');
+      if (method === 'session/context') {
+        publishContext(sessionId, state.context);
+        return { context: state.context };
+      }
       if (method === 'session/set_config_option') {
-        if (params.configId === 'model') state.model = params.value;
+        if (params.configId === 'model') {
+          if (state.model !== params.value) {
+            state.context = undefined;
+            publishContext(sessionId, null);
+          }
+          state.model = params.value;
+        }
         else if (params.configId === 'reasoning_effort' && effortChoices(state.model).includes(params.value)) state.effort = params.value;
         else throw Object.assign(new Error('此 Claude 模型不支持该思考档位'), { rpcRejected: true });
         return { configOptions: claudeModelOptions(state.model, state.effort) };

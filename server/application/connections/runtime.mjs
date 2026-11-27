@@ -205,7 +205,7 @@ async function startCcr(item, env) {
     },
   });
   const adapter = createCcrClientAdapter({
-    models, defaultModel: item.settings.model, claude,
+    models, defaultModel: item.settings.model, claude, emit: update,
     getUsage: () => getCcrUsage({ apiKey, baseUrl, proxy }),
     async startCodex() {
       const codexEnv = { ...env, FOX_CCR_API_KEY: apiKey };

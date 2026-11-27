@@ -55,7 +55,7 @@ export async function getCcrUsage(options) {
   }
 }
 
-export function createCcrClientAdapter({ models, defaultModel, claude, startCodex, getUsage }) {
+export function createCcrClientAdapter({ models, defaultModel, claude, startCodex, getUsage, emit }) {
   const adapter = new EventEmitter();
   const sessions = new Map();
   const family = model => model.startsWith('claude-') ? 'claude' : 'codex';
@@ -89,7 +89,7 @@ export function createCcrClientAdapter({ models, defaultModel, claude, startCode
     const preferred = [params.model, defaultModel, models[0]].find(model => models.includes(model));
     if (method === 'initialize') return {
       protocolVersion: 1, agentInfo: { name: 'CCR 客户端', protocol: 'Codex App Server / Claude Code' },
-      agentCapabilities: { loadSession: true, promptCapabilities: { image: true }, sessionCapabilities: { close: {}, delete: {} }, _meta: { fox: { extensionMethods: ['account/usage'] } } },
+      agentCapabilities: { loadSession: true, promptCapabilities: { image: true }, sessionCapabilities: { close: {}, delete: {} }, _meta: { fox: { extensionMethods: ['account/usage', 'session/context'] } } },
     };
     if (method === 'fox/modelOptions') return { configOptions: [modelOption(preferred), ...claudeModelOptions(preferred, params.reasoningEffort)] };
     if (method === 'session/new' || method === 'session/load') {
@@ -144,6 +144,9 @@ export function createCcrClientAdapter({ models, defaultModel, claude, startCode
         state.client = client;
         state.model = params.value;
         state.ccrThreads = { ...state.ccrThreads, [kind]: result.nativeSessionId || nativeSessionId };
+        emit({ sessionId, update: {
+          sessionUpdate: 'session_info_update', _meta: { fox: { contextUsageInvalidated: true } },
+        } });
         return { configOptions: optionsFor(state.model, result), nativeSessionId: state.ccrThreads[kind], ccrThreads: state.ccrThreads };
       }
     }

@@ -31,8 +31,8 @@ if (args.includes('--print')) {
     record(resume ? 'claude/resume' : 'claude/new');
     send({ type: 'stream_event', event: { type: 'message_start', message: { id: 'fixture-message' } } });
     send({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Claude ' } } });
-    send({ type: 'assistant', message: { id: 'fixture-message', content: [{ type: 'text', text: 'Claude reply' }] } });
-    send({ type: 'result', subtype: 'success', session_id: sessionId });
+    send({ type: 'assistant', message: { id: 'fixture-message', model, usage: { input_tokens: 3000, cache_read_input_tokens: 5000, cache_creation_input_tokens: 1000, output_tokens: 1000 }, content: [{ type: 'text', text: 'Claude reply' }] } });
+    send({ type: 'result', subtype: 'success', session_id: sessionId, modelUsage: { [model]: { inputTokens: 90000, contextWindow: 200000 } } });
   }
 } else {
   assert.equal(process.env.FOX_CCR_API_KEY, 'test-ccr-key');
@@ -60,6 +60,7 @@ if (args.includes('--print')) {
     if (method === 'turn/start') {
       record('codex/turn');
       send({ method: 'item/agentMessage/delta', params: { threadId, itemId: 'message', delta: 'Codex reply' } });
+      send({ method: 'thread/tokenUsage/updated', params: { threadId, tokenUsage: { last: { totalTokens: 24000 }, modelContextWindow: 100000 } } });
       send({ method: 'turn/completed', params: { threadId, turn: { id: 'turn', status: 'completed' } } });
     }
   }

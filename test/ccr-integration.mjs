@@ -19,6 +19,7 @@ gateway.listen(0, '127.0.0.1');
 await once(gateway, 'listening');
 
 let child;
+const streamAbort = new AbortController();
 try {
   const source = await fs.readFile(new URL('./fixtures/ccr-client.mjs', import.meta.url), 'utf8');
   const codexPath = path.join(root, 'codex-fixture');
@@ -64,9 +65,38 @@ try {
   const claude = await api(`${profile}/sessions`, { settings: { model: 'claude-haiku-5-5' } });
   const effort = await api(`${profile}/model`, { sessionId: claude.sessionId, configId: 'reasoning_effort', value: 'high' });
   assert.equal(effort.session.configOptions[1].currentValue, 'high');
+  const events = await fetch(`http://127.0.0.1:${port}/api/events/${instance.id}`, { signal: streamAbort.signal });
+  assert(events.ok);
+  const reader = events.body.pipeThrough(new TextDecoderStream()).getReader();
+  let eventText = '';
+  async function nextContext(sessionId) {
+    for (;;) {
+      const end = eventText.indexOf('\n\n');
+      if (end === -1) {
+        const chunk = await reader.read();
+        assert(!chunk.done);
+        eventText += chunk.value;
+        continue;
+      }
+      const frame = eventText.slice(0, end);
+      eventText = eventText.slice(end + 2);
+      if (!frame.startsWith('event: acp-update\n')) continue;
+      const packet = JSON.parse(frame.split('\ndata: ')[1]);
+      const context = packet.update?._meta?.fox?.context;
+      if (packet.sessionId === sessionId && context) return context;
+    }
+  }
+  const timeout = setTimeout(() => streamAbort.abort(), 10000);
   for (const { sessionId } of [codex, claude]) {
     assert.equal((await api(`${profile}/prompt`, { sessionId, text: 'First' })).result.stopReason, 'end_turn');
   }
+  const codexContext = await nextContext(codex.sessionId);
+  assert.equal(codexContext.used, 24000);
+  const claudeContext = await nextContext(claude.sessionId);
+  assert.equal(claudeContext.used, 10000);
+  assert.equal(claudeContext.percentage, 5);
+  clearTimeout(timeout);
+  streamAbort.abort();
   for (const { session } of [codex, claude]) {
     assert.deepEqual(session.configOptions[0].options.map(option => option.value), ['gpt-test', 'claude-sonnet-4-6', 'claude-haiku-5-5']);
   }
@@ -113,6 +143,7 @@ try {
     path.basename(file) === `${claude.session.nativeSessionId}.jsonl`));
   console.log('PASS: CCR model discovery, key usage, bidirectional client switching, recovery and native cleanup');
 } finally {
+  streamAbort.abort();
   if (child && child.exitCode == null) { child.kill('SIGTERM'); await once(child, 'exit'); }
   gateway.close();
   await fs.rm(root, { recursive: true, force: true });
