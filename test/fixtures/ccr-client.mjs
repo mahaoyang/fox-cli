@@ -19,6 +19,17 @@ if (args.includes('--print')) {
   for await (const line of lines) {
     const request = JSON.parse(line);
     assert.equal(request.type, 'user');
+    if (request.message.content[0]?.text === '/compact') {
+      assert(resume);
+      if (model === 'claude-haiku-5-5') {
+        send({ type: 'assistant', local_command_run: { command: 'compact' }, local_command_outcome: { kind: 'failed' },
+          message: { content: [{ type: 'text', text: 'Error: Not enough messages to compact' }] } });
+      } else {
+        send({ type: 'system', subtype: 'compact_boundary', compact_metadata: { trigger: 'manual' } });
+      }
+      send({ type: 'result', subtype: 'success', local_command: 'compact', session_id: sessionId });
+      continue;
+    }
     if (request.message.content[0]?.text === 'First') {
       assert.equal(model, 'claude-haiku-5-5');
       assert.equal(args[args.indexOf('--effort') + 1], 'high');

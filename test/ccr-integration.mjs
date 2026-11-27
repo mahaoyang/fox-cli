@@ -63,6 +63,8 @@ try {
   assert.deepEqual(preview.configOptions[1].options.map(option => option.value), ['auto', 'low', 'medium', 'high']);
   const codex = await api(`${profile}/sessions`, { settings: { model: 'gpt-test' } });
   const claude = await api(`${profile}/sessions`, { settings: { model: 'claude-haiku-5-5' } });
+  assert(init.agentCapabilities._meta.fox.extensionMethods.includes('session/compact'));
+  assert.equal((await api(`${profile}/compact`, { sessionId: claude.sessionId })).status, 'failed');
   const effort = await api(`${profile}/model`, { sessionId: claude.sessionId, configId: 'reasoning_effort', value: 'high' });
   assert.equal(effort.session.configOptions[1].currentValue, 'high');
   const events = await fetch(`http://127.0.0.1:${port}/api/events/${instance.id}`, { signal: streamAbort.signal });
@@ -95,6 +97,9 @@ try {
   const claudeContext = await nextContext(claude.sessionId);
   assert.equal(claudeContext.used, 10000);
   assert.equal(claudeContext.percentage, 5);
+  const failedCompact = await api(`${profile}/compact`, { sessionId: claude.sessionId });
+  assert.equal(failedCompact.status, 'failed');
+  assert.match(failedCompact.error, /Not enough messages/);
   clearTimeout(timeout);
   streamAbort.abort();
   for (const { session } of [codex, claude]) {
@@ -111,6 +116,7 @@ try {
   assert.equal(switched.ccrThreads.codex, codex.session.nativeSessionId);
   assert.notEqual(switched.nativeSessionId, codex.session.nativeSessionId);
   await api(`${profile}/prompt`, { sessionId: codex.sessionId, text: 'After switching to Claude' });
+  assert.equal((await api(`${profile}/compact`, { sessionId: codex.sessionId })).status, 'completed');
   const reverse = await switchModel(claude.sessionId, 'gpt-test');
   assert.equal(reverse.ccrThreads.claude, claude.session.nativeSessionId);
   await api(`${profile}/prompt`, { sessionId: claude.sessionId, text: 'After switching to Codex' });

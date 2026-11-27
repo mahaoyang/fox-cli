@@ -72,9 +72,10 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
     } });
   }
 
-  function prompt(id, state, blocks) {
+  function prompt(id, state, blocks, compact = false) {
     if (active.has(id)) throw new Error('会话已有运行任务');
     const marker = path.join(directory, state.nativeId);
+    if (compact && !existsSync(marker)) return { compacted: false, error: '当前 Claude Code 会话还没有可压缩的消息' };
     const args = [
       '--print', '--verbose', '--input-format', 'stream-json', '--output-format', 'stream-json', '--include-partial-messages',
       ...(effortChoices(state.model).includes(state.effort) && state.effort !== 'auto' ? ['--effort', state.effort] : []),
@@ -90,6 +91,7 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
       : { type: 'text', text: block.type === 'resource' ? block.resource.text : block.text });
     return new Promise((resolve, reject) => {
       let result, error, lastUsage, stdoutMessage, stderr = '';
+      let compacted = false, compactError;
       const streamed = new Map();
       const update = value => emit({ sessionId: id, update: value });
       const fail = cause => { error ||= cause; child.kill(); };
@@ -101,6 +103,13 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
         try {
           const event = JSON.parse(line);
           if (event.type === 'result') { result = event; return; }
+          if (compact) {
+            if (event.type === 'system' && event.subtype === 'compact_boundary') compacted = true;
+            if (event.local_command_run?.command === 'compact' && event.local_command_outcome?.kind === 'failed') {
+              compactError = event.message?.content?.find(block => block.type === 'text')?.text;
+            }
+            return;
+          }
           if (event.type === 'stream_event') {
             const stream = event.event;
             if (stream?.type === 'message_start') stdoutMessage = stream.message?.id;
@@ -147,9 +156,17 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
         if (result?.session_id === state.nativeId && !result.is_error) {
           try { writeFileSync(marker, '', { mode: 0o600 }); } catch (cause) { error ||= cause; }
         }
-        if (task.cancelled) return resolve({ stopReason: 'cancelled' });
+        if (task.cancelled) return resolve(compact ? { compacted: false } : { stopReason: 'cancelled' });
         if (error || code !== 0 || result?.subtype !== 'success' || result.is_error) {
           return reject(new Error(redact(error?.message || result?.errors?.join('\n') || result?.result || stderr.trim() || `Claude Code 回复未完成 (${code})`)));
+        }
+        if (compact) {
+          if (compactError || !compacted) {
+            return resolve({ compacted: false, error: redact(compactError || 'Claude Code 未确认压缩完成') });
+          }
+          state.context = undefined;
+          publishContext(id, null);
+          return resolve({ compacted: true });
         }
         if (lastUsage) {
           // The result's token totals include all requests in the turn. Use only
@@ -207,6 +224,7 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
         return { configOptions: claudeModelOptions(state.model, state.effort) };
       }
       if (method === 'session/prompt') return prompt(sessionId, state, params.prompt);
+      if (method === 'session/compact') return prompt(sessionId, state, [{ type: 'text', text: '/compact' }], true);
       throw new Error(`Claude Code 不支持操作 ${method}`);
     },
   };

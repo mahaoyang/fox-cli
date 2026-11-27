@@ -89,7 +89,7 @@ export function createCcrClientAdapter({ models, defaultModel, claude, startCode
     const preferred = [params.model, defaultModel, models[0]].find(model => models.includes(model));
     if (method === 'initialize') return {
       protocolVersion: 1, agentInfo: { name: 'CCR 客户端', protocol: 'Codex App Server / Claude Code' },
-      agentCapabilities: { loadSession: true, promptCapabilities: { image: true }, sessionCapabilities: { close: {}, delete: {} }, _meta: { fox: { extensionMethods: ['account/usage', 'session/context'] } } },
+      agentCapabilities: { loadSession: true, promptCapabilities: { image: true }, sessionCapabilities: { close: {}, delete: {} }, _meta: { fox: { extensionMethods: ['account/usage', 'session/context', 'session/compact'] } } },
     };
     if (method === 'fox/modelOptions') return { configOptions: [modelOption(preferred), ...claudeModelOptions(preferred, params.reasoningEffort)] };
     if (method === 'session/new' || method === 'session/load') {
