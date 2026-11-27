@@ -215,6 +215,7 @@ async function startCcr(item, env) {
         'model_providers.fox_ccr.name="CCR"',
         `model_providers.fox_ccr.base_url=${JSON.stringify(baseUrl + '/api/openai/v1')}`,
         'model_providers.fox_ccr.env_key="FOX_CCR_API_KEY"',
+        'model_providers.fox_ccr.http_headers={ "X-CCR-Usage" = "raw" }',
         'model_providers.fox_ccr.wire_api="responses"',
       ];
       const client = await launchCodex(item, codexEnv, {
