@@ -80,7 +80,11 @@ export function createSessionLifecycle(deps) {
     try {
       await startAcp(instances.get(id));
       if (!supports(id, 'delete')) throw new Error('当前 CLI 不支持原生会话删除，待后续回收');
-      await rpc(id, 'session/delete', { sessionId: row.nativeSessionId || sid });
+      const item = instances.get(id);
+      const params = item.provider === 'ccr' && !item.simulation
+        ? { sessionId: sid, nativeSessionId: row.nativeSessionId, ccrThreads: row.ccrThreads }
+        : { sessionId: row.nativeSessionId || sid };
+      await rpc(id, 'session/delete', params);
       row.nativePending = false;
       delete row.nativeError;
     } catch (error) { row.nativeError = error.message; }
@@ -201,7 +205,8 @@ export function createSessionLifecycle(deps) {
       let warning;
       // Commit suppression before removing local data. Late events cannot recreate entries.
       tombstones[id] ||= {};
-      tombstones[id][sid] = { deletedAt: now(), cwd: e.source === 'imported' ? undefined : e.cwd, nativeSessionId: e.session?.nativeSessionId, nativePending: ownsNative(e) };
+      tombstones[id][sid] = { deletedAt: now(), cwd: e.source === 'imported' ? undefined : e.cwd, nativeSessionId: e.session?.nativeSessionId, ccrThreads: e.session?.ccrThreads, nativePending: ownsNative(e) };
+      writeJson(file, tombstones);
       await collectNative(id, sid, tombstones[id][sid]);
       if (tombstones[id][sid].nativePending) warning = `会话已删除，CLI 资源待回收：${tombstones[id][sid].nativeError}`;
       if (e.session?.nativeSessionId && e.session.nativeSessionId !== sid) tombstones[id][e.session.nativeSessionId] = { deletedAt: now() };
@@ -296,7 +301,7 @@ export function createSessionLifecycle(deps) {
   // Called after a replacement session is created; transfers save the target first.
   async function retireTransferred(id, e, { keepCwd = false } = {}) {
     tombstones[id] ||= {};
-    tombstones[id][e.sessionId] = { deletedAt: now(), cwd: e.source === 'imported' || keepCwd ? undefined : e.cwd, nativeSessionId: e.session?.nativeSessionId, nativePending: ownsNative(e) };
+    tombstones[id][e.sessionId] = { deletedAt: now(), cwd: e.source === 'imported' || keepCwd ? undefined : e.cwd, nativeSessionId: e.session?.nativeSessionId, ccrThreads: e.session?.ccrThreads, nativePending: ownsNative(e) };
     writeJson(file, tombstones);
     // Clear and transfer retire a local conversation just like permanent delete:
     // collect an owned CLI session now, and leave the durable tombstone for retry

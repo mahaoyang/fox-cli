@@ -219,7 +219,14 @@ export function createCodexAdapter(child, { emit, permission, trustSession = () 
       return { sessions: r.data.map(t => ({ sessionId: reverseAliases.get(t.id) || t.id, title: t.name || t.preview || 'Codex 会话', cwd: t.cwd, updatedAt: new Date(t.updatedAt * 1000).toISOString() })), nextCursor: r.nextCursor };
     }
     if (method === 'session/close') { await wire.request('thread/unsubscribe', { threadId: physical(id) }); contextByThread.delete(physical(id)); states.delete(id); return {}; }
-    if (method === 'session/delete') { try { await wire.request('thread/delete', { threadId: physical(id) }); } catch (error) { if (!/no rollout found|thread.*not found/i.test(error.message)) throw error; } contextByThread.delete(physical(id)); states.delete(id); return {}; }
+    if (method === 'session/delete') {
+      const threadId = params.nativeSessionId || physical(id);
+      try { await wire.request('thread/delete', { threadId }); }
+      catch (error) { if (!/no rollout found|thread.*not found/i.test(error.message)) throw error; }
+      contextByThread.delete(threadId);
+      states.delete(id);
+      return {};
+    }
     if (method === 'session/set_config_option') {
       if (params.configId === 'model') await discoverModels();
       const state = states.get(id); if (!state) throw new Error('会话未连接');

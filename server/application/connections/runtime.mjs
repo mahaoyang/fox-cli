@@ -197,7 +197,7 @@ async function startCcr(item, env) {
     DISABLE_AUTOUPDATER: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
   });
   const claude = createClaudeAdapter({
-    directory: path.join(home, '.ccr', 'claude-sessions'), emit: update, redact,
+    directory: path.join(home, '.ccr', 'claude-sessions'), configDirectory: claudeEnv.CLAUDE_CONFIG_DIR, emit: update, redact,
     resolve: () => runtimes.resolve('claude'),
     spawn(binary, args, cwd) {
       assertProxy(item, env);

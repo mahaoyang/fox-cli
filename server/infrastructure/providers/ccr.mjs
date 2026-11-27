@@ -88,7 +88,7 @@ export function createCcrClientAdapter({ models, defaultModel, claude, startCode
     const preferred = [params.model, defaultModel, models[0]].find(model => models.includes(model));
     if (method === 'initialize') return {
       protocolVersion: 1, agentInfo: { name: 'CCR 客户端', protocol: 'Codex App Server / Claude Code' },
-      agentCapabilities: { loadSession: true, promptCapabilities: { image: true }, sessionCapabilities: { close: {} }, _meta: { fox: { extensionMethods: ['account/usage'] } } },
+      agentCapabilities: { loadSession: true, promptCapabilities: { image: true }, sessionCapabilities: { close: {}, delete: {} }, _meta: { fox: { extensionMethods: ['account/usage'] } } },
     };
     if (method === 'fox/modelOptions') return { configOptions: [modelOption(preferred)] };
     if (method === 'session/new' || method === 'session/load') {
@@ -103,6 +103,19 @@ export function createCcrClientAdapter({ models, defaultModel, claude, startCode
       return { ...result, ccrThreads, configOptions: optionsFor(preferred, result) };
     }
     const state = sessions.get(sessionId);
+    if (method === 'session/delete') {
+      const threads = { ...params.ccrThreads, ...state?.ccrThreads };
+      if (threads.claude) await claude.call(method, { sessionId, nativeSessionId: threads.claude });
+      let codexId = threads.codex;
+      if (!codexId && !threads.claude && params.nativeSessionId) {
+        // Older tombstones stored only the last native ID.
+        const { found } = await claude.call(method, params);
+        if (!found) codexId = params.nativeSessionId;
+      }
+      if (codexId) await (await getCodex()).call(method, { sessionId, nativeSessionId: codexId });
+      sessions.delete(sessionId);
+      return {};
+    }
     if (!state && ['session/close', 'session/cancel'].includes(method)) return {};
     if (!state) throw new Error('CCR 会话未连接');
     if (method === 'session/close') {

@@ -1,12 +1,39 @@
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { readLines } from '../rpc/read-lines.mjs';
 
-export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, emit, redact }) {
+export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, configDirectory, emit, redact }) {
   const sessions = new Map();
   const active = new Map();
   mkdirSync(directory, { recursive: true, mode: 0o700 });
+
+  function removeSessionFiles(nativeId) {
+    if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(nativeId)) return false;
+    const marker = path.join(directory, nativeId);
+    let found = existsSync(marker);
+    const projects = path.join(configDirectory, 'projects');
+    for (const parent of [directory, configDirectory, projects]) {
+      if (lstatSync(parent, { throwIfNoEntry: false })?.isSymbolicLink()) {
+        throw new Error('Claude Code 会话目录路径已改变');
+      }
+    }
+    if (existsSync(projects)) {
+      for (const project of readdirSync(projects, { withFileTypes: true })) {
+        if (!project.isDirectory()) continue;
+        const folder = path.join(projects, project.name);
+        for (const name of [`${nativeId}.jsonl`, nativeId]) {
+          const target = path.join(folder, name);
+          const entry = lstatSync(target, { throwIfNoEntry: false });
+          if (!entry) continue;
+          rmSync(target, { recursive: name === nativeId, force: true });
+          found = true;
+        }
+      }
+    }
+    rmSync(marker, { force: true });
+    return found;
+  }
 
   function stop(id, signal = 'SIGTERM') {
     const task = active.get(id);
@@ -112,6 +139,12 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
         return { sessionId: id, nativeSessionId: nativeId, cwd };
       }
       const state = sessions.get(sessionId);
+      if (method === 'session/delete') {
+        if (active.has(sessionId)) throw new Error('会话正在执行');
+        const found = removeSessionFiles(nativeSessionId || state?.nativeId);
+        sessions.delete(sessionId);
+        return { found };
+      }
       if (method === 'session/close') { stop(sessionId); sessions.delete(sessionId); return {}; }
       if (method === 'session/cancel') { stop(sessionId); return {}; }
       if (!state) throw new Error('Claude Code 会话未连接');

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
 import readline from 'node:readline';
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 
@@ -18,6 +18,9 @@ if (args.includes('--print')) {
   const sessionId = args[args.indexOf(resume ? '--resume' : '--session-id') + 1];
   for await (const line of lines) {
     assert.equal(JSON.parse(line).type, 'user');
+    const project = path.join(process.env.CLAUDE_CONFIG_DIR, 'projects', 'fixture-project');
+    mkdirSync(path.join(project, sessionId), { recursive: true });
+    appendFileSync(path.join(project, `${sessionId}.jsonl`), line + '\n');
     record(resume ? 'claude/resume' : 'claude/new');
     send({ type: 'stream_event', event: { type: 'message_start', message: { id: 'fixture-message' } } });
     send({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Claude ' } } });
@@ -34,10 +37,12 @@ if (args.includes('--print')) {
     if (id === undefined) continue;
     if (method === 'thread/start') threadId = randomUUID();
     if (method === 'thread/resume' || method === 'turn/start') threadId = params.threadId;
+    if (method === 'thread/delete') record(`codex/delete:${params.threadId}`);
     const result = {
       initialize: { userAgent: 'fixture' },
       'config/read': { config: {} },
       'model/list': { data: [] },
+      'thread/delete': {},
       'thread/start': { thread: { id: threadId }, model: 'gpt-test' },
       'thread/resume': { thread: { id: threadId }, model: 'gpt-test' },
       'turn/start': { turn: { id: 'turn' } },

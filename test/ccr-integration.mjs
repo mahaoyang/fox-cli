@@ -86,10 +86,28 @@ try {
   const restored = await switchModel(codex.sessionId, 'gpt-test');
   assert.equal(restored.nativeSessionId, codex.session.nativeSessionId);
   await api(`${profile}/prompt`, { sessionId: codex.sessionId, text: 'Resume Codex' });
+  const backToClaude = await switchModel(codex.sessionId, 'claude-test');
+  assert.equal(backToClaude.nativeSessionId, switched.ccrThreads.claude);
+  await api(`${profile}/prompt`, { sessionId: codex.sessionId, text: 'Reuse Claude' });
+  assert.equal((await switchModel(codex.sessionId, 'gpt-test')).nativeSessionId, codex.session.nativeSessionId);
   assert.deepEqual((await fs.readFile(path.join(root, 'client-invocations'), 'utf8')).trim().split('\n'), [
-    'codex/turn', 'claude/new', 'claude/new', 'codex/turn', 'claude/resume', 'codex/turn',
+    'codex/turn', 'claude/new', 'claude/new', 'codex/turn', 'claude/resume', 'codex/turn', 'claude/resume',
   ]);
-  console.log('PASS: CCR model discovery, key usage, bidirectional client switching and session recovery');
+  await api(`${profile}/stop`, {});
+  const claudeId = switched.ccrThreads.claude;
+  const claudeFiles = () => fs.readdir(root, { recursive: true }).then(files =>
+    files.filter(file => path.basename(file) === `${claudeId}.jsonl` ||
+      (file.includes('.ccr') && path.basename(file) === claudeId)));
+  assert.equal((await claudeFiles()).length, 3);
+  await api(`${profile}/archive-session`, { sessionId: codex.sessionId });
+  const deletion = await api(`${profile}/delete-session`, { sessionId: codex.sessionId });
+  assert.equal(deletion.warning, undefined);
+  assert.deepEqual(await claudeFiles(), []);
+  const log = await fs.readFile(path.join(root, 'client-invocations'), 'utf8');
+  assert(log.endsWith(`codex/delete:${codex.session.nativeSessionId}\n`));
+  assert((await fs.readdir(root, { recursive: true })).some(file =>
+    path.basename(file) === `${claude.session.nativeSessionId}.jsonl`));
+  console.log('PASS: CCR model discovery, key usage, bidirectional client switching, recovery and native cleanup');
 } finally {
   if (child && child.exitCode == null) { child.kill('SIGTERM'); await once(child, 'exit'); }
   gateway.close();
