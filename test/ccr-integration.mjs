@@ -8,10 +8,12 @@ import path from 'node:path';
 
 const root = await fs.mkdtemp(path.join(os.tmpdir(), 'fox-ccr-'));
 const ccrUsage = { currency: 'USD', used_micros: '1250000', remaining_micros: '8750000', model_reference_prices: { 'claude-sonnet-4-6': [3, 15, 0.3] } };
+let catalogRequests = 0;
 const gateway = http.createServer((req, res) => {
   assert.equal(req.headers.authorization, 'Bearer test-ccr-key');
   assert.equal(req.method, 'GET');
   if (req.url === '/api/key/usage') { res.end(JSON.stringify(ccrUsage)); return; }
+  catalogRequests++;
   assert.match(req.url, /^\/api\/(openai|anthropic)\/v1\/models$/);
   res.end(JSON.stringify({ data: req.url.includes('anthropic') ? [{ id: 'claude-sonnet-4-6' }, { id: 'claude-haiku-5-5' }] : [{ id: 'gpt-test' }] }));
 });
@@ -122,6 +124,7 @@ try {
   await api(`${profile}/prompt`, { sessionId: claude.sessionId, text: 'After switching to Codex' });
   await api(`${profile}/stop`, {});
   await api(`${profile}/select-session`, { sessionId: codex.sessionId, connect: true });
+  assert.equal(catalogRequests, 2, 'reconnect should reuse the on-disk CCR model catalog');
   await api(`${profile}/prompt`, { sessionId: codex.sessionId, text: 'Resume Claude' });
   const restored = await switchModel(codex.sessionId, 'gpt-test');
   assert.equal(restored.nativeSessionId, codex.session.nativeSessionId);

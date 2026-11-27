@@ -1,5 +1,6 @@
 import { sessionTrustAllTools } from '../../../shared/policies/settings.js';
-import { createCcrClientAdapter, discoverCcrModels, getCcrUsage } from '../../infrastructure/providers/ccr.mjs';
+import { createCcrClientAdapter, getCcrUsage } from '../../infrastructure/providers/ccr.mjs';
+import { cachedCcrModels } from '../../infrastructure/providers/ccr-model-cache.mjs';
 import { createClaudeAdapter } from '../../infrastructure/providers/claude.mjs';
 import { createDeepseekAdapter } from '../../infrastructure/providers/deepseek.mjs';
 import { ccrOrigin, deepseekCredentials } from '../../infrastructure/providers/deepseek-credentials.mjs';
@@ -181,7 +182,7 @@ async function startCcr(item, env) {
   const baseUrl = ccrOrigin(item.ccrUrl);
   const { apiKey } = deepseekCredentials(home, 'ccr');
   const proxy = item.proxyUri ? env.HTTPS_PROXY : undefined;
-  const { models, catalogErrors } = await discoverCcrModels({ apiKey, baseUrl, proxy });
+  const { models, catalogErrors } = await cachedCcrModels(home, { apiKey, baseUrl, proxy });
   assertProxy(item, env);
   for (const message of catalogErrors) publish(item.id, 'log', { text: message });
   const update = packet => handleAcpLine(item.id, JSON.stringify({ method: 'session/update', params: packet }));
