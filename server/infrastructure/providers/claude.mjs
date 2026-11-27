@@ -3,12 +3,13 @@ import { existsSync, lstatSync, mkdirSync, readdirSync, rmSync, writeFileSync } 
 import path from 'node:path';
 import { readLines } from '../rpc/read-lines.mjs';
 
-// Effort is available on Sonnet 4.6 and newer, and Opus 4.5 and newer.
+// Effort starts at Haiku 5.5, Sonnet 4.6, and Opus 4.5.
 function effortChoices(model) {
-  const version = /^claude-(sonnet|opus)-(\d+)(?:-(\d+))?(?:-|$)/.exec(model);
+  const version = /^claude-(haiku|sonnet|opus)-(\d+)(?:-(\d+))?(?:-|$)/.exec(model);
   if (!version) return [];
   const [, tier, major, minor = '0'] = version;
-  return +major > 4 || (+major === 4 && +minor >= (tier === 'opus' ? 5 : 6))
+  const [minMajor, minMinor] = { haiku: [5, 5], sonnet: [4, 6], opus: [4, 5] }[tier];
+  return +major > minMajor || (+major === minMajor && +minor >= minMinor)
     ? ['auto', 'low', 'medium', 'high'] : [];
 }
 

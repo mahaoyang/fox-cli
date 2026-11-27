@@ -13,13 +13,18 @@ const record = value => appendFileSync(path.join(process.env.FOX_DATA_DIR, 'clie
 if (args.includes('--print')) {
   assert.equal(process.env.ANTHROPIC_AUTH_TOKEN, 'test-ccr-key');
   assert.match(process.env.ANTHROPIC_BASE_URL, /^http:\/\/127\.0\.0\.1:\d+\/api\/anthropic$/);
-  assert.equal(args[args.indexOf('--model') + 1], 'claude-sonnet-4-6');
+  const model = args[args.indexOf('--model') + 1];
   const resume = args.includes('--resume');
   const sessionId = args[args.indexOf(resume ? '--resume' : '--session-id') + 1];
   for await (const line of lines) {
     const request = JSON.parse(line);
     assert.equal(request.type, 'user');
-    if (request.message.content[0]?.text === 'First') assert.equal(args[args.indexOf('--effort') + 1], 'high');
+    if (request.message.content[0]?.text === 'First') {
+      assert.equal(model, 'claude-haiku-5-5');
+      assert.equal(args[args.indexOf('--effort') + 1], 'high');
+    } else {
+      assert.equal(model, 'claude-sonnet-4-6');
+    }
     const project = path.join(process.env.CLAUDE_CONFIG_DIR, 'projects', 'fixture-project');
     mkdirSync(path.join(project, sessionId), { recursive: true });
     appendFileSync(path.join(project, `${sessionId}.jsonl`), line + '\n');
