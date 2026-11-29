@@ -2,7 +2,7 @@
 @layer structure {
 .command-menu { position: absolute; right: 15px; top: 45px; z-index: var(--layer-popover); background: var(--palette-olive-75); border: 1px solid var(--palette-olive-97); border-radius: var(--radius-8); padding: var(--space-10); width: 250px; box-shadow: var(--palette-neutral-70) 0px 15px 40px; }
 .command-menu-title { display: flex; justify-content: space-between; color: var(--palette-olive-39); font-size: var(--font-size-10); margin: 1px var(--space-2) var(--space-8); }
-.command-menu-title span { font-size: 8px; color: var(--palette-neutral-12); }
+.command-menu-title span { font-size: var(--font-size-8); color: var(--palette-neutral-12); }
 .command-options { display: grid; gap: 3px; }
 .command-option { border: 0px; background: transparent; text-align: left; border-radius: var(--radius-5); padding: 7px; color: var(--palette-olive-50); font: var(--font-size-10) var(--mono); }
 .command-option:hover { background: var(--palette-olive-87); color: var(--green); }

@@ -111,7 +111,7 @@
 }
 
 .chat-panel { position: relative; }
-.session-creating-overlay { position: absolute; inset: 0; z-index: 100; display: grid; place-items: center; backdrop-filter: blur(6px); background: color-mix(in srgb, var(--panel) 60%, transparent); color: var(--text); font-size: 16px; cursor: wait; }
+.session-creating-overlay { position: absolute; inset: 0; z-index: 100; display: grid; place-items: center; backdrop-filter: blur(6px); background: color-mix(in srgb, var(--panel) 60%, transparent); color: var(--text); font-size: var(--font-size-16); cursor: wait; }
 #composer-defaults { display: inline-flex; align-items: center; } #composer-defaults .lucide { width: 13px; height: 13px; }
 
 

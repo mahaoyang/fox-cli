@@ -74,7 +74,7 @@
 .topbar { height: 46px; padding: 0px var(--space-16); }
 .workspace { padding: var(--space-20) 14px; min-height: 700px; }
 .workspace-head { flex-direction: row; align-items: flex-start; gap: var(--space-8); }
-.workspace-head h1 { font-size: 23px; }
+.workspace-head h1 { font-size: var(--font-size-23); }
 .head-actions { flex-direction: column; align-items: flex-end; align-self: auto; margin: 0px; }
 .session-layout { display: flex; flex-direction: column; min-height: 530px; }
 .chat-panel { flex: 1 1 0%; min-height: 400px; }

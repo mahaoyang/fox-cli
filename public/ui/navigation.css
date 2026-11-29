@@ -126,7 +126,7 @@
 .chat-toolbar .chat-heading .chat-caption, .chat-toolbar .chat-heading .live-dot { display: none !important; }
 .session-tabs { display: flex; align-items: flex-end; gap: 2px; padding: 0 9px; min-width: 0; overflow-x: auto; scrollbar-width: none; align-self: flex-end; }
 .session-tabs::-webkit-scrollbar { display: none; }
-.session-tab { position: relative; display: inline-flex; align-items: center; gap: 6px; flex: 0 1 auto; min-width: 64px; max-width: 180px; height: 32px; padding: 0 6px 0 12px; border: 0; border-radius: 8px 8px 0 0; background: transparent; color: var(--muted); font-size: 13px; cursor: pointer; }
+.session-tab { position: relative; display: inline-flex; align-items: center; gap: 6px; flex: 0 1 auto; min-width: 64px; max-width: 180px; height: 32px; padding: 0 6px 0 12px; border: 0; border-radius: 8px 8px 0 0; background: transparent; color: var(--muted); font-size: var(--font-size-13); cursor: pointer; }
 .session-tab:not(.active):hover { background: color-mix(in oklch, var(--bg), var(--text) 5%); color: var(--text); }
 .session-tab.active { background: color-mix(in oklch, var(--bg), var(--text) 9%); color: var(--text); }
 .session-tab .tab-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1 1 auto; text-align: left; }
@@ -147,12 +147,12 @@
 .tab-add { align-self: flex-end; margin-bottom: 0; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 32px; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 8px 8px 0 0; background: transparent; color: var(--muted); }
 .tab-add:hover { background: color-mix(in oklch, var(--bg), var(--text) 5%); color: var(--text); }
 .tab-add .lucide { width: 15px; height: 15px; }
-.session-tabs:empty + .tab-add::after { content: "新建会话"; margin-left: 4px; white-space: nowrap; font-size: 12px; }
+.session-tabs:empty + .tab-add::after { content: "新建会话"; margin-left: 4px; white-space: nowrap; font-size: var(--font-size-12); }
 .session-tabs:empty + .tab-add { width: auto; padding: 0 8px; }
 
 /* Account selection and quota refresh are separate keyboard-accessible actions. */
 .instance-item .profile-select { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; padding: 0; border: 0; background: transparent; color: inherit; text-align: left; }
-.instance-item .profile-refresh { flex: 0 0 24px; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: inherit; font-size: 16px; }
+.instance-item .profile-refresh { flex: 0 0 24px; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: inherit; font-size: var(--font-size-16); }
 .instance-item .profile-refresh:hover { background: color-mix(in oklch, currentColor 12%, transparent); }
 .instance-item .profile-refresh:disabled { opacity: .35; cursor: default; }
 
@@ -161,3 +161,32 @@
 .instance-item .profile-select { width: 100%; }
 .instance-item .profile-select > .provider-mark { flex-shrink: 0; }
 .instance-item .profile-refresh { grid-column: 2; }
+
+@layer structure {
+  .font-size-toggle {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-6);
+    padding: 2px;
+  }
+
+  .font-size-toggle button {
+    min-width: 22px;
+    min-height: 22px;
+    border: 0;
+    border-radius: var(--radius-4);
+    padding: 0 3px;
+    background: transparent;
+    color: var(--muted);
+    font: var(--font-size-11) var(--sans);
+    cursor: pointer;
+  }
+
+  .font-size-toggle button:hover,
+  .font-size-toggle button[aria-pressed="true"] {
+    background: color-mix(in srgb, var(--text) 12%, transparent);
+    color: var(--text);
+  }
+}

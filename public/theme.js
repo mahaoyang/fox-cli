@@ -35,3 +35,30 @@
     };
   });
 })();
+
+(() => {
+  const root = document.documentElement;
+  const storageKey = 'fox:ui:font-size';
+  try {
+    const saved = localStorage.getItem(storageKey);
+    if (saved === 'medium' || saved === 'large') root.dataset.fontSize = saved;
+  } catch {}
+
+  document.addEventListener('DOMContentLoaded', () => {
+    const buttons = document.querySelectorAll('#ui-font-size button');
+    function updateSelection(size) {
+      for (const button of buttons) {
+        button.setAttribute('aria-pressed', String(button.dataset.size === size));
+      }
+    }
+    updateSelection(root.dataset.fontSize || 'small');
+    for (const button of buttons) {
+      button.addEventListener('click', () => {
+        const size = button.dataset.size;
+        root.dataset.fontSize = size;
+        updateSelection(size);
+        try { localStorage.setItem(storageKey, size); } catch {}
+      });
+    }
+  });
+})();
