@@ -33,7 +33,45 @@ export function createSessionTabs({ state, selectInstance, loadSession, archiveS
       tab.querySelector('.tab-close').onclick = event => { event.stopPropagation(); void archiveSessionTab(tab.dataset.profile, tab.dataset.tabSession); };
       tab.onauxclick = event => { if (event.button === 1) { event.preventDefault(); void archiveSessionTab(tab.dataset.profile, tab.dataset.tabSession); } };
     });
+    bindOverflow(box);
     box.querySelector('.session-tab.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    updateOverflow(box);
+  }
+  // Overflowing strips: wheel scrolls sideways, edges fade only where tabs are hidden, and a menu lists every tab.
+  function updateOverflow(box) {
+    const max = box.scrollWidth - box.clientWidth;
+    box.dataset.overflowStart = String(box.scrollLeft > 1);
+    box.dataset.overflowEnd = String(box.scrollLeft < max - 1);
+    $('#session-tab-list')?.classList.toggle('hidden', max <= 1);
+  }
+  function closeMenu() { $('#session-tab-menu')?.classList.add('hidden'); $('#session-tab-list')?.setAttribute('aria-expanded', 'false'); }
+  function bindOverflow(box) {
+    if (box._overflowBound) return;
+    box._overflowBound = true;
+    box.addEventListener('wheel', event => {
+      if (box.scrollWidth <= box.clientWidth || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
+      event.preventDefault(); box.scrollLeft += event.deltaY;
+    }, { passive: false });
+    box.addEventListener('scroll', () => updateOverflow(box), { passive: true });
+    new ResizeObserver(() => updateOverflow(box)).observe(box);
+    const button = $('#session-tab-list'), menu = $('#session-tab-menu');
+    if (!button || !menu) return;
+    button.onclick = event => {
+      event.stopPropagation();
+      if (!menu.classList.contains('hidden')) return closeMenu();
+      menu.innerHTML = [...box.querySelectorAll('.session-tab')].map(tab => `<button type="button" role="menuitem" class="${tab.classList.contains('active') ? 'active' : ''}" data-profile="${esc(tab.dataset.profile)}" data-session="${esc(tab.dataset.tabSession)}">${esc(tab.querySelector('.tab-label')?.textContent || '会话')}</button>`).join('');
+      menu.style.left = `${Math.max(0, button.offsetLeft + button.offsetWidth - 220)}px`;
+      menu.classList.remove('hidden'); button.setAttribute('aria-expanded', 'true');
+      menu.querySelector('.active')?.scrollIntoView({ block: 'nearest' });
+    };
+    menu.onclick = event => {
+      const item = event.target.closest('button[data-session]');
+      if (!item) return;
+      closeMenu();
+      if (!item.classList.contains('active')) openSessionTab(item.dataset.profile, item.dataset.session);
+    };
+    document.addEventListener('click', event => { if (!event.target.closest('#session-tab-menu')) closeMenu(); });
+    document.addEventListener('keydown', event => { if (event.key === 'Escape') closeMenu(); });
   }
   function openSessionTab(profileId, sessionId) {
     if (profileId !== state.selected) {

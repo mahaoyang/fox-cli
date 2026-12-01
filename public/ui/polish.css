@@ -1,13 +1,23 @@
 /* Visual polish: tab overflow, transcript rhythm, status bar grouping. Loaded last so it refines earlier layers. */
 /* Tabs keep a readable width and scroll instead of shrinking to one glyph. */
 .chat-toolbar > .chat-heading { flex: 1 1 0; min-width: 0; }
-.chat-toolbar > .chat-tools { flex: 0 0 auto; }
-.session-tabs { flex: 0 1 auto; scroll-behavior: smooth; mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent); }
-.session-tab { flex: 0 0 auto; min-width: 96px; max-width: 168px; padding: 0 12px; }
+.chat-toolbar > .chat-tools { flex: 0 0 auto; align-self: flex-end; height: 32px; padding-bottom: 0; align-items: center; }
+.chat-tools > .tool-button { height: 26px; min-height: 26px; padding: 0 8px; border: 0; border-radius: 6px; background: transparent; box-shadow: none; color: var(--muted); font-size: var(--font-size-12); }
+.chat-tools > .tool-button:hover:not(:disabled) { background: color-mix(in oklch, var(--bg), var(--text) 7%); color: var(--text); }
+.chat-tools > .tool-button:disabled { opacity: .45; }
+.session-tabs { flex: 0 1 auto; --fade-start: 0px; --fade-end: 0px; mask-image: linear-gradient(to right, transparent, #000 var(--fade-start), #000 calc(100% - var(--fade-end)), transparent); }
+.session-tabs[data-overflow-start="true"] { --fade-start: 28px; }
+.session-tabs[data-overflow-end="true"] { --fade-end: 28px; }
+.chat-heading { position: relative; }
+.tab-list .lucide { width: 14px; height: 14px; }
+.tab-menu { position: absolute; top: 100%; z-index: 50; width: 220px; max-height: 360px; overflow-y: auto; margin-top: 4px; padding: 4px; display: grid; gap: 1px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px color-mix(in srgb, #000 28%, transparent); }
+.tab-menu > button { display: block; width: 100%; padding: 6px 10px; border: 0; border-radius: 5px; background: transparent; color: var(--muted); font-size: var(--font-size-13); text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.tab-menu > button:hover { background: color-mix(in oklch, var(--bg), var(--text) 6%); color: var(--text); }
+.tab-menu > button.active { background: color-mix(in oklch, var(--bg), var(--text) 10%); color: var(--text); }
+.session-tab { flex: 0 0 auto; min-width: 64px; max-width: 168px; padding: 0 12px; }
 .session-tab:not(.active) .tab-close { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); background: color-mix(in oklch, var(--bg), var(--text) 5%); }
 .session-tab:not(.active):not(:hover) .tab-close { pointer-events: none; }
-.session-tab.active { padding-right: 6px; font-weight: 500; }
-.session-tab.active::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: 0; height: 2px; border-radius: 2px 2px 0 0; background: var(--green); }
+.session-tab.active { padding-right: 6px; }
 
 /* Compaction and other status notes read as dividers, not body text. */
 .transcript-status { display: flex; align-items: center; gap: var(--space-10); margin: 4px 0 22px; padding: 0; font-size: var(--font-size-11); color: var(--muted); opacity: .8; }
@@ -16,7 +26,7 @@
 /* Content column: symmetric gutters and a readable measure. */
 .chat-transcript .messages { padding-right: max(var(--space-20), calc(var(--chat-indent) + 22px)); }
 .messages > * { max-width: 880px; margin-inline: auto; }
-.messages .message.user { max-width: 900px; margin: 6px auto 22px; box-shadow: inset 2px 0 0 color-mix(in srgb, var(--green) 55%, transparent); background: color-mix(in srgb, var(--text) 7%, transparent); }
+.messages .message.user { max-width: 900px; margin: 6px auto 22px; background: color-mix(in srgb, var(--text) 7%, transparent); }
 .messages .message + .message.user { margin-top: 14px; }
 .messages .message-bubble > p { margin-block: 0 .5em; }
 .messages .message-bubble > p:last-child { margin-bottom: 0; }
