@@ -20,10 +20,7 @@
 .session-tab.active { padding-right: 6px; }
 
 
-/* Content column: symmetric gutters and a readable measure. */
-.chat-transcript .messages { padding-right: max(var(--space-20), calc(var(--chat-indent) + 22px)); }
-.messages > * { max-width: 880px; margin-inline: auto; }
-.messages .message.user { max-width: 900px; margin: 6px auto 22px; background: color-mix(in srgb, var(--text) 7%, transparent); }
+.messages .message.user { margin-top: 6px; background: color-mix(in srgb, var(--text) 7%, transparent); }
 .messages .message + .message.user { margin-top: 14px; }
 .messages .message-bubble > p { margin-block: 0 .5em; }
 .messages .message-bubble > p:last-child { margin-bottom: 0; }
