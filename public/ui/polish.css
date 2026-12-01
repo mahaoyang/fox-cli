@@ -35,10 +35,7 @@
 .quiet-count { white-space: nowrap; }
 
 /* Thin scrollbar that only shows on hover. */
-.messages { scrollbar-width: thin; scrollbar-color: transparent transparent; }
-.messages:hover { scrollbar-color: color-mix(in srgb, var(--text) 22%, transparent) transparent; }
-.messages::-webkit-scrollbar { width: 8px; }
-.messages::-webkit-scrollbar-thumb { background: transparent; border-radius: 8px; border: 2px solid transparent; background-clip: padding-box; }
+.messages::-webkit-scrollbar-thumb { background-color: transparent; }
 .messages:hover::-webkit-scrollbar-thumb { background-color: color-mix(in srgb, var(--text) 22%, transparent); }
 
 /* Placeholder gets breathing room from the caret. */

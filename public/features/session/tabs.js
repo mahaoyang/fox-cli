@@ -59,7 +59,9 @@ export function createSessionTabs({ state, selectInstance, loadSession, archiveS
     button.onclick = event => {
       event.stopPropagation();
       if (!menu.classList.contains('hidden')) return closeMenu();
-      menu.innerHTML = [...box.querySelectorAll('.session-tab')].map(tab => `<button type="button" role="menuitem" class="${tab.classList.contains('active') ? 'active' : ''}" data-profile="${esc(tab.dataset.profile)}" data-session="${esc(tab.dataset.tabSession)}">${esc(tab.querySelector('.tab-label')?.textContent || '会话')}</button>`).join('');
+      const view = box.getBoundingClientRect(), fade = 28;
+      const hiddenTabs = [...box.querySelectorAll('.session-tab')].filter(tab => { const r = tab.getBoundingClientRect(); return r.left < view.left + (box.scrollLeft > 1 ? fade : 0) - 1 || r.right > view.right - (box.scrollLeft < box.scrollWidth - box.clientWidth - 1 ? fade : 0) + 1; });
+      menu.innerHTML = hiddenTabs.map(tab => `<button type="button" role="menuitem" class="${tab.classList.contains('active') ? 'active' : ''}" data-profile="${esc(tab.dataset.profile)}" data-session="${esc(tab.dataset.tabSession)}">${esc(tab.querySelector('.tab-label')?.textContent || '会话')}</button>`).join('');
       menu.style.left = `${Math.max(0, button.offsetLeft + button.offsetWidth - 220)}px`;
       menu.classList.remove('hidden'); button.setAttribute('aria-expanded', 'true');
       menu.querySelector('.active')?.scrollIntoView({ block: 'nearest' });
