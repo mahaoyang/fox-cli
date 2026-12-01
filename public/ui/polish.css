@@ -19,9 +19,6 @@
 .session-tab:not(.active):not(:hover) .tab-close { pointer-events: none; }
 .session-tab.active { padding-right: 6px; }
 
-/* Compaction and other status notes read as dividers, not body text. */
-.transcript-status { display: flex; align-items: center; gap: var(--space-10); margin: 4px 0 22px; padding: 0; font-size: var(--font-size-11); color: var(--muted); opacity: .8; }
-.transcript-status::before, .transcript-status::after { content: ""; flex: 1 1 0; height: 1px; background: var(--line); }
 
 /* Content column: symmetric gutters and a readable measure. */
 .chat-transcript .messages { padding-right: max(var(--space-20), calc(var(--chat-indent) + 22px)); }
