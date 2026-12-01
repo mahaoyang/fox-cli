@@ -1,0 +1,45 @@
+/* Visual polish: tab overflow, transcript rhythm, status bar grouping. Loaded last so it refines earlier layers. */
+/* Tabs keep a readable width and scroll instead of shrinking to one glyph. */
+.chat-toolbar > .chat-heading { flex: 1 1 0; min-width: 0; }
+.chat-toolbar > .chat-tools { flex: 0 0 auto; }
+.session-tabs { flex: 0 1 auto; scroll-behavior: smooth; mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent); }
+.session-tab { flex: 0 0 auto; min-width: 96px; max-width: 168px; padding: 0 12px; }
+.session-tab:not(.active) .tab-close { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); background: color-mix(in oklch, var(--bg), var(--text) 5%); }
+.session-tab:not(.active):not(:hover) .tab-close { pointer-events: none; }
+.session-tab.active { padding-right: 6px; font-weight: 500; }
+.session-tab.active::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: 0; height: 2px; border-radius: 2px 2px 0 0; background: var(--green); }
+
+/* Compaction and other status notes read as dividers, not body text. */
+.transcript-status { display: flex; align-items: center; gap: var(--space-10); margin: 4px 0 22px; padding: 0; font-size: var(--font-size-11); color: var(--muted); opacity: .8; }
+.transcript-status::before, .transcript-status::after { content: ""; flex: 1 1 0; height: 1px; background: var(--line); }
+
+/* Content column: symmetric gutters and a readable measure. */
+.chat-transcript .messages { padding-right: max(var(--space-20), calc(var(--chat-indent) + 22px)); }
+.messages > * { max-width: 880px; margin-inline: auto; }
+.messages .message.user { max-width: 900px; margin: 6px auto 22px; box-shadow: inset 2px 0 0 color-mix(in srgb, var(--green) 55%, transparent); background: color-mix(in srgb, var(--text) 7%, transparent); }
+.messages .message + .message.user { margin-top: 14px; }
+.messages .message-bubble > p { margin-block: 0 .5em; }
+.messages .message-bubble > p:last-child { margin-bottom: 0; }
+
+/* Step counters sit at the line end with a label, never on their own row. */
+.quiet-count { white-space: nowrap; }
+
+/* Thin scrollbar that only shows on hover. */
+.messages { scrollbar-width: thin; scrollbar-color: transparent transparent; }
+.messages:hover { scrollbar-color: color-mix(in srgb, var(--text) 22%, transparent) transparent; }
+.messages::-webkit-scrollbar { width: 8px; }
+.messages::-webkit-scrollbar-thumb { background: transparent; border-radius: 8px; border: 2px solid transparent; background-clip: padding-box; }
+.messages:hover::-webkit-scrollbar-thumb { background-color: color-mix(in srgb, var(--text) 22%, transparent); }
+
+/* Placeholder gets breathing room from the caret. */
+.composer-input .prompt-placeholder { padding-left: 2px; }
+.composer-input:focus-within .prompt-placeholder { opacity: .6; }
+
+/* Status bar: neutral colors, accent only for warnings, and dividers between groups. */
+:root #current-effort { color: var(--text); font-weight: 500; }
+:root #context-usage .context-percentage { color: var(--text); font-weight: 500; }
+.usage-status { column-gap: var(--space-8); }
+.usage-status > #credit-usage, .usage-status > #context-usage, .usage-status > .auto-compact-controls { position: relative; padding-left: var(--space-10); }
+.usage-status > #credit-usage::before, .usage-status > #context-usage::before, .usage-status > .auto-compact-controls::before { content: ""; position: absolute; left: 0; top: 50%; width: 1px; height: 12px; transform: translateY(-50%); background: var(--line); }
+#credit-usage .credit-countdown { opacity: .6; }
+#credit-usage .credit-percent { color: var(--text); }

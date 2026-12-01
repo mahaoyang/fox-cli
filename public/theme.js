@@ -26,39 +26,34 @@
   }
   systemTheme.addEventListener('change', () => { if (!preference) apply(); });
   apply();
-  document.addEventListener('DOMContentLoaded', () => {
-    apply();
-    document.getElementById('theme-toggle').onclick = () => {
-      preference = tone === 'dark' ? 'light' : 'dark';
-      try { localStorage.setItem('fox:ui:tone', preference); } catch {}
-      apply();
-    };
-  });
-})();
-
-(() => {
-  const root = document.documentElement;
   const storageKey = 'fox:ui:font-size';
+  const sizes = ['small', 'medium', 'large'];
+  const labels = { small: '小', medium: '中', large: '大' };
   try {
     const saved = localStorage.getItem(storageKey);
     if (saved === 'medium' || saved === 'large') root.dataset.fontSize = saved;
   } catch {}
-
   document.addEventListener('DOMContentLoaded', () => {
-    const buttons = document.querySelectorAll('#ui-font-size button');
-    function updateSelection(size) {
-      for (const button of buttons) {
-        button.setAttribute('aria-pressed', String(button.dataset.size === size));
-      }
+    apply();
+    const themeToggle = document.getElementById('theme-toggle');
+    if (themeToggle) themeToggle.onclick = () => {
+      preference = tone === 'dark' ? 'light' : 'dark';
+      try { localStorage.setItem('fox:ui:tone', preference); } catch {}
+      apply();
+    };
+    const button = document.getElementById('ui-font-size');
+    if (!button) return;
+    function render(size) {
+      button.dataset.size = size;
+      button.title = `字号：${labels[size]}（点击切换）`;
+      button.setAttribute('aria-label', `字号：${labels[size]}，点击切换`);
     }
-    updateSelection(root.dataset.fontSize || 'small');
-    for (const button of buttons) {
-      button.addEventListener('click', () => {
-        const size = button.dataset.size;
-        root.dataset.fontSize = size;
-        updateSelection(size);
-        try { localStorage.setItem(storageKey, size); } catch {}
-      });
-    }
+    render(root.dataset.fontSize || 'small');
+    button.addEventListener('click', () => {
+      const size = sizes[(sizes.indexOf(root.dataset.fontSize || 'small') + 1) % sizes.length];
+      if (size === 'small') delete root.dataset.fontSize; else root.dataset.fontSize = size;
+      render(size);
+      try { localStorage.setItem(storageKey, size); } catch {}
+    });
   });
 })();

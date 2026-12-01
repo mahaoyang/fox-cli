@@ -55,7 +55,7 @@ export function createTranscriptRenderer() {
       if (finished && nodes.every(node => node?.parentNode === box)) {
         const summary = document.createElement('button');
         summary.type = 'button'; summary.className = 'quiet-more quiet-summary quiet-count'; summary.dataset.run = runKey;
-        labelMore(summary, `+${nodes.length}`, open, false);
+        labelMore(summary, `+${nodes.length} 步`, open, false);
         summary.setAttribute('aria-label', `展开 ${nodes.length} 步`);
         const host = trailHost(nodeAt(end + 1));
         if (host) {
@@ -76,7 +76,7 @@ export function createTranscriptRenderer() {
             node.querySelector(':scope > summary').append(more);
           }
           more.dataset.run = runKey;
-          labelMore(more, `+${nodes.length - 1}`, open, false);
+          labelMore(more, `+${nodes.length - 1} 步`, open, false);
           more.setAttribute('aria-label', `展开前 ${nodes.length - 1} 步`);
         } else more?.remove();
       });
