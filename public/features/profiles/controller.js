@@ -5,11 +5,11 @@ import { $, icon, esc, toast, confirmAction } from '../../modules/ui.js';
 import { api } from '../../modules/api.js';
 import { switchPreference, rememberSwitch, browserPreference, rememberBrowserPreference } from '../../modules/preferences.js';
 
-export function createProfilesController({ state, selected, focusAccount, resources, selectInstance, render, clearChatWork, refresh }) {
+export function createProfilesController({ state, selected, focusAccount, resources, selectInstance, render, clearChatWork, refresh, copyCliCommand }) {
   function openCreate(item, importOnly = false) {
     $('#modal-delete').classList.toggle('hidden', !item || importOnly);
     const rememberedProvider = browserPreference('creation-provider', 'kiro');
-    const providerId = item ? providerFor(item).id : (['codex', 'deepseek', 'ccr'].includes(rememberedProvider) ? rememberedProvider : 'kiro');
+    const providerId = item ? providerFor(item).id : (['codex', 'deepseek', 'ccr', 'antigravity', 'claude'].includes(rememberedProvider) ? rememberedProvider : 'kiro');
     $('#field-provider').value = providerId; $('#field-provider').disabled = !!item; $('#provider-label').classList.toggle('hidden', importOnly);
     $('#field-simulation').checked = item ? !!item.simulation : switchPreference('simulation', false);
     $('#field-simulation').disabled = !!item;
@@ -33,10 +33,10 @@ export function createProfilesController({ state, selected, focusAccount, resour
     const apiProvider = ['deepseek', 'ccr'].includes(provider);
     $('#ccr-url-label').classList.toggle('hidden', provider !== 'ccr');
     $('#api-key-label').classList.toggle('hidden', !apiProvider);
-    if (apiProvider) {
+    if (apiProvider || ['antigravity', 'claude'].includes(provider)) {
       $('#import-path-label').classList.add('hidden'); $('#import-help').classList.add('hidden');
-      $('#config-account-methods').classList.add('hidden'); $('#simulation-label').classList.add('hidden');
-      $('#field-import').value = ''; $('#field-simulation').checked = false;
+      $('#config-account-methods').classList.add('hidden'); $('#simulation-label').classList.toggle('hidden', apiProvider);
+      $('#field-import').value = ''; if (apiProvider) $('#field-simulation').checked = false;
     } else if (reset) {
       $('#import-path-label').classList.toggle('hidden', !!$('#modal-save').dataset.id || $('#field-simulation').checked);
       $('#import-help').classList.toggle('hidden', !!$('#modal-save').dataset.id || $('#field-simulation').checked);
@@ -49,7 +49,7 @@ export function createProfilesController({ state, selected, focusAccount, resour
       : 'Kiro CLI 登录库在 Windows %LOCALAPPDATA%\\kiro-cli 或 Linux ~/.local/share/kiro-cli；选择 .kiro 只导入 IDE 设置。代理需单独配置，账号限制出口 IP 时登录和使用保持同一代理。';
   }
   $('#field-provider').onchange = () => { const providerId = $('#field-provider').value; rememberBrowserPreference('creation-provider', providerId); $('#field-name').value = defaultProfileName(providerId, state.instances); $('#field-import').placeholder = providerId === 'codex' ? '用户目录或 .codex' : state.defaultImportPath || '用户目录、.kiro 或 kiro-cli 登录数据目录'; updateImportHelp(providerId); updateProviderFields(true); };
-  $('#field-simulation').onchange = () => { const simulated = $('#field-simulation').checked; rememberSwitch('simulation', simulated); $('#import-path-label').classList.toggle('hidden', simulated); $('#import-help').classList.toggle('hidden', simulated); if (simulated) $('#field-import').value = ''; };
+  $('#field-simulation').onchange = () => { const simulated = $('#field-simulation').checked; const hideImport = simulated || ['antigravity', 'claude'].includes($('#field-provider').value); rememberSwitch('simulation', simulated); $('#import-path-label').classList.toggle('hidden', hideImport); $('#import-help').classList.toggle('hidden', hideImport); if (simulated) $('#field-import').value = ''; };
   // Session creation options belong to the new session, not global form preferences.
 
   function closeCreate() { $('#field-api-key').value = ''; $('#modal').classList.add('hidden'); }
@@ -97,7 +97,7 @@ export function createProfilesController({ state, selected, focusAccount, resour
   };
   $('#add-instance').onclick = () => openCreate(); $('#modal-close').onclick = closeCreate; $('#modal-cancel').onclick = closeCreate; $('#modal-save').onclick = saveInstance; $('#edit-instance').onclick = () => openCreate(selected());
   $('#login-provider').onchange = () => $('#login-org-fields').classList.toggle('hidden', $('#login-provider').value !== 'organization');
-  $('#login-button').onclick = async () => { try { const item = selected(); $('#login-card').classList.remove('hidden'); $('#login-instructions').textContent = '获取中…'; $('#login-link-wrap').classList.add('hidden'); $('#login-code-wrap').classList.add('hidden'); $('#login-fields').classList.add('hidden'); const data = { provider: $('#login-provider').value, identityProvider: $('#login-start-url').value.trim(), region: $('#login-region').value.trim() }; await api(`/api/instances/${item.id}/login`, 'POST', data); } catch (e) { $('#login-instructions').textContent = e.message; } };
+  $('#login-button').onclick = async () => { try { const item = selected(); if (['antigravity', 'claude'].includes(item?.provider)) return copyCliCommand(true); $('#login-card').classList.remove('hidden'); $('#login-instructions').textContent = '获取中…'; $('#login-link-wrap').classList.add('hidden'); $('#login-code-wrap').classList.add('hidden'); $('#login-fields').classList.add('hidden'); const data = { provider: $('#login-provider').value, identityProvider: $('#login-start-url').value.trim(), region: $('#login-region').value.trim() }; await api(`/api/instances/${item.id}/login`, 'POST', data); } catch (e) { $('#login-instructions').textContent = e.message; } };
   $('#login-send-response').onclick = async () => { try { const text = $('#login-response').value; await api(`/api/instances/${selected().id}/login-input`, 'POST', { text }); $('#login-response').value = ''; } catch (e) { toast(e); } };
 
   return { openCreate, closeCreate };

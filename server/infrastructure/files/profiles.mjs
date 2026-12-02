@@ -25,6 +25,8 @@ export function createProfileStore(DATA, importingProfiles) {
     return env;
   }
   async function importProfile(source, id, provider = 'kiro') {
+    if (provider === 'claude') throw new Error('请使用 Claude Code 终端命令登录');
+    if (provider === 'antigravity') throw new Error('请使用 Antigravity 终端命令登录');
     importingProfiles.add(id);
     try {
     source = normalizeDirectory(source);

@@ -1,6 +1,6 @@
 # Fox CLI Manager
 
-支持 Kiro CLI V3 ACP 和 Codex App Server 的本地多配置桌面管理器。每个配置使用独立的本地 profile、工作目录和 sing-box 代理出口。
+支持 Kiro CLI V3 ACP、Codex App Server、Google Antigravity CLI 和 Claude Code 的本地多配置桌面管理器。每个配置使用独立的本地 profile、工作目录和 sing-box 代理出口。
 
 ## 启动
 
@@ -36,9 +36,23 @@ profiles/<配置ID>/             # 独立用户目录及登录状态
 
 在“新建会话”中留空即自动建目录；填写现有路径则直接使用该目录，支持 `~`。结束会话保留目录及文件。账号设置中不再指定项目目录。“复制 CLI 命令”提供 `cd -- '会话目录' && env HOME=... kiro-cli`，在终端进入相同目录并使用对应账号环境。
 
+## Google Antigravity CLI
+
+1. 在运行 Fox 后端的系统中安装 [Google Antigravity CLI](https://antigravity.google/docs/cli/install/)，确认 `agy --version` 可用。
+2. 在 Fox 中添加配置并选择 **Antigravity**。打开该配置的「账号与代理」，点击「复制终端登录命令」，在同一运行环境的终端粘贴执行。
+3. 完成 Google 登录后，回到 Fox 点击「连接」，然后新建会话。
+
+Fox 通过 `agy acp` 处理会话，使用配置目录作为该进程的 HOME。配置导出包含 Fox 设置和代理信息，恢复后需在终端重新登录。Windows 下若后端运行在 WSL，请在对应的 WSL 发行版里安装和登录。
+
+## Claude Code
+
+在「添加配置」里选择「Claude Code」。Fox 优先使用运行时管理器中的 Claude Code，也可以使用后端系统已安装的 `claude`。首次使用，在「账号与代理」配置节点并刷新出口 IP，然后点「复制终端登录命令」，在后端所在系统运行 `claude auth login` 并完成 Anthropic 授权。
+
+每个配置使用独立的 Claude Code 配置目录。终端登录命令和 Fox 会话进程使用同一个配置代理，授权浏览器需另行配置代理才能使用同一出口。Fox 支持新建、取消、归档、恢复和永久删除其管理的 Claude Code 会话。
+
 ## 代理
 
-在配置代理设置中粘贴 sing-box 支持的 `hy2://` / `hysteria2://` 或 `ss://` 分享链接。启动时，管理器会为这个配置生成本地 mixed 入站并启动 sing-box，然后仅向该配置的 Kiro 进程注入 `HTTP_PROXY`、`HTTPS_PROXY` 和 `ALL_PROXY`。配置文件和登录数据位于对应版本的数据目录下，权限限制为当前用户。
+在配置代理设置中粘贴 sing-box 支持的 `hy2://` / `hysteria2://` 或 `ss://` 分享链接。启动时，管理器会为这个配置生成本地 mixed 入站并启动 sing-box，然后仅向该配置的 CLI 进程注入 `HTTP_PROXY`、`HTTPS_PROXY` 和 `ALL_PROXY`。配置文件和登录数据位于对应版本的数据目录下，权限限制为当前用户。
 
 ## 当前边界
 

@@ -1,6 +1,7 @@
 import { sessionTrustAllTools } from '../../../shared/policies/settings.js';
 import { createCcrClientAdapter, getCcrUsage } from '../../infrastructure/providers/ccr.mjs';
 import { cachedCcrModels } from '../../infrastructure/providers/ccr-model-cache.mjs';
+import { claudeEnv, resolveClaude } from '../../infrastructure/providers/claude-runtime.mjs';
 import { createClaudeAdapter } from '../../infrastructure/providers/claude.mjs';
 import { createDeepseekAdapter } from '../../infrastructure/providers/deepseek.mjs';
 import { ccrOrigin, deepseekCredentials } from '../../infrastructure/providers/deepseek-credentials.mjs';
@@ -15,6 +16,7 @@ import { createCodexAdapter } from '../../infrastructure/providers/codex.mjs';
 import { createSimulation } from '../../infrastructure/providers/simulation.mjs';
 import { restorePendingKiroCredentials } from '../../infrastructure/providers/kiro-credentials.mjs';
 import { agentEnv, agentDirectories } from '../../infrastructure/processes/agent-env.mjs';
+import { antigravityBinary, antigravityEnv } from '../../infrastructure/providers/antigravity.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -65,7 +67,10 @@ async function startAcpOnce(item) {
     publish(item.id, 'status', { status: 'running', init });
     return { init };
   }
-  const env = ensureProfile(item.id);
+  const antigravity = item.provider === 'antigravity';
+  const profileEnv = ensureProfile(item.id);
+  const env = antigravity ? antigravityEnv(path.dirname(profileEnv.CODEX_HOME), profileEnv) : profileEnv;
+  const agy = antigravity ? antigravityBinary() : null;
   diagnostics.delete(item.id);
   kiroModels.delete(item.id);
   kiroModelRefreshes.delete(item.id);
@@ -74,15 +79,17 @@ async function startAcpOnce(item) {
     await prepareKiro(item, env);
     await restorePendingKiroCredentials(path.dirname(env.CODEX_HOME), stage => initializeKiroCredentials(item, stage));
   }
+  if (item.provider === 'claude') return startClaude(item, env);
   if (item.provider === 'ccr') return startCcr(item, env);
   if (item.provider === 'deepseek') return startHttpProvider(item, env);
   if (item.provider === 'codex') return startCodex(item, env);
-  const binary = await runtimes.resolve('kiro-cli', item.kiroPath);
+  const binary = agy || await runtimes.resolve('kiro-cli', item.kiroPath);
+  const args = antigravity ? ['acp'] : ['acp', '--agent-engine=v3'];
 
   assertProxy(item, env);
-  const initialize = { protocolVersion: 1, clientInfo: { name: 'Fox CLI Manager', version: appInfo.version }, clientCapabilities: { session: { compaction: {} }, _meta: { kiro: { openExternalUrl: true } } } };
+  const initialize = { protocolVersion: 1, clientInfo: { name: 'Fox CLI Manager', version: appInfo.version }, clientCapabilities: { session: { compaction: {} }, ...(antigravity ? {} : { _meta: { kiro: { openExternalUrl: true } } }) } };
   const p = createSessionProcesses({
-    spawn: () => { assertProxy(item, env); return spawn(binary, ['acp', '--agent-engine=v3'], { cwd: item.cwd, env, stdio: ['pipe', 'pipe', 'pipe'] }); },
+    spawn: () => { assertProxy(item, env); return spawn(binary, args, { cwd: item.cwd, env, stdio: ['pipe', 'pipe', 'pipe'] }); },
     initialize,
     dispatch: packet => handleAcpLine(item.id, JSON.stringify(packet)),
     retired: sid => {
@@ -109,9 +116,11 @@ async function startAcpOnce(item) {
     initializations.set(item.id, init);
     publish(item.id, 'initialized', init);
     publish(item.id, 'status', { status: 'running', init });
-    const refresh = refreshKiroModels(item, env, p);
-    kiroModelRefreshes.set(item.id, refresh);
-    void refresh.finally(() => { if (kiroModelRefreshes.get(item.id) === refresh) kiroModelRefreshes.delete(item.id); });
+    if (!antigravity) {
+      const refresh = refreshKiroModels(item, env, p);
+      kiroModelRefreshes.set(item.id, refresh);
+      void refresh.finally(() => { if (kiroModelRefreshes.get(item.id) === refresh) kiroModelRefreshes.delete(item.id); });
+    }
     return { init };
   } catch (error) { stopChild(acpProcesses, item.id); throw error; }
 }
@@ -175,6 +184,41 @@ async function startHttpProvider(item, env) {
 function publishPermission(item, packet) {
   permissionRequests.set(`${item.id}:${packet.id}`, { instanceId: item.id, requestId: packet.id, sessionId: packet.params.sessionId });
   publish(item.id, 'permission', packet);
+}
+async function startClaude(item, env) {
+  const home = path.dirname(env.CODEX_HOME);
+  const isolated = claudeEnv(home, env);
+  const binary = await resolveClaude(runtimes);
+  assertProxy(item, isolated);
+  const adapter = createClaudeAdapter({
+    directory: path.join(home, 'claude-sessions'),
+    configDirectory: isolated.CLAUDE_CONFIG_DIR,
+    defaultModel: () => item.settings.model,
+    emit: packet => handleAcpLine(item.id, JSON.stringify({ method: 'session/update', params: packet })),
+    redact: text => text,
+    resolve: () => binary,
+    spawn(binary, args, cwd) {
+      assertProxy(item, isolated);
+      return spawn(binary, args, { cwd, env: isolated, stdio: ['pipe', 'pipe', 'pipe'] });
+    },
+  });
+  adapter.spawnfile = binary;
+  const init = await adapter.call('initialize');
+  const catalog = await adapter.call('fox/modelOptions');
+  acpProcesses.set(item.id, adapter);
+  adapter.once('exit', () => {
+    if (acpProcesses.get(item.id) !== adapter) return;
+    rejectPending(item.id, new Error('Claude Code 已断开'));
+    acpProcesses.delete(item.id);
+    markDisconnected(item.id);
+    publish(item.id, 'status', { status: 'stopped' });
+  });
+  initializations.set(item.id, init);
+  rememberModelCatalog('claude', catalog);
+  publish(item.id, 'model-options', catalog);
+  publish(item.id, 'initialized', init);
+  publish(item.id, 'status', { status: 'running', init });
+  return { init };
 }
 async function startCcr(item, env) {
   assertProxy(item, env);

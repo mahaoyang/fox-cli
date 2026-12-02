@@ -6,7 +6,7 @@ export function createModelService({ runner, conversations, acpProcesses, rpc, s
   async function change(item, sessionId, data) {
     const id = item.id;
     const entry = conversations.get(id)?.get(sessionId);
-    if (!entry && ['deepseek', 'ccr'].includes(item.provider) && !item.simulation && acpProcesses.has(id)) {
+    if (!entry && ['deepseek', 'ccr', 'claude'].includes(item.provider) && !item.simulation && acpProcesses.has(id)) {
       const catalog = await rpc(id, 'fox/modelOptions', { model: data.value });
       if (!catalog.configOptions[0].options.some(o => o.value === data.value)) throw new ApplicationError('模型不在当前可用列表中');
       item.settings.model = data.value; save(); return { session: catalog };

@@ -31,7 +31,7 @@ export function createAccountRegistrationActions({ profileState, sharedWorkspace
           created.push(item);
         } catch (error) {
           if (item) { try { fs.rmSync(instanceHome(item.id), { recursive: true, force: true }); } catch {} }
-          failures.push({ name: typeof entry?.name === 'string' ? entry.name.slice(0, 48) : '', provider: ['kiro', 'codex', 'deepseek', 'ccr'].includes(entry?.provider) ? entry.provider : '', error: error?.message || '导入失败' });
+          failures.push({ name: typeof entry?.name === 'string' ? entry.name.slice(0, 48) : '', provider: ['kiro', 'codex', 'deepseek', 'ccr', 'antigravity', 'claude'].includes(entry?.provider) ? entry.provider : '', error: error?.message || '导入失败' });
         }
       }
       try {

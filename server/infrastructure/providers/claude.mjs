@@ -1,3 +1,4 @@
+import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -23,7 +24,7 @@ export function claudeModelOptions(model, effort) {
   }] : [];
 }
 
-export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, configDirectory, emit, redact }) {
+export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, configDirectory, emit, redact, defaultModel }) {
   const sessions = new Map();
   const active = new Map();
   mkdirSync(directory, { recursive: true, mode: 0o700 });
@@ -79,7 +80,7 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
     const args = [
       '--print', '--verbose', '--input-format', 'stream-json', '--output-format', 'stream-json', '--include-partial-messages',
       ...(effortChoices(state.model).includes(state.effort) && state.effort !== 'auto' ? ['--effort', state.effort] : []),
-      '--model', state.model, '--strict-mcp-config', '--setting-sources', '',
+      ...(state.model === 'default' ? [] : ['--model', state.model]), '--strict-mcp-config', '--setting-sources', '',
       '--permission-mode', state.trusted ? 'bypassPermissions' : 'dontAsk',
       existsSync(marker) ? '--resume' : '--session-id', state.nativeId,
     ];
@@ -184,48 +185,80 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
     });
   }
 
-  return {
-    kill(signal) { for (const id of active.keys()) stop(id, signal); },
-    async call(method, params) {
-      const { sessionId, nativeSessionId, cwd, model } = params;
-      if (method === 'session/new' || method === 'session/load') {
-        if (method === 'session/load' && !nativeSessionId && !params.allowEmpty) throw new Error('旧 CCR 直连会话请通过新会话继续');
-        const nativeId = nativeSessionId || randomUUID();
-        if (!/^[0-9a-f-]{36}$/i.test(nativeId)) throw new Error('Claude Code 会话 ID 无效');
-        const id = sessionId || nativeId;
-        const binary = await resolveBinary();
-        sessions.set(id, { binary, nativeId, cwd, model, effort: params.reasoningEffort, trusted: params._meta?.kiro?.policyPreset?.includes('allow-all') === true });
-        return { sessionId: id, nativeSessionId: nativeId, cwd, configOptions: claudeModelOptions(model, params.reasoningEffort) };
-      }
-      const state = sessions.get(sessionId);
-      if (method === 'session/delete') {
-        if (active.has(sessionId)) throw new Error('会话正在执行');
-        const found = removeSessionFiles(nativeSessionId || state?.nativeId);
-        sessions.delete(sessionId);
-        return { found };
-      }
-      if (method === 'session/close') { stop(sessionId); sessions.delete(sessionId); return {}; }
-      if (method === 'session/cancel') { stop(sessionId); return {}; }
-      if (!state) throw new Error('Claude Code 会话未连接');
-      if (method === 'session/context') {
-        publishContext(sessionId, state.context);
-        return { context: state.context };
-      }
-      if (method === 'session/set_config_option') {
-        if (params.configId === 'model') {
-          if (state.model !== params.value) {
-            state.context = undefined;
-            publishContext(sessionId, null);
-          }
-          state.model = params.value;
-        }
-        else if (params.configId === 'reasoning_effort' && effortChoices(state.model).includes(params.value)) state.effort = params.value;
-        else throw Object.assign(new Error('此 Claude 模型不支持该思考档位'), { rpcRejected: true });
-        return { configOptions: claudeModelOptions(state.model, state.effort) };
-      }
-      if (method === 'session/prompt') return prompt(sessionId, state, params.prompt);
-      if (method === 'session/compact') return prompt(sessionId, state, [{ type: 'text', text: '/compact' }], true);
-      throw new Error(`Claude Code 不支持操作 ${method}`);
-    },
+  const adapter = new EventEmitter();
+  let closed = false;
+  adapter.kill = signal => {
+    if (closed) return;
+    closed = true;
+    for (const id of active.keys()) stop(id, signal);
+    sessions.clear();
+    adapter.emit('exit');
   };
+  const models = [
+    { value: 'default', name: 'Claude Code 默认模型' },
+    { value: 'sonnet', name: 'Claude Sonnet' },
+    { value: 'opus', name: 'Claude Opus' },
+    { value: 'haiku', name: 'Claude Haiku' },
+  ];
+  function configOptions(model, effort) {
+    const options = claudeModelOptions(model, effort);
+    if (defaultModel) options.unshift({ id: 'model', name: '模型', type: 'select', currentValue: model, options: models });
+    return options;
+  }
+  adapter.call = async (method, params = {}) => {
+    if (closed) throw new Error('Claude Code 已断开');
+    const { sessionId, nativeSessionId, cwd } = params;
+    const model = defaultModel
+      ? [params.model, defaultModel(), 'default'].find(value => models.some(option => option.value === value))
+      : params.model;
+    if (defaultModel && method === 'initialize') return {
+      protocolVersion: 1, agentInfo: { name: 'Claude Code', protocol: 'Stream JSON' },
+      agentCapabilities: {
+        loadSession: true, promptCapabilities: { image: true }, sessionCapabilities: { close: {}, delete: {} },
+        _meta: { fox: { extensionMethods: ['session/context', 'session/compact'] } },
+      },
+    };
+    if (defaultModel && method === 'fox/modelOptions') return { configOptions: configOptions(model, params.reasoningEffort) };
+    if (method === 'session/new' || method === 'session/load') {
+      if (method === 'session/load' && !nativeSessionId && !params.allowEmpty) throw new Error('旧 CCR 直连会话请通过新会话继续');
+      const nativeId = nativeSessionId || randomUUID();
+      if (!/^[0-9a-f-]{36}$/i.test(nativeId)) throw new Error('Claude Code 会话 ID 无效');
+      const id = sessionId || nativeId;
+      const binary = await resolveBinary();
+      if (closed) throw new Error('Claude Code 已断开');
+      sessions.set(id, { binary, nativeId, cwd, model, effort: params.reasoningEffort, trusted: params._meta?.kiro?.policyPreset?.includes('allow-all') === true });
+      return { sessionId: id, nativeSessionId: nativeId, cwd, configOptions: configOptions(model, params.reasoningEffort) };
+    }
+    const state = sessions.get(sessionId);
+    if (method === 'session/delete') {
+      if (active.has(sessionId)) throw new Error('会话正在执行');
+      const found = removeSessionFiles(nativeSessionId || state?.nativeId);
+      sessions.delete(sessionId);
+      return { found };
+    }
+    if (method === 'session/close') { stop(sessionId); sessions.delete(sessionId); return {}; }
+    if (method === 'session/cancel') { stop(sessionId); return {}; }
+    if (!state) throw new Error('Claude Code 会话未连接');
+    if (method === 'session/context') {
+      publishContext(sessionId, state.context);
+      return { context: state.context };
+    }
+    if (method === 'session/set_config_option') {
+      if (params.configId === 'model') {
+        if (defaultModel && !models.some(option => option.value === params.value)) throw Object.assign(new Error('模型不在当前可用列表中'), { rpcRejected: true });
+        if (state.model !== params.value) {
+          state.context = undefined;
+          publishContext(sessionId, null);
+        }
+        state.model = params.value;
+      }
+      else if (params.configId === 'reasoning_effort' && effortChoices(state.model).includes(params.value)) state.effort = params.value;
+      else throw Object.assign(new Error('此 Claude 模型不支持该思考档位'), { rpcRejected: true });
+      return { configOptions: configOptions(state.model, state.effort) };
+    }
+    if (method === 'session/prompt') return prompt(sessionId, state, params.prompt);
+    if (method === 'session/compact') return prompt(sessionId, state, [{ type: 'text', text: '/compact' }], true);
+    throw new Error(`Claude Code 不支持操作 ${method}`);
+  };
+  return adapter;
 }

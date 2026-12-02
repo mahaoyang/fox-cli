@@ -26,6 +26,7 @@ export function createBackendActions(deps) {
     runtimeResources: deps.runtimeResources,
     runtimes: deps.runtimes,
     prepareKiro: deps.prepareKiro,
+    applyProxy: deps.applyProxy,
     cleanupAttachments: deps.cleanupAttachments,
     conversations: deps.conversations,
     importProfile: deps.importProfile,

@@ -81,7 +81,7 @@ export function createSessionLifecycle(deps) {
       await startAcp(instances.get(id));
       if (!supports(id, 'delete')) throw new Error('当前 CLI 不支持原生会话删除，待后续回收');
       const item = instances.get(id);
-      const params = item.provider === 'ccr' && !item.simulation
+      const params = ['ccr', 'claude'].includes(item.provider) && !item.simulation
         ? { sessionId: sid, nativeSessionId: row.nativeSessionId, ccrThreads: row.ccrThreads }
         : { sessionId: row.nativeSessionId || sid };
       await rpc(id, 'session/delete', params);

@@ -198,7 +198,7 @@ async function ensureConnected(item) {
   try { return await task; } finally { connecting.delete(item.id); }
 }
 function setStatus(status) { status = connectionStatus(selected(), status); updateConnectionGate(); updateSessionDot(); renderAccountStatus(); }
-function renderAccountStatus() { const item = focused(); const status = connectionStatus(item, item?.status); $('#cancel-login').classList.toggle('hidden', !(item?.loginPending || status === 'login')); $('#login-button').classList.toggle('hidden', !!(item?.loginPending || status === 'login' || item?.simulation || ['deepseek', 'ccr'].includes(item?.provider))); $('#import-account').classList.toggle('hidden', ['deepseek', 'ccr'].includes(item?.provider)); const chip = $('#status-chip'); chip.dataset.state = statusTone(status); chip.classList.toggle('running', status === 'running'); chip.innerHTML = `<i></i>${status === 'running' ? '已连接' : status === 'connecting' ? '连接中…' : status === 'error' ? '连接失败' : status === 'login' ? '等待授权' : '未连接'}`; const connectButton = $('#connect-button'); connectButton.classList.toggle('hidden', !item || status === 'running' || status === 'login'); connectButton.disabled = status === 'connecting'; connectButton.textContent = status === 'connecting' ? '连接中…' : status === 'error' ? '重试' : '连接'; $('#stop-button').classList.toggle('hidden', status !== 'running'); }
+function renderAccountStatus() { const item = focused(); const status = connectionStatus(item, item?.status); $('#cancel-login').classList.toggle('hidden', !(item?.loginPending || status === 'login')); $('#login-button').classList.toggle('hidden', !!(item?.loginPending || status === 'login' || item?.simulation || ['deepseek', 'ccr'].includes(item?.provider))); $('#login-button').textContent = ['antigravity', 'claude'].includes(item?.provider) ? '复制终端登录命令' : '获取登录链接'; $('#import-account').classList.toggle('hidden', ['deepseek', 'ccr', 'antigravity', 'claude'].includes(item?.provider)); const chip = $('#status-chip'); chip.dataset.state = statusTone(status); chip.classList.toggle('running', status === 'running'); chip.innerHTML = `<i></i>${status === 'running' ? '已连接' : status === 'connecting' ? '连接中…' : status === 'error' ? '连接失败' : status === 'login' ? '等待授权' : '未连接'}`; const connectButton = $('#connect-button'); connectButton.classList.toggle('hidden', !item || status === 'running' || status === 'login'); connectButton.disabled = status === 'connecting'; connectButton.textContent = status === 'connecting' ? '连接中…' : status === 'error' ? '重试' : '连接'; $('#stop-button').classList.toggle('hidden', status !== 'running'); }
 const { renderList, renderAccount, renderAccountStats } = createAccountPanel({ state, focused, focusAccount, refreshProxyExit: item => refreshProxyExit(item), renderAccountStatus, refreshCredits: (...args) => refreshCredits(...args), render });
 function render() {
   if ($('#credit-usage').dataset.profile !== (state.selected || '')) renderCreditPlaceholder();
@@ -399,7 +399,7 @@ function replayHistory(events) { conversationView.replayHistory(events, handleUp
 function renderCommands() { $('#command-options').innerHTML = state.commands.map(c => `<button class="command-option" data-command="${esc(c.name)}"><b class="command-name">${esc(c.name)}</b><span class="command-description" title="${esc(c.description || '')}">${esc(c.description || '')}</span></button>`).join(''); $('#command-options').querySelectorAll('.command-option').forEach(b => b.onclick = () => { if (b.dataset.command === '/model') { $('#command-menu').classList.add('hidden'); openModels(); return; } $('#prompt-input').value = b.dataset.command + ' '; $('#prompt-input').dispatchEvent(new Event('input', { bubbles: true })); $('#prompt-input').focus(); $('#command-menu').classList.add('hidden'); }); }
 const { showPermission, showExternalUrl } = createAgentRequests();
 const { refresh } = createStartup({ acceptInit, activityFor, connectEvents: item => connectEvents(item), ensureConnected, loadSession, rememberActiveTab, render, renderAccount, renderList, resources, restoreActiveTab, selected, state, syncFocusEvents });
-const { openCreate, closeCreate } = createProfilesController({ state, selected: focused, focusAccount, resources, selectInstance, render, clearChatWork: (...args) => clearChatWork(...args), refresh });
+const { openCreate, closeCreate } = createProfilesController({ state, selected: focused, focusAccount, resources, selectInstance, render, clearChatWork: (...args) => clearChatWork(...args), refresh, copyCliCommand });
 async function connectSelected() {
   const item = selected();
   if (!item) return;
@@ -421,7 +421,8 @@ async function copyText(text) {
       const input = document.createElement('textarea'); input.value = text; document.body.append(input); input.select();
       const copied = document.execCommand('copy'); input.remove(); if (!copied) throw new Error('copy failed');
     }
-  } catch { toast('浏览器未允许复制，请选中内容手动复制'); }
+    return true;
+  } catch { toast('浏览器未允许复制，请选中内容手动复制'); return false; }
 }
 $('#copy-login').onclick = () => copyText($('#login-link').href);
 $('#copy-code').onclick = () => copyText($('#login-code').textContent);
@@ -529,23 +530,25 @@ for (const [button, target, chat] of [['#open-workspace', 'workspace'], ['#works
     catch (e) { toast(e); }
   };
 }
-$('#copy-cli').onclick = async () => {
+async function copyCliCommand(login = false) {
   const item = focused();
   const cwd = item.conversations?.find(c => c.sessionId === item.sessionId)?.cwd || item.cwd;
   const quote = value => "'" + value.replaceAll("'", "'\\''") + "'";
   try {
-  const { binary, env: serverEnv } = await api('/api/cli-command', 'POST', { id: item.id });
+  const { binary, env: serverEnv, args = [], unsetEnv = [] } = await api('/api/cli-command', 'POST', { id: item.id, login });
   // The server decides whether HOME is the real user home or the account directory.
   const { APPDATA, LOCALAPPDATA, ...env } = serverEnv;
   if (item.platform === 'win32') {
     const ps = value => "'" + value.replaceAll("'", "''") + "'";
     const windowsEnv = { ...env, APPDATA, LOCALAPPDATA };
-    copyText(`Set-Location -LiteralPath ${ps(cwd)}; ${Object.entries(windowsEnv).map(([k,v]) => `$env:${k}=${ps(v)}`).join('; ')}; $env:PATH=${ps(binary.slice(0, Math.max(binary.lastIndexOf('\\'), binary.lastIndexOf('/'))))}+[IO.Path]::PathSeparator+$env:PATH; & ${ps(binary)}`);
+    const unset = unsetEnv.map(key => `Remove-Item -LiteralPath ${ps('Env:' + key)} -ErrorAction SilentlyContinue; `).join('');
+    if (await copyText(`Set-Location -LiteralPath ${ps(cwd)}; ${unset}${Object.entries(windowsEnv).map(([k,v]) => `$env:${k}=${ps(v)}`).join('; ')}; $env:PATH=${ps(binary.slice(0, Math.max(binary.lastIndexOf('\\'), binary.lastIndexOf('/'))))}+[IO.Path]::PathSeparator+$env:PATH; & ${[binary, ...args].map(ps).join(' ')}`) && login) toast('登录命令已复制，请在终端运行');
     return;
   }
-  copyText(`cd -- ${quote(cwd)} && env ${Object.entries(env).map(([k, v]) => `${k}=${quote(v)}`).join(' ')} PATH=${quote(binary.includes('/') ? binary.slice(0, binary.lastIndexOf('/')) : '.')}:"$PATH" ${quote(binary)}`);
+  if (await copyText(`cd -- ${quote(cwd)} && env ${unsetEnv.map(key => `-u ${quote(key)} `).join('')}${Object.entries(env).map(([k, v]) => `${k}=${quote(v)}`).join(' ')} PATH=${quote(binary.includes('/') ? binary.slice(0, binary.lastIndexOf('/')) : '.')}:"$PATH" ${[binary, ...args].map(quote).join(' ')}`) && login) toast('登录命令已复制，请在终端运行');
   } catch (e) { toast(e); }
-};
+}
+$('#copy-cli').onclick = () => copyCliCommand();
 initSessionRename({ selected, renderSessions });
 ({ archiveSessionTab } = createHistoryController({ openSessionTab: (...args) => openSessionTab(...args), state, selected, conversationScope, historyScope, resources, saveDraft, persistChatWork, renderSessions, renderMessages, loadSession, invalidateSession, setConfigOptions, setContextUsage, rememberActiveTab, focusPromptInput, activityFor, clearChatWork }));
 
