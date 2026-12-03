@@ -3,7 +3,7 @@ import { createQueueView } from '../composer/queue-view.js';
 import { createQueueClient } from '../../core/queue-client.js';
 import { restoreRunningTask } from '../../modules/session-activity.js';
 import { runCompaction } from '../../modules/compaction.js';
-import { sessionCreationSettings } from '../../../shared/policies/settings.js';
+import { sessionCreationSettings, sessionImageResize } from '../../../shared/policies/settings.js';
 import { extensions } from '../../../shared/policies/providers.js';
 import { createChatStorage } from '../../modules/chat-storage.js';
 import { $, toast } from '../../modules/ui.js';
@@ -145,7 +145,7 @@ export function createPrompting({ annotations, state, selected, activityFor, res
   }
   function queueKey() { const item = selected(); return item?.sessionId ? `${item.id}:${item.sessionId}` : null; }
   function activeQueue() { return promptQueues.get(queueKey()) || []; }
-  const queueView = createQueueView({ state, selected, activityFor, activeQueue, saveDraft, persistChatWork, beginEdit: async entry => {
+  const queueView = createQueueView({ state, selected, activityFor, activeQueue, saveDraft, persistChatWork, ensureSession, imageResizeEnabled: item => sessionImageResize(item, resources.get(`${item.id}:${item.sessionId}`)), beginEdit: async entry => {
     const item = selected(), sessionId = item.sessionId, editToken = crypto.randomUUID();
     try { await queueClient.pause(item, sessionId, 'editing', entry?.id, editToken); }
     catch (error) { toast(error); return null; }

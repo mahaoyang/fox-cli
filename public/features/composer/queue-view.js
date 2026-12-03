@@ -1,9 +1,11 @@
 import { renderUserText } from '../../modules/attachment-view.js';
+import { initPromptEditor } from '../../modules/prompt-editor.js';
+import { initEditorFiles } from '../../modules/editor-files.js';
 import { $, icon } from '../../modules/ui.js';
 import { browserPreference, rememberBrowserPreference } from '../../modules/preferences.js';
 import { bindSortable } from '../../modules/sortable.js';
 
-export function createQueueView({ state, selected, activeQueue, saveDraft, persistChatWork, beginEdit, activityFor }) {
+export function createQueueView({ state, selected, activeQueue, saveDraft, persistChatWork, beginEdit, activityFor, ensureSession, imageResizeEnabled }) {
   let queueCollapsed = false;
   try { queueCollapsed = browserPreference('queue-collapsed') === 'true'; } catch {}
   let activeQueueEditor = null;
@@ -16,11 +18,15 @@ export function createQueueView({ state, selected, activeQueue, saveDraft, persi
       const finishEdit = await beginEdit(entry);
       if (!finishEdit) return;
       if (!button.isConnected || !activeQueue().some(current => current.id === entry.id)) { finishEdit(); return; }
-      const editor = document.createElement('textarea'); editor.autocomplete = 'off'; editor.value = entry.text; editor.rows = 1;
-      editor.setAttribute('aria-label', '编辑队列，Tab、Enter 或 Esc 保存');
+      const placeholder = document.createElement('div');
       entry.editing = true;
       row.classList.add('is-editing');
-      button.replaceWith(editor);
+      button.replaceWith(placeholder);
+      const editor = initPromptEditor(placeholder);
+      editor.classList.add('queue-editor');
+      editor.setAttribute('aria-label', '编辑队列，Tab、Enter 或 Esc 保存');
+      editor.value = entry.text;
+      let finished = false;
       const fitEditor = () => {
         editor.style.height = 'auto';
         const maxHeight = Math.max(72, Math.min(window.innerHeight * .65, $('.chat-body').clientHeight * .7));
@@ -28,8 +34,18 @@ export function createQueueView({ state, selected, activeQueue, saveDraft, persi
         editor.style.height = `${height}px`;
         editor.style.overflowY = editor.scrollHeight > maxHeight ? 'auto' : 'hidden';
       };
+      initEditorFiles({
+        input: editor, wrap: row, selected, ensureSession, imageResizeEnabled,
+        insertAttachment(target, token) {
+          if (finished || !editor.isConnected) return;
+          const start = editor.value === target.before ? target.start : editor.selectionStart;
+          const stop = editor.value === target.before ? target.stop : editor.selectionEnd;
+          editor.setRangeText(token, start, stop, 'end');
+          editor.dispatchEvent(new Event('input', { bubbles: true }));
+          editor.focus({ preventScroll: true });
+        },
+      });
       fitEditor();
-      let finished = false;
       const finish = (save) => {
         if (finished) return;
         finished = true;
@@ -41,16 +57,16 @@ export function createQueueView({ state, selected, activeQueue, saveDraft, persi
         finishEdit();
       };
       activeQueueEditor = { entry, editor, finish };
-      editor.onkeydown = e => {
+      editor.addEventListener('keydown', e => {
         if (e.isComposing) return;
         if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(true); }
         if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) { e.preventDefault(); finish(true); }
-      };
-      editor.oninput = () => { fitEditor(); persistChatWork(); };
+      });
+      editor.addEventListener('input', () => { fitEditor(); persistChatWork(); });
       // Allow a click on another queue item or its cancel button to run first.
-      editor.onblur = () => setTimeout(() => {
+      editor.addEventListener('blur', () => setTimeout(() => {
         if (editor.isConnected && document.activeElement !== editor) finish(true);
-      }, 0);
+      }, 0));
       requestAnimationFrame(() => {
         if (!editor.isConnected || finished) return;
         editor.focus({ preventScroll: true });
@@ -106,12 +122,12 @@ export function createQueueView({ state, selected, activeQueue, saveDraft, persi
       }
       row.classList.toggle('is-next', entry.id === entries[0]?.id && !entry.editing);
       kept.add(entry.id);
-      if (!entry.editing && row.querySelector('textarea')) {
+      if (!entry.editing && row.querySelector('.queue-editor')) {
         const button = document.createElement('button'); button.className = 'queue-edit';
         bindQueueEditButton(button, entry, row, panel);
-        row.querySelector('textarea').replaceWith(button);
+        row.querySelector('.queue-editor').replaceWith(button);
       }
-      if (!row.querySelector('textarea')) {
+      if (!row.querySelector('.queue-editor')) {
         const button = row.querySelector('.queue-edit');
         if (button.dataset.sourceText !== entry.text) {
           button.innerHTML = renderUserText(entry.text);
