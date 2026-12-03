@@ -107,7 +107,7 @@ const { checkProxyConfig, startProxy, applyProxy, assertProxy, proxyDiagnostics,
   },
 });
 
-const { initializeKiroCredentials, prepareKiro, startAcp, refreshKiroModels, queryAntigravityUsage, reconnectSession, starts } = createProviderRuntime({ ensureProfile, runtimes, spawn, importingProfiles, acpProcesses, proxyProcesses, loginProcesses, sessions, conversations, initializations, diagnostics, kiroModels, kiroModelRefreshes, applyProxy, assertProxy, stopChild, markDisconnected, handleAcpLine, permissionRequests, compactWaiters, rpc, publish, rejectPending, rememberModelCatalog: (provider, data) => rememberModelCatalog(provider, data), requireSessionCapability, logRuntime });
+const { initializeKiroCredentials, prepareKiro, startAcp, refreshKiroModels, queryAntigravityUsage, deleteAntigravitySession, reconnectSession, starts } = createProviderRuntime({ ensureProfile, runtimes, spawn, importingProfiles, acpProcesses, proxyProcesses, loginProcesses, sessions, conversations, initializations, diagnostics, kiroModels, kiroModelRefreshes, applyProxy, assertProxy, stopChild, markDisconnected, handleAcpLine, permissionRequests, compactWaiters, rpc, publish, rejectPending, rememberModelCatalog: (provider, data) => rememberModelCatalog(provider, data), requireSessionCapability, logRuntime });
 
 const { startLogin: startKiroLogin } = createLoginManager({ loginProcesses, acpProcesses, sessions, instanceHome, prepareKiro, applyProxy, assertProxy, runtimes, publish, spawn });
 
@@ -145,7 +145,7 @@ const lifecycle = createSessionLifecycle({
   conversationState, DATA, instances, conversations, sessions, acpProcesses, initializations,
   sessionBusy: (id, sid) => runner.busy(id, sid) || queueService?.busy(id, sid) || compactWaiters.has(`${id}:${sid}`),
   busy: id => runner.busy(id) || queueService?.busy(id) || [...compactWaiters.keys()].some(key => key.startsWith(`${id}:`)),
-  startAcp, reconnectSession, rpc, listSavedSessions, saveConversations,
+  startAcp, reconnectSession, rpc, deleteAntigravitySession, listSavedSessions, saveConversations,
   publish: id => publish(id, 'conversations', sanitize(instances.get(id))),
   managedWorkspace, cleanupWorkspace, sessionRegistry, saveSessionRegistry,
   retention: () => appSettings.historyRetention,

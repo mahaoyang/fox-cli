@@ -14,6 +14,28 @@ export function antigravityEnv(home, env) {
 
 const runFile = promisify(execFile);
 
+export async function deleteAntigravityConversation(binary, sessionId, { env }) {
+  if (typeof sessionId !== 'string' || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(sessionId)) {
+    throw new Error('Antigravity 原生会话 ID 无效');
+  }
+  const run = args => runFile(binary, ['conversations', ...args], {
+    cwd: env.HOME, env, timeout: 20000, windowsHide: true, maxBuffer: 8 * 1024 * 1024,
+  }).catch(error => {
+    throw new Error(error.killed ? 'Antigravity 会话回收超时' : 'Antigravity 会话回收命令失败，请检查 CLI 版本和配置');
+  });
+  async function hasConversation() {
+    const { stdout } = await run(['list', '--limit', '0']);
+    if (stdout.trim() === 'No saved conversations found.') return false;
+    if (!/^Saved conversations: \d+/m.test(stdout) || !/^ID\s+SIZE\s+/mi.test(stdout)) {
+      throw new Error('Antigravity 会话列表格式无法识别');
+    }
+    return stdout.split(/\r?\n/).some(line => line.trim().split(/\s+/, 1)[0] === sessionId);
+  }
+  if (!await hasConversation()) return;
+  await run(['clean', '--yes', sessionId]);
+  if (await hasConversation()) throw new Error('Antigravity 原生会话仍出现在列表中');
+}
+
 export async function readAntigravityUsage(binary, { cwd, env }) {
   const { stdout } = await runFile(binary, ['usage', '--json'], { cwd, env, timeout: 20000, windowsHide: true })
     .catch(error => {
