@@ -19,7 +19,7 @@ const history = createPeriodicTask({ intervalMs: 60 * 60 * 1000, initialMs: 1000
 let initialRuntimeMaintenance = true;
 const versions = createPeriodicTask({ intervalMs: 30000, run() {
   for (const { name, versions, busy } of runtimes.status()) {
-    if (busy || runtimes.repairs.has(name) || (!initialRuntimeMaintenance && versions.length <= 4)) continue;
+    if (busy || runtimes.repairs.has(name) || (!initialRuntimeMaintenance && versions.length <= 1)) continue;
     try { runtimes.prune(name); } catch (error) { console.error('版本清理失败：' + error.message); }
   }
   initialRuntimeMaintenance = false;

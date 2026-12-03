@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict');
-const { checkUpdate, newer, downloadInstaller } = require('../shared/app-update.cjs');
+const { checkUpdate, newer, downloadInstaller, cleanupInstallers } = require('../shared/app-update.cjs');
 const { createHash } = require('node:crypto');
 const fs = require('node:fs/promises');
 const os = require('node:os');
@@ -30,6 +30,9 @@ const path = require('node:path');
     await assert.rejects(downloadInstaller({ ...release.installer, digest: '0'.repeat(64) }, directory, request), /校验失败/);
     await assert.rejects(downloadInstaller({ ...release.installer, size: 1 }, directory, request), /校验失败/);
     assert.equal((await fs.readdir(directory)).length, 1);
+    assert.equal(await cleanupInstallers(directory), 1);
+    assert.equal((await fs.readdir(directory)).length, 0);
+    assert.equal(await cleanupInstallers(path.join(directory, 'missing')), 0);
   } finally { await fs.rm(directory, { recursive: true, force: true }); }
   console.log('app-update: passed');
 })().catch(error => { console.error(error); process.exitCode = 1; });

@@ -102,12 +102,12 @@ export class RuntimeManager {
     }
     return parent;
   }
-  prune(name, history = 2) {
+  prune(name, history = 0) {
     const parent = this.safeParent(name), record = this.records[name];
     if (!record || this.inUse?.(name)) return 0;
     const old = record.versions || [];
     const groups = this.versionGroups(record);
-    const keep = history === 0 ? new Set([record.current]) : new Set([...groups.validated, ...groups.user]);
+    const keep = history === 0 ? new Set(record.current ? [record.current] : []) : new Set([...groups.validated, ...groups.user]);
     // The active selection is never pruned.
     if (record.current) keep.add(record.current);
     record.validatedVersions = groups.validated.filter(v => keep.has(v));
@@ -314,6 +314,13 @@ export class RuntimeManager {
       } finally { clearTimeout(timer); }
     }
   }
+  async clearDownloads(parent, exclude = null) {
+    if (!fs.existsSync(parent)) return;
+    for (const entry of await fs.promises.readdir(parent)) {
+      if (!entry.startsWith('.download-') || entry === exclude) continue;
+      await fs.promises.rm(path.join(parent, entry), { recursive: true, force: true });
+    }
+  }
   async install(name, { user = false } = {}) {
     const release = await this.release(name);
     if (!validVersion(release.version) || !/^[a-f0-9]{64}$/i.test(release.sha256 || '')) throw new Error('官方版本或 SHA256 校验信息无效');
@@ -325,6 +332,7 @@ export class RuntimeManager {
       this.records[name] = this.installedRecord(previous, release.version, user);
       try { this.save(); } catch (e) { this.records[name] = previous; throw e; }
       this.prune(name);
+      await this.clearDownloads(parent);
       this.activity[name] = { phase: '已是最新稳定版', error: null }; return;
     }
     await fs.promises.mkdir(parent, { recursive: true, mode: 0o700 });
@@ -365,7 +373,7 @@ export class RuntimeManager {
       this.records[name] = { ...this.installedRecord(previous, release.version, user), versions: [...previous.versions, { version: release.version, installedAt: new Date().toISOString(), sha256: release.sha256 }] };
       try { this.save(); } catch (error) { this.records[name] = previous; await fs.promises.rm(destination, { recursive: true, force: true }); throw error; }
       this.prune(name);
-      await fs.promises.rm(partial, { force: true });
+      await this.clearDownloads(parent, path.basename(stage));
       this.activity[name] = { phase: '就绪', error: null };
     } finally {
       try { await fs.promises.rm(stage, { recursive: true, force: true }); }

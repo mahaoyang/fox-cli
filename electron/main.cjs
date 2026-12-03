@@ -161,6 +161,8 @@ else {
     else if (action === 'close') window.close();
   });
   const updates = require('../shared/app-update.cjs');
+  const updateDir = path.join(app.getPath('temp'), 'fox-cli-updates');
+  updates.cleanupInstallers(updateDir).catch(() => {});
   let updateBusy = false;
   const updateSender = event => { if (event.sender !== window?.webContents || event.senderFrame?.url !== origin + '/') throw new Error('无效请求'); };
   ipcMain.handle('update:info', event => { updateSender(event); return { current: app.getVersion(), installable: app.isPackaged && process.platform === 'win32' && process.arch === 'x64' }; });
@@ -173,7 +175,7 @@ else {
     try {
       const release = await updates.checkUpdate(app.getVersion());
       if (!release.available || !release.installer) throw new Error('没有可校验的新版安装包');
-      const file = await updates.downloadInstaller(release.installer, path.join(app.getPath('temp'), 'fox-cli-updates'));
+      const file = await updates.downloadInstaller(release.installer, updateDir);
       const error = await shell.openPath(file);
       if (error) throw new Error(error);
       app.quit(); return true;

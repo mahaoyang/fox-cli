@@ -45,4 +45,15 @@ async function downloadInstaller(installer, directory, request = fetch) {
     return file;
   } catch (error) { await fs.rm(folder, { recursive: true, force: true }); throw error; }
 }
-module.exports = { checkUpdate, newer, downloadInstaller };
+async function cleanupInstallers(directory) {
+  const fs = require('node:fs/promises'), path = require('node:path');
+  let entries;
+  try { entries = await fs.readdir(directory); } catch { return 0; }
+  let cleaned = 0;
+  for (const entry of entries) {
+    if (!entry.startsWith('fox-update-')) continue;
+    try { await fs.rm(path.join(directory, entry), { recursive: true, force: true }); cleaned++; } catch {}
+  }
+  return cleaned;
+}
+module.exports = { checkUpdate, newer, downloadInstaller, cleanupInstallers };
