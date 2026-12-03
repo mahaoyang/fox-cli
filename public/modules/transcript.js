@@ -6,11 +6,20 @@ import { renderMarkdown, foldOutput } from '../output.js';
 
 const creditsLabel = m => `已用 ${m.creditsEstimated ? '约 ' : ''}${m.credits.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} 积分`;
 
+function summarizeToolTitle(title, max = 72) {
+  const raw = String(title || '工具调用');
+  const single = raw.replace(/\s+/g, ' ').trim() || '工具调用';
+  const truncated = single.length > max || /\r?\n/.test(raw);
+  return { label: single.length > max ? `${single.slice(0, max - 1)}…` : single, truncated, raw };
+}
+
 export function renderTranscriptMessage(m, index, { openDetails = new Set(), streaming = false } = {}) {
   if (m.role === 'status') return `<div class="transcript-status" role="note">${esc(m.text)}${Number.isFinite(m.credits) ? ` · ${creditsLabel(m)}` : ''}</div>`;
   if (m.role === 'tool') {
     const labels = { pending: '等待', in_progress: '执行中', completed: '完成', failed: '失败', cancelled: '已停止' };
-    return `<details class="tool-card output-detail" data-detail="${index}" ${openDetails.has(String(index)) ? 'open' : ''}><summary>${icon('chevron-right')} <span class="tool-title">${esc(m.title)}</span> <span class="tool-status" data-status="${esc(m.status)}">${esc(labels[m.status] || m.status)}</span></summary>${m.input ? `<pre class="tool-input">${esc(m.input)}</pre>` : ''}${m.output ? `<pre>${esc(m.output)}</pre>` : ''}</details>`;
+    const { label, truncated, raw } = summarizeToolTitle(m.title);
+    const input = m.input || (truncated ? raw : '');
+    return `<details class="tool-card output-detail" data-detail="${index}" ${openDetails.has(String(index)) ? 'open' : ''}><summary title="${esc(raw)}">${icon('chevron-right')} <span class="tool-title">${esc(label)}</span> <span class="tool-status" data-status="${esc(m.status)}">${esc(labels[m.status] || m.status)}</span></summary>${input ? `<pre class="tool-input">${esc(input)}</pre>` : ''}${m.output ? `<pre>${esc(m.output)}</pre>` : ''}</details>`;
   }
   if (m.role === 'thought') return `<details class="output-detail thought-card" data-detail="${index}" ${openDetails.has(String(index)) ? 'open' : ''}><summary>${icon('chevron-right')}思考过程</summary><div class="markdown-output" data-output-index="${index}">${renderMarkdown(m.text)}</div></details>`;
   const status = m.error ? 'error' : streaming && !m.final ? 'streaming' : 'done';

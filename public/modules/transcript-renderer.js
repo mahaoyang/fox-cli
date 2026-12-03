@@ -136,7 +136,9 @@ export function createTranscriptRenderer() {
           const node = pendingNode.node;
           node.dataset.liveStatus = next.dataset.liveStatus;
           node.setAttribute('aria-label', next.getAttribute('aria-label'));
-          node.querySelector('.reply-activity-label').textContent = next.querySelector('.reply-activity-label').textContent;
+          const labelEl = node.querySelector('.reply-activity-label'), nextLabelEl = next.querySelector('.reply-activity-label');
+          if (nextLabelEl.childElementCount) labelEl.replaceChildren(...nextLabelEl.childNodes);
+          else labelEl.textContent = nextLabelEl.textContent;
           const text = node.querySelector('.reply-tail') || node.querySelector('.receiving-text'), nextText = next.querySelector('.reply-tail') || next.querySelector('.receiving-text');
           if (text.querySelector('#compact-elapsed') && nextText.querySelector('#compact-elapsed')) text.firstElementChild.textContent = nextText.firstElementChild.textContent;
           else if (nextText.childElementCount) text.replaceChildren(...nextText.childNodes);

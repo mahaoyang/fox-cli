@@ -12,7 +12,35 @@ export function createConversationView({ annotations, quiet = () => false, state
   let replayingHistory = false;
   let loadingEarlier = null, historyRequest = null, owner, source;
   let messageRenderFrame, earlierTimer;
+  let liveStartedAt = 0, liveTimer = null, liveOwner = null;
+  let lastPanelSyncAt = 0, panelSyncTimer = null;
   const viewport = createTranscriptViewport($('#messages'));
+
+  function formatElapsed(ms) {
+    const sec = Math.max(1, Math.floor(ms / 1000));
+    if (sec < 60) return `${sec}s`;
+    const min = Math.floor(sec / 60), rem = sec % 60;
+    return `${min}m ${rem}s`;
+  }
+  function syncLiveTimer(active) {
+    if (!active) {
+      if (liveTimer) { clearInterval(liveTimer); liveTimer = null; }
+      liveStartedAt = 0; liveOwner = null;
+      return;
+    }
+    const key = currentOwner();
+    if (liveOwner !== key || !liveStartedAt) { liveOwner = key; liveStartedAt = Date.now(); }
+    if (liveTimer) return;
+    liveTimer = setInterval(() => {
+      const el = document.querySelector('#live-elapsed');
+      if (!el || !state.busy) {
+        if (!state.busy) syncLiveTimer(false);
+        return;
+      }
+      const elapsed = Date.now() - liveStartedAt;
+      el.textContent = elapsed >= 2000 ? ` · ${formatElapsed(elapsed)}` : '';
+    }, 1000);
+  }
 
   const historyLoading = document.createElement('div');
   historyLoading.className = 'history-loading hidden';
@@ -115,8 +143,15 @@ export function createConversationView({ annotations, quiet = () => false, state
     const position = viewport.begin(currentOwner());
     syncSource();
     renderQueue();
-    flowPanel.sync(currentOwner(), state.messages);
-    storybookPanel.sync(currentOwner(), state.messages);
+    const key = currentOwner();
+    const syncPanels = () => {
+      lastPanelSyncAt = Date.now();
+      if (panelSyncTimer) { clearTimeout(panelSyncTimer); panelSyncTimer = null; }
+      flowPanel.sync(key, state.messages);
+      storybookPanel.sync(key, state.messages);
+    };
+    if (!state.busy || Date.now() - lastPanelSyncAt >= 250) syncPanels();
+    else if (!panelSyncTimer) panelSyncTimer = setTimeout(syncPanels, 250);
     const item = selected();
 
     const sessionCredits = $('#session-credits');
@@ -139,14 +174,32 @@ export function createConversationView({ annotations, quiet = () => false, state
     const last = state.messages.at(-1);
     const pending = state.busy && (last?.role !== 'assistant' || last.final);
     const receiving = state.busy && !last?.final && ['assistant', 'thought'].includes(last?.role);
+    const runningTool = state.busy && last?.role === 'tool' && (last.status === 'pending' || last.status === 'in_progress');
+    const compacting = isCompacting();
+    syncLiveTimer(state.busy && !compacting);
+    const elapsedMs = liveStartedAt ? Date.now() - liveStartedAt : 0;
+    const elapsedText = elapsedMs >= 2000 ? ` · ${formatElapsed(elapsedMs)}` : '';
     const receivingText = receiving ? (last.text || '').trimEnd() : '';
     const latestLine = receivingText.slice(receivingText.lastIndexOf('\n') + 1).trim();
     // Only the visible suffix needs Unicode iteration, even for a very long line.
     const tail = Array.from(latestLine.slice(-362));
-    const status = isCompacting() ? 'compacting' : receiving ? 'receiving' : 'waiting';
-    const label = status === 'compacting' ? '正在压缩上下文' : status === 'receiving' ? (last.role === 'thought' ? '思考中' : '正在回复') : '思考中';
-    const detail = status === 'compacting' ? `<span id="compact-elapsed">${compactElapsed()}</span>` : esc(tail.length > 180 ? '…' + tail.slice(-180).join('') : latestLine);
-    const activity = `<div class="message assistant receiving-preview" data-live-status="${status}" role="status" aria-live="off" aria-label="${label}">${aiMarker('activity')}<div class="reply-activity"><span class="reply-activity-label">${label}</span><span class="receiving-text" dir="auto"><span class="reply-tail">${detail}</span></span></div></div>`;
+    const toolLabel = runningTool ? String(last.title || '工具调用').replace(/\s+/g, ' ').trim() : '';
+    const toolSummary = toolLabel.length > 80 ? `${toolLabel.slice(0, 79)}…` : toolLabel;
+    const status = compacting ? 'compacting' : receiving ? 'receiving' : runningTool ? 'tool' : 'waiting';
+    const label = status === 'compacting'
+      ? '正在压缩上下文'
+      : status === 'receiving'
+        ? (last.role === 'thought' ? '思考中' : '正在回复')
+        : status === 'tool' ? '正在执行' : '等待响应';
+    const detail = status === 'compacting'
+      ? `<span id="compact-elapsed">${compactElapsed()}</span>`
+      : status === 'tool'
+        ? esc(toolSummary)
+        : status === 'receiving'
+          ? esc(tail.length > 180 ? '…' + tail.slice(-180).join('') : latestLine)
+          : '';
+    const elapsedBadge = status === 'compacting' ? '' : `<span id="live-elapsed">${elapsedText}</span>`;
+    const activity = `<div class="message assistant receiving-preview" data-live-status="${status}" role="status" aria-live="off" aria-label="${label}">${aiMarker('activity')}<div class="reply-activity"><span class="reply-activity-label">${label}${elapsedBadge}</span><span class="receiving-text" dir="auto"><span class="reply-tail">${detail}</span></span></div></div>`;
     updateTranscript(box, state.messages, historyStart, {
       busy: state.busy, owner: currentOwner(), quiet: quiet(),
       pending: receiving || pending ? activity : '',

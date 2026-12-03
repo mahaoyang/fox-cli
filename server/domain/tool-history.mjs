@@ -109,8 +109,41 @@ function appendTextDelta(events, packet) {
   return true;
 }
 
+function isTitleOnlyInfoUpdate(packet) {
+  const u = packet?.update;
+  return u?.sessionUpdate === 'session_info_update' && typeof u.title === 'string' && !u._meta;
+}
+
+function isUsageUpdate(packet) {
+  return packet?.update?.sessionUpdate === 'usage_update';
+}
+
+function appendNoiseDeduplicated(events, packet) {
+  if (isUsageUpdate(packet)) {
+    const previous = events.at(-1);
+    if (previous && isUsageUpdate(previous) && previous.sessionId === packet.sessionId) {
+      events[events.length - 1] = packet;
+      return true;
+    }
+    return false;
+  }
+  if (isTitleOnlyInfoUpdate(packet)) {
+    for (let i = events.length - 1; i >= 0; i--) {
+      if (!isTitleOnlyInfoUpdate(events[i]) || events[i].sessionId !== packet.sessionId) continue;
+      if (events[i].update.title === packet.update.title) return true;
+      if (i === events.length - 1) { events[i] = packet; return true; }
+      break;
+    }
+    return false;
+  }
+  return false;
+}
+
 export function appendStoredAcpEvent(events, packet) {
-  if (!isToolUpdate(packet)) { if (!appendTextDelta(events, packet)) events.push(packet); return; }
+  if (!isToolUpdate(packet)) {
+    if (!appendTextDelta(events, packet) && !appendNoiseDeduplicated(events, packet)) events.push(packet);
+    return;
+  }
   const update = packet.update || packet, index = getIndex(events), key = eventKey(packet, update);
   let position = index.get(key), card;
   if (position === undefined) {
