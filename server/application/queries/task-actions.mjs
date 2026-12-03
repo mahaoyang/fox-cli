@@ -2,7 +2,7 @@ import { kiroModelOptions } from '../../../shared/policies/kiro-model-options.js
 import { extensions } from '../../../shared/policies/providers.js';
 import { actionResult } from '../result.mjs';
 
-export function createTaskQueryActions({ runner, acpProcesses, conversations, sessions, kiroModelRefreshes, kiroModels, rpc, initializations, reconnectSession, operation, refreshKiroModels }) {
+export function createTaskQueryActions({ runner, acpProcesses, conversations, sessions, kiroModelRefreshes, kiroModels, rpc, initializations, reconnectSession, operation, refreshKiroModels, queryAntigravityUsage }) {
   return async ({ operation: command, input = {}, query = new URLSearchParams(), id, variant, item }) => {
       if (command === 'get-task') {
         const task = runner.get(id, query.get('sessionId'), query.get('taskId'));
@@ -31,6 +31,7 @@ export function createTaskQueryActions({ runner, acpProcesses, conversations, se
         return actionResult( 200, { result });
       }
       if (command === 'usage') {
+        if (item.provider === 'antigravity') return actionResult(200, { usage: await queryAntigravityUsage(item) });
         if (!extensions(initializations.get(id)).includes(operation(id, 'usage'))) return actionResult(409, { error: '当前 CLI 未提供用量查询' });
         const result = await rpc(id, operation(id, 'usage'), {}, 20000);
         if (!result?.success || !result.data) return actionResult( 502, { error: result?.message || '当前 CLI 未返回积分数据' });

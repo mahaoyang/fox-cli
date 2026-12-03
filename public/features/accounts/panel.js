@@ -1,3 +1,4 @@
+import { antigravityQuotaGroups } from '../../modules/antigravity-usage.js';
 import { exhausted, usable } from '../../modules/account-pool.js';
 import { profileRow } from '../../modules/navigation-view.js';
 import { usageFor, quotaValues } from '../../modules/profile-quota.js';
@@ -27,15 +28,21 @@ export function createAccountPanel({ state, focused, focusAccount, refreshProxyE
   }
   function renderAccountStats(item = focused()) {
     const box = $('#account-stats'); if (!box || !item) return;
-    const quota = quotaValues(item.provider, usageFor(item.id));
-    const cells = ['codex'].includes(item.provider)
-      ? [['5 小时剩余', quota.top], ['每周剩余', quota.bottom]]
-      : [[item.provider === 'deepseek' ? '可用余额' : '剩余积分', quota.bottom]];
+    const usage = usageFor(item.id);
+    const quota = quotaValues(item.provider, usage);
+    const groups = item.provider === 'antigravity' ? antigravityQuotaGroups(usage) : [];
+    const cells = [];
+    if (item.provider === 'codex') cells.push(['5 小时剩余', quota.top], ['每周剩余', quota.bottom]);
+    else if (item.provider === 'antigravity') {
+      if (!groups.length) cells.push(['额度', '—']);
+    } else cells.push([item.provider === 'deepseek' ? '可用余额' : '剩余积分', quota.bottom]);
     const pool = state.instances.filter(usable);
     const rank = usable(item) ? pool.findIndex(p => p.id === item.id) + 1 : 0;
     const open = (item.conversations || []).filter(c => !c.archivedAt).length;
     cells.push(['池顺位', rank ? `#${rank}` : '—'], ['打开的会话', String(open)]);
-    box.innerHTML = `<b>账号概况</b><small>${cells.map(([label, value]) => `${esc(label)} <span class="account-stat-value">${esc(value || '—')}</span>`).join(' · ')}</small>`;
+    box.innerHTML = `<b>账号概况</b><small>${cells.map(([label, value]) => `${esc(label)} <span class="account-stat-value">${esc(value || '—')}</span>`).join(' · ')}</small>` +
+      groups.map(group => `<small>${esc(group.name)} · ${group.buckets.map(bucket =>
+        `${esc(bucket.label)}剩余 <span class="account-stat-value">${esc(bucket.remaining)}</span>${bucket.reset ? `（${esc(bucket.reset)} 重置）` : ''}`).join(' · ')}</small>`).join('');
   }
   function beginInstanceRename() {
     const item = focused(), heading = $('#instance-title');

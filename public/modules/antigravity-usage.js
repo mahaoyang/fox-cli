@@ -1,0 +1,23 @@
+function modelFamily(name) {
+  if (/\bgemini\b/i.test(name)) return 'gemini';
+  if (/\b(?:claude|gpt)\b/i.test(name)) return 'claude-gpt';
+}
+
+export function antigravityQuotaForModel(usage, model) {
+  const family = modelFamily(model?.name) || modelFamily(model?.value);
+  if (!family) return;
+  const groups = antigravityQuotaGroups(usage).filter(group => modelFamily(group.name) === family);
+  if (groups.length === 1) return groups[0];
+}
+
+export function antigravityQuotaGroups(usage) {
+  return (usage?.groups || []).map(({ name, buckets }) => ({
+    name,
+    buckets: buckets.map(bucket => ({
+      label: ({ '5h': '5 小时', weekly: '每周' })[bucket.window] || bucket.name,
+      remaining: Number.isFinite(bucket.remainingFraction)
+        ? bucket.remainingFraction.toLocaleString('zh-CN', { style: 'percent', maximumFractionDigits: 2 }) : '—',
+      reset: bucket.resetsAt ? new Date(bucket.resetsAt).toLocaleString('zh-CN') : '',
+    })),
+  }));
+}

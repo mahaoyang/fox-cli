@@ -292,7 +292,7 @@ async function refreshCliDefault(item) {
     if (state.selected === item.id && !$('#model-modal').classList.contains('hidden')) openModels();
   } catch {}
 }
-const { renderCreditPlaceholder, refreshCredits, acceptUsage } = createCredits({ state, selected, activityFor, focused, renderList, renderAccountStats, maybeAutoSwitch: item => maybeAutoSwitch(item) });
+const { renderCreditPlaceholder, refreshCredits, acceptUsage } = createCredits({ state, selected, currentModel: composerModel, activityFor, focused, renderList, renderAccountStats, maybeAutoSwitch: item => maybeAutoSwitch(item) });
 const composerDefaults = createComposerDefaults({ state, selected, resources, render: () => { syncCompressionSettings(); renderUsage(); } });
 const compression = createCompressionSettings({ state, selected, resources, composerDefaults });
 const { compactElapsed, syncCompressionSettings, compressionKey } = compression;
@@ -337,18 +337,25 @@ function handleUpdate(packet) {
   const estimate = kind === 'session_info_update' ? creditEstimate(u) : undefined;
   if (estimate && applyCreditEstimate(state.messages, estimate, { create: !packet.historyOnly })) scheduleMessageRender();
 }
+function composerModel() {
+  const option = state.configOptions.find(o => o.id === 'model');
+  const value = pendingModelOptions()?.model || (!selected()?.sessionId && selected()?.settings?.model) || option?.currentValue;
+  return modelChoices().find(o => o.value === value) || { value };
+}
 function renderUsage() {
   renderChatTarget();
   $('#composer-defaults').disabled = !selected();
   const hasSession = !!selected()?.sessionId;
   const option = state.configOptions.find(o => o.id === 'model');
   const pending = pendingModelOptions();
-  const value = pending?.model || (hasSession ? option?.currentValue : selected()?.settings?.model || option?.currentValue);
-  const model = modelChoices().find(o => o.value === value);
+  const model = composerModel();
+  const { value } = model;
+  if (selected()?.provider === 'antigravity') renderCreditPlaceholder();
   const modelName = model?.name || value || '模型待确认';
   const modelLabel = selected()?.provider === 'codex' ? modelName.replace(/^gpt-/i, '') : modelName;
-  $('#current-model').textContent = `${modelLabel}${value && modelRate(model) ? ` · ${modelRate(model)}` : ''}`;
-  $('#current-model').title = value ? `${value}${selected()?.provider === 'codex' ? ` · 价格估算 ${modelRate(model)}` : ` · 积分倍率 ${modelRate(model)}`} · ${pending?.model ? '待当前任务结束后生效' : '点击切换模型'}` : '切换模型';
+  const rate = value ? modelRate(model) : '';
+  $('#current-model').textContent = `${modelLabel}${rate ? ` · ${rate}` : ''}`;
+  $('#current-model').title = value ? `${value}${rate ? ` · ${selected()?.provider === 'codex' ? '价格估算' : '积分倍率'} ${rate}` : ''} · ${pending?.model ? '待当前任务结束后生效' : '点击切换模型'}` : '切换模型';
   const depth = effortOption(state.configOptions);
   $('#current-effort').classList.toggle('hidden', !effortChoices(depth).length || !!(pending?.model && pending.model !== option?.currentValue));
   $('#current-model').classList.toggle('setting-pending', !!pending?.model && pending.model !== option?.currentValue);

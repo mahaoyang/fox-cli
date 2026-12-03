@@ -83,6 +83,7 @@ export function createBackendActions(deps) {
     permissionRequests: deps.permissionRequests,
     answerPermission: deps.answerPermission,
     refreshKiroModels: deps.refreshKiroModels,
+    queryAntigravityUsage: deps.queryAntigravityUsage,
   }), createProfileActions({
     profileState: deps.profileState,
     conversationState: deps.conversationState,

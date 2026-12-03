@@ -21,6 +21,7 @@
 #model-options .command-option[aria-pressed="true"]:hover { background: var(--model-selected-hover); }
 :root[data-tone="dark"] .model-current-dot { fill: var(--model-current); }
 :root[data-tone="dark"] #model-options .command-option[aria-pressed="true"] { background: var(--model-selected); }
+#model-options.model-name-grid .model-grid-row { grid-template-columns: minmax(0px, 1fr); }
 #model-options.model-price-grid .model-grid-row { grid-template-columns: minmax(160px, 1fr) 80px repeat(3, 85px); min-width: 560px; }
 .model-controls .setting-pending { animation: 1.6s ease-in-out 0s infinite normal none running history-breathe; }
 }

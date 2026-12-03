@@ -1,3 +1,4 @@
+import { antigravityQuotaForModel } from '../../modules/antigravity-usage.js';
 import { codexLimits, codexRemaining } from '../../modules/codex-usage.js';
 import { storeProfileUsage, usageFor, quotaValues, formatCcrPoints } from '../../modules/profile-quota.js';
 import { resetCountdown, billingResetCountdown } from '../../modules/usage.js';
@@ -5,14 +6,19 @@ import { loadingRegion } from '../../modules/loading.js';
 import { $ } from '../../modules/ui.js';
 import { api } from '../../modules/api.js';
 // Refresh active Codex/DeepSeek conversations at most once a minute; Kiro reuses the cache.
-export function createCredits({ state, selected, activityFor, focused, renderList, renderAccountStats, maybeAutoSwitch }) {
+export function createCredits({ state, selected, currentModel, activityFor, focused, renderList, renderAccountStats, maybeAutoSwitch }) {
   function renderCreditPlaceholder() {
-    const codex = ['codex'].includes(selected()?.provider);
+    const provider = selected()?.provider;
+    const codex = provider === 'codex';
     $('#credit-usage').disabled = false;
     const cached = creditRefreshes.get(state.selected);
     const button = $('#credit-usage');
     button.dataset.profile = state.selected || '';
     button.dataset.provider = selected()?.provider || 'kiro';
+    if (provider === 'antigravity') {
+      renderAntigravityCredit(button, usageFor(state.selected), cached?.error);
+      return;
+    }
     if (cached?.html) button.innerHTML = cached.html;
     else if (codex) renderCodexCredit(button);
     else button.textContent = cached?.text || (selected()?.provider === 'ccr' ? '剩余积分 —' : selected()?.provider === 'deepseek' ? '余额 —' : selected() ? '积分 —' : '—');
@@ -34,6 +40,17 @@ export function createCredits({ state, selected, activityFor, focused, renderLis
     button.replaceChildren();
     parts.forEach((part, index) => { if (index) button.append(' · '); button.append(part); });
   }
+  function renderAntigravityCredit(button, usage, error) {
+    const group = antigravityQuotaForModel(usage, currentModel());
+    const summary = group?.buckets.map(bucket => `${bucket.label} ${bucket.remaining}`).join(' / ');
+    button.textContent = `额度 ${summary || '—'}`;
+    button.title = [
+      group?.name,
+      ...(group?.buckets || []).map(bucket =>
+        `${bucket.label}剩余 ${bucket.remaining}${bucket.reset ? `（${bucket.reset} 重置）` : ''}`),
+      error || '点击刷新额度',
+    ].filter(Boolean).join('\n');
+  }
   function applyUsage(item, usage, button, cached) {
       storeProfileUsage(item, usage); renderList(); if (item.id === focused()?.id) renderAccountStats(item); void maybeAutoSwitch(item);
       if (['codex'].includes(usage.provider)) {
@@ -45,6 +62,7 @@ export function createCredits({ state, selected, activityFor, focused, renderLis
         }
         return;
       }
+      if (usage.provider === 'antigravity') return;
       if (usage.provider === 'ccr') {
         button.textContent = `剩余积分 ${quotaValues('ccr', usage).bottom}`;
         button.title = `Key 已消费 ${formatCcrPoints(usage.used_micros)} 积分 · 点击刷新`;
@@ -83,7 +101,7 @@ export function createCredits({ state, selected, activityFor, focused, renderLis
     if (!force) {
       if (state.selected === item.id) renderCreditPlaceholder();
       const cached = creditRefreshes.get(item.id);
-      if (item.provider !== 'ccr' || cached?.pending || Date.now() - (cached?.checkedAt || 0) < 60000) return;
+      if (!['ccr', 'antigravity'].includes(item.provider) || cached?.pending || Date.now() - (cached?.checkedAt || 0) < 60000) return;
     }
     const id = item.id;
     const button = document.createElement('button');
@@ -91,10 +109,10 @@ export function createCredits({ state, selected, activityFor, focused, renderLis
     if (cached?.html) { button.innerHTML = cached.html; button.title = cached.title; }
     if (cached?.pending) {
       if (afterTurn) cached.refreshAfterTurn = true;
-      if (state.selected === id && cached.html) { $('#credit-usage').innerHTML = cached.html; $('#credit-usage').title = cached.title; }
+      if (state.selected === id && item.provider !== 'antigravity' && cached.html) { $('#credit-usage').innerHTML = cached.html; $('#credit-usage').title = cached.title; }
       return;
     }
-    const refresh = { ...cached, pending: true, refreshAfterTurn: false, checkedAt: Date.now() };
+    const refresh = { ...cached, pending: true, refreshAfterTurn: false, checkedAt: Date.now(), error: '' };
     creditRefreshes.set(id, refresh);
     let failed = false;
     const done = loadingRegion(button);
@@ -104,6 +122,7 @@ export function createCredits({ state, selected, activityFor, focused, renderLis
     } catch (e) {
       if (silent) { failed = true; return; }
       button.title = e.message + ' · 点击重试';
+      if (item.provider === 'antigravity') refresh.error = button.title;
     }
     finally {
       done();
@@ -116,7 +135,8 @@ export function createCredits({ state, selected, activityFor, focused, renderLis
         if (control.dataset.id === id) control.title = refresh.title || '查询额度';
       });
       if (state.selected === id) {
-        $('#credit-usage').innerHTML = refresh.html; $('#credit-usage').title = refresh.title;
+        if (item.provider === 'antigravity') renderCreditPlaceholder();
+        else { $('#credit-usage').innerHTML = refresh.html; $('#credit-usage').title = refresh.title; }
       }
     }
   }

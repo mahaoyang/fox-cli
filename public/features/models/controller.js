@@ -16,6 +16,7 @@ export function createModelsController({ state, selected, resources, queueKey, a
       : codexModelPrice(model);
   }
   function modelRate(model) {
+    if (selected()?.provider === 'antigravity') return '';
     if (selected()?.provider === 'codex') return codexModelRate(model, modelChoices());
     if (selected()?.provider === 'ccr') return codexModelRate(model, modelChoices(), modelPrice);
     if (selected()?.provider === 'deepseek') return '按 token 计费';
@@ -87,11 +88,13 @@ export function createModelsController({ state, selected, resources, queueKey, a
     $('#model-options').classList.add('model-grid');
     $('#model-options').classList.toggle('model-price-grid', showPrices);
     const formatPrice = codex ? formatDollarPrice : value => Number.isFinite(value) ? String(value) : '—';
-    const header = showPrices ? '<div class="model-grid-row model-grid-head"><span></span><span>倍率</span><span>输入</span><span>输出</span><span>缓存输入</span></div>' : '<div class="model-grid-row model-grid-head"><span></span><span>倍率</span></div>';
+    const showRate = item?.provider !== 'antigravity';
+    $('#model-options').classList.toggle('model-name-grid', !showRate);
+    const header = !showRate ? '' : showPrices ? '<div class="model-grid-row model-grid-head"><span></span><span>倍率</span><span>输入</span><span>输出</span><span>缓存输入</span></div>' : '<div class="model-grid-row model-grid-head"><span></span><span>倍率</span></div>';
     const rows = modelChoices().map(o => {
       const current = o.value === (pending?.model || (!selected()?.sessionId ? selected()?.settings?.model : '') || option?.currentValue);
       const name = `${current ? '<svg class="model-current-dot" viewBox="0 0 8 8" aria-hidden="true"><circle cx="4" cy="4" r="3"/></svg>' : ''}${esc(o.name || o.value)}${o.isDefault === true ? '<span class="model-default-badge" role="img" aria-label="CLI 默认" title="CLI 默认">◇</span>' : ''}`;
-      const cells = showPrices ? `<span class="model-name">${name}</span><span>${esc(modelRate(o))}</span>${[0, 1, 2].map(i => `<span>${formatPrice(modelPrice(o)?.[i])}</span>`).join('')}` : `<span class="model-name">${name}</span><span>${esc(modelRate(o))}</span>`;
+      const cells = showPrices ? `<span class="model-name">${name}</span><span>${esc(modelRate(o))}</span>${[0, 1, 2].map(i => `<span>${formatPrice(modelPrice(o)?.[i])}</span>`).join('')}` : `<span class="model-name">${name}</span>${showRate ? `<span>${esc(modelRate(o))}</span>` : ''}`;
       return `<button class="command-option model-grid-row" data-model="${esc(o.value)}" aria-pressed="${current}">${cells}</button>`;
     }).join('');
     $('#model-options').innerHTML = rows ? `${showPrices ? '<div class="model-price-unit" title="标准速度、短上下文 API 单价；不代表套餐额度消耗，不含长上下文及加速加价。">官方参考价 · USD / 百万 token</div>' : ''}${header}${rows}` : '<p>当前 CLI 未提供模型列表</p>';

@@ -16,7 +16,7 @@ import { createCodexAdapter } from '../../infrastructure/providers/codex.mjs';
 import { createSimulation } from '../../infrastructure/providers/simulation.mjs';
 import { restorePendingKiroCredentials } from '../../infrastructure/providers/kiro-credentials.mjs';
 import { agentEnv, agentDirectories } from '../../infrastructure/processes/agent-env.mjs';
-import { antigravityBinary, antigravityEnv } from '../../infrastructure/providers/antigravity.mjs';
+import { antigravityBinary, antigravityEnv, readAntigravityUsage } from '../../infrastructure/providers/antigravity.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -123,6 +123,12 @@ async function startAcpOnce(item) {
     }
     return { init };
   } catch (error) { stopChild(acpProcesses, item.id); throw error; }
+}
+async function queryAntigravityUsage(item) {
+  const acp = acpProcesses.get(item.id);
+  if (!acp?.modelEnvironment) throw new Error('请先连接 Antigravity');
+  assertProxy(item, acp.modelEnvironment);
+  return readAntigravityUsage(acp.spawnfile, { cwd: item.cwd, env: acp.modelEnvironment });
 }
 async function refreshKiroModels(item, env, processRef) {
   const templateReady = discoverKiroModelTemplate({
@@ -334,5 +340,5 @@ async function startCodex(item, env) {
 
 const { reconnectSession } = createSessionRecovery({ acpProcesses, requireSessionCapability, rpc });
 
-return { initializeKiroCredentials, prepareKiro, startAcp, refreshKiroModels, reconnectSession, starts };
+return { initializeKiroCredentials, prepareKiro, startAcp, refreshKiroModels, queryAntigravityUsage, reconnectSession, starts };
 }

@@ -15,10 +15,11 @@ globalThis.fetch = async () => {
   return { ok: true, json: async () => ({ usage: { provider: 'deepseek', balance_infos: [] } }) };
 };
 let item = { id: 'p', sessionId: 's', provider: 'deepseek', status: 'running' };
+let model;
 const activities = new Map();
 const activityFor = key => { if (!activities.has(key)) activities.set(key, {}); return activities.get(key); };
 try {
-  const credits = createCredits({ state: { selected: 'p' }, selected: () => item, activityFor, focused: () => null, renderList() {}, renderAccountStats() {}, maybeAutoSwitch() {} });
+  const credits = createCredits({ state: { selected: 'p' }, selected: () => item, currentModel: () => model, activityFor, focused: () => null, renderList() {}, renderAccountStats() {}, maybeAutoSwitch() {} });
   const flush = async () => { tick(); await new Promise(resolve => setImmediate(resolve)); };
   await flush(); assert.equal(requests, 0, 'idle session makes no request');
   const activity = activityFor('p:s');
@@ -55,6 +56,26 @@ try {
   item = { ...item, provider: 'deepseek' };
   credits.renderCreditPlaceholder();
   assert.equal(visible.disabled, false, 'changing providers re-enables supported quota refresh');
+  item = { ...item, provider: 'antigravity' };
+  const usage = { provider: 'antigravity', groups: [
+    { name: 'Gemini Models', buckets: [{ window: '5h', remainingFraction: 0.8 }, { window: 'weekly', remainingFraction: 0.7 }] },
+    { name: 'Claude and GPT models', buckets: [{ window: '5h', remainingFraction: 0.4 }, { window: 'weekly', remainingFraction: 0.3 }] },
+  ] };
+  let completeRefresh;
+  globalThis.fetch = () => new Promise(resolve => { completeRefresh = resolve; });
+  model = { value: 'gemini-3.1-pro' };
+  const refresh = credits.refreshCredits(true);
+  model = { value: 'gpt-oss-120b' };
+  completeRefresh({ ok: true, json: async () => ({ usage }) });
+  await refresh;
+  assert.equal(visible.textContent, '额度 5 小时 40% / 每周 30%', 'refresh uses the model selected when it completes');
+  assert.match(visible.title, /^Claude and GPT models/);
+  model = { value: 'gemini-3.1-pro' };
+  credits.renderCreditPlaceholder();
+  assert.equal(visible.textContent, '额度 5 小时 80% / 每周 70%', 'model changes use the existing quota snapshot');
+  model = { value: 'unknown' };
+  credits.renderCreditPlaceholder();
+  assert.equal(visible.textContent, '额度 —');
   console.log('PASS: recent current-session dialogue, minute spacing, silent failures, session isolation, Kiro exclusion and manual refresh');
 } finally {
   Date.now = realNow; globalThis.setInterval = realInterval; globalThis.fetch = realFetch;
