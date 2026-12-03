@@ -166,6 +166,13 @@
 .runtime-row { min-block-size: 88px; box-sizing: border-box; }
 .runtime-row small { min-block-size: 18px; }
 #desktop-runtime-current { font-weight: 400; margin-inline-start: 8px; }
+#desktop-appearance-value { font-weight: 400; margin-inline-start: 8px; }
+.appearance-controls { display: flex; align-items: center; gap: var(--space-12); flex-wrap: wrap; }
+.appearance-controls > select, .appearance-controls > .theme-select { flex: 0 0 180px; width: 180px; }
+.appearance-slider { display: flex; align-items: center; gap: var(--space-8); flex: 1 1 180px; min-width: 160px; margin: 0px; font-size: var(--font-size-12); color: var(--muted); }
+.appearance-slider > span { flex: 0 0 auto; white-space: nowrap; }
+.appearance-slider > input[type="range"] { flex: 1 1 auto; min-width: 100px; min-height: 0px; padding: 0px; border: 0px; accent-color: var(--green); cursor: pointer; }
+.appearance-slider > input[type="range"]:disabled { opacity: 0.45; cursor: not-allowed; }
 }
 
 /* Account page: its own dialog, opened from the title bar. */

@@ -26,6 +26,18 @@
   }
   systemTheme.addEventListener('change', () => { if (!preference) apply(); });
   apply();
+  function applyAppearance(next, persist = false) {
+    const supported = Boolean(window.foxDesktop?.appearance?.supported);
+    const material = supported ? policy.material(next?.material) : 'none';
+    const opacity = policy.opacity(next?.opacity);
+    if (material !== 'none') root.dataset.glass = 'on';
+    else delete root.dataset.glass;
+    root.style.setProperty('--desktop-bg-opacity', `${opacity}%`);
+    if (persist && supported) window.foxDesktop?.setAppearance?.({ material, opacity });
+    return { supported, material, opacity };
+  }
+  if (window.foxDesktop?.appearance) applyAppearance(window.foxDesktop.appearance, false);
+  window.foxApplyAppearance = value => applyAppearance(value, true);
   const storageKey = 'fox:ui:font-size';
   const sizes = ['small', 'medium', 'large'];
   const labels = { small: '小', medium: '中', large: '大' };

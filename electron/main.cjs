@@ -11,9 +11,31 @@ const logStartup = message => {
 };
 const themeFile = () => path.join(app.getPath('userData'), 'theme.json');
 const themePolicy = require('../shared/theme-policy.cjs');
-let themePreference = null;
-try { themePreference = themePolicy.preference(JSON.parse(fs.readFileSync(themeFile(), 'utf8')).tone); } catch {}
+let themePreference = null, backgroundMaterial = 'none', backgroundOpacity = 80;
+try {
+  const savedTheme = JSON.parse(fs.readFileSync(themeFile(), 'utf8'));
+  themePreference = themePolicy.preference(savedTheme.tone);
+  backgroundMaterial = themePolicy.material(savedTheme.material);
+  backgroundOpacity = themePolicy.opacity(savedTheme.opacity);
+} catch {}
 const currentTone = () => themePolicy.resolve(themePreference, nativeTheme.shouldUseDarkColors);
+const saveThemeState = () => {
+  try {
+    fs.mkdirSync(path.dirname(themeFile()), { recursive: true });
+    fs.writeFileSync(themeFile(), JSON.stringify({ tone: themePreference, material: backgroundMaterial, opacity: backgroundOpacity }));
+  } catch (error) { logStartup(`theme save failed: ${error.message}`); }
+};
+const applyWindowAppearance = (tone = currentTone()) => {
+  nativeTheme.themeSource = themePreference || 'system';
+  if (!window || window.isDestroyed()) return;
+  if (process.platform === 'win32' && backgroundMaterial !== 'none') {
+    window.setBackgroundColor('#00000000');
+    window.setBackgroundMaterial(backgroundMaterial);
+  } else {
+    if (process.platform === 'win32') window.setBackgroundMaterial('none');
+    window.setBackgroundColor(themePolicy.background(tone));
+  }
+};
 const runtimeFile = () => path.join(app.getPath('userData'), 'runtime.json');
 function showMainWindow() {
   if (!window || window.isDestroyed()) return;
@@ -46,8 +68,16 @@ function destroyTray() {
 async function startBackend() {
   Menu.setApplicationMenu(null);
   const root = app.isPackaged ? path.join(process.resourcesPath, 'backend') : path.resolve(__dirname, '..');
+  nativeTheme.themeSource = themePreference || 'system';
+  const useGlass = process.platform === 'win32' && backgroundMaterial !== 'none';
   // The window stays hidden until the application chrome reports ready (see window:chrome-ready).
-  window = new BrowserWindow({ show: false, frame: false, autoHideMenuBar: true, width: 1280, height: 850, minWidth: 620, minHeight: 480, backgroundColor: themePolicy.background(currentTone()), icon: nativeImage.createFromPath(path.join(root, 'public', 'fox.png')).resize({ width: 256, height: 256 }), webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, partition: 'persist:fox-cli' } });
+  window = new BrowserWindow({
+    show: false, frame: false, autoHideMenuBar: true, width: 1280, height: 850, minWidth: 620, minHeight: 480,
+    backgroundColor: useGlass ? '#00000000' : themePolicy.background(currentTone()),
+    ...(useGlass ? { backgroundMaterial } : {}),
+    icon: nativeImage.createFromPath(path.join(root, 'public', 'fox.png')).resize({ width: 256, height: 256 }),
+    webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, partition: 'persist:fox-cli' }
+  });
   createTray(path.join(root, 'public', 'fox.png'));
   window.on('close', event => {
     if (quitting) return;
@@ -164,17 +194,32 @@ else {
   ipcMain.on('window:get-tone', event => {
     if (event.sender === window?.webContents) event.returnValue = themePreference;
   });
+  ipcMain.on('window:get-appearance', event => {
+    if (event.sender === window?.webContents) {
+      event.returnValue = { supported: process.platform === 'win32', material: backgroundMaterial, opacity: backgroundOpacity };
+    }
+  });
+  ipcMain.on('window:set-appearance', (event, value) => {
+    if (event.sender !== window?.webContents || process.platform !== 'win32') return;
+    const nextMaterial = themePolicy.material(value?.material);
+    const nextOpacity = themePolicy.opacity(value?.opacity);
+    if (backgroundMaterial !== nextMaterial || backgroundOpacity !== nextOpacity) {
+      backgroundMaterial = nextMaterial;
+      backgroundOpacity = nextOpacity;
+      saveThemeState();
+    }
+    applyWindowAppearance();
+  });
   ipcMain.on('window:set-tone', (event, tone, preference) => {
     if (event.sender !== window?.webContents || !['light', 'dark'].includes(tone)) return;
-    // Windows can briefly expose the native BrowserWindow surface while restoring
-    // from minimize. Keep that surface in sync with the renderer theme.
-    window.setBackgroundColor(themePolicy.background(tone));
     preference = themePolicy.preference(preference);
     if (themePreference !== preference) {
       themePreference = preference;
-      try { fs.mkdirSync(path.dirname(themeFile()), { recursive: true }); fs.writeFileSync(themeFile(), JSON.stringify({ tone: preference })); }
-      catch (error) { logStartup(`theme save failed: ${error.message}`); }
+      saveThemeState();
     }
+    // Windows can briefly expose the native BrowserWindow surface while restoring
+    // from minimize. Keep that surface in sync with the renderer theme & glass mode.
+    applyWindowAppearance(tone);
   });
   ipcMain.handle('directory:choose', async event => {
     if (event.sender !== window?.webContents) throw new Error('无效请求');

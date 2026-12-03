@@ -2,6 +2,8 @@ const { contextBridge, ipcRenderer, webUtils } = require('electron');
 contextBridge.exposeInMainWorld('foxDesktop', {
   platform: process.platform,
   themePreference: ipcRenderer.sendSync('window:get-tone'),
+  appearance: ipcRenderer.sendSync('window:get-appearance'),
+  setAppearance: value => ipcRenderer.send('window:set-appearance', value),
   update: { info: () => ipcRenderer.invoke('update:info'), check: () => ipcRenderer.invoke('update:check'), install: () => ipcRenderer.invoke('update:install') },
   runtime: () => ipcRenderer.invoke('runtime:get'),
   setRuntime: value => ipcRenderer.invoke('runtime:set', value),
@@ -28,9 +30,15 @@ const desktopChromeCss = `
     :root {
       --tier-card: color-mix(in oklch, var(--bg) 97.5%, var(--text) 2.5%);
       --tier-input: color-mix(in oklch, var(--bg) 93%, var(--text) 7%);
+      --desktop-bg-opacity: 100%;
     }
     /* One flat surface to the window edges: no differently tinted margin around the chat block. */
     html, body, .app-shell, .workspace { background: var(--tier-card) !important; }
+    html[data-glass="on"], html[data-glass="on"] body, html[data-glass="on"] .workspace { background: transparent !important; }
+    html[data-glass="on"] .app-shell { background: color-mix(in srgb, var(--tier-card) var(--desktop-bg-opacity), transparent) !important; }
+    html[data-glass="on"] .sidebar { background: color-mix(in srgb, var(--bg) var(--desktop-bg-opacity), transparent) !important; }
+    html[data-glass="on"] .composer { background: color-mix(in srgb, var(--tier-input) var(--desktop-bg-opacity), transparent) !important; }
+    html[data-glass="on"] .composer:focus-within { background: color-mix(in srgb, color-mix(in oklch, var(--bg) 90%, var(--text) 10%) var(--desktop-bg-opacity), transparent) !important; }
     .session-layout { border: 0 !important; background: transparent !important; }
     .chat-panel { background: transparent !important; }
     .chat-toolbar { border: 0 !important; }

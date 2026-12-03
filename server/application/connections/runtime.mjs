@@ -110,9 +110,27 @@ async function startAcpOnce(item) {
     },
   });
   p.modelEnvironment = env; p.spawnfile = binary;
+  if (antigravity) {
+    const rawCall = p.call.bind(p);
+    p.call = async (method, params = {}) => {
+      if (method === 'session/compact') {
+        const result = await rawCall('session/prompt', { sessionId: params.sessionId, prompt: [{ type: 'text', text: '/compact' }] });
+        if (result?.stopReason === 'cancelled') return { compacted: false };
+        return { compacted: true };
+      }
+      return rawCall(method, params);
+    };
+  }
   acpProcesses.set(item.id, p);
   try {
     const init = await rpc(item.id, 'initialize', initialize);
+    if (antigravity) {
+      const caps = init.agentCapabilities ||= {};
+      const meta = caps._meta ||= {};
+      const fox = meta.fox ||= {};
+      const methods = Array.isArray(fox.extensionMethods) ? fox.extensionMethods : [];
+      if (!methods.includes('session/compact')) fox.extensionMethods = [...methods, 'session/compact'];
+    }
     initializations.set(item.id, init);
     publish(item.id, 'initialized', init);
     publish(item.id, 'status', { status: 'running', init });

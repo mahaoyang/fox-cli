@@ -106,6 +106,27 @@ export function initSettings({ onProfilesImported = () => {} } = {}) {
       $('#desktop-runtime-save').onclick = async () => { try { await window.foxDesktop.setRuntime({ mode: $('#desktop-mode').value, distro: $('#desktop-distro').value }); } catch(e) { settingsNotice(e); } };
     } catch(e) { settingsNotice(e); }
   }
+  function desktopAppearance() {
+    const info = window.foxDesktop?.appearance;
+    if (!info?.supported || typeof window.foxApplyAppearance !== 'function') return;
+    $('#desktop-appearance').classList.remove('hidden');
+    const materialEl = $('#desktop-material');
+    const opacityEl = $('#desktop-opacity');
+    const valueEl = $('#desktop-appearance-value');
+    materialEl.value = info.material || 'none';
+    opacityEl.value = String(info.opacity ?? 80);
+    const sync = persist => {
+      const material = materialEl.value;
+      const opacity = Number(opacityEl.value);
+      opacityEl.disabled = material === 'none';
+      valueEl.textContent = material === 'none' ? '实色' : `${opacity}%`;
+      if (persist) window.foxApplyAppearance({ material, opacity });
+    };
+    materialEl.onchange = () => sync(true);
+    opacityEl.oninput = () => sync(true);
+    sync(false);
+  }
+  desktopAppearance();
   // Resolve packaged platform before opening settings, avoiding a late section insertion.
   void desktopRuntime();
   let runtimeTimer;
