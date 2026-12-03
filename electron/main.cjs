@@ -11,7 +11,7 @@ const logStartup = message => {
 };
 const themeFile = () => path.join(app.getPath('userData'), 'theme.json');
 const themePolicy = require('../shared/theme-policy.cjs');
-let themePreference = null, backgroundMaterial = 'none', backgroundOpacity = 80;
+let themePreference = null, backgroundMaterial = 'acrylic', backgroundOpacity = 80;
 try {
   const savedTheme = JSON.parse(fs.readFileSync(themeFile(), 'utf8'));
   themePreference = themePolicy.preference(savedTheme.tone);
