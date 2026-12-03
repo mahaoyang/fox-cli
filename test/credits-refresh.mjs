@@ -61,7 +61,7 @@ try {
   item = { ...item, provider: 'antigravity' };
   const usage = { provider: 'antigravity', groups: [
     { name: 'Gemini Models', buckets: [{ window: '5h', remainingFraction: 0.8, resetsAt: now + 2 * 3600000 }, { window: 'weekly', remainingFraction: 0.7, resetsAt: now + 6 * 86400000 }] },
-    { name: 'Claude and GPT models', buckets: [{ window: '5h', remainingFraction: 0.4 }, { window: 'weekly', remainingFraction: 0.3 }] },
+    { name: 'Claude and GPT models', buckets: [{ window: 'weekly', remainingFraction: 0.3 }, { window: '5h', remainingFraction: 0.4 }] },
   ] };
   let completeRefresh;
   globalThis.fetch = () => new Promise(resolve => { completeRefresh = resolve; });

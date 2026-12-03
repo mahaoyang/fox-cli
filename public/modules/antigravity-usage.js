@@ -10,6 +10,8 @@ export function antigravityQuotaForModel(usage, model) {
   if (groups.length === 1) return groups[0];
 }
 
+const quotaWindowOrder = { '5h': 0, weekly: 1 };
+
 export function antigravityQuotaGroups(usage) {
   return (usage?.groups || []).map(({ name, buckets }) => ({
     name,
@@ -20,6 +22,6 @@ export function antigravityQuotaGroups(usage) {
       remaining: Number.isFinite(bucket.remainingFraction)
         ? bucket.remainingFraction.toLocaleString('zh-CN', { style: 'percent', maximumFractionDigits: 2 }) : '—',
       reset: bucket.resetsAt ? new Date(bucket.resetsAt).toLocaleString('zh-CN') : '',
-    })),
+    })).sort((a, b) => (quotaWindowOrder[a.window] ?? 2) - (quotaWindowOrder[b.window] ?? 2)),
   }));
 }
