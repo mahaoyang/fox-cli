@@ -27,12 +27,17 @@ export function createCredits({ state, selected, currentModel, activityFor, focu
   const creditRefreshes = new Map();
   function renderCodexCredit(button, windows = []) {
     const slots = windows.length ? windows : [{ windowDurationMins: 300 }, { windowDurationMins: 10080 }];
-    const parts = slots.map(w => {
+    renderCreditWindows(button, slots.map(w => ({
+      label: w.windowDurationMins === 300 ? '5H' : w.windowDurationMins === 10080 ? '周' : w.windowDurationMins >= 1440 ? Math.floor(w.windowDurationMins / 1440) + '天' : (w.windowDurationMins || '') + '分钟',
+      remaining: codexRemaining(w),
+      countdown: resetCountdown(w.resetsAt),
+    })));
+  }
+  function renderCreditWindows(button, windows) {
+    const parts = windows.map(({ label, remaining, countdown }) => {
       const group = document.createElement('span');
       group.className = 'credit-window';
-      const label = w.windowDurationMins === 300 ? '5H' : w.windowDurationMins === 10080 ? '周' : w.windowDurationMins >= 1440 ? Math.floor(w.windowDurationMins / 1440) + '天' : (w.windowDurationMins || '') + '分钟';
-      const remaining = codexRemaining(w);
-      for (const [kind, value] of [['label', label], ['percent', remaining], ['countdown', resetCountdown(w.resetsAt) || '—']]) {
+      for (const [kind, value] of [['label', label], ['percent', remaining], ['countdown', countdown || '—']]) {
         const span = document.createElement('span'); span.className = `credit-${kind}`; span.textContent = value; group.append(span);
       }
       return group;
@@ -42,8 +47,13 @@ export function createCredits({ state, selected, currentModel, activityFor, focu
   }
   function renderAntigravityCredit(button, usage, error) {
     const group = antigravityQuotaForModel(usage, currentModel());
-    const summary = group?.buckets.map(bucket => `${bucket.label} ${bucket.remaining}`).join(' / ');
-    button.textContent = `额度 ${summary || '—'}`;
+    if (group?.buckets.length) {
+      renderCreditWindows(button, group.buckets.map(bucket => ({
+        label: ({ '5h': '5H', weekly: '周' })[bucket.window] || bucket.label,
+        remaining: bucket.remaining,
+        countdown: resetCountdown(bucket.resetsAt / 1000),
+      })));
+    } else button.textContent = '额度 —';
     button.title = [
       group?.name,
       ...(group?.buckets || []).map(bucket =>

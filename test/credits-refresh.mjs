@@ -6,9 +6,11 @@ let now = 100000, tick, requests = 0, fail = false;
 const realNow = Date.now, realInterval = globalThis.setInterval, realFetch = globalThis.fetch;
 Date.now = () => now;
 globalThis.setInterval = callback => { tick = callback; };
-const button = () => ({ innerHTML: 'cached balance', textContent: 'cached balance', title: 'cached title', dataset: {}, setAttribute() {}, removeAttribute() {}, hasChildNodes: () => true });
+const button = () => ({ innerHTML: 'cached balance', textContent: 'cached balance', title: 'cached title', dataset: {}, setAttribute() {}, removeAttribute() {}, hasChildNodes: () => true,
+  append(...parts) { this.textContent += parts.map(part => typeof part === 'string' ? part : part.textContent).join(''); },
+  replaceChildren() { this.textContent = ''; } });
 const visible = button();
-globalThis.document = { createElement: button, querySelector: () => visible, querySelectorAll: () => [] };
+globalThis.document = { createElement: () => ({ ...button(), textContent: '' }), querySelector: () => visible, querySelectorAll: () => [] };
 globalThis.fetch = async () => {
   requests++;
   if (fail) throw new TypeError('offline');
@@ -58,7 +60,7 @@ try {
   assert.equal(visible.disabled, false, 'changing providers re-enables supported quota refresh');
   item = { ...item, provider: 'antigravity' };
   const usage = { provider: 'antigravity', groups: [
-    { name: 'Gemini Models', buckets: [{ window: '5h', remainingFraction: 0.8 }, { window: 'weekly', remainingFraction: 0.7 }] },
+    { name: 'Gemini Models', buckets: [{ window: '5h', remainingFraction: 0.8, resetsAt: now + 2 * 3600000 }, { window: 'weekly', remainingFraction: 0.7, resetsAt: now + 6 * 86400000 }] },
     { name: 'Claude and GPT models', buckets: [{ window: '5h', remainingFraction: 0.4 }, { window: 'weekly', remainingFraction: 0.3 }] },
   ] };
   let completeRefresh;
@@ -68,11 +70,11 @@ try {
   model = { value: 'gpt-oss-120b' };
   completeRefresh({ ok: true, json: async () => ({ usage }) });
   await refresh;
-  assert.equal(visible.textContent, '额度 5 小时 40% / 每周 30%', 'refresh uses the model selected when it completes');
+  assert.equal(visible.textContent, '5H40%— · 周30%—', 'refresh uses the model selected when it completes');
   assert.match(visible.title, /^Claude and GPT models/);
   model = { value: 'gemini-3.1-pro' };
   credits.renderCreditPlaceholder();
-  assert.equal(visible.textContent, '额度 5 小时 80% / 每周 70%', 'model changes use the existing quota snapshot');
+  assert.equal(visible.textContent, '5H80%2小时 · 周70%6天', 'model changes use the existing quota snapshot');
   model = { value: 'unknown' };
   credits.renderCreditPlaceholder();
   assert.equal(visible.textContent, '额度 —');

@@ -14,6 +14,8 @@ export function antigravityQuotaGroups(usage) {
   return (usage?.groups || []).map(({ name, buckets }) => ({
     name,
     buckets: buckets.map(bucket => ({
+      window: bucket.window,
+      resetsAt: bucket.resetsAt,
       label: ({ '5h': '5 小时', weekly: '每周' })[bucket.window] || bucket.name,
       remaining: Number.isFinite(bucket.remainingFraction)
         ? bucket.remainingFraction.toLocaleString('zh-CN', { style: 'percent', maximumFractionDigits: 2 }) : '—',
