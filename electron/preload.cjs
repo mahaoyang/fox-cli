@@ -23,8 +23,9 @@ const desktopChromeCss = `
     .workspace { padding-top: 40px !important; }
     .topbar { display: block !important; height: 0 !important; min-height: 0 !important; margin: 0 !important; padding: 0 !important; border: 0 !important; overflow: visible !important; }
     .topbar .breadcrumb { display: none !important; }
-    .topbar .top-actions { position: fixed; top: 0; right: 148px; height: var(--desktop-title-height); align-items: center; gap: 8px; z-index: 1001; -webkit-app-region: no-drag; }
-    .topbar .top-actions button, .topbar .top-actions .icon-button { border: 0 !important; background: transparent !important; box-shadow: none !important; outline: 0; }
+    .topbar .top-actions { position: fixed; top: 0; right: 146px; height: var(--desktop-title-height); align-items: center; gap: 2px; padding-right: 10px; z-index: 1001; -webkit-app-region: no-drag; }
+    .topbar .top-actions::after { content: ""; position: absolute; right: 0; top: 50%; width: 1px; height: 14px; transform: translateY(-50%); background: color-mix(in oklch, var(--text) 14%, transparent); pointer-events: none; }
+    .topbar .top-actions button, .topbar .top-actions .icon-button { border: 0 !important; box-shadow: none !important; outline: 0; }
 
     /* Tonal blocks instead of lines. Steps are mixed in OKLCH from the active theme, so they follow light/dark. */
     :root {
