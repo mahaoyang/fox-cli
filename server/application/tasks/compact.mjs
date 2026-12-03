@@ -20,9 +20,9 @@ export function createCompactService({ runner, conversations, lifecycle, reconne
       if (outcome.status === 'completed') {
         const references = await transferReferences(entry);
         const checkpoint = buildTransferContext({ ...entry, transferReferences: references });
-        entry.continuation = checkpoint.context;
-        entry.continuationVersion = checkpoint.info.version;
-        entry.continuationKind = 'compaction';
+        delete entry.continuation;
+        delete entry.continuationVersion;
+        delete entry.continuationKind;
         entry.transferSeed = checkpoint.seed;
         entry.transferReferences = references;
         entry.transferContextInfo = checkpoint.info;

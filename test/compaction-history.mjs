@@ -14,9 +14,9 @@ const service = createCompactService({
 await service.run({ id: 'p' }, 's');
 assert.equal(saved, 2);
 assert.equal(published[0][1], 'acp-update');
-assert.equal(entry.continuationKind, 'compaction');
-assert.match(entry.continuation, /之前的消息/, 'the next prompt gets a bounded snapshot of the preserved dialogue');
-assert.ok(Buffer.byteLength(entry.continuation) <= 24000);
+assert.equal(entry.continuation, undefined, 'native compaction should not re-inject history JSONL into the next same-session prompt');
+assert.equal(entry.continuationKind, undefined);
+assert.ok(entry.transferSeed, 'compaction still stores a transfer checkpoint for later migration');
 assert.deepEqual(previewMessages(JSON.parse(JSON.stringify(entry.events))), [
   { role: 'user', text: '之前的消息' }, { role: 'status', text: '上下文已压缩', compaction: true },
 ]);
