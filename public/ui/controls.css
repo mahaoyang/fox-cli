@@ -111,10 +111,10 @@ button:focus-visible { outline-color: var(--green); }
 .checkbox-label { align-items: center; cursor: pointer; }
 .checkbox-label.is-disabled { opacity: 0.5; cursor: not-allowed; }
 .checkbox-label input:disabled { cursor: not-allowed; }
-input[role="switch"] { appearance: none; display: inline-block; position: relative; flex: 0 0 auto; width: 24px; height: 14px; min-height: 14px; padding: 0px; margin: 0px; border: 1px solid var(--line); border-radius: var(--radius-8); background: var(--line); cursor: pointer; vertical-align: middle; transition: background var(--motion-fast), border-color var(--motion-fast); }
-input[role="switch"]::after { content: ""; position: absolute; left: 2px; top: 2px; width: 8px; height: 8px; border: 0px; border-radius: 50%; background: var(--muted); transform: none; transition: transform var(--motion-fast), background var(--motion-fast); }
+input[role="switch"] { --switch-thumb-size: 8px; --switch-thumb-inset: 2px; appearance: none; display: inline-block; position: relative; flex: 0 0 auto; width: 24px; height: 14px; min-height: 14px; padding: 0px; margin: 0px; border: 1px solid var(--line); border-radius: var(--radius-999); background: var(--line); cursor: pointer; vertical-align: middle; transition: background var(--motion-fast), border-color var(--motion-fast); }
+input[role="switch"]::after { content: ""; position: absolute; inset-inline-start: var(--switch-thumb-inset); top: 50%; width: var(--switch-thumb-size); height: var(--switch-thumb-size); border: 0px; border-radius: 50%; background: var(--muted); transform: translateY(-50%); transition: inset-inline-start var(--motion-fast), background var(--motion-fast); }
 input[role="switch"]:checked { background: var(--green); border-color: var(--green); }
-input[role="switch"]:checked::after { transform: translateX(10px); background: var(--panel); }
+input[role="switch"]:checked::after { inset-inline-start: calc(100% - var(--switch-thumb-size) - var(--switch-thumb-inset)); background: var(--panel); }
 input[role="switch"]:focus-visible { outline: 2px solid var(--green); outline-offset: 3px; }
 input[role="switch"]:disabled { cursor: not-allowed; opacity: 0.5; }
 @media (prefers-reduced-motion: reduce) {
