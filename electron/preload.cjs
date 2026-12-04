@@ -40,6 +40,13 @@ const desktopChromeCss = `
     html[data-glass="on"] .sidebar { background: color-mix(in srgb, var(--bg) var(--desktop-bg-opacity), transparent) !important; }
     html[data-glass="on"] .composer { background: color-mix(in srgb, var(--tier-input) var(--desktop-bg-opacity), transparent) !important; }
     html[data-glass="on"] .composer:focus-within { background: color-mix(in srgb, color-mix(in oklch, var(--bg) 90%, var(--text) 10%) var(--desktop-bg-opacity), transparent) !important; }
+    html[data-glass="on"] .modal-card,
+    html[data-glass="on"] #model-modal .modal-card,
+    html[data-glass="on"] .prompt-history-dialog { background: color-mix(in srgb, var(--panel) var(--desktop-bg-opacity), transparent) !important; backdrop-filter: blur(24px) saturate(1.25); -webkit-backdrop-filter: blur(24px) saturate(1.25); }
+    html[data-glass="on"] #effort-menu,
+    html[data-glass="on"] .tab-menu,
+    html[data-glass="on"] .command-menu,
+    html[data-glass="on"] .file-search { background: color-mix(in srgb, var(--panel) var(--desktop-bg-opacity), transparent) !important; backdrop-filter: blur(22px) saturate(1.25); -webkit-backdrop-filter: blur(22px) saturate(1.25); }
     .session-layout { border: 0 !important; background: transparent !important; }
     .chat-panel { background: transparent !important; }
     .chat-toolbar { border: 0 !important; }
@@ -64,7 +71,7 @@ const desktopChromeCss = `
     #model-modal .modal-content::-webkit-scrollbar-track { background: transparent; margin-block: 8px; }
     #model-modal .modal-content::-webkit-scrollbar-thumb { background: color-mix(in oklch, var(--text) 18%, transparent); border: 3px solid transparent; background-clip: padding-box; border-radius: 6px; }
     #model-modal .modal-content::-webkit-scrollbar-thumb:hover { background: color-mix(in oklch, var(--text) 32%, transparent); background-clip: padding-box; }
-    #model-options.model-grid { gap: 1px; padding: 6px !important; overflow: visible !important; border-radius: 10px; background: color-mix(in oklch, var(--bg) 97%, var(--text) 3%); }
+    #model-options.model-grid { gap: 1px; padding: 6px !important; overflow: visible !important; border-radius: 10px; background: color-mix(in oklch, var(--text) 3.5%, transparent); }
     #model-options .model-price-unit { padding: 2px 10px 4px; margin: 0; font-size: 11px; color: color-mix(in oklch, var(--text) 42%, var(--bg)); }
     #model-options .command-option { border-radius: 8px; font: 400 13px/1.4 var(--sans) !important; color: var(--text) !important; }
     #model-options .model-grid-row { position: relative; padding: 8px 10px 8px 24px !important; gap: 8px; }
@@ -85,7 +92,7 @@ const desktopChromeCss = `
     /* Effort chips (.command-option span forces 9px, so reset inner spans). */
     .effort-option > span:first-child { font: inherit !important; color: inherit !important; margin: 0 !important; }
     .effort-option .effort-selected-badge { margin: 0 !important; font: 600 12px/1 var(--sans) !important; color: var(--green) !important; }
-        #model-options .effort-options { border: 0 !important; margin-top: 8px !important; padding: 10px 12px 12px !important; border-radius: 10px; background: color-mix(in oklch, var(--bg) 97%, var(--text) 3%); }
+        #model-options .effort-options { border: 0 !important; margin-top: 8px !important; padding: 10px 12px 12px !important; border-radius: 10px; background: color-mix(in oklch, var(--text) 3.5%, transparent); }
     #model-options .effort-options > span { display: block; margin: 0 !important; font: 400 12px/1.4 var(--sans) !important; color: color-mix(in oklch, var(--text) 55%, var(--bg)) !important; }
     #model-options .effort-options > div { flex-direction: row !important; flex-wrap: wrap; gap: 6px !important; margin-top: 8px !important; }
     #model-options .effort-options .effort-option { position: relative; width: auto !important; flex: 1 1 80px; justify-content: center; min-height: 32px; padding: 5px 22px !important; border-radius: 8px !important; font: 400 13px/1.4 var(--sans) !important; color: color-mix(in oklch, var(--text) 78%, var(--bg)) !important; background: color-mix(in oklch, var(--bg) 92%, var(--text) 8%) !important; }

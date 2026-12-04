@@ -1,12 +1,13 @@
 // Shared provider catalog. Persist the provider ID, never infer it from a profile name.
 export const providers = Object.freeze({
-  kiro: { id: 'kiro', name: 'Kiro', binary: 'kiro-cli', pathKey: 'kiroPath', protocol: 'ACP V3', icon: '/kiro.svg' },
-  deepseek: { id: 'deepseek', name: 'DeepSeek', binary: '', pathKey: '', protocol: 'Chat Completions API', icon: '/deepseek.svg' },
-  ccr: { id: 'ccr', name: 'CCR 客户端', binary: '', pathKey: '', protocol: 'Codex App Server / Claude Code', icon: '/codex.svg' },
   claude: { id: 'claude', name: 'Claude Code', binary: 'claude', protocol: 'Stream JSON', icon: '/claude.svg' },
-  antigravity: { id: 'antigravity', name: 'Antigravity', binary: 'agy', protocol: 'ACP', icon: '/antigravity.svg' },
   codex: { id: 'codex', name: 'Codex', binary: 'codex', pathKey: 'codexPath', protocol: 'App Server', icon: '/codex.svg' },
+  antigravity: { id: 'antigravity', name: 'Antigravity', binary: 'agy', protocol: 'ACP', icon: '/antigravity.svg' },
+  kiro: { id: 'kiro', name: 'Kiro', binary: 'kiro-cli', pathKey: 'kiroPath', protocol: 'ACP V3', icon: '/kiro.svg' },
+  ccr: { id: 'ccr', name: 'CCR 客户端', binary: '', pathKey: '', protocol: 'Codex App Server / Claude Code', icon: '/codex.svg' },
+  deepseek: { id: 'deepseek', name: 'DeepSeek', binary: '', pathKey: '', protocol: 'Chat Completions API', icon: '/deepseek.svg' },
 });
+export const providerOrder = Object.freeze(['claude', 'codex', 'antigravity', 'kiro', 'ccr', 'deepseek']);
 export const providerFor = item => providers[item?.provider || 'kiro'] || providers.kiro;
 export const extensions = init => init?.agentCapabilities?._meta?.fox?.extensionMethods || init?.agentCapabilities?._meta?.kiro?.extensionMethods || [];
 export const updateMetadata = update => update?._meta?.fox || update?._meta?.kiro || {};

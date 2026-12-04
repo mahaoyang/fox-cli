@@ -8,8 +8,8 @@ import { switchPreference, rememberSwitch, browserPreference, rememberBrowserPre
 export function createProfilesController({ state, selected, focusAccount, resources, selectInstance, render, clearChatWork, refresh, copyCliCommand }) {
   function openCreate(item, importOnly = false) {
     $('#modal-delete').classList.toggle('hidden', !item || importOnly);
-    const rememberedProvider = browserPreference('creation-provider', 'kiro');
-    const providerId = item ? providerFor(item).id : (['codex', 'deepseek', 'ccr', 'antigravity', 'claude'].includes(rememberedProvider) ? rememberedProvider : 'kiro');
+    const rememberedProvider = browserPreference('creation-provider', 'claude');
+    const providerId = item ? providerFor(item).id : (['claude', 'codex', 'antigravity', 'kiro', 'ccr', 'deepseek'].includes(rememberedProvider) ? rememberedProvider : 'claude');
     $('#field-provider').value = providerId; $('#field-provider').disabled = !!item; $('#provider-label').classList.toggle('hidden', importOnly);
     $('#field-simulation').checked = item ? !!item.simulation : switchPreference('simulation', false);
     $('#field-simulation').disabled = !!item;
