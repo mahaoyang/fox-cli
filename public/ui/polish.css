@@ -35,7 +35,6 @@
 .topbar .top-actions .font-size-toggle[data-size="large"] .lucide { transform: scale(1.1); }
 .topbar .top-actions #quiet-toggle[aria-pressed="true"] {
   color: var(--text);
-  background: color-mix(in oklch, var(--text) 8%, transparent);
 }
 
 /* Visual polish: tab overflow, transcript rhythm, status bar grouping. Loaded last so it refines earlier layers. */

@@ -89,10 +89,6 @@
 .modal-footer > button { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-8); min-width: 80px; height: var(--control-size-lg); padding: 0px 14px; font-size: var(--font-size-12); line-height: 20px; box-sizing: border-box; }
 .modal-footer > button span { display: inline-flex; align-items: center; margin: 0px; font-size: inherit; line-height: inherit; }
 .modal-footer > button .lucide { width: var(--icon-size-md); height: var(--icon-size-md); margin: 0px; flex: 0 0 auto; }
-.modal-content input[role="switch"] { appearance: none; display: inline-block; position: relative; box-sizing: border-box; flex: 0 0 auto; width: 24px; height: 14px; min-height: 14px; padding: 0px; margin: 0px; border: 0px; border-radius: var(--radius-999); background: var(--line); cursor: pointer; vertical-align: middle; transition: background var(--motion-fast); }
-.modal-content input[role="switch"]:checked { background: var(--green); }
-.modal-content input[role="switch"]:focus-visible { outline: 2px solid var(--green); outline-offset: 3px; }
-.modal-content input[role="switch"]:disabled { cursor: not-allowed; opacity: 0.5; }
 #modal-delete { flex-shrink: 0; }
 }
 @layer semantics {

@@ -3,7 +3,7 @@ import { restoreRunningTask } from '../../modules/session-activity.js';
 import { $, esc, toast } from '../../modules/ui.js';
 import { api } from '../../modules/api.js';
 import { effortNames, effortChoices, effortOption } from '../../../shared/policies/reasoning.js';
-import { codexModelRate, codexModelPrice, formatDollarPrice, refreshMissingCodexPrices } from '../../modules/model-pricing.js';
+import { codexModelRate, codexModelPrice, antigravityModelRate, antigravityModelPrice, formatDollarPrice, refreshMissingCodexPrices } from '../../modules/model-pricing.js';
 import { bindModelKeyboard } from './keyboard.js';
 
 export function createModelsController({ state, selected, resources, queueKey, activityFor, renderUsage, setConfigOptions, rebuildCommands, modelChoices, refreshProfileModels, refreshCredits, ensureSession, rememberDefaults }) {
@@ -11,12 +11,13 @@ export function createModelsController({ state, selected, resources, queueKey, a
   function modelPrice(model) {
     if (!model?.value) return null;
     const item = selected();
+    if (item?.provider === 'antigravity') return antigravityModelPrice(model);
     return item?.provider === 'ccr'
       ? usageFor(item.id)?.model_reference_prices?.[model.value] || codexModelPrice(model)
       : codexModelPrice(model);
   }
   function modelRate(model) {
-    if (selected()?.provider === 'antigravity') return '';
+    if (selected()?.provider === 'antigravity') return antigravityModelRate(model, modelChoices());
     if (selected()?.provider === 'codex') return codexModelRate(model, modelChoices());
     if (selected()?.provider === 'ccr') return codexModelRate(model, modelChoices(), modelPrice);
     if (selected()?.provider === 'deepseek') return '按 token 计费';
@@ -83,12 +84,13 @@ export function createModelsController({ state, selected, resources, queueKey, a
     const option = state.configOptions.find(o => o.id === 'model');
     const pending = pendingModelOptions();
     const codex = selected()?.provider === 'codex';
-    const showPrices = codex || selected()?.provider === 'ccr';
+    const antigravity = selected()?.provider === 'antigravity';
+    const showPrices = codex || antigravity || selected()?.provider === 'ccr';
     $('#model-price-note').classList.toggle('hidden', !showPrices);
     $('#model-options').classList.add('model-grid');
     $('#model-options').classList.toggle('model-price-grid', showPrices);
-    const formatPrice = codex ? formatDollarPrice : value => Number.isFinite(value) ? String(value) : '—';
-    const showRate = item?.provider !== 'antigravity';
+    const formatPrice = (codex || antigravity) ? formatDollarPrice : value => Number.isFinite(value) ? String(value) : '—';
+    const showRate = true;
     $('#model-options').classList.toggle('model-name-grid', !showRate);
     const header = !showRate ? '' : showPrices ? '<div class="model-grid-row model-grid-head"><span></span><span>倍率</span><span>输入</span><span>输出</span><span>缓存输入</span></div>' : '<div class="model-grid-row model-grid-head"><span></span><span>倍率</span></div>';
     const rows = modelChoices().map(o => {

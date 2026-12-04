@@ -14,6 +14,17 @@ const CODEX_PRICES = Object.freeze({
   'gpt-rosalind-research': [5, 25, .5],
   'gpt-rosalind-discovery': [5, 25, .5],
 });
+// Antigravity standard speed, short-context USD / 1M tokens: [input, output, cached input].
+// Sources: Google Gemini API pricing and Anthropic Claude API pricing.
+// Checked 2026-12-04. Update this table when validating Antigravity CLI upgrades.
+// Orchestrator modes have no standalone API price and intentionally resolve to '价格未知'.
+const ANTIGRAVITY_PRICES = Object.freeze({
+  'gemini-4-carbon': [4, 20, .2],
+  'gemini-4-neon': [3, 15, .15],
+  'gemini-4-hydrogen': [1.5, 7.5, .075],
+  'claude-opus-5-5': [4, 20, .2],
+  'claude-sonnet-5-5': [2, 10, .1],
+});
 const cacheKey = 'fox-cli.codex-prices.v1';
 const retryDelay = 60 * 60 * 1000;
 let prices = Object.create(null);
@@ -64,6 +75,23 @@ export function codexModelPrice(model) {
   const id = String(model?.value || '').toLowerCase();
   const key = id.replace(/-\d{4}-\d{2}-\d{2}$/, '');
   return prices[id] || prices[key] || (Object.hasOwn(CODEX_PRICES, key) ? CODEX_PRICES[key] : null);
+}
+function normalizeAntigravityKey(raw) {
+  return String(raw || '').trim().toLowerCase()
+    .replace(/-\d{4}-\d{2}-\d{2}$/, '')
+    .replace(/[._\s]+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '');
+}
+export function antigravityModelPrice(model) {
+  for (const candidate of [model?.value, model?.name]) {
+    const key = normalizeAntigravityKey(candidate);
+    if (key && Object.hasOwn(ANTIGRAVITY_PRICES, key)) return ANTIGRAVITY_PRICES[key];
+  }
+  return null;
+}
+export function antigravityModelRate(model, choices) {
+  return codexModelRate(model, choices, antigravityModelPrice);
 }
 export function formatDollarPrice(value) {
   return Number.isFinite(value) && value >= 0 ? `$${value}` : '—';

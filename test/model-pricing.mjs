@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { formatRelativePrice, codexModelRate, codexModelPrice, formatDollarPrice } from '../public/modules/model-pricing.js';
+import { formatRelativePrice, codexModelRate, codexModelPrice, antigravityModelRate, antigravityModelPrice, formatDollarPrice } from '../public/modules/model-pricing.js';
 for (const [value, expected] of [[1,'1×'],[.23,'0.2×'],[.034,'0.03×'],[.023,'0.02×'],[.0042,'0.004×'],[.0001,'<0.001×'],[NaN,'价格未知']]) assert.equal(formatRelativePrice(value),expected);
 const choices = ['gpt-6-astra','gpt-6-luna','unknown'].map(value=>({value}));
 assert.equal(codexModelRate(choices[0],choices),'1×');
@@ -106,3 +106,29 @@ try {
   else globalThis.document = originalDocument;
 }
 console.log('PASS: CCR model rate when the selected model is missing from the catalog');
+
+const agyChoices = [
+  { value: 'MODEL_GEMINI_4_NEON', name: 'Gemini 4 Neon' },
+  { value: 'MODEL_GEMINI_4_CARBON', name: 'Gemini 4 Carbon' },
+  { value: 'MODEL_GEMINI_4_HYDROGEN', name: 'Gemini 4 Hydrogen' },
+  { value: 'MODEL_ORCHESTRATOR_NEON', name: 'Orchestrator (Neon)' },
+  { value: 'MODEL_ORCHESTRATOR_CARBON', name: 'Orchestrator (Carbon)' },
+  { value: 'MODEL_ORCHESTRATOR_ARGON', name: 'Orchestrator (Argon)' },
+  { value: 'claude-opus-5.5', name: 'Claude Opus 5.5' },
+  { value: 'claude-sonnet-5-5-2026-11-01', name: 'Claude Sonnet 5.5' },
+];
+assert.deepEqual(antigravityModelPrice(agyChoices[0]), [3, 15, .15]);
+assert.deepEqual(antigravityModelPrice(agyChoices[1]), [4, 20, .2]);
+assert.deepEqual(antigravityModelPrice(agyChoices[2]), [1.5, 7.5, .075]);
+assert.equal(antigravityModelPrice(agyChoices[3]), null);
+assert.equal(antigravityModelPrice(agyChoices[4]), null);
+assert.equal(antigravityModelPrice(agyChoices[5]), null);
+assert.deepEqual(antigravityModelPrice(agyChoices[6]), [4, 20, .2]);
+assert.deepEqual(antigravityModelPrice(agyChoices[7]), [2, 10, .1]);
+assert.equal(antigravityModelRate(agyChoices[0], agyChoices), '0.8×');
+assert.equal(antigravityModelRate(agyChoices[1], agyChoices), '1×');
+assert.equal(antigravityModelRate(agyChoices[2], agyChoices), '0.4×');
+assert.equal(antigravityModelRate(agyChoices[3], agyChoices), '价格未知');
+assert.equal(antigravityModelRate(agyChoices[6], agyChoices), '1×');
+assert.equal(antigravityModelRate(agyChoices[7], agyChoices), '0.5×');
+console.log('PASS: Antigravity static reference prices and Orchestrator unknown pricing');
