@@ -67,7 +67,12 @@ const proxyProcesses = new Map();
 const acpProcesses = new Map();
 runtimes.inUse = name => [acpProcesses, loginProcesses, proxyProcesses].some(group => [...group.values()].some(child => {
   const binary = child.spawnfile || child.spawnargs?.[0] || '';
-  return binary.startsWith(path.join(runtimes.root, name) + path.sep);
+  if (binary.startsWith(path.join(runtimes.root, name) + path.sep)) return true;
+  if (name === 'agy') {
+    const sys = runtimes.detectSystem('agy');
+    if (sys && binary === sys.binary) return true;
+  }
+  return false;
 }));
 const promptKey = (id, sid) => `${id}:${sid}`;
 const activeSessionIds = id => runner.list(id).filter(task => task.kind === 'prompt').map(task => task.sessionId);

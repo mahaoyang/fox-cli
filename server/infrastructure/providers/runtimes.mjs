@@ -1,4 +1,5 @@
 import { probeRuntime } from './runtime-probe.mjs';
+import { installedBinary } from '../processes/installed-binary.mjs';
 import { writeJson } from '../persistence/json.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -6,7 +7,7 @@ import { createHash } from 'node:crypto';
 import { createGunzip } from 'node:zlib';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { execFile } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { promisify } from 'node:util';
 const execute = promisify(execFile);
 const names = ['kiro-cli', 'sing-box', 'codex', 'claude', 'agy'];
@@ -58,7 +59,22 @@ export class RuntimeManager {
     fs.mkdirSync(this.root, { recursive: true, mode: 0o700 });
     this.file = path.join(this.root, 'versions.json');
     try { this.records = JSON.parse(fs.readFileSync(this.file, 'utf8')); } catch { this.records = {}; }
-    this.jobs = new Map(); this.repairs = new Map(); this.activity = {}; this.latest = {};
+    this.jobs = new Map(); this.repairs = new Map(); this.activity = {}; this.latest = {}; this.systemCache = new Map();
+  }
+  detectSystem(name) {
+    if (name !== 'agy') return null;
+    const binary = installedBinary('agy');
+    if (!binary) { this.systemCache.delete(name); return null; }
+    try {
+      const mtimeMs = fs.statSync(binary).mtimeMs;
+      const cached = this.systemCache.get(name);
+      if (cached && cached.binary === binary && cached.mtimeMs === mtimeMs) return cached;
+      const stdout = execFileSync(binary, ['--version'], { timeout: 5000, windowsHide: true, encoding: 'utf8' });
+      const match = stdout.match(/\d+\.\d+\.\d+/);
+      const result = { binary, version: match ? match[0] : stdout.trim() || '已安装', mtimeMs };
+      this.systemCache.set(name, result);
+      return result;
+    } catch { return null; }
   }
   check(name) { if (!names.includes(name)) throw new Error('未知组件'); }
   save() { writeJson(this.file, this.records); }
@@ -85,7 +101,26 @@ export class RuntimeManager {
     return { ...previous, current: version, validatedVersions: groups.validated, userVersions: groups.user,
       validatedVersion: groups.validated[0] || null, userVersion: groups.user[0] || null };
   }
-  status() { return names.map(name => ({ name, ...this.versionGroups(this.records[name]), currentValidated: this.versionGroups(this.records[name]).validated.includes(this.records[name]?.current), current: this.records[name]?.current || null, versions: this.records[name]?.versions || [], validatedVersion: this.records[name]?.validatedVersion || null, userVersion: this.records[name]?.userVersion || null, latest: this.latest[name] || null, ...this.activity[name], busy: this.jobs.has(name) })); }
+  status() {
+    return names.map(name => {
+      const record = this.records[name];
+      const sys = !record?.current ? this.detectSystem(name) : null;
+      return {
+        name,
+        ...this.versionGroups(record),
+        currentValidated: this.versionGroups(record).validated.includes(record?.current),
+        current: record?.current || sys?.version || null,
+        system: Boolean(sys),
+        systemPath: sys?.binary || null,
+        versions: record?.versions || [],
+        validatedVersion: record?.validatedVersion || null,
+        userVersion: record?.userVersion || null,
+        latest: this.latest[name] || null,
+        ...this.activity[name],
+        busy: this.jobs.has(name),
+      };
+    });
+  }
   async checkUpdates() {
     return Promise.all(names.map(async name => {
       try { const release = await this.release(name); this.latest[name] = { version: release.version }; }
@@ -131,6 +166,15 @@ export class RuntimeManager {
   uninstall(name) {
     this.check(name);
     if (this.jobs.has(name) || this.repairs.has(name) || this.inUse?.(name)) throw new Error('组件正在使用，请先断开并等待安装结束');
+    if (!this.records[name]?.current) {
+      const sys = this.detectSystem(name);
+      if (sys) {
+        fs.rmSync(sys.binary, { force: true });
+        this.systemCache.delete(name);
+        delete this.activity[name];
+        return;
+      }
+    }
     const parent = this.safeParent(name);
     fs.rmSync(parent, { recursive: true, force: true });
     delete this.records[name]; delete this.activity[name]; this.save();
@@ -388,6 +432,25 @@ export class RuntimeManager {
       await this.ensureCompanions(name, unpacked, release.version, release);
       await this.verify(name, unpacked, release.version);
       if (this.beforeActivate) await this.beforeActivate(name, path.join(unpacked, path.basename(this.binary(name, release.version))), release.version);
+      // If agy is currently system-linked, try upgrading the system binary in place first.
+      if (name === 'agy' && !previous.current) {
+        const sys = this.detectSystem('agy');
+        if (sys) {
+          const src = path.join(unpacked, path.basename(this.binary(name, release.version)));
+          const tmp = path.join(path.dirname(sys.binary), `.agy-upgrade-${process.pid}-${Date.now()}`);
+          try {
+            await fs.promises.copyFile(src, tmp);
+            await fs.promises.chmod(tmp, 0o755);
+            await fs.promises.rename(tmp, sys.binary);
+            this.systemCache.delete('agy');
+            await this.clearDownloads(parent, path.basename(stage));
+            this.activity[name] = { phase: '就绪', error: null };
+            return;
+          } catch {
+            try { await fs.promises.rm(tmp, { force: true }); } catch {}
+          }
+        }
+      }
       // Recover an uncommitted directory left by an interrupted install.
       if (!previous.versions.some(v => v.version === release.version)) await fs.promises.rm(destination, { recursive: true, force: true });
       await fs.promises.rename(unpacked, destination);

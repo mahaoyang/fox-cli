@@ -9,7 +9,8 @@ export function antigravityBinary() {
 }
 
 export function resolveAntigravity(runtimes) {
-  const managed = runtimes?.status().find(runtime => runtime.name === 'agy')?.current;
+  const runtime = runtimes?.status().find(r => r.name === 'agy');
+  const managed = runtime?.current && !runtime?.system;
   return runtimes ? runtimes.resolve('agy', managed ? undefined : installedBinary('agy')) : Promise.resolve(antigravityBinary());
 }
 
