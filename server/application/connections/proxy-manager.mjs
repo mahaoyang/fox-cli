@@ -7,19 +7,19 @@ import { parseProxy, waitForPort } from '../../infrastructure/network/proxy.mjs'
 
 // Own proxy validation, process startup and environment injection in one place.
 export function createProxyManager({ dataDirectory: DATA, runtimes, spawn, ensureProfile, proxyProcesses, proxyDefaults, publish, onFailure = () => {}, logRuntime = () => {} }) {
-  async function checkProxyConfig(item, outbound) {
+  async function checkProxyConfig(item, outbound, binaryOverride) {
     const directory = fs.mkdtempSync(path.join(DATA, '.proxy-check-'));
     const file = path.join(directory, 'config.json');
     try {
       fs.writeFileSync(file, JSON.stringify({ outbounds: [outbound], route: { final: 'proxy-out' } }), { mode: 0o600 });
-      const binary = await runtimes.resolve('sing-box', item.singboxPath);
+      const binary = binaryOverride || await runtimes.resolve('sing-box', item.singboxPath);
       await new Promise((resolve, reject) => {
         const child = spawn(binary, ['check', '-c', file], { stdio: ['ignore','ignore','pipe'], env: ensureProfile(item.id) });
         let error = '';
         const timer = setTimeout(() => { child.kill('SIGKILL'); reject(new Error('代理配置校验超时，原配置已保留')); }, 15000);
         child.stderr.on('data', data => { error = (error + data).slice(-2000); });
         child.once('error', e => { clearTimeout(timer); reject(new Error('无法校验代理：' + e.message)); });
-        child.once('exit', code => { clearTimeout(timer); code === 0 ? resolve() : reject(new Error('sing-box 配置校验失败：' + error.replaceAll(outbound.password, '***'))); });
+        child.once('exit', code => { clearTimeout(timer); code === 0 ? resolve() : reject(new Error('sing-box 配置校验失败：' + (outbound.password ? error.replaceAll(outbound.password, '***') : error))); });
       });
     } finally { fs.rmSync(directory, { recursive: true, force: true }); }
   }

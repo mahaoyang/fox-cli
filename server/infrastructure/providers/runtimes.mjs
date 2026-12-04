@@ -110,6 +110,11 @@ export class RuntimeManager {
     const keep = history === 0 ? new Set(record.current ? [record.current] : []) : new Set([...groups.validated, ...groups.user]);
     // The active selection is never pruned.
     if (record.current) keep.add(record.current);
+    // Keep at least one previous sing-box version as a local fallback to prevent network suicide.
+    if (name === 'sing-box') {
+      const fallback = [...old].reverse().find(v => v.version && v.version !== record.current && fs.existsSync(this.binary(name, v.version)));
+      if (fallback) keep.add(fallback.version);
+    }
     record.validatedVersions = groups.validated.filter(v => keep.has(v));
     record.userVersions = groups.user.filter(v => keep.has(v));
     record.validatedVersion = record.validatedVersions[0] || null;
@@ -343,6 +348,7 @@ export class RuntimeManager {
     if (previous.versions.some(v => v.version === release.version) && fs.existsSync(this.binary(name, release.version))) {
       await this.ensureCompanions(name, destination, release.version, release);
       await this.verify(name, destination, release.version);
+      if (this.beforeActivate) await this.beforeActivate(name, this.binary(name, release.version), release.version);
       this.records[name] = this.installedRecord(previous, release.version, user);
       try { this.save(); } catch (e) { this.records[name] = previous; throw e; }
       this.prune(name);
@@ -381,6 +387,7 @@ export class RuntimeManager {
       }
       await this.ensureCompanions(name, unpacked, release.version, release);
       await this.verify(name, unpacked, release.version);
+      if (this.beforeActivate) await this.beforeActivate(name, path.join(unpacked, path.basename(this.binary(name, release.version))), release.version);
       // Recover an uncommitted directory left by an interrupted install.
       if (!previous.versions.some(v => v.version === release.version)) await fs.promises.rm(destination, { recursive: true, force: true });
       await fs.promises.rename(unpacked, destination);
@@ -411,6 +418,7 @@ export class RuntimeManager {
     const job = (async () => {
       await this.ensureCompanions(name, path.dirname(this.binary(name, version)), version);
       await this.verify(name, path.dirname(this.binary(name, version)), version);
+      if (this.beforeActivate) await this.beforeActivate(name, this.binary(name, version), version);
       const old = this.records[name].current;
       this.records[name].current = version;
       try { this.save(); } catch (e) { this.records[name].current = old; throw e; }

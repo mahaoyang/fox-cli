@@ -35,6 +35,7 @@ import { createSessionLifecycle } from '../application/sessions/lifecycle.mjs';
 import { normalizeCreationSettings } from '../domain/creation-settings.mjs';
 import { createProfileStore } from '../infrastructure/files/profiles.mjs';
 import { createProxyManager } from '../application/connections/proxy-manager.mjs';
+import { parseProxy } from '../infrastructure/network/proxy.mjs';
 import { createAcpTransport } from './acp.mjs';
 import { createRuntimeLog } from '../infrastructure/logging/runtime.mjs';
 import http from 'node:http';
@@ -106,6 +107,19 @@ const { checkProxyConfig, startProxy, applyProxy, assertProxy, proxyDiagnostics,
     publish(id, 'status', { status: 'stopped', loginPending: false, error: error.message });
   },
 });
+runtimes.beforeActivate = async (name, binaryPath, version) => {
+  if (name !== 'sing-box') return;
+  const checked = new Set();
+  for (const item of instances.values()) {
+    if (!item.proxyUri || checked.has(item.proxyUri)) continue;
+    checked.add(item.proxyUri);
+    try {
+      await checkProxyConfig(item, parseProxy(item.proxyUri), binaryPath);
+    } catch (error) {
+      throw new Error(`新版 sing-box (${version}) 与现有代理配置不兼容，已保留旧版以防断网：${error.message}`);
+    }
+  }
+};
 
 const { initializeKiroCredentials, prepareKiro, startAcp, refreshKiroModels, queryAntigravityUsage, deleteAntigravitySession, reconnectSession, starts } = createProviderRuntime({ ensureProfile, runtimes, spawn, importingProfiles, acpProcesses, proxyProcesses, loginProcesses, sessions, conversations, initializations, diagnostics, kiroModels, kiroModelRefreshes, applyProxy, assertProxy, stopChild, markDisconnected, handleAcpLine, permissionRequests, compactWaiters, rpc, publish, rejectPending, rememberModelCatalog: (provider, data) => rememberModelCatalog(provider, data), requireSessionCapability, logRuntime });
 
