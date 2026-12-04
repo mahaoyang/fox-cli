@@ -59,12 +59,12 @@
 .composer-input { position: static; display: grid; grid-template-columns: 14px minmax(0px, 1fr); gap: var(--space-8); align-items: start; font: var(--font-size-12)/1.85 var(--sans); }
 .composer-input > .user-marker { grid-area: 1 / 1; align-self: start; font-size: inherit; line-height: inherit; }
 .composer-input textarea { font-size: var(--font-size-12); line-height: 1.85; padding: 0px; }
-.cancel-reply { position: absolute; right: 12px; bottom: 12px; display: grid; place-items: center; width: 28px; height: 28px; padding: 0px; border: 0px; border-radius: var(--radius-999); background: var(--text); color: var(--panel); cursor: pointer; transition: background 150ms ease, opacity 150ms ease, transform 120ms ease; }
+.cancel-reply { position: absolute; right: 12px; bottom: 12px; display: grid; place-items: center; width: 28px; height: 28px; padding: 0px; border: 0px; border-radius: var(--radius-999); background: color-mix(in oklch, var(--text) 14%, transparent); color: var(--text); cursor: pointer; transition: background 150ms ease, opacity 150ms ease, transform 120ms ease; }
 .chat-body .composer:has(.cancel-reply:not(.hidden)) .composer-bottom { padding-right: var(--space-40); }
-.cancel-reply:hover:not(:disabled) { opacity: 0.84; }
+.cancel-reply:hover:not(:disabled) { background: color-mix(in oklch, var(--text) 22%, transparent); }
 .cancel-reply:active:not(:disabled) { transform: scale(0.94); }
 .cancel-reply:disabled { opacity: 0.65; cursor: wait; }
-.cancel-reply .lucide { width: 9px; height: 9px; fill: currentcolor; stroke-width: 1.5; }
+.cancel-reply .lucide { width: 10px; height: 10px; fill: currentcolor; stroke-width: 1.5; }
 .composer-bottom { display: grid; grid-template-columns: minmax(0px, 1fr); align-items: center; min-width: 0px; gap: 0px; }
 .usage-status { grid-area: 1 / 1; display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-8) var(--space-10); min-width: 0px; margin: 0px; color: var(--muted); }
 .usage-status > * { flex: 0 0 auto; white-space: nowrap; }
