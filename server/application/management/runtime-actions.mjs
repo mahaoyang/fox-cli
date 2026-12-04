@@ -1,6 +1,6 @@
 import { providerFor } from '../../../shared/policies/providers.js';
 import { actionResult } from '../result.mjs';
-import { antigravityBinary, antigravityEnv } from '../../infrastructure/providers/antigravity.mjs';
+import { antigravityEnv, resolveAntigravity } from '../../infrastructure/providers/antigravity.mjs';
 import { claudeEnv, claudeTerminalUnset, resolveClaude } from '../../infrastructure/providers/claude-runtime.mjs';
 import { agentEnv } from '../../infrastructure/processes/agent-env.mjs';
 
@@ -35,7 +35,7 @@ export function createRuntimeActions({ instances, instanceHome, ensureProfile, r
         return actionResult(200, { binary, env: isolated, unsetEnv: claudeTerminalUnset(), args: data.login ? ['auth', 'login'] : [] });
       }
       if (provider.id === 'antigravity') {
-        const binary = antigravityBinary();
+        const binary = await resolveAntigravity(runtimes);
         const isolated = antigravityEnv(instanceHome(item.id), env);
         if (!item.simulation) await applyProxy(item, isolated);
         return actionResult(200, { binary, env: isolated, args: data.login ? ['acp', '--login'] : [] });

@@ -16,7 +16,7 @@ import { createCodexAdapter } from '../../infrastructure/providers/codex.mjs';
 import { createSimulation } from '../../infrastructure/providers/simulation.mjs';
 import { restorePendingKiroCredentials } from '../../infrastructure/providers/kiro-credentials.mjs';
 import { agentEnv, agentDirectories } from '../../infrastructure/processes/agent-env.mjs';
-import { antigravityBinary, antigravityEnv, deleteAntigravityConversation, readAntigravityUsage } from '../../infrastructure/providers/antigravity.mjs';
+import { antigravityEnv, deleteAntigravityConversation, readAntigravityUsage, resolveAntigravity } from '../../infrastructure/providers/antigravity.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -70,7 +70,7 @@ async function startAcpOnce(item) {
   const antigravity = item.provider === 'antigravity';
   const profileEnv = ensureProfile(item.id);
   const env = antigravity ? antigravityEnv(path.dirname(profileEnv.CODEX_HOME), profileEnv) : profileEnv;
-  const agy = antigravity ? antigravityBinary() : null;
+  const agy = antigravity ? await resolveAntigravity(runtimes) : null;
   diagnostics.delete(item.id);
   kiroModels.delete(item.id);
   kiroModelRefreshes.delete(item.id);
@@ -148,10 +148,10 @@ async function queryAntigravityUsage(item) {
   assertProxy(item, acp.modelEnvironment);
   return readAntigravityUsage(acp.spawnfile, { cwd: item.cwd, env: acp.modelEnvironment });
 }
-function deleteAntigravitySession(item, sessionId) {
+async function deleteAntigravitySession(item, sessionId) {
   const profileEnv = ensureProfile(item.id);
   const env = antigravityEnv(path.dirname(profileEnv.CODEX_HOME), profileEnv);
-  const binary = acpProcesses.get(item.id)?.spawnfile || antigravityBinary();
+  const binary = acpProcesses.get(item.id)?.spawnfile || await resolveAntigravity(runtimes);
   return deleteAntigravityConversation(binary, sessionId, { env });
 }
 async function refreshKiroModels(item, env, processRef) {

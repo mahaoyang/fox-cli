@@ -8,6 +8,11 @@ export function antigravityBinary() {
   throw new Error('找不到 agy，请安装 Google Antigravity CLI 并将其加入 PATH');
 }
 
+export function resolveAntigravity(runtimes) {
+  const managed = runtimes?.status().find(runtime => runtime.name === 'agy')?.current;
+  return runtimes ? runtimes.resolve('agy', managed ? undefined : installedBinary('agy')) : Promise.resolve(antigravityBinary());
+}
+
 export function antigravityEnv(home, env) {
   return { ...env, HOME: home, USERPROFILE: home };
 }

@@ -9,7 +9,7 @@ import { pipeline } from 'node:stream/promises';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 const execute = promisify(execFile);
-const names = ['kiro-cli', 'sing-box', 'codex', 'claude'];
+const names = ['kiro-cli', 'sing-box', 'codex', 'claude', 'agy'];
 const validVersion = v => /^\d+\.\d+\.\d+$/.test(v);
 
 // Extract only regular executable files to fixed destinations; never trust archive paths.
@@ -164,6 +164,15 @@ export class RuntimeManager {
   async release(name, versionOverride) {
     this.check(name);
     if (!['linux', 'win32'].includes(this.platform) || !['x64', 'arm64'].includes(this.arch)) throw new Error('当前平台暂不支持自动下载');
+    if (name === 'agy') {
+      const arch = this.arch === 'x64' ? 'amd64' : 'arm64';
+      const libc = this.platform === 'linux' && process.report?.getReport().header.glibcVersionRuntime === undefined ? '_musl' : '';
+      const platform = `${this.platform === 'win32' ? 'windows' : 'linux'}_${arch}${libc}`;
+      const manifest = await this.json(`https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/${platform}.json`);
+      if (!validVersion(manifest.version || '')) throw new Error('Antigravity CLI 版本无效');
+      if (!manifest.url?.startsWith('https://storage.googleapis.com/antigravity-public/antigravity-cli/')) throw new Error('未找到 Antigravity CLI 官方安装包');
+      return { version: manifest.version, url: manifest.url, sha512: manifest.sha512, hashAlgo: 'sha512', raw: !manifest.url.endsWith('.tar.gz'), executable: 'antigravity' };
+    }
     if (name === 'claude') {
       const base = 'https://downloads.claude.ai/claude-code-releases';
       const response = await this.fetch(base + '/latest', { signal: AbortSignal.timeout(30000) });
@@ -268,14 +277,16 @@ export class RuntimeManager {
     this.jobs.set(name, job); return job;
   }
   async downloadPackage(release, file, activity) {
+    const algo = release.hashAlgo === 'sha512' ? 'sha512' : 'sha256';
+    const expected = (algo === 'sha512' ? release.sha512 : release.sha256).toLowerCase();
     const digest = async () => {
-      const hash = createHash('sha256');
+      const hash = createHash(algo);
       for await (const chunk of fs.createReadStream(file)) hash.update(chunk);
       return hash.digest('hex');
     };
     for (let attempt = 0; attempt < 3; attempt++) {
       let offset = fs.existsSync(file) ? fs.statSync(file).size : 0;
-      if (offset && await digest() === release.sha256.toLowerCase()) return;
+      if (offset && await digest() === expected) return;
       const controller = new AbortController();
       let timer;
       const touch = () => { clearTimeout(timer); timer = setTimeout(() => controller.abort(new Error('下载连续 90 秒无进展，已保留断点，请重试')), 90000); };
@@ -302,9 +313,9 @@ export class RuntimeManager {
             activity.downloaded = received; yield part;
           }
         })()), fs.createWriteStream(file, { flags: offset ? 'a' : 'w', mode: 0o600 }));
-        if (await digest() !== release.sha256.toLowerCase()) {
+        if (await digest() !== expected) {
           await fs.promises.rm(file, { force: true });
-          throw new Error('SHA256 校验失败，重新下载；已保留原版本');
+          throw new Error(`${algo.toUpperCase()} 校验失败，重新下载；已保留原版本`);
         }
         return;
       } catch (error) {
@@ -323,7 +334,10 @@ export class RuntimeManager {
   }
   async install(name, { user = false } = {}) {
     const release = await this.release(name);
-    if (!validVersion(release.version) || !/^[a-f0-9]{64}$/i.test(release.sha256 || '')) throw new Error('官方版本或 SHA256 校验信息无效');
+    const algo = release.hashAlgo === 'sha512' ? 'sha512' : 'sha256';
+    const checksum = (algo === 'sha512' ? release.sha512 : release.sha256) || '';
+    const validChecksum = algo === 'sha512' ? /^[a-f0-9]{128}$/i.test(checksum) : /^[a-f0-9]{64}$/i.test(checksum);
+    if (!validVersion(release.version) || !validChecksum) throw new Error(`官方版本或 ${algo.toUpperCase()} 校验信息无效`);
     const previous = this.records[name] || { versions: [] };
     const parent = path.join(this.root, name), destination = path.join(parent, release.version);
     if (previous.versions.some(v => v.version === release.version) && fs.existsSync(this.binary(name, release.version))) {
@@ -338,7 +352,7 @@ export class RuntimeManager {
     await fs.promises.mkdir(parent, { recursive: true, mode: 0o700 });
     const stage = await fs.promises.mkdtemp(path.join(parent, '.download-'));
     const archive = path.join(stage, 'package.tar.gz'), unpacked = path.join(stage, 'bin');
-    const partial = path.join(parent, '.download-' + release.version + '-' + release.sha256.toLowerCase() + '.part');
+    const partial = path.join(parent, '.download-' + release.version + '-' + checksum.slice(0, 64).toLowerCase() + '.part');
     try {
       await fs.promises.mkdir(unpacked);
       this.activity[name] = { phase: '下载中', error: null, downloaded: 0 };
@@ -362,15 +376,15 @@ export class RuntimeManager {
         const copy = async directory => { for (const item of await fs.promises.readdir(directory, { withFileTypes: true })) { const file = path.join(directory, item.name); if (item.isDirectory()) await copy(file); else if (/\.dll$/i.test(item.name) || name === 'kiro-cli' && /^kiro-cli\.exe$/i.test(item.name) || name === 'sing-box' && /^sing-box\.exe$/i.test(item.name) || name === 'codex' && /^codex(?:-[^-]+-pc-windows-msvc)?\.exe$/i.test(item.name)) await fs.promises.copyFile(file, path.join(unpacked, name === 'codex' ? 'codex.exe' : item.name)); } };
         await copy(extracted);
       } else {
-        await extractBinaries(archive, unpacked, name === 'codex' ? [release.executable] : name === 'kiro-cli' ? ['kiro-cli'] : ['sing-box']);
-        if (name === 'codex') await fs.promises.rename(path.join(unpacked, release.executable), path.join(unpacked, 'codex'));
+        await extractBinaries(archive, unpacked, name === 'codex' || name === 'agy' ? [release.executable] : name === 'kiro-cli' ? ['kiro-cli'] : ['sing-box']);
+        if (name === 'codex' || name === 'agy') await fs.promises.rename(path.join(unpacked, release.executable), path.join(unpacked, name));
       }
       await this.ensureCompanions(name, unpacked, release.version, release);
       await this.verify(name, unpacked, release.version);
       // Recover an uncommitted directory left by an interrupted install.
       if (!previous.versions.some(v => v.version === release.version)) await fs.promises.rm(destination, { recursive: true, force: true });
       await fs.promises.rename(unpacked, destination);
-      this.records[name] = { ...this.installedRecord(previous, release.version, user), versions: [...previous.versions, { version: release.version, installedAt: new Date().toISOString(), sha256: release.sha256 }] };
+      this.records[name] = { ...this.installedRecord(previous, release.version, user), versions: [...previous.versions, { version: release.version, installedAt: new Date().toISOString(), [algo]: checksum }] };
       try { this.save(); } catch (error) { this.records[name] = previous; await fs.promises.rm(destination, { recursive: true, force: true }); throw error; }
       this.prune(name);
       await this.clearDownloads(parent, path.basename(stage));
