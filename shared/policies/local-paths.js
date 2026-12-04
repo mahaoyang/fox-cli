@@ -1,7 +1,31 @@
+// Recognize web URLs (including localhost / loopback addresses) so they open in the browser.
+export function webUrl(value) {
+  const text = String(value || '').trim();
+  if (!text || /[\s\0]/.test(text)) return null;
+  let candidate = null;
+  if (/^https?:\/\//i.test(text)) {
+    candidate = text;
+  } else if (/^(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(?::\d{1,5}(?:[/?#].*)?|\/.*)$/i.test(text)) {
+    candidate = `http://${text}`;
+  } else if (/^www\.[a-z\d-]+(?:\.[a-z\d-]+)+(?::\d{1,5})?(?:[/?#].*)?$/i.test(text)) {
+    candidate = `https://${text}`;
+  }
+  if (!candidate) return null;
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    if (!parsed.hostname) return null;
+    return parsed.href;
+  } catch {
+    return null;
+  }
+}
+
 // Convert CLI file references to local paths without treating web URLs as files.
 export function localPath(value, { inline = false } = {}) {
   let text = String(value || '').trim();
   if (!text || /[\0\r\n]/.test(text)) return null;
+  if (webUrl(text)) return null;
   if (/^file:/i.test(text)) {
     try {
       const url = new URL(text);

@@ -91,7 +91,12 @@ async function startBackend() {
   window.on('maximize', sendWindowState);
   window.on('unmaximize', sendWindowState);
   window.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:\/\//i.test(url)) void shell.openExternal(url); return { action: 'deny' }; });
-  window.webContents.on('will-navigate', (event, url) => { if (origin && new URL(url).origin !== origin) event.preventDefault(); });
+  window.webContents.on('will-navigate', (event, url) => {
+    if (origin && new URL(url).origin !== origin) {
+      event.preventDefault();
+      if (/^https?:\/\//i.test(url)) void shell.openExternal(url);
+    }
+  });
   let launch = { command: process.execPath, args: [path.join(root, 'server.mjs')] };
   if (process.platform === 'win32') {
     const { discoverWsl, chooseRuntime, wslLaunch } = require('./runtime.cjs');

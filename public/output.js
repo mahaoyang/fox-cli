@@ -1,15 +1,20 @@
 import { normalizeStorybook } from '../shared/contracts/storybook.js';
 import { normalizeFlow } from './modules/flow-data.js';
-import { localPath } from '../shared/policies/local-paths.js';
+import { localPath, webUrl } from '../shared/policies/local-paths.js';
 export function renderMarkdown(text) {
   const escape = value => String(value).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
   const renderer = new globalThis.marked.Renderer();
   const reference = (file, label) => `<button type="button" class="local-path" data-local-path="${escape(file)}" title="在文件管理器中打开：${escape(file)}">${label}</button>`;
+  const externalLink = (url, label) => `<a href="${escape(url)}" target="_blank" rel="noopener noreferrer" title="在浏览器中打开：${escape(url)}">${label}</a>`;
   renderer.link = function(token) {
+    const url = webUrl(token.href);
+    if (url) return externalLink(url, this.parser.parseInline(token.tokens));
     const file = localPath(token.href);
     return file ? reference(file, this.parser.parseInline(token.tokens)) : globalThis.marked.Renderer.prototype.link.call(this, token);
   };
   renderer.codespan = function(token) {
+    const url = webUrl(token.text);
+    if (url) return externalLink(url, `<code>${escape(token.text)}</code>`);
     const file = localPath(token.text, { inline: true });
     return file ? reference(file, `<code>${escape(token.text)}</code>`) : globalThis.marked.Renderer.prototype.codespan.call(this, token);
   };
@@ -36,7 +41,7 @@ export function renderMarkdown(text) {
   const html = globalThis.marked.parse(source, { gfm: true, breaks: true, renderer });
   return globalThis.DOMPurify.sanitize(html, {
     ALLOWED_TAGS: ['p','br','strong','em','del','code','pre','blockquote','ul','ol','li','h1','h2','h3','h4','h5','h6','hr','table','thead','tbody','tr','th','td','a','input','button','div','svg','use'],
-    ALLOWED_ATTR: ['href','title','class','start','type','checked','disabled','align','data-local-path','data-flow-json','data-storybook-json','aria-label','aria-hidden'],
+    ALLOWED_ATTR: ['href','target','rel','title','class','start','type','checked','disabled','align','data-local-path','data-flow-json','data-storybook-json','aria-label','aria-hidden'],
     FORBID_TAGS: ['img','style','script'],
   });
 }

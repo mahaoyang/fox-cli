@@ -3,15 +3,28 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
-import { localPath } from '../shared/policies/local-paths.js';
+import { localPath, webUrl } from '../shared/policies/local-paths.js';
 import { openInFileManager } from '../server/infrastructure/files/file-manager.mjs';
 for (const [value, expected] of [
   ['/tmp/file.txt:12:3', '/tmp/file.txt'], ['file:///tmp/my%20file.md#L12', '/tmp/my file.md'],
   ['C:\\Projects\\file.js:12', 'C:\\Projects\\file.js'], ['file:///C:/Projects/file.js', 'C:/Projects/file.js'],
   ['src/app.js#L20', 'src/app.js'], ['./folder/file.md:1', './folder/file.md'], ['README.md', 'README.md'],
-  ['https://example.com/a.js', null], ['javascript:alert(1)', null], ['#L20', null],
+  ['https://example.com/a.js', null], ['http://localhost:3000', null], ['localhost:3000', null], ['localhost/api', null], ['127.0.0.1:8080/health', null], ['www.example.com/docs', null], ['javascript:alert(1)', null], ['#L20', null],
   ['file:////remote/share/file.txt', null], ['file://remote/share/file.txt', null], ['//remote/share/file.txt', null], ['/tmp/bad%00.txt', null],
 ]) assert.equal(localPath(value), expected, value);
+for (const [value, expected] of [
+  ['https://example.com/a.js', 'https://example.com/a.js'],
+  ['http://localhost:3000', 'http://localhost:3000/'],
+  ['localhost:3000', 'http://localhost:3000/'],
+  ['localhost:5173/app?a=1#top', 'http://localhost:5173/app?a=1#top'],
+  ['localhost/api', 'http://localhost/api'],
+  ['127.0.0.1:8080/health', 'http://127.0.0.1:8080/health'],
+  ['[::1]:3000', 'http://[::1]:3000/'],
+  ['www.example.com/docs', 'https://www.example.com/docs'],
+  ['file:///tmp/a.txt', null],
+  ['src/app.js#L20', null],
+  ['javascript:alert(1)', null],
+]) assert.equal(webUrl(value), expected, value);
 assert.equal(localPath('const x = 1', { inline: true }), null);
 assert.equal(localPath('/tmp/file.js', { inline: true }), '/tmp/file.js');
 const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'fox-paths-'));
