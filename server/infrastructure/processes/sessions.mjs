@@ -37,6 +37,7 @@ export function createSessionProcesses({ spawn, initialize, dispatch, retired, l
       catch (error) { pending.delete(id); clearTimeout(timer); reject(error); }
     });
     w.write = write;
+    w.close = close;
     readLines(child.stdout, line => {
       let packet; try { packet = JSON.parse(line); } catch { return; }
       if (!packet || typeof packet !== 'object' || Array.isArray(packet)) return;
@@ -107,13 +108,22 @@ export function createSessionProcesses({ spawn, initialize, dispatch, retired, l
     return task;
   };
   pool.settleCancelledPrompt = sessionId => {
-    const w = workers.get(sessionId);
-    if (!w) return false;
     let settled = false;
-    for (const [id, request] of w.pending) {
-      if (request.method !== 'session/prompt' || request.sessionId !== sessionId) continue;
-      w.pending.delete(id); clearTimeout(request.timer);
-      request.resolve({ stopReason: 'cancelled' }); settled = true;
+    const candidates = new Set([workers.get(sessionId), ...all].filter(Boolean));
+    for (const w of candidates) {
+      for (const [id, request] of w.pending) {
+        if (request.sessionId !== sessionId) continue;
+        if (request.method === 'session/prompt') {
+          w.pending.delete(id); clearTimeout(request.timer);
+          request.resolve({ stopReason: 'cancelled' }); settled = true;
+        } else if (request.method === 'session/compact' || request.method === '_kiro/session/compact') {
+          w.pending.delete(id); clearTimeout(request.timer);
+          request.resolve({ compacted: false }); settled = true;
+        } else if (request.method === 'session/load') {
+          w.pending.delete(id); clearTimeout(request.timer);
+          request.reject(new Error('会话连接已取消')); settled = true;
+        }
+      }
     }
     return settled;
   };
@@ -128,9 +138,10 @@ export function createSessionProcesses({ spawn, initialize, dispatch, retired, l
   pool.kill = (signal = 'SIGTERM') => {
     if (stopped) return;
     stopped = true; clearInterval(reaper);
-    for (const w of all) {
+    for (const w of [...all]) {
+      w.close(new Error('会话进程已断开'));
       w.child.kill(signal);
-      if (signal !== 'SIGKILL') setTimeout(() => { if (!w.closed) w.child.kill('SIGKILL'); }, 3000).unref();
+      if (signal !== 'SIGKILL') setTimeout(() => { if (w.child.exitCode == null && w.child.signalCode == null) w.child.kill('SIGKILL'); }, 3000).unref();
     }
     pool.emit('exit');
   };

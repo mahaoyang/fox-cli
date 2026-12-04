@@ -12,18 +12,46 @@ export function createTaskControlActions({ runner, queueService, compaction, acp
         const key = promptKey(id, sessionId);
         const task = runner?.list(id).find(active => active.sessionId === sessionId);
         if (task?.kind === 'compact') {
-          if (item.provider === 'codex') await rpc(id, 'session/cancel', { sessionId });
-          else notify(id, 'session/cancel', { sessionId });
+          const force = data.force === true || compaction.isCancelling?.(id, sessionId);
           compaction.requestCancel(id, sessionId);
           for (const request of permissionRequests.values()) if (request.instanceId === id && request.sessionId === sessionId) answerPermission(id, request.requestId, { outcome: 'cancelled' });
+          const fallback = () => {
+            compaction.forceCancel?.(id, sessionId);
+            settleCancelledPrompt?.(id, sessionId);
+          };
+          if (force) {
+            try { notify(id, 'session/cancel', { sessionId }); } catch {}
+            fallback();
+            return actionResult( 200, { requested: true, forced: true, kind: 'compact' });
+          }
+          try {
+            if (item.provider === 'codex') await rpc(id, 'session/cancel', { sessionId }, CANCEL_FALLBACK_MS);
+            else notify(id, 'session/cancel', { sessionId });
+          } catch {
+            fallback();
+            return actionResult( 200, { requested: true, forced: true, kind: 'compact' });
+          }
+          setTimeout(() => { if (compaction.isCancelling?.(id, sessionId)) fallback(); }, CANCEL_FALLBACK_MS).unref?.();
           return actionResult( 200, { requested: true, kind: 'compact' });
         }
         if (!hasActivePrompt(id, sessionId)) return actionResult( 409, { error: '当前没有正在回复的任务' });
+        const force = data.force === true || cancellingPrompts.has(key);
         cancellingPrompts.add(key);
-        try { if (item.provider === 'codex') await rpc(id, 'session/cancel', { sessionId }); else notify(id, 'session/cancel', { sessionId }); } catch (error) { cancellingPrompts.delete(key); throw error; }
         for (const request of permissionRequests.values()) if (request.instanceId === id && request.sessionId === sessionId) answerPermission(id, request.requestId, { outcome: 'cancelled' });
-        // Fallback: finalize the turn if the CLI never returns stopReason "cancelled".
-        if (item.provider !== 'codex' && settleCancelledPrompt) setTimeout(() => { if (cancellingPrompts.has(key)) settleCancelledPrompt(id, sessionId); }, CANCEL_FALLBACK_MS).unref?.();
+        if (force) {
+          try { notify(id, 'session/cancel', { sessionId }); } catch {}
+          settleCancelledPrompt?.(id, sessionId);
+          return actionResult( 200, { requested: true, forced: true });
+        }
+        try {
+          if (item.provider === 'codex') await rpc(id, 'session/cancel', { sessionId }, CANCEL_FALLBACK_MS);
+          else notify(id, 'session/cancel', { sessionId });
+        } catch (error) {
+          if (settleCancelledPrompt?.(id, sessionId)) return actionResult( 200, { requested: true, forced: true });
+          cancellingPrompts.delete(key); throw error;
+        }
+        // Fallback: finalize the turn if the CLI never returns stopReason "cancelled" (e.g. proxy stall).
+        if (settleCancelledPrompt) setTimeout(() => { if (cancellingPrompts.has(key)) settleCancelledPrompt(id, sessionId); }, CANCEL_FALLBACK_MS).unref?.();
         return actionResult( 200, { requested: true });
       }
 

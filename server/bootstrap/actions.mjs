@@ -109,12 +109,14 @@ export function createBackendActions(deps) {
     saveConversations: deps.saveConversations,
     sanitize: deps.sanitize,
     startAcp: deps.startAcp,
+    abortStart: deps.abortStart,
     kiroModelRefreshes: deps.kiroModelRefreshes,
     kiroModels: deps.kiroModels,
     hasActivePrompt: deps.hasActivePrompt,
     markDisconnected: deps.markDisconnected,
     publish: deps.publish,
     stopAcpAndWait: deps.stopAcpAndWait,
+    rejectPending: deps.rejectPending,
     compactWaiters: deps.compactWaiters,
     starts: deps.starts,
     codexLogin: deps.codexLogin,
@@ -130,12 +132,13 @@ export function createBackendActions(deps) {
   function guarded(execute, group) {
     const readOnly = new Set(['get-task', 'model-options', 'get-defaults', 'proxy-diagnostics', 'proxy-exit', 'search-files', 'preview-file', 'session-preview', 'export-sessions', 'history-search', 'history']);
     return async request => {
-      const { id, operation } = request, item = deps.instances.get(id);
+      const { id, operation, input } = request, item = deps.instances.get(id);
       if (!item) throw new ApplicationError('实例不存在', { status: 404 });
-      if (group === 'profiles' && ['delete', 'stop', 'login', 'update'].includes(operation) && deps.lifecycle.isLocked(id)) throw new ApplicationError('会话正在处理，请稍后重试');
+      const proxyOnlyUpdate = operation === 'update' && input && !input.importPath && !input.apiKey && (input.proxyUri !== undefined || input.proxyEnabled !== undefined);
+      if (group === 'profiles' && ['delete', 'login', 'update'].includes(operation) && !proxyOnlyUpdate && deps.lifecycle.isLocked(id)) throw new ApplicationError('会话正在处理，请稍后重试');
       if (!readOnly.has(operation)) {
-        if (deps.lifecycle.isProfileLocked(id) && !['cancel', 'permission'].includes(operation)) throw new ApplicationError('配置正在处理，请稍后重试');
-        if (deps.importingProfiles.has(id)) throw new ApplicationError('配置正在导入，请稍后重试');
+        if (deps.lifecycle.isProfileLocked(id) && !['cancel', 'permission', 'stop'].includes(operation)) throw new ApplicationError('配置正在处理，请稍后重试');
+        if (deps.importingProfiles.has(id) && operation !== 'stop') throw new ApplicationError('配置正在导入，请稍后重试');
       }
       return execute({ ...request, item });
     };

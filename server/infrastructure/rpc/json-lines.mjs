@@ -38,5 +38,6 @@ export function createJsonLines(child, onMessage, { jsonrpc = false } = {}) {
     notify(method, params = {}) { write({ method, params }); },
     respond(id, result) { write({ id, result }); },
     reject(id, message) { write({ id, error: { code: -32601, message } }); },
+    close,
   };
 }

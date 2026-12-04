@@ -2,11 +2,12 @@ import { EventEmitter } from 'node:events';
 import { claudeModelOptions } from './claude.mjs';
 import { deepseekTransport } from './deepseek-http.mjs';
 
-export async function discoverCcrModels({ baseUrl, apiKey, proxy }) {
+export async function discoverCcrModels({ baseUrl, apiKey, proxy, signal }) {
   if (!apiKey) throw new Error('请先设置 CCR API Key');
   const transport = deepseekTransport({ apiKey, proxy, baseUrl, label: 'CCR', headers: { 'User-Agent': 'Fox CLI', 'anthropic-version': '2023-06-01' } });
+  const requestSignal = () => signal ? AbortSignal.any([AbortSignal.timeout(20000), signal]) : AbortSignal.timeout(20000);
   async function discover(family) {
-    const response = await transport.request(`/api/${family}/v1/models`, undefined, AbortSignal.timeout(20000));
+    const response = await transport.request(`/api/${family}/v1/models`, undefined, requestSignal());
     response.setEncoding('utf8');
     let body = '';
     for await (const chunk of response) {
@@ -81,6 +82,11 @@ export function createCcrClientAdapter({ models, defaultModel, claude, startCode
     adapter.emit('exit');
   };
   adapter.answerPermission = (...args) => codex?.answerPermission(...args);
+  adapter.settleCancelledPrompt = sessionId => Boolean(
+    sessions.get(sessionId)?.client?.settleCancelledPrompt?.(sessionId)
+    || claude.settleCancelledPrompt?.(sessionId)
+    || codex?.settleCancelledPrompt?.(sessionId),
+  );
   const optionsFor = (model, result) => [modelOption(model), ...(result.configOptions || []).filter(option => option.id !== 'model')];
   adapter.call = async (method, params = {}) => {
     if (closed) throw new Error('CCR 已断开');

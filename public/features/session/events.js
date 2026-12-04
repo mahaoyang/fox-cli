@@ -1,4 +1,5 @@
 import { acceptTaskActivity } from '../../modules/session-activity.js';
+import { clearConnection } from '../../modules/connection-state.js';
 import { $ } from '../../modules/ui.js';
 
 // The per-account server-sent event stream: tasks, activity, queue, status and ACP updates for the selected account.
@@ -47,7 +48,25 @@ export function createSessionEvents({ acceptUsage, acceptInit, acceptQueueSnapsh
     // selection/creation acknowledgements, which also migrate drafts atomically.
     onEvent('status', e => {
       if (state.selected !== item.id) return;
-      const data = JSON.parse(e.data); item.status = data.status; if ('loginPending' in data) item.loginPending = data.loginPending; if (data.status === 'stopped') { renderCreditPlaceholder(); setContextUsage(null); state.replyPending = false; state.busy = false; renderCancelReply(); } if (state.selected === item.id) rememberActiveTab(); renderSessions();
+      const data = JSON.parse(e.data); item.status = data.status; if ('loginPending' in data) item.loginPending = data.loginPending;
+      if (data.status === 'stopped') {
+        clearConnection(item.id);
+        item.activeSessionIds = [];
+        for (const [key, activity] of sessionActivity) {
+          if (!key.startsWith(`${item.id}:`)) continue;
+          clearTimeout(activity.cancelForceTimer);
+          activity.cancelForceTimer = null;
+          activity.serverTask = null;
+          activity.busy = false;
+          activity.replyPending = false;
+          activity.compacting = false;
+          activity.cancelRequested = false;
+          activity.cancelForceReady = false;
+          activity.queueDraining = false;
+        }
+        renderCreditPlaceholder(); setContextUsage(null); renderCancelReply();
+      }
+      if (state.selected === item.id) rememberActiveTab(); renderSessions();
       if (data.init) acceptInit(data.init); if (data.session && data.sessionId === item.sessionId && !hasSessionLoad(item.id)) acceptSession(data.session); setStatus(data.status); renderList();
     });
     onEvent('conversations', e => {

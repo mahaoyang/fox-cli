@@ -1,7 +1,7 @@
 // Runtime flags belong to conversations. Visible state is only a projection.
 export function createSessionActivity(state, currentKey) {
   const entries = new Map();
-  const defaults = { busy: false, replyPending: false, cancelRequested: false, applyingModelOptions: false, compacting: false, compactStartedAt: 0, queueMayContinue: true, queuePauseReason: null, queueDraining: false };
+  const defaults = { busy: false, replyPending: false, cancelRequested: false, cancelForceReady: false, applyingModelOptions: false, compacting: false, compactStartedAt: 0, queueMayContinue: true, queuePauseReason: null, queueDraining: false };
   function activityFor(key = currentKey()) {
     if (!entries.has(key)) entries.set(key, { ...defaults });
     return entries.get(key);
@@ -23,7 +23,12 @@ export function restoreRunningTask(activity) {
 // Task snapshots, rather than HTTP polling, own the visible operation phase.
 export function acceptTaskActivity(activity, task, now = Date.now()) {
   if (task.status !== 'running' && activity.serverTask && activity.serverTask.taskId !== task.taskId) return false;
-  if (task.status !== 'running' || activity.serverTask?.taskId !== task.taskId) activity.cancelRequested = false;
+  if (task.status !== 'running' || activity.serverTask?.taskId !== task.taskId) {
+    activity.cancelRequested = false;
+    activity.cancelForceReady = false;
+    clearTimeout(activity.cancelForceTimer);
+    activity.cancelForceTimer = null;
+  }
   if (task.status === 'running') activity.serverTask = task;
   else if (activity.serverTask?.taskId === task.taskId) activity.serverTask = null;
   if (task.kind === 'prompt') activity.lastDialogueAt = now;

@@ -25,13 +25,15 @@ export function createProxyManager({ dataDirectory: DATA, runtimes, spawn, ensur
   }
   const starts = new Map();
   const diagnostics = createProxyDiagnostics();
-  async function startProxy(item) {
+  async function startProxy(item, { signal } = {}) {
+    if (signal?.aborted) throw new Error(typeof signal.reason === 'string' ? signal.reason : '已手动断开');
     if (starts.has(item.id)) return starts.get(item.id);
-    const task = startProxyOnce(item);
+    const task = startProxyOnce(item, { signal });
     starts.set(item.id, task);
     try { return await task; } finally { if (starts.get(item.id) === task) starts.delete(item.id); }
   }
-  async function startProxyOnce(item) {
+  async function startProxyOnce(item, { signal } = {}) {
+    if (signal?.aborted) throw new Error(typeof signal.reason === 'string' ? signal.reason : '已手动断开');
     if (!item.proxyUri) throw new Error('请先配置代理 URI');
     if (proxyProcesses.has(item.id)) return proxyDefaults.get(item.id);
     const outbound = parseProxy(item.proxyUri);
@@ -81,7 +83,8 @@ export function createProxyManager({ dataDirectory: DATA, runtimes, spawn, ensur
     proxyProcesses.set(item.id, p);
     proxyDefaults.set(item.id, `http://127.0.0.1:${listen_port}`);
     try {
-      await waitForPort(listen_port);
+      await waitForPort(listen_port, 5000, signal);
+      if (signal?.aborted) throw new Error(typeof signal.reason === 'string' ? signal.reason : '已手动断开');
       if (proxyProcesses.get(item.id) !== p || p.exitCode != null || p.signalCode != null) throw new Error('代理进程未运行，已阻止直连');
       return proxyDefaults.get(item.id);
     } catch (error) { failed(error); p.kill('SIGKILL'); throw error; }
@@ -93,10 +96,10 @@ export function createProxyManager({ dataDirectory: DATA, runtimes, spawn, ensur
       throw new Error('代理已暂停或中断，此配置禁止直连，请重连');
     }
   }
-  async function applyProxy(item, env) {
+  async function applyProxy(item, env, { signal } = {}) {
     if (item.proxyUri) {
       if (item.proxyEnabled === false) throw new Error('代理已暂停，此配置禁止直连，请启用代理后连接');
-      const proxy = await startProxy(item);
+      const proxy = await startProxy(item, { signal });
       // Local control planes and tool callbacks must stay on this machine.
       // Never inherit wildcard/domain/LAN bypasses from the host environment.
       env.NO_PROXY = env.no_proxy = 'localhost,127.0.0.1,::1,[::1]';

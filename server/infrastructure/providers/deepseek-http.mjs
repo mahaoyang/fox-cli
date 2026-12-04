@@ -5,17 +5,26 @@ import tls from 'node:tls';
 // Keep transport profile-local: never change global proxy settings or retry a billable request.
 export function deepseekTransport({ apiKey, proxy, baseUrl = 'https://api.deepseek.com', label = 'DeepSeek', headers = {} }) {
   const agent = proxy ? new https.Agent() : undefined;
+  const tunnels = new Set();
   if (agent) agent.createConnection = (options, callback) => {
     const endpoint = new URL(proxy);
     const tunnel = http.request({ hostname: endpoint.hostname, port: endpoint.port, method: 'CONNECT', path: `${options.host}:${options.port}`, timeout: 20000 });
+    tunnels.add(tunnel);
+    const cleanup = () => { tunnels.delete(tunnel); options.signal?.removeEventListener('abort', onAbort); };
+    const onAbort = () => { cleanup(); tunnel.destroy(new Error(`${label} 连接已取消`)); };
+    if (options.signal?.aborted) { onAbort(); return; }
+    options.signal?.addEventListener('abort', onAbort, { once: true });
     tunnel.once('connect', (response, socket) => {
+      cleanup();
       if (response.statusCode !== 200) { socket.destroy(); callback(new Error(`${label} 代理连接失败`)); return; }
       const secure = tls.connect({ socket, servername: options.host });
       secure.once('secureConnect', () => callback(null, secure));
       secure.once('error', callback);
     });
-    tunnel.once('timeout', () => tunnel.destroy(new Error(`${label} 代理连接超时`)));
-    tunnel.once('error', callback); tunnel.end();
+    tunnel.once('timeout', () => { cleanup(); tunnel.destroy(new Error(`${label} 代理连接超时`)); });
+    tunnel.once('error', error => { cleanup(); callback(error); });
+    tunnel.once('close', cleanup);
+    tunnel.end();
   };
   async function request(route, body, signal) {
     const url = new URL(route, baseUrl);
@@ -38,7 +47,7 @@ export function deepseekTransport({ apiKey, proxy, baseUrl = 'https://api.deepse
       req.end(encoded);
     });
   }
-  return { request, close: () => agent?.destroy() };
+  return { request, close: () => { for (const tunnel of [...tunnels]) tunnel.destroy(new Error(`${label} 连接已断开`)); tunnels.clear(); agent?.destroy(); } };
 }
 
 export async function* deepseekEvents(response, label = 'DeepSeek') {

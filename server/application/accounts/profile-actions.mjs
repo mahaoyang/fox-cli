@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 
-export function createAccountProfileActions({ profileState, conversationState, DATA, managedWorkspace, forgetProxyDiagnostics, runner, queueService, instances, closeStreams, loginProcesses, proxyProcesses, importingProfiles, instanceHome, save, lifecycle, runtimeResources, importProfile, conversations, saveConversations, sanitize, kiroModelRefreshes, kiroModels, hasActivePrompt, markDisconnected, publish, stopAcpAndWait, compactWaiters, starts, codexLogin, checkProxyConfig, initializations, diagnostics, proxyDefaults }) {
+export function createAccountProfileActions({ profileState, conversationState, DATA, managedWorkspace, forgetProxyDiagnostics, runner, queueService, instances, closeStreams, loginProcesses, proxyProcesses, importingProfiles, instanceHome, save, lifecycle, runtimeResources, importProfile, conversations, saveConversations, sanitize, kiroModelRefreshes, kiroModels, hasActivePrompt, markDisconnected, publish, stopAcpAndWait, abortStart, rejectPending, compactWaiters, starts, codexLogin, checkProxyConfig, initializations, diagnostics, proxyDefaults }) {
   return async ({ operation: command, input = {}, query = new URLSearchParams(), id, variant, item }) => {
       if (command === 'update') { const data = input;
       const ccrUrl = item.provider === 'ccr' && data.ccrUrl !== undefined ? ccrOrigin(data.ccrUrl) : item.ccrUrl;
@@ -38,7 +38,11 @@ export function createAccountProfileActions({ profileState, conversationState, D
           }
         } finally { importingProfiles.delete(id); fs.rmSync(instanceHome(stagingId), { recursive: true, force: true }); }
       } if (data.proxyUri) { const outbound = parseProxy(data.proxyUri); await checkProxyConfig(item, outbound); data.proxyUri = JSON.stringify(outbound); } if (data.cwd !== undefined) return actionResult( 400, { error: '请在新建会话时指定工作目录' }); if ((data.proxyUri !== undefined && data.proxyUri !== item.proxyUri) || (data.proxyEnabled !== undefined && Boolean(data.proxyEnabled) !== item.proxyEnabled)) {
-        await stopAcpAndWait(id); await stopAcpAndWait(id, loginProcesses); await stopAcpAndWait(id, proxyProcesses);
+        abortStart?.(id, '代理配置已更新，已断开连接');
+        queueService?.pauseProfile?.(id);
+        for (const [key, settle] of compactWaiters || []) if (key.startsWith(`${id}:`)) settle({ status: 'cancelled' });
+        rejectPending?.(id, new Error('代理配置已更新，已断开连接'));
+        await Promise.all([stopAcpAndWait(id), stopAcpAndWait(id, loginProcesses), stopAcpAndWait(id, proxyProcesses)]);
         markDisconnected(id); publish(id, 'status', { status: 'stopped', loginPending: false });
       }
       if (item.provider === 'ccr') item.ccrUrl = ccrUrl;

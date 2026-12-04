@@ -7,9 +7,12 @@ export function beginConnection(profileId) {
   return () => {
     if (finished) return;
     finished = true;
-    const count = pending.get(profileId) - 1;
-    if (count) pending.set(profileId, count); else pending.delete(profileId);
+    const count = (pending.get(profileId) || 0) - 1;
+    if (count > 0) pending.set(profileId, count); else pending.delete(profileId);
   };
+}
+export function clearConnection(profileId) {
+  pending.delete(profileId);
 }
 export function connectionStatus(profile, status = profile?.status) {
   return pending.has(profile?.id) && !['running', 'login'].includes(status) ? 'connecting' : status;

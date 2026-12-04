@@ -49,7 +49,12 @@ export function createRpcChannel({ acpProcesses, pending = new Map(), logRuntime
   }
   function settleCancelledPrompt(id, sessionId) {
     let settled = acpProcesses.get(id)?.settleCancelledPrompt?.(sessionId) || false;
-    for (const [key, request] of pending) if (request.instanceId === id && request.method === 'session/prompt' && request.sessionId === sessionId) { pending.delete(key); request.resolve({ stopReason: 'cancelled' }); settled = true; }
+    for (const [key, request] of pending) {
+      if (request.instanceId !== id || request.sessionId !== sessionId) continue;
+      if (request.method === 'session/prompt') { pending.delete(key); request.resolve({ stopReason: 'cancelled' }); settled = true; }
+      else if (request.method === 'session/compact' || request.method === '_kiro/session/compact') { pending.delete(key); request.resolve({ compacted: false }); settled = true; }
+      else if (request.method === 'session/load') { pending.delete(key); request.reject(new Error('会话连接已取消')); settled = true; }
+    }
     return settled;
   }
   return { rpc, notify, respond, receive, rejectPending, settleCancelledPrompt };

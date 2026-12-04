@@ -31,7 +31,7 @@ export function createSessionLoading({ acceptInit, acceptSession, applyPendingMo
     const key = `${profileId}:${sessionId}`;
     // Re-selecting an in-flight session must activate it again (A → B → A).
     const task = restoreSession(sessionId, connect).catch(error => {
-      if (state.selected === profileId && selected()?.sessionId === sessionId) {
+      if (state.selected === profileId && selected()?.sessionId === sessionId && selected()?.status !== 'stopped') {
         $('#connection-error').textContent = error.message;
         $('#connection-error').classList.remove('hidden');
       }

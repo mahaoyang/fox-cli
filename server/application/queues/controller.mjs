@@ -71,6 +71,13 @@ export function createQueueService({ runner, instances, conversations, lifecycle
     }
     emit(id, sid);
   }
+  function pauseProfile(id) {
+    for (const [sid, entry] of conversations.get(id) || []) {
+      if (entry.archivedAt) continue;
+      const control = profiles.get(id)?.get(sid);
+      if (control?.enabled || control?.draining) pause(id, sid);
+    }
+  }
   function resume(id, sid) {
     const entry = get(id, sid);
     if (!entry || entry.archivedAt) throw new ApplicationError('会话已关闭或不存在，请重新选择会话', { code: 'session_unavailable' });
@@ -317,5 +324,5 @@ export function createQueueService({ runner, instances, conversations, lifecycle
     for (const [sid, entry] of conversations.get(id) || []) if (!entry.archivedAt) state(id, sid);
     return [...(profiles.get(id)?.keys() || [])].map(sid => { const { workState, ...runtime } = snapshot(id, sid); return runtime; });
   }
-  return { workChanged, saveControl: persist, resume, pause, finishEditing, snapshot, taskChanged, contextChanged, busy, forget, list };
+  return { workChanged, saveControl: persist, resume, pause, pauseProfile, finishEditing, snapshot, taskChanged, contextChanged, busy, forget, list };
 }

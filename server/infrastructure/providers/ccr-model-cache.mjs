@@ -8,7 +8,7 @@ const retryInterval = day / 24;
 const refreshes = new Map();
 
 export async function cachedCcrModels(home, options) {
-  const { baseUrl, apiKey } = options;
+  const { baseUrl, apiKey, signal } = options;
   if (!apiKey) return discoverCcrModels(options);
   const scope = createHash('sha256').update(JSON.stringify([baseUrl, apiKey])).digest('hex');
   const directory = path.join(home, '.ccr');
@@ -26,12 +26,14 @@ export async function cachedCcrModels(home, options) {
   if (!refresh) {
     refresh = (async () => {
       const first = await Promise.allSettled([discoverCcrModels(options)]);
+      if (signal?.aborted) throw new Error(typeof signal.reason === 'string' ? signal.reason : '已手动断开');
       const initial = first[0].status === 'fulfilled' ? first[0].value : null;
       const needsConfirmation = !previous.length || !stored?.sampled || !initial
         || initial.catalogErrors.length || previous.some(entry => !initial.models.includes(entry.id));
       const samples = needsConfirmation
         ? first.concat(await Promise.allSettled([discoverCcrModels(options), discoverCcrModels(options)]))
         : first;
+      if (signal?.aborted) throw new Error(typeof signal.reason === 'string' ? signal.reason : '已手动断开');
       const models = new Set();
       const catalogErrors = new Set();
       for (const sample of samples) {
@@ -63,7 +65,18 @@ export async function cachedCcrModels(home, options) {
     })().finally(() => refreshes.delete(file));
     refreshes.set(file, refresh);
   }
-  if (!previous.length) return refresh;
+  if (!previous.length) {
+    if (!signal) return refresh;
+    return await new Promise((resolve, reject) => {
+      if (signal.aborted) { reject(new Error(typeof signal.reason === 'string' ? signal.reason : '已手动断开')); return; }
+      const onAbort = () => reject(new Error(typeof signal.reason === 'string' ? signal.reason : '已手动断开'));
+      signal.addEventListener('abort', onAbort, { once: true });
+      refresh.then(
+        value => { signal.removeEventListener('abort', onAbort); resolve(value); },
+        error => { signal.removeEventListener('abort', onAbort); reject(error); },
+      );
+    });
+  }
   void refresh.catch(() => {});
   return { models: previous.map(entry => entry.id), catalogErrors: [] };
 }

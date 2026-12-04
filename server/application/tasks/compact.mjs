@@ -13,25 +13,31 @@ export function createCompactService({ runner, conversations, lifecycle, reconne
     if (data.async && existing?.jobId === data.jobId) return existing;
     if (lifecycle.isLocked(id, sessionId)) throw new ApplicationError('请等待当前任务完成');
     const task = runner.start(id, sessionId, 'compact', async () => {
-      if (entry.disconnected) await reconnectSession(id, entry);
-      if (!extensions(initializations.get(id)).includes(operation(id, 'compact'))) throw new ApplicationError('当前 CLI 未提供压缩功能');
-      await saveConversations();
-      const outcome = await compaction.prepare(id, sessionId)();
-      if (outcome.status === 'completed') {
-        const references = await transferReferences(entry);
-        const checkpoint = buildTransferContext({ ...entry, transferReferences: references });
-        delete entry.continuation;
-        delete entry.continuationVersion;
-        delete entry.continuationKind;
-        entry.transferSeed = checkpoint.seed;
-        entry.transferReferences = references;
-        entry.transferContextInfo = checkpoint.info;
-      }
-      const packet = { sessionId, update: { sessionUpdate: 'fox_compaction', status: outcome.status, error: outcome.error } };
-      appendHistory(entry, packet);
-      await saveConversations();
-      publish(id, 'acp-update', packet);
-      return outcome;
+      try {
+        if (entry.disconnected) {
+          try { await reconnectSession(id, entry); }
+          catch (error) { if (compaction.isCancelling?.(id, sessionId)) return { status: 'cancelled' }; throw error; }
+        }
+        if (compaction.isCancelling?.(id, sessionId)) return { status: 'cancelled' };
+        if (!extensions(initializations.get(id)).includes(operation(id, 'compact'))) throw new ApplicationError('当前 CLI 未提供压缩功能');
+        await saveConversations();
+        const outcome = await compaction.prepare(id, sessionId)();
+        if (outcome.status === 'completed') {
+          const references = await transferReferences(entry);
+          const checkpoint = buildTransferContext({ ...entry, transferReferences: references });
+          delete entry.continuation;
+          delete entry.continuationVersion;
+          delete entry.continuationKind;
+          entry.transferSeed = checkpoint.seed;
+          entry.transferReferences = references;
+          entry.transferContextInfo = checkpoint.info;
+        }
+        const packet = { sessionId, update: { sessionUpdate: 'fox_compaction', status: outcome.status, error: outcome.error } };
+        appendHistory(entry, packet);
+        await saveConversations();
+        publish(id, 'acp-update', packet);
+        return outcome;
+      } finally { compaction.clearCancel?.(id, sessionId); }
     });
     if (data.async) return compaction.start(id, sessionId, data.jobId, () => task.promise);
     return task.promise;

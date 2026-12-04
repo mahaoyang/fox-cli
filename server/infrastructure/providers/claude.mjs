@@ -65,6 +65,15 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
     timer.unref();
     task.child.once('close', () => clearTimeout(timer));
   }
+  function forceStop(id, error) {
+    const task = active.get(id);
+    if (!task) return false;
+    task.cancelled = true;
+    active.delete(id);
+    task.child.kill('SIGKILL');
+    task.settle?.(error);
+    return true;
+  }
 
   function publishContext(id, context) {
     emit({ sessionId: id, update: {
@@ -91,8 +100,10 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
       ? { type: 'image', source: { type: 'base64', media_type: block.mimeType, data: block.data } }
       : { type: 'text', text: block.type === 'resource' ? block.resource.text : block.text });
     return new Promise((resolve, reject) => {
-      let result, error, lastUsage, stdoutMessage, stderr = '';
+      let result, error, lastUsage, stdoutMessage, stderr = '', settled = false;
       let compacted = false, compactError;
+      const done = (fn, value) => { if (settled) return; settled = true; active.delete(id); fn(value); };
+      task.settle = cause => done(cause ? reject : resolve, cause || (compact ? { compacted: false } : { stopReason: 'cancelled' }));
       const streamed = new Map();
       const update = value => emit({ sessionId: id, update: value });
       const fail = cause => { error ||= cause; child.kill(); };
@@ -153,21 +164,21 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
         } catch (cause) { fail(cause); }
       }, fail);
       child.once('close', code => {
-        active.delete(id);
+        if (settled) return;
         if (result?.session_id === state.nativeId && !result.is_error) {
           try { writeFileSync(marker, '', { mode: 0o600 }); } catch (cause) { error ||= cause; }
         }
-        if (task.cancelled) return resolve(compact ? { compacted: false } : { stopReason: 'cancelled' });
+        if (task.cancelled) return done(resolve, compact ? { compacted: false } : { stopReason: 'cancelled' });
         if (error || code !== 0 || result?.subtype !== 'success' || result.is_error) {
-          return reject(new Error(redact(error?.message || result?.errors?.join('\n') || result?.result || stderr.trim() || `Claude Code 回复未完成 (${code})`)));
+          return done(reject, new Error(redact(error?.message || result?.errors?.join('\n') || result?.result || stderr.trim() || `Claude Code 回复未完成 (${code})`)));
         }
         if (compact) {
           if (compactError || !compacted) {
-            return resolve({ compacted: false, error: redact(compactError || 'Claude Code 未确认压缩完成') });
+            return done(resolve, { compacted: false, error: redact(compactError || 'Claude Code 未确认压缩完成') });
           }
           state.context = undefined;
           publishContext(id, null);
-          return resolve({ compacted: true });
+          return done(resolve, { compacted: true });
         }
         if (lastUsage) {
           // The result's token totals include all requests in the turn. Use only
@@ -179,7 +190,7 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
           state.context = contextSnapshot({ used, size, source: 'claude', provider: 'claude', model: state.model });
           publishContext(id, state.context);
         }
-        resolve({ stopReason: 'end_turn' });
+        done(resolve, { stopReason: 'end_turn' });
       });
       child.stdin.end(JSON.stringify({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null }) + '\n');
     });
@@ -187,13 +198,14 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
 
   const adapter = new EventEmitter();
   let closed = false;
-  adapter.kill = signal => {
+  adapter.kill = () => {
     if (closed) return;
     closed = true;
-    for (const id of active.keys()) stop(id, signal);
+    for (const id of [...active.keys()]) forceStop(id, new Error('Claude Code 已断开'));
     sessions.clear();
     adapter.emit('exit');
   };
+  adapter.settleCancelledPrompt = sessionId => forceStop(sessionId);
   const models = [
     { value: 'default', name: 'Claude Code 默认模型' },
     { value: 'sonnet', name: 'Claude Sonnet' },

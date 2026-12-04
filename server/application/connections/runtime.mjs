@@ -26,25 +26,56 @@ async function initializeKiroCredentials(item, home) {
   for (const dir of agentDirectories(env)) fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   await prepareKiro(item, env, true);
 }
-async function prepareKiro(item, env, initialize = false) {
+async function prepareKiro(item, env, initialize = false, { signal } = {}) {
+  if (signal?.aborted) throw new Error(typeof signal.reason === 'string' ? signal.reason : '已手动断开');
   const binary = await runtimes.resolve('kiro-cli', item.kiroPath);
+  if (signal?.aborted) throw new Error(typeof signal.reason === 'string' ? signal.reason : '已手动断开');
   env.PATH = path.dirname(binary) + path.delimiter + (process.env.PATH || '');
   if (!initialize && item.kiroPath && item.kiroPath !== 'kiro-cli') return;
   await new Promise((resolve, reject) => {
     const child = spawn(binary, ['settings', 'app.disableAutoupdates', 'true'], { env, stdio: 'ignore' });
-    const timer = setTimeout(() => { child.kill('SIGKILL'); reject(new Error('关闭 Kiro 自动更新超时')); }, 15000);
-    child.on('error', e => { clearTimeout(timer); reject(e); });
-    child.on('exit', code => { clearTimeout(timer); code === 0 ? resolve() : reject(new Error('无法关闭 Kiro 自动更新')); });
+    let settled = false;
+    const finish = error => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
+      error ? reject(error) : resolve();
+    };
+    const onAbort = () => { child.kill('SIGKILL'); finish(new Error(typeof signal.reason === 'string' ? signal.reason : '已手动断开')); };
+    signal?.addEventListener('abort', onAbort, { once: true });
+    const timer = setTimeout(() => { child.kill('SIGKILL'); finish(new Error('关闭 Kiro 自动更新超时')); }, 15000);
+    child.on('error', e => finish(e));
+    child.on('exit', code => finish(code === 0 ? null : new Error('无法关闭 Kiro 自动更新')));
   });
 }
 const starts = new Map();
+const startAborts = new Map();
+const startEpoch = new Map();
+function abortStart(id, reason = '已手动断开') {
+  startEpoch.set(id, (startEpoch.get(id) || 0) + 1);
+  startAborts.get(id)?.abort(reason);
+}
 async function startAcp(item) {
   if (importingProfiles.has(item.id)) throw new Error('配置正在导入，请稍后连接');
   if (starts.has(item.id)) return starts.get(item.id);
-  const task = startAcpOnce(item); starts.set(item.id, task);
-  try { return await task; } finally { starts.delete(item.id); }
+  const epoch = startEpoch.get(item.id) || 0;
+  const controller = new AbortController();
+  const checkAborted = () => {
+    if (controller.signal.aborted || (startEpoch.get(item.id) || 0) !== epoch) {
+      throw new Error(typeof controller.signal.reason === 'string' ? controller.signal.reason : '已手动断开');
+    }
+  };
+  startAborts.set(item.id, controller);
+  const task = startAcpOnce(item, { signal: controller.signal, checkAborted });
+  starts.set(item.id, task);
+  try { return await task; } finally {
+    if (starts.get(item.id) === task) starts.delete(item.id);
+    if (startAborts.get(item.id) === controller) startAborts.delete(item.id);
+  }
 }
-async function startAcpOnce(item) {
+async function startAcpOnce(item, { signal, checkAborted = () => {} } = {}) {
+  checkAborted();
   if (item.proxyUri && !item.simulation && (item.proxyEnabled === false || (acpProcesses.has(item.id) && !proxyProcesses.has(item.id)))) {
     stopChild(acpProcesses, item.id); stopChild(loginProcesses, item.id); markDisconnected(item.id);
     throw new Error('代理已暂停或中断，此配置禁止直连，请启用代理后重连');
@@ -62,28 +93,36 @@ async function startAcpOnce(item) {
     }
     acpProcesses.set(item.id, child);
     child.on('exit', () => { if (acpProcesses.get(item.id) === child) { acpProcesses.delete(item.id); markDisconnected(item.id); } });
-    const init = await child.call('initialize', {});
-    initializations.set(item.id, init);
-    publish(item.id, 'status', { status: 'running', init });
-    return { init };
+    try {
+      const init = await child.call('initialize', {});
+      checkAborted();
+      initializations.set(item.id, init);
+      publish(item.id, 'status', { status: 'running', init });
+      return { init };
+    } catch (error) { stopChild(acpProcesses, item.id); throw error; }
   }
   const antigravity = item.provider === 'antigravity';
   const profileEnv = ensureProfile(item.id);
   const env = antigravity ? antigravityEnv(path.dirname(profileEnv.CODEX_HOME), profileEnv) : profileEnv;
   const agy = antigravity ? await resolveAntigravity(runtimes) : null;
+  checkAborted();
   diagnostics.delete(item.id);
   kiroModels.delete(item.id);
   kiroModelRefreshes.delete(item.id);
-  await applyProxy(item, env);
+  await applyProxy(item, env, { signal });
+  checkAborted();
   if (item.provider === 'kiro' || !item.provider) {
-    await prepareKiro(item, env);
+    await prepareKiro(item, env, false, { signal });
+    checkAborted();
     await restorePendingKiroCredentials(path.dirname(env.CODEX_HOME), stage => initializeKiroCredentials(item, stage));
+    checkAborted();
   }
-  if (item.provider === 'claude') return startClaude(item, env);
-  if (item.provider === 'ccr') return startCcr(item, env);
-  if (item.provider === 'deepseek') return startHttpProvider(item, env);
-  if (item.provider === 'codex') return startCodex(item, env);
+  if (item.provider === 'claude') return startClaude(item, env, { checkAborted });
+  if (item.provider === 'ccr') return startCcr(item, env, { signal, checkAborted });
+  if (item.provider === 'deepseek') return startHttpProvider(item, env, { checkAborted });
+  if (item.provider === 'codex') return startCodex(item, env, { checkAborted });
   const binary = agy || await runtimes.resolve('kiro-cli', item.kiroPath);
+  checkAborted();
   const args = antigravity ? ['acp'] : ['acp', '--agent-engine=v3'];
 
   assertProxy(item, env);
@@ -124,6 +163,7 @@ async function startAcpOnce(item) {
   acpProcesses.set(item.id, p);
   try {
     const init = await rpc(item.id, 'initialize', initialize);
+    checkAborted();
     if (antigravity) {
       const caps = init.agentCapabilities ||= {};
       const meta = caps._meta ||= {};
@@ -186,7 +226,8 @@ async function refreshKiroModels(item, env, processRef) {
     rememberModelCatalog('kiro', data); kiroModels.set(item.id, data); publish(item.id, 'model-options', data);
   } catch (error) { if (acpProcesses.get(item.id) === processRef) publish(item.id, 'log', { text: `Kiro 模型列表查询失败：${error.message}` }); }
 }
-async function startHttpProvider(item, env) {
+async function startHttpProvider(item, env, { checkAborted = () => {} } = {}) {
+  checkAborted();
   assertProxy(item, env);
   const home = path.dirname(env.CODEX_HOME);
   const { apiKey } = deepseekCredentials(home, item.provider);
@@ -205,20 +246,26 @@ async function startHttpProvider(item, env) {
     acpProcesses.delete(item.id); markDisconnected(item.id);
     publish(item.id, 'status', { status: 'stopped' });
   });
-  const init = await adapter.call('initialize'); initializations.set(item.id, init);
-  const catalog = await adapter.call('fox/modelOptions', item.settings);
-  rememberModelCatalog('deepseek', catalog);
-  publish(item.id, 'model-options', catalog); publish(item.id, 'initialized', init);
-  publish(item.id, 'status', { status: 'running', init }); return { init };
+  try {
+    const init = await adapter.call('initialize');
+    const catalog = await adapter.call('fox/modelOptions', item.settings);
+    checkAborted();
+    initializations.set(item.id, init);
+    rememberModelCatalog('deepseek', catalog);
+    publish(item.id, 'model-options', catalog); publish(item.id, 'initialized', init);
+    publish(item.id, 'status', { status: 'running', init }); return { init };
+  } catch (error) { stopChild(acpProcesses, item.id); throw error; }
 }
 function publishPermission(item, packet) {
   permissionRequests.set(`${item.id}:${packet.id}`, { instanceId: item.id, requestId: packet.id, sessionId: packet.params.sessionId });
   publish(item.id, 'permission', packet);
 }
-async function startClaude(item, env) {
+async function startClaude(item, env, { checkAborted = () => {} } = {}) {
+  checkAborted();
   const home = path.dirname(env.CODEX_HOME);
   const isolated = claudeEnv(home, env);
   const binary = await resolveClaude(runtimes);
+  checkAborted();
   assertProxy(item, isolated);
   const adapter = createClaudeAdapter({
     directory: path.join(home, 'claude-sessions'),
@@ -233,8 +280,6 @@ async function startClaude(item, env) {
     },
   });
   adapter.spawnfile = binary;
-  const init = await adapter.call('initialize');
-  const catalog = await adapter.call('fox/modelOptions');
   acpProcesses.set(item.id, adapter);
   adapter.once('exit', () => {
     if (acpProcesses.get(item.id) !== adapter) return;
@@ -243,20 +288,27 @@ async function startClaude(item, env) {
     markDisconnected(item.id);
     publish(item.id, 'status', { status: 'stopped' });
   });
-  initializations.set(item.id, init);
-  rememberModelCatalog('claude', catalog);
-  publish(item.id, 'model-options', catalog);
-  publish(item.id, 'initialized', init);
-  publish(item.id, 'status', { status: 'running', init });
-  return { init };
+  try {
+    const init = await adapter.call('initialize');
+    const catalog = await adapter.call('fox/modelOptions');
+    checkAborted();
+    initializations.set(item.id, init);
+    rememberModelCatalog('claude', catalog);
+    publish(item.id, 'model-options', catalog);
+    publish(item.id, 'initialized', init);
+    publish(item.id, 'status', { status: 'running', init });
+    return { init };
+  } catch (error) { stopChild(acpProcesses, item.id); throw error; }
 }
-async function startCcr(item, env) {
+async function startCcr(item, env, { signal, checkAborted = () => {} } = {}) {
+  checkAborted();
   assertProxy(item, env);
   const home = path.dirname(env.CODEX_HOME);
   const baseUrl = ccrOrigin(item.ccrUrl);
   const { apiKey } = deepseekCredentials(home, 'ccr');
   const proxy = item.proxyUri ? env.HTTPS_PROXY : undefined;
-  const { models, catalogErrors } = await cachedCcrModels(home, { apiKey, baseUrl, proxy });
+  const { models, catalogErrors } = await cachedCcrModels(home, { apiKey, baseUrl, proxy, signal });
+  checkAborted();
   assertProxy(item, env);
   for (const message of catalogErrors) publish(item.id, 'log', { text: message });
   const update = packet => handleAcpLine(item.id, JSON.stringify({ method: 'session/update', params: packet }));
@@ -310,12 +362,16 @@ async function startCcr(item, env) {
     acpProcesses.delete(item.id); markDisconnected(item.id);
     publish(item.id, 'status', { status: 'stopped' });
   });
-  const init = await adapter.call('initialize');
-  initializations.set(item.id, init);
-  publish(item.id, 'model-options', await adapter.call('fox/modelOptions'));
-  publish(item.id, 'initialized', init);
-  publish(item.id, 'status', { status: 'running', init });
-  return { init };
+  try {
+    const init = await adapter.call('initialize');
+    const catalog = await adapter.call('fox/modelOptions');
+    checkAborted();
+    initializations.set(item.id, init);
+    publish(item.id, 'model-options', catalog);
+    publish(item.id, 'initialized', init);
+    publish(item.id, 'status', { status: 'running', init });
+    return { init };
+  } catch (error) { stopChild(acpProcesses, item.id); throw error; }
 }
 async function launchCodex(item, env, { overrides = [], redact = text => text, discoverGatewayModels, publishCatalog = true } = {}) {
   const binary = await runtimes.resolve('codex', item.codexPath);
@@ -348,8 +404,10 @@ async function launchCodex(item, env, { overrides = [], redact = text => text, d
     log: text => publish(item.id, 'log', { text: redact(text) }),
   });
 }
-async function startCodex(item, env) {
+async function startCodex(item, env, { checkAborted = () => {} } = {}) {
+  checkAborted();
   const adapter = await launchCodex(item, env);
+  try { checkAborted(); } catch (error) { adapter.kill('SIGKILL'); throw error; }
   acpProcesses.set(item.id, adapter);
   adapter.once('exit', () => {
     if (acpProcesses.get(item.id) !== adapter) return;
@@ -357,12 +415,14 @@ async function startCodex(item, env) {
     publish(item.id, 'status', { status: 'stopped' });
   });
   try {
-    const init = await adapter.call('initialize'); initializations.set(item.id, init);
+    const init = await adapter.call('initialize');
+    checkAborted();
+    initializations.set(item.id, init);
     publish(item.id, 'initialized', init); publish(item.id, 'status', { status: 'running', init }); return { init };
   } catch (error) { stopChild(acpProcesses, item.id); throw error; }
 }
 
 const { reconnectSession } = createSessionRecovery({ acpProcesses, requireSessionCapability, rpc });
 
-return { initializeKiroCredentials, prepareKiro, startAcp, refreshKiroModels, queryAntigravityUsage, deleteAntigravitySession, reconnectSession, starts };
+return { initializeKiroCredentials, prepareKiro, startAcp, abortStart, refreshKiroModels, queryAntigravityUsage, deleteAntigravitySession, reconnectSession, starts };
 }

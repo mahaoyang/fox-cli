@@ -356,7 +356,7 @@ export function createPrompting({ annotations, state, selected, activityFor, res
   $('#prompt-input').addEventListener('keydown', e => {
     if (promptHistory.handle(e)) return;
     if (e.isComposing) return;
-    if (e.key === 'Escape' && state.replyPending) { e.preventDefault(); e.stopPropagation(); cancelReply(); return; }
+    if (e.key === 'Escape' && (state.replyPending || state.compacting || state.busy)) { e.preventDefault(); e.stopPropagation(); cancelReply(); return; }
     if (e.key === 'Tab' && !e.shiftKey && captureSnapshot().text) { e.preventDefault(); enqueuePrompt(); return; }
     if (e.key === 'Enter' && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
       e.preventDefault();

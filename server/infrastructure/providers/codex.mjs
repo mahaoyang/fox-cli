@@ -133,7 +133,18 @@ export function createCodexAdapter(child, { emit, permission, trustSession = () 
     for (const task of turns.values()) { task.reject(error); }
     turns.clear(); adapter.emit('exit');
   }
-  adapter.kill = signal => child.kill(signal);
+  adapter.kill = (signal = 'SIGTERM') => {
+    wire.close(new Error('Codex 连接已断开'));
+    disconnect(new Error('Codex 连接已断开'));
+    child.kill(signal);
+    if (signal !== 'SIGKILL') setTimeout(() => { if (child.exitCode == null && child.signalCode == null) child.kill('SIGKILL'); }, 3000).unref();
+  };
+  adapter.settleCancelledPrompt = sessionId => {
+    const task = turns.get(sessionId);
+    if (!task) return false;
+    finish(sessionId, { id: task.turnId, status: 'interrupted' });
+    return true;
+  };
   adapter.answerPermission = (requestId, outcome) => {
     const raw = approvals.get(String(requestId)); if (raw === undefined) return;
     approvals.delete(String(requestId));
@@ -246,7 +257,7 @@ export function createCodexAdapter(child, { emit, permission, trustSession = () 
     if (method === 'session/cancel') {
       const task = turns.get(id); if (!task) return {};
       task.cancelled = true;
-      if (task.turnId) await wire.request('turn/interrupt', { threadId: physical(id), turnId: task.turnId });
+      if (task.turnId) await wire.request('turn/interrupt', { threadId: physical(id), turnId: task.turnId }, 5000);
       return {};
     }
     if (method === 'session/prompt' || method === 'session/compact') {

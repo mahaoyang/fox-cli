@@ -25,7 +25,7 @@ import { readContextUpdate, contextTooltip } from '../shared/policies/context-us
 import { initTooltips } from './modules/hover-cards.js';
 import { sessionImageResize, sessionCreationSettings } from '../shared/policies/settings.js';
 import { settingSwitches } from './modules/setting-schema.js';
-import { connectionStatus } from './modules/connection-state.js';
+import { connectionStatus, clearConnection } from './modules/connection-state.js';
 import { configureNotifications, syncNotificationScope } from './modules/notifications.js';
 import { modelChoices as configModelChoices } from '../shared/policies/config-options.js';
 import { effortNames, effortChoices, effortOption } from '../shared/policies/reasoning.js';
@@ -147,18 +147,100 @@ function syncFocusEvents() {
 bindLocalPaths({ selected, api, toast });
 bindTranscriptCopy();
 initAttachmentLibrary({ sessionId: () => selected()?.sessionId, legacyFiles: sid => state.instances.flatMap(item => item.conversations || []).find(entry => entry.sessionId === sid)?.files });
-function renderCancelReply() { const button = $('#cancel-reply'), active = state.replyPending || state.compacting, label = state.cancelRequested ? (state.compacting ? '正在停止压缩…' : '正在停止…') : state.compacting ? '停止压缩' : '停止回复'; button.classList.toggle('hidden', !active || selected()?.status !== 'running'); button.disabled = state.cancelRequested; button.title = label; button.setAttribute('aria-label', label); }
+const stopGenerations = new Map();
+const stoppingProfiles = new Set();
+function clearProfileActivity(id) {
+  for (const [key, activity] of sessionActivity) {
+    if (!key.startsWith(`${id}:`)) continue;
+    clearTimeout(activity.cancelForceTimer);
+    activity.cancelForceTimer = null;
+    activity.serverTask = null;
+    activity.busy = false;
+    activity.replyPending = false;
+    activity.compacting = false;
+    activity.cancelRequested = false;
+    activity.cancelForceReady = false;
+    activity.queueDraining = false;
+  }
+}
+async function disconnectProfile(item, { notify = true } = {}) {
+  if (!item || stoppingProfiles.has(item.id)) return;
+  stoppingProfiles.add(item.id);
+  stopGenerations.set(item.id, (stopGenerations.get(item.id) || 0) + 1);
+  renderAccountStatus(); renderCancelReply();
+  try {
+    await api(`/api/instances/${item.id}/stop`, 'POST', {});
+    clearConnection(item.id);
+    clearProfileActivity(item.id);
+    item.activeSessionIds = [];
+    item.status = 'stopped';
+    item.loginPending = false;
+    if (focused()?.id === item.id) $('#connection-error').classList.add('hidden');
+    if (selected()?.id === item.id) render(); else { renderAccountStatus(); renderList(); }
+    if (notify) toast('已手动断开');
+  } catch (e) { toast(e); }
+  finally {
+    stoppingProfiles.delete(item.id);
+    if (focused()?.id === item.id) renderAccountStatus();
+    if (selected()?.id === item.id) renderCancelReply();
+  }
+}
+function renderCancelReply() {
+  const button = $('#cancel-reply'), item = selected();
+  const status = connectionStatus(item, item?.status);
+  const active = state.replyPending || state.compacting;
+  const connectingBusy = state.busy && !active && status === 'connecting';
+  const stopping = !!item && stoppingProfiles.has(item.id);
+  const forceReady = active && state.cancelRequested && state.cancelForceReady;
+  const label = stopping ? '正在断开…'
+    : connectingBusy ? '取消并断开连接'
+    : forceReady ? '停止无响应，点击强制断开连接'
+    : state.cancelRequested ? (state.compacting ? '正在停止压缩…' : '正在停止…')
+    : state.compacting ? '停止压缩' : '停止回复';
+  const visible = (active && (status === 'running' || status === 'connecting')) || connectingBusy;
+  button.classList.toggle('hidden', !visible);
+  button.disabled = stopping || (active && state.cancelRequested && !forceReady);
+  button.title = label;
+  button.setAttribute('aria-label', label);
+}
 async function cancelReply() {
   const item = selected();
+  if (!item || stoppingProfiles.has(item.id)) return;
   const compacting = state.compacting;
-  if ((!state.replyPending && !compacting) || state.cancelRequested || !item?.sessionId) return;
+  const active = state.replyPending || compacting;
+  const status = connectionStatus(item, item.status);
+  if (!active && state.busy && status === 'connecting') {
+    await disconnectProfile(item);
+    return;
+  }
+  if (!active || !item.sessionId) return;
   const activity = activityFor(), key = queueKey();
+  if (activity.cancelRequested) {
+    if (activity.cancelForceReady) await disconnectProfile(item);
+    return;
+  }
   state.cancelRequested = true;
+  activity.cancelForceReady = false;
+  clearTimeout(activity.cancelForceTimer);
+  activity.cancelForceTimer = setTimeout(() => {
+    activity.cancelForceTimer = null;
+    if (activity.cancelRequested && (activity.replyPending || activity.compacting)) {
+      activity.cancelForceReady = true;
+      if (queueKey() === key) renderCancelReply();
+    }
+  }, 2500);
   if (!compacting) for (const message of state.messages) if (message.role === 'tool' && !['completed', 'failed', 'cancelled'].includes(message.status)) message.status = 'cancelled';
   renderMessages(true); renderCancelReply();
   // Cancel this reply only; queue run/stop is controlled by its header button.
   try { await api(`/api/instances/${item.id}/cancel`, 'POST', { sessionId: item.sessionId }); }
-  catch (error) { activity.cancelRequested = false; if (queueKey() === key) renderCancelReply(); toast(error, { prefix: compacting ? '停止压缩失败：' : '停止失败：', suffix: '' }); }
+  catch (error) {
+    clearTimeout(activity.cancelForceTimer);
+    activity.cancelForceTimer = null;
+    if (activity.replyPending || activity.compacting) activity.cancelForceReady = true;
+    else activity.cancelRequested = false;
+    if (queueKey() === key) renderCancelReply();
+    toast(error, { prefix: compacting ? '停止压缩失败：' : '停止失败：', suffix: '' });
+  }
 }
 function updateSessionDot() { const item = selected(); const dot = $('.live-dot'); const active = item?.status === 'running' && !!item.sessionId; dot.dataset.state = active ? 'connected' : 'idle'; dot.title = active ? '会话已连接' : '无活动会话'; }
 const connecting = new Map();
@@ -175,17 +257,20 @@ async function ensureConnected(item) {
   if (!item) return false;
   if (connecting.has(item.id)) return connecting.get(item.id);
   if (item.status === 'running') return true;
+  const generation = stopGenerations.get(item.id) || 0;
   const task = (async () => {
     try {
       item.status = 'connecting';
       if (focused()?.id === item.id) $('#connection-error').classList.add('hidden');
       if (state.selected === item.id) render(); else renderAccount();
       const data = await api(`/api/instances/${item.id}/start`, 'POST', { sessionId: item.sessionId || undefined });
+      if ((stopGenerations.get(item.id) || 0) !== generation) { item.status = 'stopped'; return false; }
       item.status = 'running';
       void refreshCredits(true, item);
       if (state.selected === item.id) { if (data.init) acceptInit(data.init); if (data.session && data.sessionId === item.sessionId && !hasSessionLoad(item.id)) acceptSession(data.session); else void refreshProfileModels(item); }
       return true;
     } catch (error) {
+      if ((stopGenerations.get(item.id) || 0) !== generation) { item.status = 'stopped'; return false; }
       item.status = 'error';
       if (focused()?.id === item.id) {
         $('#connection-error').textContent = /not logged in/i.test(error.message) ? '未登录，请获取登录链接或导入配置。' : error.message;
@@ -198,7 +283,29 @@ async function ensureConnected(item) {
   try { return await task; } finally { connecting.delete(item.id); }
 }
 function setStatus(status) { status = connectionStatus(selected(), status); updateConnectionGate(); updateSessionDot(); renderAccountStatus(); }
-function renderAccountStatus() { const item = focused(); const status = connectionStatus(item, item?.status); $('#cancel-login').classList.toggle('hidden', !(item?.loginPending || status === 'login')); $('#login-button').classList.toggle('hidden', !!(item?.loginPending || status === 'login' || item?.simulation || ['deepseek', 'ccr'].includes(item?.provider))); $('#login-button').textContent = ['antigravity', 'claude'].includes(item?.provider) ? '复制终端登录命令' : '获取登录链接'; $('#import-account').classList.toggle('hidden', ['deepseek', 'ccr', 'antigravity', 'claude'].includes(item?.provider)); const chip = $('#status-chip'); chip.dataset.state = statusTone(status); chip.classList.toggle('running', status === 'running'); chip.innerHTML = `<i></i>${status === 'running' ? '已连接' : status === 'connecting' ? '连接中…' : status === 'error' ? '连接失败' : status === 'login' ? '等待授权' : '未连接'}`; const connectButton = $('#connect-button'); connectButton.classList.toggle('hidden', !item || status === 'running' || status === 'login'); connectButton.disabled = status === 'connecting'; connectButton.textContent = status === 'connecting' ? '连接中…' : status === 'error' ? '重试' : '连接'; $('#stop-button').classList.toggle('hidden', status !== 'running'); }
+function renderAccountStatus() {
+  const item = focused();
+  const status = connectionStatus(item, item?.status);
+  const stopping = !!item && stoppingProfiles.has(item.id);
+  $('#cancel-login').classList.toggle('hidden', !(item?.loginPending || status === 'login'));
+  $('#login-button').classList.toggle('hidden', !!(item?.loginPending || status === 'login' || item?.simulation || ['deepseek', 'ccr'].includes(item?.provider)));
+  $('#login-button').textContent = ['antigravity', 'claude'].includes(item?.provider) ? '复制终端登录命令' : '获取登录链接';
+  $('#import-account').classList.toggle('hidden', ['deepseek', 'ccr', 'antigravity', 'claude'].includes(item?.provider));
+  const chip = $('#status-chip');
+  chip.dataset.state = statusTone(status);
+  chip.classList.toggle('running', status === 'running');
+  chip.innerHTML = `<i></i>${status === 'running' ? '已连接' : status === 'connecting' ? '连接中…' : status === 'error' ? '连接失败' : status === 'login' ? '等待授权' : '未连接'}`;
+  const connectButton = $('#connect-button');
+  connectButton.classList.toggle('hidden', !item || status === 'running' || status === 'login');
+  connectButton.disabled = status === 'connecting' || stopping;
+  connectButton.textContent = status === 'connecting' ? '连接中…' : status === 'error' ? '重试' : '连接';
+  const stopButton = $('#stop-button');
+  const canStop = !!item && (status === 'running' || status === 'connecting' || !!(item.activeSessionIds?.length));
+  stopButton.classList.toggle('hidden', !canStop);
+  stopButton.disabled = stopping;
+  stopButton.textContent = stopping ? '断开中…' : '断开';
+  stopButton.title = status === 'connecting' ? '取消连接并断开代理' : '手动断开连接并停止进行中的任务';
+}
 const { renderList, renderAccount, renderAccountStats } = createAccountPanel({ state, focused, focusAccount, refreshProxyExit: item => refreshProxyExit(item), renderAccountStatus, refreshCredits: (...args) => refreshCredits(...args), render });
 function render() {
   if ($('#credit-usage').dataset.profile !== (state.selected || '')) renderCreditPlaceholder();
@@ -420,7 +527,7 @@ $('#connect-button').onclick = async () => {
   if (item.id === state.selected) return connectSelected();
   await ensureConnected(item); renderAccountStatus(); renderList();
 };
-$('#stop-button').onclick = async () => { const item = focused(); if (!item) return; try { await api(`/api/instances/${item.id}/stop`, 'POST', {}); item.status = 'stopped'; if (selected()?.id === item.id) render(); else { renderAccountStatus(); renderList(); } } catch (e) { toast(e); } };
+$('#stop-button').onclick = () => disconnectProfile(focused());
 async function copyText(text) {
   try {
     if (navigator.clipboard && window.isSecureContext) await navigator.clipboard.writeText(text);
@@ -499,11 +606,18 @@ $('#session-create').onclick = async () => {
   const overlay = document.createElement('div');
   overlay.className = 'session-creating-overlay';
   overlay.setAttribute('role', 'status');
-  overlay.textContent = '创建中…';
+  const creatingContent = document.createElement('div');
+  const creatingLabel = document.createElement('p'); creatingLabel.textContent = '创建中…';
+  const abortCreate = document.createElement('button'); abortCreate.className = 'text-button'; abortCreate.type = 'button'; abortCreate.textContent = '取消并断开';
+  let creationAborted = false;
+  abortCreate.onclick = () => { creationAborted = true; overlay.remove(); void disconnectProfile(item); };
+  creatingContent.append(creatingLabel, abortCreate);
+  overlay.append(creatingContent);
   panel.append(overlay);
   let creationFailed = false;
   const releaseCreation = () => { if (!creationFailed) overlay.remove(); };
   const failCreation = error => {
+    if (creationAborted) { overlay.remove(); return; }
     creationFailed = true;
     overlay.replaceChildren();
     const content = document.createElement('div');

@@ -3,7 +3,14 @@ export function createCompactionManager({ waiters, rpc, operation }) {
   const jobs = new Map(), cancelling = new Set();
   const keyFor = (id, sessionId) => `${id}:${sessionId}`;
   function get(id, sessionId) { return jobs.get(keyFor(id, sessionId)); }
+  function isCancelling(id, sessionId) { return cancelling.has(keyFor(id, sessionId)); }
   function requestCancel(id, sessionId) { cancelling.add(keyFor(id, sessionId)); }
+  function forceCancel(id, sessionId) {
+    const key = keyFor(id, sessionId);
+    cancelling.add(key);
+    waiters.get(key)?.({ status: 'cancelled' });
+  }
+  function clearCancel(id, sessionId) { cancelling.delete(keyFor(id, sessionId)); }
   function prepare(id, sessionId) {
     const key = keyFor(id, sessionId);
     let settle, timer;
@@ -41,5 +48,5 @@ export function createCompactionManager({ waiters, rpc, operation }) {
     });
     return job;
   }
-  return { get, prepare, requestCancel, start };
+  return { get, isCancelling, prepare, requestCancel, forceCancel, clearCancel, start };
 }

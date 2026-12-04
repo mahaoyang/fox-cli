@@ -14,7 +14,10 @@ export function createPromptService({ runner, conversations, lifecycle, initiali
     if (lifecycle.isLocked(id, sessionId)) throw new ApplicationError('会话正在切换或管理操作中，请稍后重试', { code: 'session_busy' });
     return runner.start(id, sessionId, 'prompt', async () => {
       try {
-        if (entry.disconnected) await reconnectSession(id, entry);
+        if (entry.disconnected) {
+          try { await reconnectSession(id, entry); }
+          catch (error) { if (cancellingPrompts.has(`${id}:${sessionId}`)) return { stopReason: 'cancelled' }; throw error; }
+        }
         if (entry.continuation) {
           const references = await transferReferences(entry);
           preparePendingTransfer(entry, references);
