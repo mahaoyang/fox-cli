@@ -164,7 +164,8 @@ export function createChannelsRoutes({ channelBridge }) {
     const action = match[2];
 
     if (action === 'playlists' && req.method === 'GET') {
-      return sendJson(res, 200, await channelBridge.listPlaylists(channelId));
+      const refresh = url.searchParams.get('refresh') === '1';
+      return sendJson(res, 200, await channelBridge.listPlaylists(channelId, { refresh }));
     }
 
     if (action === 'playlists' && req.method === 'POST') {

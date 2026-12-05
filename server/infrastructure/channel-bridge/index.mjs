@@ -544,6 +544,8 @@ export function createChannelBridgeService({ ROOT, DATA }) {
           platform: 'youtube',
           authorized: id ? await hasChannelToken(id) : false,
           proxy: id ? (channelMeta[id]?.proxy || null) : null,
+          playlists: id && Array.isArray(channelMeta[id]?.playlists) ? channelMeta[id].playlists : [],
+          playlistsUpdatedAt: id ? (channelMeta[id]?.playlistsUpdatedAt || null) : null,
           authJob: id ? serializeAuthJob(authJobs.get(id)) : null,
         };
       }));
@@ -596,7 +598,9 @@ export function createChannelBridgeService({ ROOT, DATA }) {
     const id = String(channelId || '').trim();
     if (!id) throw Object.assign(new Error('缺少频道标识'), { status: 400 });
     const limit = Math.max(1, Math.min(200, Number(maxResults) || 50));
-    return runBridge(['memory', 'sync', id, '--max-results', String(limit)], { timeout: 120000, channelId: id });
+    const res = await runBridge(['memory', 'sync', id, '--max-results', String(limit)], { timeout: 120000, channelId: id });
+    await listPlaylists(id, { refresh: true }).catch(() => {});
+    return res;
   }
 
   async function listEpisodes(channelId, { limit = 30 } = {}) {
@@ -855,10 +859,36 @@ export function createChannelBridgeService({ ROOT, DATA }) {
     return cancelAuth(CONNECT_JOB_KEY);
   }
 
-  async function listPlaylists(channelId) {
+  async function saveChannelPlaylistsCache(channelId, playlists) {
+    const cid = String(channelId || '').trim();
+    if (!cid) return;
+    const meta = await readChannelMeta();
+    meta[cid] = {
+      ...(meta[cid] || {}),
+      playlists: Array.isArray(playlists) ? playlists : [],
+      playlistsUpdatedAt: Date.now(),
+    };
+    await writeChannelMeta(meta);
+  }
+
+  async function listPlaylists(channelId, { refresh = false } = {}) {
     const cid = String(channelId || '').trim();
     if (!cid) throw Object.assign(new Error('缺少频道标识'), { status: 400 });
-    return await runBridge(['playlist', 'list', cid], { channelId: cid, timeout: 60000 });
+    if (!refresh) {
+      const meta = await readChannelMeta();
+      if (Array.isArray(meta[cid]?.playlists)) {
+        return {
+          channel_id: cid,
+          playlists: meta[cid].playlists,
+          cached: true,
+          updatedAt: meta[cid].playlistsUpdatedAt || null,
+        };
+      }
+    }
+    const res = await runBridge(['playlist', 'list', cid], { channelId: cid, timeout: 60000 });
+    const list = Array.isArray(res?.playlists) ? res.playlists : [];
+    await saveChannelPlaylistsCache(cid, list);
+    return { ...res, playlists: list, cached: false, updatedAt: Date.now() };
   }
 
   async function createPlaylist(channelId, { title, description = '', privacy = 'public' } = {}) {
@@ -867,14 +897,18 @@ export function createChannelBridgeService({ ROOT, DATA }) {
     if (!cid || !t) throw Object.assign(new Error('请填写播放列表标题'), { status: 400 });
     const args = ['playlist', 'create', cid, '--title', t, '--privacy', String(privacy || 'public')];
     if (String(description || '').trim()) args.push('--description', String(description).trim());
-    return await runBridge(args, { channelId: cid, timeout: 60000 });
+    const res = await runBridge(args, { channelId: cid, timeout: 60000 });
+    await listPlaylists(cid, { refresh: true }).catch(() => {});
+    return res;
   }
 
   async function deletePlaylist(channelId, playlistId) {
     const cid = String(channelId || '').trim();
     const pid = String(playlistId || '').trim();
     if (!cid || !pid) throw Object.assign(new Error('缺少播放列表 ID'), { status: 400 });
-    return await runBridge(['playlist', 'delete', cid, pid], { channelId: cid, timeout: 60000 });
+    const res = await runBridge(['playlist', 'delete', cid, pid], { channelId: cid, timeout: 60000 });
+    await listPlaylists(cid, { refresh: true }).catch(() => {});
+    return res;
   }
 
   const assetPathCache = new Map();

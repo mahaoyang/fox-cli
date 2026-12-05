@@ -373,6 +373,7 @@ export function setupChannels({ $, toast }) {
                   <option value="private">私享</option>
                 </select>
                 <button class="channel-btn" data-action="playlist-create" data-id="${escapeHtml(id)}">新建</button>
+                <button class="channel-btn" data-action="playlist-refresh" data-id="${escapeHtml(id)}" title="从 YouTube 重新拉取播放列表并更新缓存">刷新</button>
               </div>
               ${playlists.length ? playlists.map(pl => `
                 <div class="channel-episode-item">
@@ -784,6 +785,22 @@ export function setupChannels({ $, toast }) {
       return;
     }
 
+    if (action === 'playlist-refresh') {
+      btn.disabled = true;
+      try {
+        const res = await api(`/api/channels/${encodeURIComponent(id)}/playlists?refresh=1`);
+        expandedPlaylists.set(id, Array.isArray(res?.playlists) ? res.playlists : []);
+        window.dispatchEvent(new CustomEvent('fox:channels-updated'));
+        toast('播放列表已刷新并缓存');
+        render();
+      } catch (error) {
+        toast(error);
+      } finally {
+        btn.disabled = false;
+      }
+      return;
+    }
+
     if (action === 'playlist-create') {
       const titleInput = listEl.querySelector(`input[data-playlist-title="${CSS.escape(id)}"]`);
       const privacySelect = listEl.querySelector(`select[data-playlist-privacy="${CSS.escape(id)}"]`);
@@ -801,6 +818,7 @@ export function setupChannels({ $, toast }) {
         toast(`已创建播放列表：${title}`);
         const res = await api(`/api/channels/${encodeURIComponent(id)}/playlists`);
         expandedPlaylists.set(id, Array.isArray(res?.playlists) ? res.playlists : []);
+        window.dispatchEvent(new CustomEvent('fox:channels-updated'));
         render();
       } catch (error) {
         toast(error);
@@ -828,6 +846,7 @@ export function setupChannels({ $, toast }) {
         toast('播放列表已删除');
         const res = await api(`/api/channels/${encodeURIComponent(id)}/playlists`);
         expandedPlaylists.set(id, Array.isArray(res?.playlists) ? res.playlists : []);
+        window.dispatchEvent(new CustomEvent('fox:channels-updated'));
         render();
       } catch (error) {
         toast(error);

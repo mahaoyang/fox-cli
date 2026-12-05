@@ -23,10 +23,13 @@ function displayToolName(tool) {
 export function createSessionTools({ $, toast, selected }) {
   const openBtn = $('#session-tools-btn');
   const countEl = $('#session-tools-count');
+  const channelControls = $('.session-channel-controls');
   const channelBtn = $('#session-channel-btn');
   const playlistBtn = $('#session-playlist-btn');
   const channelMenu = $('#session-channel-menu');
   let activeMenuKind = ''; // '' | 'channel' | 'playlist'
+  let channelsLoaded = false;
+  let channelsUnavailable = false;
   const chipsEl = $('#session-tools-chips');
   const modal = $('#session-tools-modal');
   const closeBtn = $('#session-tools-close');
@@ -91,14 +94,32 @@ export function createSessionTools({ $, toast, selected }) {
     return catalog;
   }
 
-  async function loadChannelsCatalog() {
+  async function loadChannelsCatalog(force = false) {
     if (!channelBtn) return;
+    if (channelsLoaded && !force) return;
     try {
       const res = await api('/api/channels/status');
+      if (res?.installError) {
+        channelsUnavailable = true;
+        channelsCatalog = [];
+        channelControls?.classList.add('hidden');
+        return;
+      }
+      channelsUnavailable = false;
+      channelsLoaded = true;
       channelsCatalog = Array.isArray(res?.channels) ? res.channels : [];
+      for (const ch of channelsCatalog) {
+        const cid = ch.id || ch.channel_id || '';
+        if (cid && Array.isArray(ch.playlists)) {
+          playlistsCache.set(cid, ch.playlists);
+        }
+      }
+      channelControls?.classList.toggle('hidden', channelsCatalog.length === 0);
       renderChannelSelectors();
     } catch {
-      // ignore if channel-bridge not initialized yet
+      channelsUnavailable = true;
+      channelsCatalog = [];
+      channelControls?.classList.add('hidden');
     }
   }
 
@@ -185,9 +206,11 @@ export function createSessionTools({ $, toast, selected }) {
   function renderButtonAndChips() {
     const key = currentKey();
     const set = getSelectedSet(key);
-    const activeTools = set ? catalog.filter(t => set.has(t.id)) : [];
+    const availableTools = catalog.filter(t => t.exists !== false);
+    const activeTools = set ? availableTools.filter(t => set.has(t.id)) : [];
 
     if (openBtn) {
+      openBtn.classList.toggle('hidden', availableTools.length === 0);
       openBtn.classList.toggle('is-active', activeTools.length > 0);
     }
     if (countEl) {
@@ -216,13 +239,14 @@ export function createSessionTools({ $, toast, selected }) {
 
   function renderModalList() {
     if (!listEl) return;
-    if (!catalog.length) {
-      listEl.innerHTML = '<p class="settings-note">还没有可用的本地工具。请点击右上角「全局管理」或到设置 → 本地工具库中添加。</p>';
+    const available = catalog.filter(t => t.exists !== false);
+    if (!available.length) {
+      listEl.innerHTML = '<p class="settings-note">当前环境未检测到可用本地工具。可点击右上角「全局管理」或在设置 → 本地工具库中添加。</p>';
       return;
     }
     const key = currentKey();
     const set = getSelectedSet(key);
-    listEl.innerHTML = catalog.map(t => {
+    listEl.innerHTML = available.map(t => {
       const checked = Boolean(set?.has(t.id));
       const label = displayToolName(t);
       return `
@@ -230,12 +254,11 @@ export function createSessionTools({ $, toast, selected }) {
           <div class="session-tool-info">
             <div class="session-tool-title">
               <b>${escapeHtml(label)}</b>
-              ${!t.exists ? '<span class="channel-badge warn">目录不存在</span>' : ''}
             </div>
           </div>
           <div class="session-tool-controls">
             <label class="checkbox-label channel-switch-label" title="挂载到当前会话">
-              <input type="checkbox" role="switch" data-toggle-tool="${escapeHtml(t.id)}" ${checked ? 'checked' : ''} ${!t.exists ? 'disabled' : ''} />
+              <input type="checkbox" role="switch" data-toggle-tool="${escapeHtml(t.id)}" ${checked ? 'checked' : ''} />
             </label>
           </div>
         </div>
@@ -416,21 +439,23 @@ export function createSessionTools({ $, toast, selected }) {
     }
   });
 
-  channelBtn?.addEventListener('click', async (e) => {
+  channelBtn?.addEventListener('click', (e) => {
     e.stopPropagation();
-    await loadChannelsCatalog();
+    if (channelsUnavailable) return;
     openChannelMenu('channel');
   });
 
-  playlistBtn?.addEventListener('click', async (e) => {
+  playlistBtn?.addEventListener('click', (e) => {
     e.stopPropagation();
+    if (channelsUnavailable) return;
     const key = currentKey();
     const ctx = key && channelCtxBySession.get(key);
     if (!ctx?.channelId) return;
-    if (!playlistsCache.has(ctx.channelId)) {
-      await loadPlaylistsForChannel(ctx.channelId);
-    }
     openChannelMenu('playlist');
+  });
+
+  window.addEventListener('fox:channels-updated', () => {
+    void loadChannelsCatalog(true);
   });
 
   channelMenu?.addEventListener('click', async (e) => {
