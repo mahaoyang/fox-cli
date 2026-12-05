@@ -22,6 +22,26 @@ export function createConversationView({ annotations, quiet = () => false, state
     const min = Math.floor(sec / 60), rem = sec % 60;
     return `${min}m ${rem}s`;
   }
+  function estimateTokens(text = '') {
+    if (!text) return 0;
+    const cjk = (text.match(/[\u3000-\u9fff\uf900-\ufaff\uff00-\uffef]/g) || []).length;
+    return Math.max(1, Math.round(cjk * 0.65 + (text.length - cjk) * 0.25));
+  }
+  function formatTokens(n) {
+    return n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(Math.round(n));
+  }
+  function currentTurnTokens(messages) {
+    let total = 0;
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const m = messages[i];
+      if (m.role === 'user') break;
+      if (m.historyOnly) continue;
+      if (m.role === 'assistant' || m.role === 'thought') {
+        total += Number.isFinite(m.outputTokens) && m.outputTokens > 0 ? m.outputTokens : estimateTokens(m.text);
+      }
+    }
+    return total;
+  }
   function syncLiveTimer(active) {
     if (!active) {
       if (liveTimer) { clearInterval(liveTimer); liveTimer = null; }
@@ -199,7 +219,9 @@ export function createConversationView({ annotations, quiet = () => false, state
           ? esc(tail.length > 180 ? '…' + tail.slice(-180).join('') : latestLine)
           : '';
     const elapsedBadge = status === 'compacting' ? '' : `<span id="live-elapsed">${elapsedText}</span>`;
-    const activity = `<div class="message assistant receiving-preview" data-live-status="${status}" role="status" aria-live="off" aria-label="${label}">${aiMarker('activity')}<div class="reply-activity"><span class="reply-activity-label">${label}${elapsedBadge}</span><span class="receiving-text" dir="auto"><span class="reply-tail">${detail}</span></span></div></div>`;
+    const turnTokens = currentTurnTokens(state.messages);
+    const tokensBadge = turnTokens > 0 ? `<span id="live-tokens"> · ↓ ${formatTokens(turnTokens)} tokens</span>` : '';
+    const activity = `<div class="message assistant receiving-preview" data-live-status="${status}" role="status" aria-live="off" aria-label="${label}">${aiMarker('activity')}<div class="reply-activity"><span class="reply-activity-label">${label}${elapsedBadge}${tokensBadge}</span><span class="receiving-text" dir="auto"><span class="reply-tail">${detail}</span></span></div></div>`;
     updateTranscript(box, state.messages, historyStart, {
       busy: state.busy, owner: currentOwner(), quiet: quiet(),
       pending: receiving || pending ? activity : '',
