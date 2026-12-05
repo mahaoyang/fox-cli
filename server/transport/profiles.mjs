@@ -1,6 +1,6 @@
 import { body, sendJson } from './http.mjs';
 
-export function createProfilesRoutes({ execute, terminal }) {
+export function createProfilesRoutes({ execute }) {
   return async ({ req, res, url, id, action, item }) => {
     let operation;
     if (req.method === 'GET' && action === 'session-defaults') operation = 'get-defaults';
@@ -19,7 +19,6 @@ export function createProfilesRoutes({ execute, terminal }) {
     const input = ['POST', 'PATCH', 'PUT'].includes(req.method) ? await body(req, 1_000_000) : {};
     const result = await execute({ operation, input, query: url.searchParams, id, variant: action, item });
     if (!result) throw new Error(`Unhandled operation: ${operation}`);
-    if (operation === 'delete') terminal?.stop(id);
     return sendJson(res, result.status, result.value);
   };
 }

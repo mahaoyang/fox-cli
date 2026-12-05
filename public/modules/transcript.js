@@ -5,6 +5,18 @@ import { aiMarker } from './indicators.js';
 import { renderMarkdown, foldOutput } from '../output.js';
 
 const creditsLabel = m => `已用 ${m.creditsEstimated ? '约 ' : ''}${m.credits.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} 积分`;
+const formatTokens = n => n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(Math.round(n));
+const tokenRateSpan = m => {
+  if (!Number.isFinite(m.outputTokens) || m.outputTokens <= 0) return '';
+  const elapsed = Number.isFinite(m.streamElapsedMs) ? `${(m.streamElapsedMs / 1000).toFixed(1)}s` : '';
+  const exactTokens = Math.round(m.outputTokens).toLocaleString('en-US');
+  const approx = m.outputTokensEstimated ? '约 ' : '';
+  const rateText = Number.isFinite(m.tokenRate) && m.tokenRate > 0 ? ` · ${approx}${m.tokenRate.toFixed(1)} tok/s` : '';
+  const title = m.outputTokensEstimated
+    ? `CLI 未返回输出 token 数，按输出字符估算 · 约 ${exactTokens} tokens${elapsed ? ` · 耗时 ${elapsed}` : ''}`
+    : `输出 ${exactTokens} tokens${elapsed ? ` · 耗时 ${elapsed}` : ''}`;
+  return `<span title="${esc(title)}">↓ ${approx}${formatTokens(m.outputTokens)} tokens${rateText}</span>`;
+};
 
 function summarizeToolTitle(title, max = 72) {
   const raw = String(title || '工具调用');
@@ -24,7 +36,10 @@ export function renderTranscriptMessage(m, index, { openDetails = new Set(), str
   if (m.role === 'thought') return `<details class="output-detail thought-card" data-detail="${index}" ${openDetails.has(String(index)) ? 'open' : ''}><summary>${icon('chevron-right')}思考过程</summary><div class="markdown-output" data-output-index="${index}">${renderMarkdown(m.text)}</div></details>`;
   const status = m.error ? 'error' : streaming && !m.final ? 'streaming' : 'done';
   const marker = m.role === 'user' ? '<span class="user-marker" aria-label="用户">&gt;</span>' : aiMarker(status);
-  const credits = m.role === 'assistant' && m.final && Number.isFinite(m.credits) ? `<div class="turn-credits"${m.creditsEstimated ? ' title="CLI 未返回本轮用量，按账户已用积分的变化估算"' : ''}>${creditsLabel(m)}</div>` : '';
+  const ratePart = m.role === 'assistant' && (m.final || streaming) ? tokenRateSpan(m) : '';
+  const creditsPart = m.role === 'assistant' && m.final && Number.isFinite(m.credits) ? `<span${m.creditsEstimated ? ' title="CLI 未返回本轮用量，按账户已用积分的变化估算"' : ''}>${creditsLabel(m)}</span>` : '';
+  const metaParts = [ratePart, creditsPart].filter(Boolean);
+  const credits = metaParts.length ? `<div class="turn-credits">${metaParts.join(' · ')}</div>` : '';
   return `<div class="message ${m.role}">${marker}<div data-output-index="${index}" class="message-bubble ${m.role === 'assistant' ? 'markdown-output' : ''}">${m.role === 'assistant' ? renderMarkdown(m.text) : m.role === 'user' ? renderUserText(m.text) : esc(m.text)}${credits}</div></div>`;
 }
 

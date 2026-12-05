@@ -37,7 +37,9 @@ export function createCodexAdapter(child, { emit, permission, trustSession = () 
     const task = turns.get(id);
     if (!task || (task.turnId && turn.id !== task.turnId)) return;
     turns.delete(id);
-    info(id, 'turn_completion', { status: turn.status });
+    const lastOutput = states.get(id)?.usage?.last?.outputTokens;
+    const outputTokens = Number.isFinite(lastOutput) && lastOutput >= 0 ? lastOutput : undefined;
+    info(id, 'turn_completion', { status: turn.status, ...(outputTokens != null ? { outputTokens } : {}) });
     if (task.compact) {
       const status = turn.status === 'completed' && task.compactionSeen ? 'summarization_completed' : turn.status === 'interrupted' ? 'summarization_cancelled' : 'summarization_failed';
       info(id, status, { error: turn.error?.message || (task.compactionSeen ? undefined : '未收到压缩完成确认') });

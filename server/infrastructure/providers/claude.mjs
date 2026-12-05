@@ -94,7 +94,7 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
       existsSync(marker) ? '--resume' : '--session-id', state.nativeId,
     ];
     const child = spawn(state.binary, args, state.cwd);
-    const task = { child, cancelled: false };
+    const task = { child, cancelled: false, compact, stdinClosed: compact };
     active.set(id, task);
     const content = blocks.map(block => block.type === 'image'
       ? { type: 'image', source: { type: 'base64', media_type: block.mimeType, data: block.data } }
@@ -114,7 +114,11 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
         if (task.cancelled || !line) return;
         try {
           const event = JSON.parse(line);
-          if (event.type === 'result') { result = event; return; }
+          if (event.type === 'result') {
+            result = event;
+            if (!task.stdinClosed) { task.stdinClosed = true; child.stdin.end(); }
+            return;
+          }
           if (compact) {
             if (event.type === 'system' && event.subtype === 'compact_boundary') compacted = true;
             if (event.local_command_run?.command === 'compact' && event.local_command_outcome?.kind === 'failed') {
@@ -190,9 +194,13 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
           state.context = contextSnapshot({ used, size, source: 'claude', provider: 'claude', model: state.model });
           publishContext(id, state.context);
         }
+        const outputTokens = count(result?.usage?.output_tokens) ?? count(lastUsage?.usage?.output_tokens);
+        update({ sessionUpdate: 'session_info_update', _meta: { fox: { kind: 'turn_completion', status: 'completed', ...(outputTokens != null ? { outputTokens } : {}) } } });
         done(resolve, { stopReason: 'end_turn' });
       });
-      child.stdin.end(JSON.stringify({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null }) + '\n');
+      const payload = JSON.stringify({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null }) + '\n';
+      if (compact) child.stdin.end(payload);
+      else child.stdin.write(payload);
     });
   }
 
@@ -227,7 +235,7 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
       protocolVersion: 1, agentInfo: { name: 'Claude Code', protocol: 'Stream JSON' },
       agentCapabilities: {
         loadSession: true, promptCapabilities: { image: true }, sessionCapabilities: { close: {}, delete: {} },
-        _meta: { fox: { extensionMethods: ['session/context', 'session/compact'] } },
+        _meta: { fox: { extensionMethods: ['session/context', 'session/compact', '_session/steer'] } },
       },
     };
     if (defaultModel && method === 'fox/modelOptions') return { configOptions: configOptions(model, params.reasoningEffort) };
@@ -269,6 +277,21 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
       return { configOptions: configOptions(state.model, state.effort) };
     }
     if (method === 'session/prompt') return prompt(sessionId, state, params.prompt);
+    if (method === '_session/steer') {
+      const task = active.get(sessionId);
+      if (!task || task.compact || task.cancelled || task.stdinClosed || !task.child.stdin?.writable) {
+        return { queued: false, dropped: '当前没有可插话的运行任务' };
+      }
+      const blocks = Array.isArray(params.prompt) && params.prompt.length
+        ? params.prompt
+        : [{ type: 'text', text: String(params.message || '') }];
+      const content = blocks.map(block => block.type === 'image'
+        ? { type: 'image', source: { type: 'base64', media_type: block.mimeType, data: block.data } }
+        : { type: 'text', text: block.type === 'resource' ? block.resource.text : block.text });
+      task.child.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null }) + '\n');
+      emit({ sessionId, update: { sessionUpdate: 'session_info_update', _meta: { fox: { kind: 'steering_injected', messageId: params.messageId } } } });
+      return { queued: true };
+    }
     if (method === 'session/compact') return prompt(sessionId, state, [{ type: 'text', text: '/compact' }], true);
     throw new Error(`Claude Code 不支持操作 ${method}`);
   };

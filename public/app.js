@@ -11,7 +11,6 @@ import { createCompressionSettings } from './features/composer/compression-setti
 import { createSessionTabs } from './features/session/tabs.js';
 import { createCredits } from './features/usage/credits.js';
 import { createPrompting } from './features/composer/prompting.js';
-import { createNativeTerminal } from './features/terminal/controller.js';
 import { createSessionEvents } from './features/session/events.js';
 import { createLogin } from './features/accounts/login.js';
 import { createAgentRequests } from './features/session/agent-requests.js';
@@ -314,7 +313,6 @@ function render() {
   if (!item) { $('#top-instance').textContent = '选择配置'; $('#session-directory-shortcut').title = ''; $('#session-directory-shortcut').disabled = true; return; }
   $('#top-instance').textContent = item.name; setStatus(item.status);
   renderSessions(); renderMessages(); renderUsage(); renderCancelReply();
-  nativeTerminal?.syncInstance();
 }
 let archiveSessionTab = () => {};
 const { tabKey, tabOrder, saveTabOrder, renderSessionTabs, openSessionTab } = createSessionTabs({ state, selectInstance: (...args) => selectInstance(...args), loadSession: (...args) => loadSession(...args), archiveSessionTab: (...args) => archiveSessionTab(...args) });
@@ -406,6 +404,26 @@ const composerDefaults = createComposerDefaults({ state, selected, resources, re
 const compression = createCompressionSettings({ state, selected, resources, composerDefaults });
 const { compactElapsed, syncCompressionSettings, compressionKey } = compression;
 const { modelRate, pendingModelOptions, applyPendingModelOptions, openModels, changeModel } = createModelsController({ state, selected, resources, queueKey: () => queueKey(), activityFor, renderUsage, setConfigOptions, rebuildCommands, modelChoices, refreshProfileModels, refreshCredits, ensureSession: (...args) => ensureSession(...args), rememberDefaults: composerDefaults.remember });
+function estimateTokens(text = '') {
+  if (!text) return 0;
+  const cjk = (text.match(/[\u3000-\u9fff\uf900-\ufaff\uff00-\uffef]/g) || []).length;
+  return Math.max(1, Math.round(cjk * 0.65 + (text.length - cjk) * 0.25));
+}
+function updateTokenRate(message, { outputTokens, final = false } = {}) {
+  if (!message || message.role !== 'assistant' || !message.streamStartedAt) return;
+  const elapsedMs = Math.max(final ? 100 : 0, Date.now() - message.streamStartedAt);
+  message.streamElapsedMs = elapsedMs;
+  if (Number.isFinite(outputTokens) && outputTokens > 0) {
+    message.outputTokens = outputTokens;
+    message.outputTokensEstimated = false;
+  } else if (message.outputTokensEstimated !== false) {
+    message.outputTokens = estimateTokens(message.text);
+    message.outputTokensEstimated = true;
+  }
+  if ((final || elapsedMs >= 250) && elapsedMs > 0 && message.outputTokens > 0) {
+    message.tokenRate = message.outputTokens / (elapsedMs / 1000);
+  }
+}
 function handleUpdate(packet) {
   if (packet.sessionId && packet.sessionId !== selected()?.sessionId) return;
   const u = packet.update || packet; const kind = u.sessionUpdate;
@@ -425,10 +443,16 @@ function handleUpdate(packet) {
     const role = kind === 'agent_thought_chunk' ? 'thought' : 'assistant', text = contentText(u.content);
     let last = u.messageId ? state.messages.find(m => m.role === role && m.messageId === u.messageId && m.historyOrigin === packet.historyOrigin) : state.messages.at(-1);
     if (!last || last.role !== role || last.historyOrigin !== packet.historyOrigin || (!u.messageId && last.final)) { last = { role, text: '', ...(packet.historyOrigin ? { historyOrigin: packet.historyOrigin, historyOnly: true } : {}), ...(u.messageId ? { messageId: u.messageId } : {}) }; state.messages.push(last); }
-    last.text = u.replace ? text : last.text + text; scheduleMessageRender();
+    last.text = u.replace ? text : last.text + text;
+    if (role === 'assistant' && text && !packet.historyOnly && !conversationView.isReplayingHistory) {
+      if (!last.streamStartedAt) last.streamStartedAt = Date.now();
+      updateTokenRate(last);
+    }
+    scheduleMessageRender();
   }
   if (kind === 'session_info_update' && updateMetadata(u).kind === 'message_completed') {
-    const message = state.messages.find(m => m.messageId === updateMetadata(u).messageId && m.historyOrigin === packet.historyOrigin); if (message) message.final = true;
+    const message = state.messages.find(m => m.messageId === updateMetadata(u).messageId && m.historyOrigin === packet.historyOrigin);
+    if (message) { message.final = true; if (!packet.historyOnly && !conversationView.isReplayingHistory) updateTokenRate(message, { final: true }); }
   }
   if (kind === 'user_message_chunk') { const text = contentText(packet.historyText ?? u.content); if (text && !(state.messages.at(-1)?.role === 'user' && state.messages.at(-1)?.text === text && state.messages.at(-1)?.historyOrigin === packet.historyOrigin)) { state.messages.push({ role: 'user', text, ...(packet.historyOrigin ? { historyOrigin: packet.historyOrigin } : {}) }); scheduleMessageRender(); } }
   if (kind === 'tool_call' || kind === 'tool_call_update') {
@@ -442,7 +466,17 @@ function handleUpdate(packet) {
     if (u.rawInput !== undefined) card.input = contentText(u.rawInput);
     scheduleMessageRender();
   }
-  if (kind === 'session_info_update' && updateMetadata(u).kind === 'turn_completion') { const last = [...state.messages].reverse().find(m => m.role === 'assistant'); if (last) { last.final = true; const credits = turnCredits(u); if (credits !== undefined) { last.credits = credits; delete last.creditsEstimated; } } scheduleMessageRender(); }
+  if (kind === 'session_info_update' && updateMetadata(u).kind === 'turn_completion') {
+    const meta = updateMetadata(u);
+    const last = [...state.messages].reverse().find(m => m.role === 'assistant');
+    if (last) {
+      last.final = true;
+      if (!packet.historyOnly && !conversationView.isReplayingHistory) updateTokenRate(last, { outputTokens: meta.outputTokens, final: true });
+      const credits = turnCredits(u);
+      if (credits !== undefined) { last.credits = credits; delete last.creditsEstimated; }
+    }
+    scheduleMessageRender();
+  }
   const estimate = kind === 'session_info_update' ? creditEstimate(u) : undefined;
   if (estimate && applyCreditEstimate(state.messages, estimate, { create: !packet.historyOnly })) scheduleMessageRender();
 }
@@ -572,26 +606,8 @@ $('#composer-defaults').onclick = async () => {
 };
 
 
-const nativeTerminal = createNativeTerminal({
-  selected,
-  activeCwd: () => {
-    const item = selected();
-    const conv = item?.conversations?.find(c => c.sessionId === item.sessionId);
-    return conv?.cwd || item?.cwd || '';
-  },
-});
 const { pauseQueue, executePrompt, saveDraft, syncDraft, persistChatWork, clearChatWork, migrateNewDraft, carryNewDraft, insertAttachment, queueKey, renderQueue, ensureSession, acceptQueueSnapshot, drainQueue } = createPrompting({
   annotations, state, selected, activityFor, resources, composerDefaults, compression, acceptInit, acceptSession, cancelReply, changeModel, compressionKey, openModels, refreshCredits, replayHistory, sessionDialogScope, sessionLoads, renderMessages, renderUsage, renderSaveStatus, renderCancelReply, applyPendingModelOptions, ensureConnected, supports, focusPromptInput, applyCreatedSession, renderSessions, conversationScope,
-  onTerminalSend: ({ input, saveDraft: save, promptHistory }) => {
-    if (!nativeTerminal.isOpen()) return false;
-    const text = input.value;
-    if (!text.trim()) return true;
-    void promptHistory.record(text, selected());
-    input.value = '';
-    save();
-    nativeTerminal.sendFromComposer(text).catch(err => toast(err, { prefix: '发送失败：', suffix: '' }));
-    return true;
-  },
 });
 const { connectEvents } = createSessionEvents({ acceptUsage, acceptInit, acceptQueueSnapshot, acceptSession, activityFor, applyCreatedSession, composerDefaults, focused, handleUpdate, hasSessionLoad, loginInfo, openModels, queueKey, rebuildCommands, refreshCredits, refreshProfileModels, rememberActiveTab, renderCancelReply, renderCreditPlaceholder, renderList, renderMessages, renderQueue, renderSessions, resetLogin, resources, sessionActivity, setConfigOptions, setContextUsage, setStatus, showExternalUrl, showLogin, showPermission, state });
 function applyCreatedSession(item, data, activate = true) {

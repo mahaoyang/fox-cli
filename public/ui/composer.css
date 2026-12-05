@@ -108,7 +108,7 @@
 .credit-window { display: inline-flex; gap: 0.45em; align-items: baseline; white-space: nowrap; }
 }
 @layer paper {
-.turn-credits { margin-top: var(--space-8); color: var(--muted); font-size: var(--font-size-12); line-height: 1.5; font-weight: 400; }
+.turn-credits { margin-top: var(--space-8); color: var(--muted); font-size: var(--font-size-12); line-height: 1.5; font-weight: 400; font-variant-numeric: tabular-nums; }
 }
 
 .chat-panel { position: relative; }

@@ -122,10 +122,12 @@ export function createDeepseekAdapter({ apiKey, directory, proxy, emit, permissi
       if (s.pendingInput !== inputKey) { s.messages.push({ role: 'user', content }); appended = true; }
       s.pendingInput = inputKey; save(id);
       // Continue tool results until the model finishes or the user stops.
+      let outputTokens = 0, hasOutputTokens = false;
       while (true) {
         signal.throwIfAborted();
         const messageId = randomUUID();
         const { message, usage, finish } = await completion(s, s.messages, signal, (kind, value) => update(id, { sessionUpdate: kind, messageId: kind === 'agent_thought_chunk' ? `${messageId}:thought` : messageId, content: text(value) }));
+        if (Number.isFinite(usage?.completion_tokens) && usage.completion_tokens >= 0) { outputTokens += usage.completion_tokens; hasOutputTokens = true; }
         // Latest request only: total includes this request's input (including cache hits)
         // and output, never the sum of earlier tool rounds or turns.
         s.context = usage ? contextSnapshot({ used: usage.total_tokens, provider: 'deepseek', source: 'deepseek', model: s.model }) : null;
@@ -133,7 +135,7 @@ export function createDeepseekAdapter({ apiKey, directory, proxy, emit, permissi
         info(id, 'message_completed', { messageId: `${messageId}:thought` });
         info(id, 'message_completed', { messageId });
         publishContext(id);
-        if (!message.tool_calls?.length) { delete s.pendingInput; save(id); info(id, 'turn_completion', { status: 'completed' }); return { stopReason: finish === 'length' ? 'max_tokens' : 'end_turn' }; }
+        if (!message.tool_calls?.length) { delete s.pendingInput; save(id); info(id, 'turn_completion', { status: 'completed', ...(hasOutputTokens ? { outputTokens } : {}) }); return { stopReason: finish === 'length' ? 'max_tokens' : 'end_turn' }; }
         for (const call of message.tool_calls) {
           update(id, { sessionUpdate: 'tool_call', toolCallId: call.id, title: call.function.name, status: 'pending', rawInput: call.function.arguments });
           let output, status = 'completed';
