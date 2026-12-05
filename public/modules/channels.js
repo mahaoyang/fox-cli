@@ -250,7 +250,7 @@ export function setupChannels({ $, toast }) {
       return `
         <div class="channel-card" data-key-id="${escapeHtml(k.id)}">
           <div class="channel-card-head">
-            <div>
+            <div class="channel-card-info">
               <div class="channel-card-title">
                 <b>${escapeHtml(k.name)}</b>
                 <span class="channel-badge">${escapeHtml(platLabel)}</span>
@@ -262,10 +262,10 @@ export function setupChannels({ $, toast }) {
                 ${k.fileName ? ` · 文件: ${escapeHtml(k.fileName)}` : ''}
               </div>
             </div>
-            <div class="channel-actions-row" style="margin-top:0">
-              ${!k.active ? `<button class="secondary-button small" data-key-action="activate" data-id="${escapeHtml(k.id)}">设为启用</button>` : ''}
-              <button class="secondary-button small" data-key-action="copy" data-id="${escapeHtml(k.id)}">复制</button>
-              <button class="outline-button small" data-key-action="delete" data-id="${escapeHtml(k.id)}">删除</button>
+            <div class="channel-card-actions">
+              ${!k.active ? `<button class="channel-btn" data-key-action="activate" data-id="${escapeHtml(k.id)}">启用</button>` : ''}
+              <button class="channel-btn" data-key-action="copy" data-id="${escapeHtml(k.id)}">复制</button>
+              <button class="channel-btn danger" data-key-action="delete" data-id="${escapeHtml(k.id)}">删除</button>
             </div>
           </div>
         </div>
@@ -309,25 +309,23 @@ export function setupChannels({ $, toast }) {
       return `
         <div class="channel-card" data-channel-id="${escapeHtml(id)}">
           <div class="channel-card-head">
-            <div>
+            <div class="channel-card-info">
               <div class="channel-card-title">
                 <b>${escapeHtml(ch.name || id)}</b>
                 <span class="channel-badge">${escapeHtml(PLATFORM_LABELS[ch.platform] || ch.platform || 'YouTube')}</span>
-                <span class="channel-badge ${ch.authorized ? 'ok' : 'warn'}">${ch.authorized ? '已授权登录' : '未授权'}</span>
-                ${proxy?.uri ? `<span class="channel-badge ${proxy.enabled ? 'ok' : ''}">代理${proxy.enabled ? '已开启' : '已停用'}</span>` : ''}
+                <span class="channel-badge ${ch.authorized ? 'ok' : 'warn'}">${ch.authorized ? '已授权' : '未授权'}</span>
+                ${proxy?.uri ? `<span class="channel-badge ${proxy.enabled ? 'ok' : ''}">代理${proxy.enabled ? '已开' : '已停'}</span>` : ''}
               </div>
-              <div class="channel-card-meta">
-                标识: <code>${escapeHtml(id)}</code>
-                ${ch.youtube_channel_id ? ` · Channel ID: <code>${escapeHtml(ch.youtube_channel_id)}</code>` : ''}
-                ${ch.language ? ` · 语言: ${escapeHtml(ch.language)}` : ''}
+              <div class="channel-card-meta" title="${escapeHtml(id)}">
+                <code>${escapeHtml(id)}</code>${ch.youtube_channel_id && ch.youtube_channel_id !== id ? ` · <code>${escapeHtml(ch.youtube_channel_id)}</code>` : ''}${ch.language ? ` · ${escapeHtml(ch.language)}` : ''}
               </div>
             </div>
-            <div class="channel-actions-row" style="margin-top:0">
-              <button class="secondary-button small" data-action="auth" data-id="${escapeHtml(id)}">${ch.authorized ? '重新授权' : '授权登录'}</button>
-              <button class="secondary-button small" data-action="sync" data-id="${escapeHtml(id)}">同步往期视频</button>
-              <button class="text-button" data-action="proxy-toggle" data-id="${escapeHtml(id)}">代理</button>
-              <button class="text-button" data-action="episodes" data-id="${escapeHtml(id)}">${episodes ? '收起记忆' : '查看记忆'}</button>
-              <button class="outline-button small" data-action="delete" data-id="${escapeHtml(id)}">删除</button>
+            <div class="channel-card-actions">
+              <button class="channel-btn" data-action="sync" data-id="${escapeHtml(id)}" title="同步往期视频">同步</button>
+              <button class="channel-btn" data-action="episodes" data-id="${escapeHtml(id)}" title="查看已同步的往期视频记忆">${episodes ? '收起' : '记忆'}</button>
+              <button class="channel-btn" data-action="proxy-toggle" data-id="${escapeHtml(id)}" title="配置频道代理">代理</button>
+              <button class="channel-btn" data-action="auth" data-id="${escapeHtml(id)}" title="${ch.authorized ? '重新进行 OAuth 授权' : '进行 OAuth 授权登录'}">${ch.authorized ? '重授' : '授权'}</button>
+              <button class="channel-btn danger" data-action="delete" data-id="${escapeHtml(id)}" title="删除此频道">删除</button>
             </div>
           </div>
           ${proxyOpen ? `
