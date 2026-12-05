@@ -40,6 +40,7 @@ import { bindDirectoryDrop } from './modules/directories.js';
 import { initSelects } from './modules/select.js';
 import { statusTone, aiMarker } from './modules/indicators.js';
 import { $, icon, esc, toast, dismissToast } from './modules/ui.js';
+import { setupChannels } from './modules/channels.js';
 import { api } from './modules/api.js';
 import { initLayout } from './modules/layout.js';
 import { bindSortable } from './modules/sortable.js';
@@ -677,6 +678,7 @@ $('#session-create').onclick = async () => {
 };
 // The account page opens on the chat's own account.
 const closeAccounts = () => $('#accounts-modal').classList.add('hidden');
+setupChannels({ $, toast });
 $('#account-open').addEventListener('click', () => { focusAccount(null); $('#accounts-modal').classList.remove('hidden'); });
 $('#accounts-close').onclick = closeAccounts;
 $('#accounts-modal .modal-backdrop').onclick = closeAccounts;

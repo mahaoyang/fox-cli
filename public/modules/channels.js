@@ -1,0 +1,572 @@
+import { api } from './api.js';
+
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+const PLATFORM_LABELS = {
+  youtube: 'YouTube',
+  bilibili: 'Bilibili',
+  tiktok: 'TikTok',
+  xiaohongshu: '小红书',
+  x: 'X (Twitter)',
+  other: '其他',
+};
+
+const KIND_LABELS = {
+  api_key: 'API Key',
+  oauth_json: 'OAuth JSON',
+  cookie: 'Cookie',
+  other: '其他凭据',
+};
+
+export function setupChannels({ $, toast }) {
+  const modal = $('#channels-modal');
+  const openBtn = $('#channels-open');
+  const closeBtn = $('#channels-close');
+  if (!modal || !openBtn) return;
+
+  const statusNote = $('#channels-status-note');
+  const keysCountEl = $('#channels-keys-count');
+  const credsBadges = $('#channels-creds-badges');
+  const gotoKeysBtn = $('#channels-goto-keys');
+  const panelChannels = $('#channels-panel-channels');
+  const panelKeys = $('#channels-panel-keys');
+  const tabBtns = Array.from(modal.querySelectorAll('.channel-platform-tab[data-tab]'));
+
+  // Add channel inputs
+  const addIdInput = $('#channel-add-id');
+  const addNameInput = $('#channel-add-name');
+  const addYtIdInput = $('#channel-add-yt-id');
+  const addLangInput = $('#channel-add-lang');
+  const addToneInput = $('#channel-add-tone');
+  const addBtn = $('#channel-add-submit');
+  const listEl = $('#channels-list');
+
+  // Platform keys inputs
+  const dropzone = $('#channel-key-dropzone');
+  const keyPlatformSelect = $('#channel-key-platform');
+  const keyKindSelect = $('#channel-key-kind');
+  const keyNameInput = $('#channel-key-name');
+  const keyValueInput = $('#channel-key-value');
+  const keyFileInput = $('#channel-key-file');
+  const keyActiveCheckbox = $('#channel-key-active');
+  const keySaveBtn = $('#channel-key-save');
+  const keysListEl = $('#channel-keys-list');
+
+  let currentStatus = null;
+  let activeTab = 'channels';
+  let pendingFileName = '';
+  const pollTimers = new Map();
+  const expandedEpisodes = new Map(); // channelId -> episodes[]
+  const expandedProxies = new Set();  // channelId
+
+  const switchTab = (tab) => {
+    activeTab = tab;
+    tabBtns.forEach(btn => {
+      const isCurrent = btn.dataset.tab === tab;
+      btn.classList.toggle('active', isCurrent);
+      btn.setAttribute('aria-selected', isCurrent ? 'true' : 'false');
+    });
+    panelChannels.classList.toggle('hidden', tab !== 'channels');
+    panelKeys.classList.toggle('hidden', tab !== 'keys');
+  };
+
+  tabBtns.forEach(btn => btn.addEventListener('click', () => switchTab(btn.dataset.tab)));
+  gotoKeysBtn?.addEventListener('click', () => switchTab('keys'));
+
+  const clearPoll = (channelId) => {
+    const timer = pollTimers.get(channelId);
+    if (timer) {
+      clearInterval(timer);
+      pollTimers.delete(channelId);
+    }
+  };
+
+  const clearAllPolls = () => {
+    for (const timer of pollTimers.values()) clearInterval(timer);
+    pollTimers.clear();
+  };
+
+  const closeModal = () => {
+    modal.classList.add('hidden');
+    clearAllPolls();
+  };
+
+  async function refreshStatus() {
+    statusNote.textContent = '正在加载频道桥接状态…';
+    try {
+      currentStatus = await api('/api/channels/status');
+      render();
+    } catch (error) {
+      statusNote.textContent = `加载失败：${error.message || error}`;
+    }
+  }
+
+  function startAuthPoll(channelId) {
+    clearPoll(channelId);
+    const timer = setInterval(async () => {
+      if (modal.classList.contains('hidden')) {
+        clearPoll(channelId);
+        return;
+      }
+      try {
+        const res = await api(`/api/channels/${encodeURIComponent(channelId)}/auth`);
+        if (res.authorized || res.authJob?.status === 'done') {
+          clearPoll(channelId);
+          toast(`频道 ${channelId} 授权成功`);
+          await refreshStatus();
+        } else if (res.authJob?.status === 'error' || res.authJob?.status === 'cancelled') {
+          clearPoll(channelId);
+          await refreshStatus();
+        }
+      } catch {
+        // ignore transient poll errors
+      }
+    }, 2000);
+    pollTimers.set(channelId, timer);
+  }
+
+  function detectAndFillKey(text, fileName = '') {
+    const trimmed = String(text || '').trim();
+    if (!trimmed) return;
+    keyValueInput.value = trimmed;
+    pendingFileName = fileName || '';
+    if (fileName && !keyNameInput.value.trim()) {
+      keyNameInput.value = fileName.replace(/\.(json|txt|key)$/i, '');
+    }
+    if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        keyKindSelect.value = 'oauth_json';
+        if (parsed.installed || parsed.web) {
+          keyPlatformSelect.value = 'youtube';
+          if (!keyNameInput.value.trim()) keyNameInput.value = 'Google OAuth client_secret';
+        }
+        return;
+      } catch {}
+    }
+    if (/^AIza[0-9A-Za-z_-]{20,}$/.test(trimmed)) {
+      keyPlatformSelect.value = 'youtube';
+      keyKindSelect.value = 'api_key';
+      if (!keyNameInput.value.trim()) keyNameInput.value = 'YouTube Data API Key';
+    }
+  }
+
+  async function handleImportedFile(file) {
+    if (!file) return;
+    try {
+      const text = await file.text();
+      detectAndFillKey(text, file.name);
+      toast(`已载入文件 ${file.name}，点击“保存 Key”生效`);
+    } catch (err) {
+      toast(err);
+    }
+  }
+
+  keyFileInput?.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    await handleImportedFile(file);
+    keyFileInput.value = '';
+  });
+
+  keyValueInput?.addEventListener('paste', () => {
+    setTimeout(() => detectAndFillKey(keyValueInput.value), 0);
+  });
+
+  if (dropzone) {
+    const stop = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    ['dragenter', 'dragover'].forEach(ev => {
+      dropzone.addEventListener(ev, (e) => {
+        stop(e);
+        dropzone.classList.add('is-dragover');
+      });
+    });
+    ['dragleave', 'drop'].forEach(ev => {
+      dropzone.addEventListener(ev, (e) => {
+        stop(e);
+        dropzone.classList.remove('is-dragover');
+      });
+    });
+    dropzone.addEventListener('drop', async (e) => {
+      const file = e.dataTransfer?.files?.[0];
+      if (file) {
+        await handleImportedFile(file);
+        return;
+      }
+      const text = e.dataTransfer?.getData('text/plain');
+      if (text) detectAndFillKey(text);
+    });
+  }
+
+  keySaveBtn?.addEventListener('click', async () => {
+    const value = keyValueInput.value.trim();
+    if (!value) {
+      toast('请先粘贴 Key / JSON 内容或拖入配置文件');
+      return;
+    }
+    keySaveBtn.disabled = true;
+    try {
+      await api('/api/channels/keys', 'POST', {
+        platform: keyPlatformSelect.value,
+        kind: keyKindSelect.value,
+        name: keyNameInput.value.trim(),
+        fileName: pendingFileName,
+        value,
+        active: keyActiveCheckbox.checked,
+      });
+      keyNameInput.value = '';
+      keyValueInput.value = '';
+      pendingFileName = '';
+      toast('平台 Key 已保存');
+      await refreshStatus();
+    } catch (error) {
+      toast(error);
+    } finally {
+      keySaveBtn.disabled = false;
+    }
+  });
+
+  function renderKeys(platformKeys = []) {
+    keysCountEl.textContent = String(platformKeys.length);
+    if (!platformKeys.length) {
+      keysListEl.innerHTML = '<p class="settings-note">还没有保存的平台 Key。请在上方粘贴或拖入 .json / .txt 配置文件添加。</p>';
+      return;
+    }
+    keysListEl.innerHTML = platformKeys.map(k => {
+      const platLabel = PLATFORM_LABELS[k.platform] || k.platform;
+      const kindLabel = KIND_LABELS[k.kind] || k.kind;
+      return `
+        <div class="channel-card" data-key-id="${escapeHtml(k.id)}">
+          <div class="channel-card-head">
+            <div>
+              <div class="channel-card-title">
+                <b>${escapeHtml(k.name)}</b>
+                <span class="channel-badge">${escapeHtml(platLabel)}</span>
+                <span class="channel-badge">${escapeHtml(kindLabel)}</span>
+                ${k.active ? '<span class="channel-badge ok">当前启用</span>' : ''}
+              </div>
+              <div class="channel-card-meta platform-key-preview">
+                ${escapeHtml(k.preview || '已配置')}
+                ${k.fileName ? ` · 文件: ${escapeHtml(k.fileName)}` : ''}
+              </div>
+            </div>
+            <div class="channel-actions-row" style="margin-top:0">
+              ${!k.active ? `<button class="secondary-button small" data-key-action="activate" data-id="${escapeHtml(k.id)}">设为启用</button>` : ''}
+              <button class="secondary-button small" data-key-action="copy" data-id="${escapeHtml(k.id)}">复制</button>
+              <button class="outline-button small" data-key-action="delete" data-id="${escapeHtml(k.id)}">删除</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  function render() {
+    if (!currentStatus) return;
+    const { manifest, installError, credentials, channels } = currentStatus;
+
+    if (installError) {
+      statusNote.textContent = `组件初始化异常：${installError}`;
+    } else if (manifest) {
+      statusNote.textContent = `已就绪 · ${manifest.name} v${manifest.version}`;
+    } else {
+      statusNote.textContent = '';
+    }
+
+    credsBadges.innerHTML = [
+      `<span class="channel-badge ${credentials?.youtubeApiKeyConfigured ? 'ok' : 'warn'}">YouTube API Key ${credentials?.youtubeApiKeyConfigured ? '已启用' : '未配置'}</span>`,
+      `<span class="channel-badge ${credentials?.youtubeClientSecretConfigured ? 'ok' : 'warn'}">OAuth Secret ${credentials?.youtubeClientSecretConfigured ? '已启用' : '未配置'}</span>`,
+    ].join(' ');
+
+    renderKeys(credentials?.platformKeys || []);
+
+    if (!channels || !channels.length) {
+      listEl.innerHTML = '<p class="settings-note">还没有关联的频道。展开上方“添加 / 关联频道”新增一个频道，然后点击“授权登录”或“同步往期视频”。</p>';
+      return;
+    }
+
+    listEl.innerHTML = channels.map(ch => {
+      const id = ch.channel_id;
+      const authJob = ch.authJob;
+      const isPending = authJob?.status === 'pending';
+      const episodes = expandedEpisodes.get(id);
+      const proxyOpen = expandedProxies.has(id);
+      const proxy = ch.proxy;
+      if (isPending && !pollTimers.has(id)) startAuthPoll(id);
+
+      return `
+        <div class="channel-card" data-channel-id="${escapeHtml(id)}">
+          <div class="channel-card-head">
+            <div>
+              <div class="channel-card-title">
+                <b>${escapeHtml(ch.name || id)}</b>
+                <span class="channel-badge">${escapeHtml(PLATFORM_LABELS[ch.platform] || ch.platform || 'YouTube')}</span>
+                <span class="channel-badge ${ch.authorized ? 'ok' : 'warn'}">${ch.authorized ? '已授权登录' : '未授权'}</span>
+                ${proxy?.uri ? `<span class="channel-badge ${proxy.enabled ? 'ok' : ''}">代理${proxy.enabled ? '已开启' : '已停用'}</span>` : ''}
+              </div>
+              <div class="channel-card-meta">
+                标识: <code>${escapeHtml(id)}</code>
+                ${ch.youtube_channel_id ? ` · Channel ID: <code>${escapeHtml(ch.youtube_channel_id)}</code>` : ''}
+                ${ch.language ? ` · 语言: ${escapeHtml(ch.language)}` : ''}
+              </div>
+            </div>
+            <div class="channel-actions-row" style="margin-top:0">
+              <button class="secondary-button small" data-action="auth" data-id="${escapeHtml(id)}">${ch.authorized ? '重新授权' : '授权登录'}</button>
+              <button class="secondary-button small" data-action="sync" data-id="${escapeHtml(id)}">同步往期视频</button>
+              <button class="text-button" data-action="proxy-toggle" data-id="${escapeHtml(id)}">代理</button>
+              <button class="text-button" data-action="episodes" data-id="${escapeHtml(id)}">${episodes ? '收起记忆' : '查看记忆'}</button>
+            </div>
+          </div>
+          ${proxyOpen ? `
+            <div class="channel-proxy-box">
+              <div class="channel-proxy-row">
+                <input type="text" data-proxy-uri="${escapeHtml(id)}" value="${escapeHtml(proxy?.uri || '')}" placeholder="例如 http://127.0.0.1:7890 或 socks5://127.0.0.1:1080" />
+                <label class="checkbox-label"><input type="checkbox" data-proxy-enabled="${escapeHtml(id)}" ${proxy?.enabled !== false ? 'checked' : ''} /> 启用</label>
+                <button class="primary-button small" data-action="proxy-save" data-id="${escapeHtml(id)}">保存代理</button>
+                ${proxy?.uri ? `<button class="outline-button small" data-action="proxy-clear" data-id="${escapeHtml(id)}">清除</button>` : ''}
+              </div>
+            </div>
+          ` : ''}
+          ${isPending ? `
+            <div class="channel-auth-box">
+              <div><b>等待浏览器完成 Google OAuth 授权…</b></div>
+              ${authJob.authUrl ? `<a class="channel-auth-url" href="${escapeHtml(authJob.authUrl)}" target="_blank" rel="noreferrer">${escapeHtml(authJob.authUrl)}</a>` : '<span class="settings-note">正在生成授权链接…</span>'}
+              <div class="channel-actions-row" style="margin-top:0">
+                ${authJob.authUrl ? `<button class="secondary-button small" data-action="copy-auth" data-url="${escapeHtml(authJob.authUrl)}">复制授权链接</button>` : ''}
+                <button class="outline-button small" data-action="cancel-auth" data-id="${escapeHtml(id)}">取消授权</button>
+              </div>
+            </div>
+          ` : ''}
+          ${authJob?.status === 'error' && authJob.error ? `<div class="form-error">${escapeHtml(authJob.error)}</div>` : ''}
+          ${episodes ? `
+            <div class="channel-episodes">
+              ${episodes.length
+                ? episodes.map(ep => `<div class="channel-episode-item"><span>${escapeHtml(ep.title || ep.youtube_video_id || '(无标题)')}</span><span>${escapeHtml((ep.published_at || '').slice(0, 10))}</span></div>`).join('')
+                : '<span class="settings-note">暂无已同步的往期视频记录，请点击“同步往期视频”。</span>'}
+            </div>
+          ` : ''}
+        </div>
+      `;
+    }).join('');
+  }
+
+  keysListEl?.addEventListener('click', async (event) => {
+    const btn = event.target.closest('button[data-key-action]');
+    if (!btn) return;
+    const action = btn.dataset.keyAction;
+    const id = btn.dataset.id;
+
+    if (action === 'activate') {
+      btn.disabled = true;
+      try {
+        await api(`/api/channels/keys/${encodeURIComponent(id)}/activate`, 'POST');
+        toast('已切换当前启用的平台 Key');
+        await refreshStatus();
+      } catch (error) {
+        toast(error);
+      } finally {
+        btn.disabled = false;
+      }
+      return;
+    }
+
+    if (action === 'copy') {
+      btn.disabled = true;
+      try {
+        const res = await api(`/api/channels/keys/${encodeURIComponent(id)}/reveal`);
+        await navigator.clipboard.writeText(res.value || '');
+        toast('已复制到剪贴板');
+      } catch (error) {
+        toast(error);
+      } finally {
+        btn.disabled = false;
+      }
+      return;
+    }
+
+    if (action === 'delete') {
+      btn.disabled = true;
+      try {
+        await api(`/api/channels/keys/${encodeURIComponent(id)}`, 'DELETE');
+        toast('平台 Key 已删除');
+        await refreshStatus();
+      } catch (error) {
+        toast(error);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+  });
+
+  addBtn?.addEventListener('click', async () => {
+    const channelId = addIdInput.value.trim();
+    const name = addNameInput.value.trim();
+    if (!channelId || !name) {
+      toast('请填写频道标识和频道名称');
+      return;
+    }
+    addBtn.disabled = true;
+    try {
+      await api('/api/channels', 'POST', {
+        channelId,
+        name,
+        ytChannelId: addYtIdInput.value.trim(),
+        language: addLangInput.value || 'zh',
+        tone: addToneInput.value.trim(),
+      });
+      addIdInput.value = '';
+      addNameInput.value = '';
+      addYtIdInput.value = '';
+      addToneInput.value = '';
+      toast(`频道 ${name} 已保存`);
+      await refreshStatus();
+    } catch (error) {
+      toast(error);
+    } finally {
+      addBtn.disabled = false;
+    }
+  });
+
+  listEl?.addEventListener('click', async (event) => {
+    const btn = event.target.closest('button[data-action]');
+    if (!btn) return;
+    const action = btn.dataset.action;
+    const id = btn.dataset.id;
+
+    if (action === 'copy-auth') {
+      try {
+        await navigator.clipboard.writeText(btn.dataset.url || '');
+        toast('授权链接已复制');
+      } catch {
+        toast('复制失败，请手动点击链接');
+      }
+      return;
+    }
+
+    if (action === 'proxy-toggle') {
+      if (expandedProxies.has(id)) expandedProxies.delete(id);
+      else expandedProxies.add(id);
+      render();
+      return;
+    }
+
+    if (action === 'proxy-save') {
+      const card = btn.closest('.channel-card');
+      const uri = card?.querySelector(`input[data-proxy-uri="${CSS.escape(id)}"]`)?.value?.trim() || '';
+      const enabled = Boolean(card?.querySelector(`input[data-proxy-enabled="${CSS.escape(id)}"]`)?.checked);
+      btn.disabled = true;
+      try {
+        await api(`/api/channels/${encodeURIComponent(id)}/proxy`, 'PUT', { uri, enabled });
+        toast(uri ? '频道代理已保存' : '频道代理已清除');
+        await refreshStatus();
+      } catch (error) {
+        toast(error);
+      } finally {
+        btn.disabled = false;
+      }
+      return;
+    }
+
+    if (action === 'proxy-clear') {
+      btn.disabled = true;
+      try {
+        await api(`/api/channels/${encodeURIComponent(id)}/proxy`, 'PUT', { uri: '', enabled: false });
+        toast('频道代理已清除');
+        await refreshStatus();
+      } catch (error) {
+        toast(error);
+      } finally {
+        btn.disabled = false;
+      }
+      return;
+    }
+
+    if (action === 'auth') {
+      btn.disabled = true;
+      try {
+        const res = await api(`/api/channels/${encodeURIComponent(id)}/auth`, 'POST');
+        if (res.authUrl) {
+          window.open(res.authUrl, '_blank', 'noopener,noreferrer');
+          toast('已生成授权链接，请在浏览器中完成登录');
+        }
+        startAuthPoll(id);
+        await refreshStatus();
+      } catch (error) {
+        toast(error);
+      } finally {
+        btn.disabled = false;
+      }
+      return;
+    }
+
+    if (action === 'cancel-auth') {
+      clearPoll(id);
+      try {
+        await api(`/api/channels/${encodeURIComponent(id)}/auth`, 'DELETE');
+        toast('已取消授权');
+        await refreshStatus();
+      } catch (error) {
+        toast(error);
+      }
+      return;
+    }
+
+    if (action === 'sync') {
+      const oldText = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = '同步中…';
+      try {
+        const res = await api(`/api/channels/${encodeURIComponent(id)}/sync`, 'POST', { maxResults: 50 });
+        const count = res?.synced ?? res?.count ?? res?.fetched ?? '';
+        toast(count !== '' ? `同步完成，共获取 ${count} 条视频记忆` : '频道往期视频同步完成');
+        if (expandedEpisodes.has(id)) {
+          const eps = await api(`/api/channels/${encodeURIComponent(id)}/episodes?limit=30`);
+          expandedEpisodes.set(id, Array.isArray(eps) ? eps : []);
+        }
+        await refreshStatus();
+      } catch (error) {
+        toast(error);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = oldText;
+      }
+      return;
+    }
+
+    if (action === 'episodes') {
+      if (expandedEpisodes.has(id)) {
+        expandedEpisodes.delete(id);
+        render();
+        return;
+      }
+      btn.disabled = true;
+      try {
+        const eps = await api(`/api/channels/${encodeURIComponent(id)}/episodes?limit=30`);
+        expandedEpisodes.set(id, Array.isArray(eps) ? eps : []);
+        render();
+      } catch (error) {
+        toast(error);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+  });
+
+  openBtn.addEventListener('click', () => {
+    modal.classList.remove('hidden');
+    refreshStatus();
+  });
+  closeBtn.onclick = closeModal;
+  modal.querySelector('.modal-backdrop').onclick = closeModal;
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && !modal.classList.contains('hidden')) closeModal();
+  });
+}

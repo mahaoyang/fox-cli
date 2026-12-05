@@ -26,6 +26,7 @@ import { createCompactService } from '../application/tasks/compact.mjs';
 import { createSessionRunner } from '../foundation/task-runner.mjs';
 import { createPromptService } from '../application/tasks/prompt.mjs';
 import { createHttpHandler } from '../transport/index.mjs';
+import { createChannelBridgeService } from '../infrastructure/channel-bridge/index.mjs';
 import { createCompactionManager } from '../application/tasks/compaction-jobs.mjs';
 import { createCodexLogin } from '../application/accounts/codex-login.mjs';
 import { lockStore } from '../infrastructure/persistence/lock.mjs';
@@ -206,7 +207,8 @@ const eventStreams = createEventStreams({ streams, runtimeResources, exists: id 
 const actions = createBackendActions({ ...backendDependencies, closeStreams: eventStreams.close });
 const queries = createBackendQueries({ ...backendDependencies, defaultImportPath: os.homedir(), machineId: machineSeed() });
 const promptHistory = createPromptHistoryActions({ store: promptHistoryStore, instances });
-const server = http.createServer(createHttpHandler({ codexPrices: createCodexPriceCache(DATA), live, ROOT, accessToken, promptHistory, actions, queries, eventStreams, orderProfiles: ids => { profileState.reorder(ids); save(); } }));
+const channelBridge = createChannelBridgeService({ ROOT, DATA });
+const server = http.createServer(createHttpHandler({ codexPrices: createCodexPriceCache(DATA), channelBridge, live, ROOT, accessToken, promptHistory, actions, queries, eventStreams, orderProfiles: ids => { profileState.reorder(ids); save(); } }));
 const HOST = process.env.HOST || '127.0.0.1';
 await conversationPersistence.save();
 server.listen(PORT, HOST, () => console.log(`FOX_READY:${server.address().port}${accessToken ? `:${accessToken}` : ''}`));

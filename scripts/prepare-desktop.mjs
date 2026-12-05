@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 const destination = path.resolve('.desktop/backend');
 await fs.rm(destination, { recursive: true, force: true });
 await fs.mkdir(destination, { recursive: true });
-for (const item of ['server.mjs', 'runtimes.mjs', 'simulation.mjs', 'proxy-tools.mjs', 'server', 'shared', 'public']) await fs.cp(item, path.join(destination, item), { recursive: true });
+for (const item of ['server.mjs', 'runtimes.mjs', 'simulation.mjs', 'proxy-tools.mjs', 'server', 'shared', 'public', 'vendor']) await fs.cp(item, path.join(destination, item), { recursive: true });
 await fs.writeFile(path.join(destination, 'package.json'), JSON.stringify({ type: 'module', version: JSON.parse(await fs.readFile('package.json', 'utf8')).version }));
 
 // Native Linux runs the backend with Electron's Node runtime; only Windows/WSL needs this binary.

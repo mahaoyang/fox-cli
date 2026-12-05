@@ -7,12 +7,14 @@ import { createSessionsRoutes } from './sessions.mjs';
 import { createTasksRoutes } from './tasks.mjs';
 import { createProfilesRoutes } from './profiles.mjs';
 import { createApplicationRoutes } from './application.mjs';
+import { createChannelsRoutes } from './channels.mjs';
 
 export function createHttpHandler(deps) {
   const { ROOT, queries, eventStreams } = deps;
   const promptHistoryRoutes = createPromptHistoryRoutes({ execute: deps.promptHistory });
   const serveStatic = createStaticHandler(ROOT);
   const applicationRoutes = createApplicationRoutes({ execute: deps.actions?.application });
+  const channelsRoutes = createChannelsRoutes({ channelBridge: deps.channelBridge });
   const profileRoutes = [createLiveRoutes({ execute: deps.live }), createSessionsRoutes({ execute: deps.actions?.sessions }), createTasksRoutes({ execute: deps.actions?.tasks }), createProfilesRoutes({ execute: deps.actions?.profiles })];
 return async (req, res) => {
   try {
@@ -38,6 +40,8 @@ return async (req, res) => {
     eventStreams.attach(req, res, id, ready); return;
   }
   await promptHistoryRoutes({ req, res, url });
+  if (res.headersSent) return;
+  await channelsRoutes({ req, res, url });
   if (res.headersSent) return;
   const match = url.pathname.match(/^\/api\/instances\/([^/]+)(?:\/(.*))?$/);
     await applicationRoutes({ req, res, url });

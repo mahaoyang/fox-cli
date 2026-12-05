@@ -1,0 +1,624 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { execFile, spawn } from 'node:child_process';
+import { promisify } from 'node:util';
+
+const execFileAsync = promisify(execFile);
+const IS_WIN = process.platform === 'win32';
+
+function venvBin(venvDir, name) {
+  return IS_WIN
+    ? path.join(venvDir, 'Scripts', `${name}.exe`)
+    : path.join(venvDir, 'bin', name);
+}
+
+async function exists(filePath) {
+  try {
+    await fs.access(filePath);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function findCommand(candidates) {
+  for (const cmd of candidates) {
+    try {
+      await execFileAsync(cmd, ['--version'], { timeout: 5000 });
+      return cmd;
+    } catch {
+      // try next
+    }
+  }
+  return null;
+}
+
+export function createChannelBridgeService({ ROOT, DATA }) {
+  const homeDir = path.join(DATA, 'channel-bridge');
+  const keysDir = path.join(homeDir, 'keys');
+  const tokensDir = path.join(keysDir, 'tokens');
+  const venvDir = path.join(homeDir, 'venv');
+  const wheelDir = path.join(ROOT, 'vendor', 'channel-bridge');
+  const stampPath = path.join(venvDir, '.installed-wheel');
+
+  let installPromise = null;
+  const authJobs = new Map(); // channelId -> { status, authUrl, error, child, startedAt, finishedAt }
+
+  async function findBundledWheel() {
+    if (!(await exists(wheelDir))) return null;
+    const entries = await fs.readdir(wheelDir);
+    const wheels = entries.filter(f => f.endsWith('.whl')).sort();
+    if (!wheels.length) return null;
+    const name = wheels[wheels.length - 1];
+    const fullPath = path.join(wheelDir, name);
+    const stat = await fs.stat(fullPath);
+    return { name, fullPath, stamp: `${name}:${stat.size}:${Math.floor(stat.mtimeMs)}` };
+  }
+
+  async function ensureDirs() {
+    await fs.mkdir(keysDir, { recursive: true });
+    await fs.mkdir(tokensDir, { recursive: true });
+  }
+
+  async function ensureInstalled() {
+    const wheel = await findBundledWheel();
+    if (!wheel) {
+      throw Object.assign(new Error('未找到内置的 channel-bridge 安装包 (.whl)'), { status: 500 });
+    }
+    const bridgeBin = venvBin(venvDir, 'channel-bridge');
+    if (await exists(bridgeBin)) {
+      try {
+        const currentStamp = (await fs.readFile(stampPath, 'utf8')).trim();
+        if (currentStamp === wheel.stamp) return bridgeBin;
+      } catch {
+        // reinstall
+      }
+    }
+    if (installPromise) return installPromise;
+    installPromise = (async () => {
+      await ensureDirs();
+      const uvCmd = await findCommand(['uv']);
+      const pyBin = venvBin(venvDir, 'python');
+      if (uvCmd) {
+        if (!(await exists(pyBin))) {
+          await execFileAsync(uvCmd, ['venv', venvDir], { timeout: 60000 });
+        }
+        await execFileAsync(uvCmd, ['pip', 'install', '--python', pyBin, '--force-reinstall', wheel.fullPath], { timeout: 120000 });
+      } else {
+        const pythonCmd = await findCommand(IS_WIN ? ['python', 'py'] : ['python3', 'python']);
+        if (!pythonCmd) {
+          throw Object.assign(new Error('未检测到 Python 3 或 uv，无法初始化 channel-bridge'), { status: 500 });
+        }
+        if (!(await exists(pyBin))) {
+          await execFileAsync(pythonCmd, ['-m', 'venv', venvDir], { timeout: 60000 });
+        }
+        await execFileAsync(pyBin, ['-m', 'pip', 'install', '--force-reinstall', wheel.fullPath], { timeout: 120000 });
+      }
+      await fs.writeFile(stampPath, wheel.stamp, 'utf8');
+      return bridgeBin;
+    })().finally(() => {
+      installPromise = null;
+    });
+    return installPromise;
+  }
+
+  function bridgeEnv(proxy = null) {
+    const env = {
+      ...process.env,
+      CHANNEL_BRIDGE_HOME: homeDir,
+      CHANNEL_BRIDGE_ENVELOPE: '1',
+      PYTHONIOENCODING: 'utf-8',
+    };
+    if (proxy?.enabled && proxy?.uri) {
+      env.HTTP_PROXY = proxy.uri;
+      env.HTTPS_PROXY = proxy.uri;
+      env.ALL_PROXY = proxy.uri;
+      env.http_proxy = proxy.uri;
+      env.https_proxy = proxy.uri;
+      env.all_proxy = proxy.uri;
+    }
+    return env;
+  }
+
+  async function runBridge(args, { timeout = 60000, channelId = '' } = {}) {
+    const bin = await ensureInstalled();
+    const proxy = channelId ? await getChannelProxy(channelId) : null;
+    return new Promise((resolve, reject) => {
+      execFile(bin, ['--envelope', ...args], { env: bridgeEnv(proxy), timeout, maxBuffer: 10 * 1024 * 1024 }, (err, stdout, stderr) => {
+        const raw = (stdout || '').trim();
+        if (raw) {
+          try {
+            const parsed = JSON.parse(raw);
+            if (parsed && typeof parsed === 'object' && 'ok' in parsed) {
+              if (parsed.ok) return resolve(parsed.data);
+              const e = new Error(parsed.error?.message || 'channel-bridge 执行失败');
+              e.code = parsed.error?.code || 'INTERNAL_ERROR';
+              e.status = (e.code === 'AUTH_REQUIRED' || e.code === 'CREDENTIALS_MISSING') ? 400 : 500;
+              return reject(e);
+            }
+          } catch {
+            // fall through
+          }
+        }
+        if (err) {
+          const e = new Error((stderr || err.message || 'channel-bridge 执行失败').trim());
+          e.status = 500;
+          return reject(e);
+        }
+        resolve(null);
+      });
+    });
+  }
+
+  function maskSecret(value) {
+    const s = String(value || '').trim();
+    if (!s) return '';
+    if (s.length <= 8) return '••••' + s.slice(-2);
+    return `${s.slice(0, 6)}••••••${s.slice(-4)}`;
+  }
+
+  function extractClientSecretPreview(raw) {
+    try {
+      const parsed = JSON.parse(raw);
+      const section = parsed.installed || parsed.web || parsed;
+      const clientId = section?.client_id || '';
+      if (clientId) return `client_id: ${maskSecret(clientId)}`;
+    } catch {}
+    return 'JSON 已配置';
+  }
+
+  const platformKeysPath = path.join(keysDir, 'platform-keys.json');
+  const channelMetaPath = path.join(homeDir, 'channel-meta.json');
+
+  async function readChannelMeta() {
+    try {
+      const raw = await fs.readFile(channelMetaPath, 'utf8');
+      const data = JSON.parse(raw);
+      return data && typeof data === 'object' ? data : {};
+    } catch {
+      return {};
+    }
+  }
+
+  async function writeChannelMeta(meta) {
+    await ensureDirs();
+    await fs.writeFile(channelMetaPath, JSON.stringify(meta, null, 2) + '\n', 'utf8');
+  }
+
+  async function getChannelProxy(channelId) {
+    if (!channelId) return null;
+    const meta = await readChannelMeta();
+    return meta[channelId]?.proxy || null;
+  }
+
+  async function saveChannelProxy(channelId, { uri = '', enabled = true } = {}) {
+    const id = String(channelId || '').trim();
+    if (!id) throw Object.assign(new Error('缺少频道标识'), { status: 400 });
+    const meta = await readChannelMeta();
+    const trimmed = String(uri || '').trim();
+    if (!trimmed) {
+      if (meta[id]) delete meta[id].proxy;
+    } else {
+      meta[id] = { ...(meta[id] || {}), proxy: { uri: trimmed, enabled: Boolean(enabled) } };
+    }
+    await writeChannelMeta(meta);
+    return { channelId: id, proxy: meta[id]?.proxy || null };
+  }
+
+  async function readAllPlatformKeys() {
+    await ensureDirs();
+    let list = [];
+    try {
+      const raw = await fs.readFile(platformKeysPath, 'utf8');
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) list = parsed;
+    } catch {
+      list = [];
+    }
+
+    // Auto-import existing YTAPI.txt / client_secret*.json if not tracked yet
+    let changed = false;
+    const apiKeyPath = path.join(keysDir, 'YTAPI.txt');
+    if ((await exists(apiKeyPath)) && !list.some(k => k.platform === 'youtube' && k.kind === 'api_key')) {
+      const val = (await fs.readFile(apiKeyPath, 'utf8')).trim();
+      if (val) {
+        list.push({
+          id: 'yt-api-default',
+          platform: 'youtube',
+          name: 'YouTube Data API Key',
+          fileName: 'YTAPI.txt',
+          kind: 'api_key',
+          value: val,
+          active: true,
+          updatedAt: Date.now(),
+        });
+        changed = true;
+      }
+    }
+    const entries = await fs.readdir(keysDir).catch(() => []);
+    const clientSecretFile = entries.find(f => f.startsWith('client_secret') && f.endsWith('.json')) || null;
+    if (clientSecretFile && !list.some(k => k.platform === 'youtube' && k.kind === 'oauth_json')) {
+      const val = (await fs.readFile(path.join(keysDir, clientSecretFile), 'utf8')).trim();
+      if (val) {
+        list.push({
+          id: 'yt-oauth-default',
+          platform: 'youtube',
+          name: 'Google OAuth client_secret',
+          fileName: clientSecretFile,
+          kind: 'oauth_json',
+          value: val,
+          active: true,
+          updatedAt: Date.now(),
+        });
+        changed = true;
+      }
+    }
+    if (changed) await writeAllPlatformKeys(list);
+    return list;
+  }
+
+  async function writeAllPlatformKeys(list) {
+    await ensureDirs();
+    await fs.writeFile(platformKeysPath, JSON.stringify(list, null, 2) + '\n', 'utf8');
+  }
+
+  async function syncActiveYoutubeFiles(list) {
+    await ensureDirs();
+    const activeApiKey = list.find(k => k.platform === 'youtube' && k.kind === 'api_key' && k.active)
+      || list.find(k => k.platform === 'youtube' && k.kind === 'api_key');
+    const apiKeyPath = path.join(keysDir, 'YTAPI.txt');
+    if (activeApiKey?.value) {
+      await fs.writeFile(apiKeyPath, activeApiKey.value.trim() + '\n', 'utf8');
+    } else {
+      await fs.rm(apiKeyPath, { force: true });
+    }
+
+    const activeSecret = list.find(k => k.platform === 'youtube' && k.kind === 'oauth_json' && k.active)
+      || list.find(k => k.platform === 'youtube' && k.kind === 'oauth_json');
+    const entries = await fs.readdir(keysDir).catch(() => []);
+    for (const f of entries) {
+      if (f.startsWith('client_secret') && f.endsWith('.json')) {
+        await fs.rm(path.join(keysDir, f), { force: true });
+      }
+    }
+    if (activeSecret?.value) {
+      await fs.writeFile(path.join(keysDir, 'client_secret.json'), activeSecret.value.trim() + '\n', 'utf8');
+    }
+  }
+
+  async function getCredentialsStatus() {
+    const list = await readAllPlatformKeys();
+    const youtubeApiKeyConfigured = list.some(k => k.platform === 'youtube' && k.kind === 'api_key' && k.value);
+    const youtubeClientSecretConfigured = list.some(k => k.platform === 'youtube' && k.kind === 'oauth_json' && k.value);
+    return {
+      youtubeApiKeyConfigured,
+      youtubeClientSecretConfigured,
+      keysDir,
+      platformKeys: list.map(k => ({
+        id: k.id,
+        platform: k.platform || 'other',
+        name: k.name || k.id,
+        fileName: k.fileName || '',
+        kind: k.kind || 'api_key',
+        active: Boolean(k.active),
+        configured: Boolean(k.value),
+        preview: k.kind === 'oauth_json' ? extractClientSecretPreview(k.value) : maskSecret(k.value),
+        updatedAt: k.updatedAt || null,
+      })),
+    };
+  }
+
+  async function saveCredentials({ youtubeApiKey, youtubeClientSecret }) {
+    if (typeof youtubeApiKey === 'string' && youtubeApiKey.trim()) {
+      await savePlatformKey({ platform: 'youtube', kind: 'api_key', name: 'YouTube Data API Key', value: youtubeApiKey.trim(), active: true });
+    }
+    if (typeof youtubeClientSecret === 'string' && youtubeClientSecret.trim()) {
+      await savePlatformKey({ platform: 'youtube', kind: 'oauth_json', name: 'Google OAuth client_secret', value: youtubeClientSecret.trim(), active: true });
+    }
+    return getCredentialsStatus();
+  }
+
+  async function savePlatformKey({ id, platform = 'youtube', name = '', kind = 'api_key', value = '', fileName = '', active = true }) {
+    const rawValue = String(value || '').trim();
+    if (!rawValue) throw Object.assign(new Error('Key 或配置内容不能为空'), { status: 400 });
+
+    const normPlatform = String(platform || 'other').trim().toLowerCase();
+    const normKind = String(kind || 'api_key').trim();
+    if (normKind === 'oauth_json') {
+      try {
+        JSON.parse(rawValue);
+      } catch {
+        throw Object.assign(new Error('JSON 配置格式不合法'), { status: 400 });
+      }
+    }
+
+    const list = await readAllPlatformKeys();
+    const keyId = String(id || '').trim() || `${normPlatform}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+    const hasSameGroup = list.some(k => k.platform === normPlatform && k.kind === normKind && k.id !== keyId);
+    const shouldActivate = Boolean(active) || !hasSameGroup;
+
+    if (shouldActivate) {
+      for (const k of list) {
+        if (k.platform === normPlatform && k.kind === normKind) k.active = false;
+      }
+    }
+
+    const entry = {
+      id: keyId,
+      platform: normPlatform,
+      name: String(name || fileName || `${normPlatform} ${normKind}`).trim(),
+      fileName: String(fileName || '').trim(),
+      kind: normKind,
+      value: rawValue,
+      active: shouldActivate,
+      updatedAt: Date.now(),
+    };
+    const idx = list.findIndex(k => k.id === keyId);
+    if (idx >= 0) list[idx] = entry;
+    else list.push(entry);
+
+    await writeAllPlatformKeys(list);
+    if (normPlatform === 'youtube') await syncActiveYoutubeFiles(list);
+    return getCredentialsStatus();
+  }
+
+  async function activatePlatformKey(keyId) {
+    const id = String(keyId || '').trim();
+    const list = await readAllPlatformKeys();
+    const target = list.find(k => k.id === id);
+    if (!target) throw Object.assign(new Error('未找到对应的平台 Key'), { status: 404 });
+    for (const k of list) {
+      if (k.platform === target.platform && k.kind === target.kind) {
+        k.active = k.id === id;
+      }
+    }
+    await writeAllPlatformKeys(list);
+    if (target.platform === 'youtube') await syncActiveYoutubeFiles(list);
+    return getCredentialsStatus();
+  }
+
+  async function deletePlatformKey(keyId) {
+    const id = String(keyId || '').trim();
+    const list = await readAllPlatformKeys();
+    const target = list.find(k => k.id === id);
+    const next = list.filter(k => k.id !== id);
+    if (target?.active) {
+      const replacement = next.find(k => k.platform === target.platform && k.kind === target.kind);
+      if (replacement) replacement.active = true;
+    }
+    await writeAllPlatformKeys(next);
+    if (!target || target.platform === 'youtube') await syncActiveYoutubeFiles(next);
+    return getCredentialsStatus();
+  }
+
+  async function revealPlatformKey(keyId) {
+    const id = String(keyId || '').trim();
+    const list = await readAllPlatformKeys();
+    const found = list.find(k => k.id === id);
+    if (!found) throw Object.assign(new Error('未找到对应的平台 Key'), { status: 404 });
+    return { id, value: found.value || '' };
+  }
+
+  async function hasChannelToken(channelId) {
+    return exists(path.join(tokensDir, `${channelId}.json`));
+  }
+
+  function serializeAuthJob(job) {
+    if (!job) return null;
+    return {
+      status: job.status,
+      authUrl: job.authUrl || '',
+      error: job.error || '',
+      startedAt: job.startedAt,
+      finishedAt: job.finishedAt || null,
+    };
+  }
+
+  async function getStatus() {
+    const wheel = await findBundledWheel();
+    const credentials = await getCredentialsStatus();
+    let manifest = null;
+    let channels = [];
+    let installError = '';
+    try {
+      manifest = await runBridge(['manifest']);
+      const rawChannels = (await runBridge(['channel', 'list'])) || [];
+      const channelMeta = await readChannelMeta();
+      channels = await Promise.all(rawChannels.map(async ch => ({
+        ...ch,
+        platform: 'youtube',
+        authorized: await hasChannelToken(ch.channel_id),
+        proxy: channelMeta[ch.channel_id]?.proxy || null,
+        authJob: serializeAuthJob(authJobs.get(ch.channel_id)),
+      })));
+    } catch (error) {
+      installError = error.message || String(error);
+    }
+    return {
+      wheelName: wheel?.name || '',
+      manifest,
+      installError,
+      platforms: manifest?.platforms || ['youtube'],
+      credentials,
+      channels,
+    };
+  }
+
+  async function addChannel({ channelId, name, ytChannelId = '', language = 'zh', tone = '' }) {
+    const id = String(channelId || '').trim();
+    const displayName = String(name || '').trim();
+    if (!id) throw Object.assign(new Error('频道标识 (channel_id) 不能为空'), { status: 400 });
+    if (!/^[a-zA-Z0-9_-]+$/.test(id)) {
+      throw Object.assign(new Error('频道标识仅支持字母、数字、下划线和连字符'), { status: 400 });
+    }
+    if (!displayName) throw Object.assign(new Error('频道名称不能为空'), { status: 400 });
+    const args = ['channel', 'add', id, '--name', displayName, '--language', language || 'zh'];
+    if (ytChannelId.trim()) args.push('--yt-channel-id', ytChannelId.trim());
+    if (tone.trim()) args.push('--tone', tone.trim());
+    const data = await runBridge(args);
+    return {
+      ...data,
+      platform: 'youtube',
+      authorized: await hasChannelToken(id),
+    };
+  }
+
+  async function syncChannel(channelId, { maxResults = 50 } = {}) {
+    const id = String(channelId || '').trim();
+    if (!id) throw Object.assign(new Error('缺少频道标识'), { status: 400 });
+    const limit = Math.max(1, Math.min(200, Number(maxResults) || 50));
+    return runBridge(['memory', 'sync', id, '--max-results', String(limit)], { timeout: 120000, channelId: id });
+  }
+
+  async function listEpisodes(channelId, { limit = 30 } = {}) {
+    const id = String(channelId || '').trim();
+    if (!id) throw Object.assign(new Error('缺少频道标识'), { status: 400 });
+    const count = Math.max(1, Math.min(200, Number(limit) || 30));
+    return runBridge(['memory', 'list', id, '--limit', String(count)]);
+  }
+
+  async function startAuth(channelId) {
+    const id = String(channelId || '').trim();
+    if (!id) throw Object.assign(new Error('缺少频道标识'), { status: 400 });
+    const existing = authJobs.get(id);
+    if (existing?.child && existing.status === 'pending') {
+      try { existing.child.kill(); } catch {}
+    }
+
+    const bin = await ensureInstalled();
+    const proxy = await getChannelProxy(id);
+    const child = spawn(bin, ['--envelope', '--stream-events', 'auth', id, '--no-browser'], {
+      env: bridgeEnv(proxy),
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+
+    const job = {
+      status: 'pending',
+      authUrl: '',
+      error: '',
+      child,
+      startedAt: Date.now(),
+      finishedAt: null,
+    };
+    authJobs.set(id, job);
+
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      let stdoutBuf = '';
+      let stderrBuf = '';
+
+      const finishResolve = () => {
+        if (settled) return;
+        settled = true;
+        resolve({ channelId: id, ...serializeAuthJob(job) });
+      };
+
+      const finishReject = (err) => {
+        if (settled) return;
+        settled = true;
+        reject(err);
+      };
+
+      child.stdout.on('data', (chunk) => {
+        stdoutBuf += chunk.toString('utf8');
+        const lines = stdoutBuf.split(/\r?\n/);
+        stdoutBuf = lines.pop() || '';
+        for (const line of lines) {
+          const trimmed = line.trim();
+          if (!trimmed) continue;
+          try {
+            const msg = JSON.parse(trimmed);
+            if (msg.event === 'auth_url' && msg.url) {
+              job.authUrl = msg.url;
+              finishResolve();
+            } else if ('ok' in msg && !msg.ok) {
+              job.error = msg.error?.message || '授权失败';
+            }
+          } catch {
+            // ignore partial JSON
+          }
+        }
+      });
+
+      child.stderr.on('data', (chunk) => {
+        stderrBuf += chunk.toString('utf8');
+      });
+
+      child.on('error', (err) => {
+        job.status = 'error';
+        job.error = err.message || String(err);
+        job.finishedAt = Date.now();
+        job.child = null;
+        finishReject(Object.assign(new Error(job.error), { status: 500 }));
+      });
+
+      child.on('close', (code) => {
+        job.child = null;
+        job.finishedAt = Date.now();
+        if (stdoutBuf.trim()) {
+          try {
+            const msg = JSON.parse(stdoutBuf.trim());
+            if (msg && 'ok' in msg && !msg.ok) {
+              job.error = msg.error?.message || job.error;
+            }
+          } catch {}
+        }
+        if (code === 0) {
+          job.status = 'done';
+          finishResolve();
+        } else {
+          if (job.status !== 'cancelled') {
+            job.status = 'error';
+            job.error = job.error || stderrBuf.trim() || `授权进程退出 (code ${code})`;
+          }
+          finishReject(Object.assign(new Error(job.error || '授权失败'), { status: 400 }));
+        }
+      });
+
+      setTimeout(() => {
+        if (!settled && job.status === 'pending') {
+          finishResolve();
+        }
+      }, 4000);
+    });
+  }
+
+  async function getAuthStatus(channelId) {
+    const id = String(channelId || '').trim();
+    const job = authJobs.get(id);
+    return {
+      channelId: id,
+      authorized: await hasChannelToken(id),
+      authJob: serializeAuthJob(job),
+    };
+  }
+
+  function cancelAuth(channelId) {
+    const id = String(channelId || '').trim();
+    const job = authJobs.get(id);
+    if (job?.child) {
+      job.status = 'cancelled';
+      job.error = '已取消授权';
+      job.finishedAt = Date.now();
+      try { job.child.kill(); } catch {}
+      job.child = null;
+    }
+    return { channelId: id, ok: true };
+  }
+
+  return {
+    getStatus,
+    saveCredentials,
+    savePlatformKey,
+    activatePlatformKey,
+    deletePlatformKey,
+    revealPlatformKey,
+    saveChannelProxy,
+    addChannel,
+    syncChannel,
+    listEpisodes,
+    startAuth,
+    getAuthStatus,
+    cancelAuth,
+  };
+}
