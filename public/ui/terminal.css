@@ -99,6 +99,14 @@
   display: none !important;
 }
 
+.chat-body.terminal-mode .usage-status > .model-controls:not(.chat-target),
+.chat-body.terminal-mode #context-usage,
+.chat-body.terminal-mode #compact-button,
+.chat-body.terminal-mode .auto-compact-controls,
+.chat-body.terminal-mode #composer-defaults {
+  display: none !important;
+}
+
 #terminal-toggle[aria-pressed="true"] {
   color: var(--green, #7ee787);
   background: color-mix(in srgb, var(--green, #7ee787) 14%, transparent);

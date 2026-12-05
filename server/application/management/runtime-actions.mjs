@@ -14,12 +14,24 @@ export function createRuntimeActions({ instances, instanceHome, ensureProfile, r
     const hasHistory = Boolean(entry && (entry.events?.length > 0 || entry.turns > 0 || entry.source === 'imported'));
     const canResume = providerId === 'kiro' ? hasHistory : Boolean(nativeSessionId && hasHistory);
     if (!mode || mode === 'new') return { args: [], resumed: false, canResume, resumeReason: '' };
+    if (mode === 'resume') {
+      if (providerId === 'claude') return { args: ['--resume'], resumed: true, canResume: true, resumeReason: '' };
+      if (providerId === 'codex') return { args: ['resume'], resumed: true, canResume: true, resumeReason: '' };
+      if (providerId === 'kiro') return { args: ['chat', '--resume-picker'], resumed: true, canResume: true, resumeReason: '' };
+      if (providerId === 'antigravity' && nativeSessionId) return { args: ['--resume', nativeSessionId], resumed: true, canResume: true, resumeReason: '' };
+      return {
+        args: [],
+        resumed: false,
+        canResume: false,
+        resumeReason: '当前会话无可恢复的历史记录，已自动以新对话启动',
+      };
+    }
     if (!canResume) {
       return {
         args: [],
         resumed: false,
         canResume: false,
-        resumeReason: mode === 'resume' ? '当前会话无可恢复的历史记录，已自动以新对话启动' : '',
+        resumeReason: '',
       };
     }
     if (providerId === 'claude') return { args: ['--resume', nativeSessionId], resumed: true, canResume: true, resumeReason: '' };
