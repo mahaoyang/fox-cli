@@ -14,7 +14,7 @@ export function createHttpHandler(deps) {
   const promptHistoryRoutes = createPromptHistoryRoutes({ execute: deps.promptHistory });
   const serveStatic = createStaticHandler(ROOT);
   const applicationRoutes = createApplicationRoutes({ execute: deps.actions?.application });
-  const profileRoutes = [createLiveRoutes({ execute: deps.live }), createSessionsRoutes({ execute: deps.actions?.sessions }), createTasksRoutes({ execute: deps.actions?.tasks }), createProfilesRoutes({ execute: deps.actions?.profiles, terminal: deps.terminal }), createTerminalRoutes({ terminal: deps.terminal, resolveCommand: ({ id }) => deps.actions.application({ operation: 'cli-command', input: { id } }) })];
+  const profileRoutes = [createLiveRoutes({ execute: deps.live }), createSessionsRoutes({ execute: deps.actions?.sessions }), createTasksRoutes({ execute: deps.actions?.tasks }), createProfilesRoutes({ execute: deps.actions?.profiles, terminal: deps.terminal }), createTerminalRoutes({ terminal: deps.terminal, resolveCommand: ({ id, data }) => deps.actions.application({ operation: 'cli-command', input: { id, sessionId: data?.sessionId, resumeMode: data?.resumeMode } }) })];
 return async (req, res) => {
   try {
   const denied = checkAccess(req, deps.accessToken);

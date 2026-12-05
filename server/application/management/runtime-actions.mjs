@@ -4,7 +4,29 @@ import { antigravityEnv, resolveAntigravity } from '../../infrastructure/provide
 import { claudeEnv, claudeTerminalUnset, resolveClaude } from '../../infrastructure/providers/claude-runtime.mjs';
 import { agentEnv } from '../../infrastructure/processes/agent-env.mjs';
 
-export function createRuntimeActions({ instances, instanceHome, ensureProfile, runtimes, prepareKiro, applyProxy }) {
+export function createRuntimeActions({ instances, instanceHome, ensureProfile, runtimes, prepareKiro, applyProxy, conversations, sessions }) {
+  function resolveResume(providerId, item, data) {
+    const mode = data?.resumeMode;
+    const sid = data?.sessionId || sessions?.get?.(item.id);
+    const entry = sid ? conversations?.get?.(item.id)?.get?.(sid) : null;
+    const nativeSessionId = entry?.session?.nativeSessionId || '';
+    const hasHistory = Boolean(entry && (entry.events?.length > 0 || entry.turns > 0 || entry.source === 'imported'));
+    const canResume = providerId === 'kiro' ? hasHistory : Boolean(nativeSessionId && hasHistory);
+    if (!mode || mode === 'new') return { args: [], resumed: false, canResume, resumeReason: '' };
+    if (!canResume) {
+      return {
+        args: [],
+        resumed: false,
+        canResume: false,
+        resumeReason: mode === 'resume' ? '当前会话无可恢复的历史记录，已自动以新对话启动' : '',
+      };
+    }
+    if (providerId === 'claude') return { args: ['--resume', nativeSessionId], resumed: true, canResume: true, resumeReason: '' };
+    if (providerId === 'codex') return { args: ['resume', nativeSessionId], resumed: true, canResume: true, resumeReason: '' };
+    if (providerId === 'antigravity') return { args: ['--resume', nativeSessionId], resumed: true, canResume: true, resumeReason: '' };
+    if (providerId === 'kiro') return { args: ['chat', '--resume'], resumed: true, canResume: true, resumeReason: '' };
+    return { args: [], resumed: false, canResume: false, resumeReason: '' };
+  }
   return async ({ operation: command, input = {}, query = new URLSearchParams(), id, variant, item }) => {
     if (command === 'runtimes') return actionResult( 200, { runtimes: runtimes.status() });
     if (command === 'cleanup-runtimes') {
@@ -26,12 +48,13 @@ export function createRuntimeActions({ instances, instanceHome, ensureProfile, r
       if (!item.systemMode && (!item.provider || item.provider === 'kiro')) await prepareKiro(item, ensureProfile(item.id));
       const provider = providerFor(item);
       if (!provider.binary) return actionResult(400, { error: '此配置由 Fox 管理连接' });
+      const resume = data.login ? { args: [], resumed: false, canResume: false, resumeReason: '' } : resolveResume(provider.id, item, data);
       if (item.systemMode) {
         const env = {};
         if (!item.simulation) await applyProxy(item, env);
-        if (provider.id === 'claude') return actionResult(200, { binary: await resolveClaude(runtimes), env, unsetEnv: [], args: data.login ? ['auth', 'login'] : [] });
-        if (provider.id === 'antigravity') return actionResult(200, { binary: await resolveAntigravity(runtimes), env, args: data.login ? ['acp', '--login'] : [] });
-        return actionResult(200, { binary: await runtimes.resolve(provider.binary, item[provider.pathKey]), env });
+        if (provider.id === 'claude') return actionResult(200, { binary: await resolveClaude(runtimes), env, unsetEnv: [], args: data.login ? ['auth', 'login'] : resume.args, ...resume });
+        if (provider.id === 'antigravity') return actionResult(200, { binary: await resolveAntigravity(runtimes), env, args: data.login ? ['acp', '--login'] : resume.args, ...resume });
+        return actionResult(200, { binary: await runtimes.resolve(provider.binary, item[provider.pathKey]), env, args: resume.args, ...resume });
       }
       const env = agentEnv(instanceHome(item.id), {});
       if (provider.id === 'claude') {
@@ -39,15 +62,15 @@ export function createRuntimeActions({ instances, instanceHome, ensureProfile, r
         const isolated = claudeEnv(instanceHome(item.id), env);
         if (!item.simulation) await applyProxy(item, isolated);
         const binary = await resolveClaude(runtimes);
-        return actionResult(200, { binary, env: isolated, unsetEnv: claudeTerminalUnset(), args: data.login ? ['auth', 'login'] : [] });
+        return actionResult(200, { binary, env: isolated, unsetEnv: claudeTerminalUnset(), args: data.login ? ['auth', 'login'] : resume.args, ...resume });
       }
       if (provider.id === 'antigravity') {
         const binary = await resolveAntigravity(runtimes);
         const isolated = antigravityEnv(instanceHome(item.id), env);
         if (!item.simulation) await applyProxy(item, isolated);
-        return actionResult(200, { binary, env: isolated, args: data.login ? ['acp', '--login'] : [] });
+        return actionResult(200, { binary, env: isolated, args: data.login ? ['acp', '--login'] : resume.args, ...resume });
       }
-      return actionResult( 200, { binary: await runtimes.resolve(provider.binary, item[provider.pathKey]), env: Object.fromEntries(['HOME', 'USERPROFILE', 'KIRO_HOME', 'CODEX_HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_STATE_HOME', 'APPDATA', 'LOCALAPPDATA'].map(key => [key, env[key]])) });
+      return actionResult( 200, { binary: await runtimes.resolve(provider.binary, item[provider.pathKey]), env: Object.fromEntries(['HOME', 'USERPROFILE', 'KIRO_HOME', 'CODEX_HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_STATE_HOME', 'APPDATA', 'LOCALAPPDATA'].map(key => [key, env[key]])), args: resume.args, ...resume });
     }
   };
 }

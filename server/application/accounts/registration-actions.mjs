@@ -12,7 +12,7 @@ import { randomUUID } from 'node:crypto';
 export function createAccountRegistrationActions({ profileState, sharedWorkspace, instances, loginProcesses, importingProfiles, instanceHome, ensureProfile, initializeKiroCredentials, save, appSettings, importProfile, sanitize }) {
   return async ({ operation: command, input = {}, query = new URLSearchParams(), id, variant, item }) => {
     if (command === 'export-profiles') {
-      const profiles = [...instances.values()].filter(item => !item.archived);
+      const profiles = [...instances.values()].filter(item => !item.archived && !item.systemMode);
       if (profiles.some(item => importingProfiles.has(item.id) || loginProcesses.has(item.id))) throw new Error('账号正在登录或导入，请完成后再导出');
       return actionResult( 200, { format: 'fox-cli-profiles', version: 1, profiles: profiles.map(item => exportProfile(item, instanceHome(item.id))) });
     }
@@ -23,6 +23,7 @@ export function createAccountRegistrationActions({ profileState, sharedWorkspace
       for (const entry of entries) {
         let item;
         try {
+          if (entry?.systemMode) throw new Error('本机模式账号不参与导入导出');
           const profile = validateProfileEntry(entry);
           if (profile.proxyUri) profile.proxyUri = JSON.stringify(parseProxy(profile.proxyUri));
           const id = randomUUID().slice(0, 8);

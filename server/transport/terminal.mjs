@@ -14,7 +14,7 @@ export function createTerminalRoutes({ terminal, resolveCommand }) {
       const data = await body(req);
       const resolved = await resolveCommand({ id, item, data });
       if (resolved.status !== 200) return sendJson(res, resolved.status, resolved.value);
-      const { binary, env = {}, unsetEnv = [], args = [] } = resolved.value;
+      const { binary, env = {}, unsetEnv = [], args = [], resumed = false, canResume = false, resumeReason = '' } = resolved.value;
       const cwd = data.cwd || item?.cwd || undefined;
       const meta = terminal.start(id, {
         binary,
@@ -25,7 +25,7 @@ export function createTerminalRoutes({ terminal, resolveCommand }) {
         cols: data.cols,
         rows: data.rows,
       });
-      return sendJson(res, 200, meta);
+      return sendJson(res, 200, { ...meta, resumed, canResume, resumeReason });
     }
     if (req.method === 'POST' && action === 'terminal/input') {
       const data = await body(req);

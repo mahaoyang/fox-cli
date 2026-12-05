@@ -26,6 +26,8 @@ export function createNativeTerminal({ selected, activeCwd }) {
   let resizeObserver = null;
   let resizeTimer = null;
   let alive = false;
+  let lastResumeStartAt = 0;
+  let resumeFallbackDone = false;
 
   function buildTheme() {
     const isLight = document.documentElement.getAttribute('data-tone') === 'light';
@@ -155,11 +157,21 @@ export function createNativeTerminal({ selected, activeCwd }) {
     source = null;
   }
 
-  async function startProcess(id) {
+  async function startProcess(id, { resumeMode = 'auto' } = {}) {
     const t = ensureTerminal();
     try { fitAddon?.fit(); } catch {}
     const cwd = activeCwd?.() || '';
-    const meta = await api(`/api/instances/${id}/terminal/start`, 'POST', { cwd, cols: t.cols || 120, rows: t.rows || 30 });
+    const sessionId = selected()?.sessionId || '';
+    const meta = await api(`/api/instances/${id}/terminal/start`, 'POST', {
+      cwd,
+      sessionId,
+      resumeMode,
+      cols: t.cols || 120,
+      rows: t.rows || 30,
+    });
+    lastResumeStartAt = meta?.resumed ? Date.now() : 0;
+    resumeFallbackDone = false;
+    if (meta?.resumeReason) toast(meta.resumeReason);
     setAlive(true, meta);
   }
 
@@ -198,6 +210,14 @@ export function createNativeTerminal({ selected, activeCwd }) {
       if (source !== src) return;
       const { code } = JSON.parse(e.data);
       setAlive(false);
+      if (code && code !== 0 && lastResumeStartAt && (Date.now() - lastResumeStartAt) < 2500 && !resumeFallbackDone && currentId) {
+        resumeFallbackDone = true;
+        lastResumeStartAt = 0;
+        toast('恢复会话失败，已自动以新对话重启');
+        startProcess(currentId, { resumeMode: 'new' }).catch(() => {});
+        return;
+      }
+      lastResumeStartAt = 0;
       t.write(`\r\n\x1b[90m[进程已退出，exit=${code ?? 0}，点击「重启」重新打开]\x1b[0m\r\n`);
     });
   }
@@ -248,13 +268,17 @@ export function createNativeTerminal({ selected, activeCwd }) {
   const btnEsc = $('#native-terminal-esc');
   const btnClear = $('#native-terminal-clear');
   const btnStop = $('#native-terminal-stop');
+  const btnResume = $('#native-terminal-resume');
+  const btnNew = $('#native-terminal-new');
   const btnRestart = $('#native-terminal-restart');
   const btnExit = $('#native-terminal-exit');
   if (btnCtrlC) btnCtrlC.onclick = () => currentId && api(`/api/instances/${currentId}/terminal/input`, 'POST', { data: '\x03' }).catch(() => {});
   if (btnEsc) btnEsc.onclick = () => currentId && api(`/api/instances/${currentId}/terminal/input`, 'POST', { data: '\x1b' }).catch(() => {});
   if (btnClear) btnClear.onclick = () => term?.clear();
   if (btnStop) btnStop.onclick = () => currentId && api(`/api/instances/${currentId}/terminal/stop`, 'POST').then(() => setAlive(false)).catch(err => toast(err, { prefix: '停止失败：', suffix: '' }));
-  if (btnRestart) btnRestart.onclick = () => currentId && startProcess(currentId).catch(err => toast(err, { prefix: '重启失败：', suffix: '' }));
+  if (btnResume) btnResume.onclick = () => currentId && startProcess(currentId, { resumeMode: 'resume' }).catch(err => toast(err, { prefix: '恢复会话失败：', suffix: '' }));
+  if (btnNew) btnNew.onclick = () => currentId && startProcess(currentId, { resumeMode: 'new' }).catch(err => toast(err, { prefix: '启动新对话失败：', suffix: '' }));
+  if (btnRestart) btnRestart.onclick = () => currentId && startProcess(currentId, { resumeMode: 'auto' }).catch(err => toast(err, { prefix: '重启失败：', suffix: '' }));
   if (btnExit) btnExit.onclick = () => setOpen(false);
   window.addEventListener('keydown', e => {
     if (e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey && e.code === 'Backquote') {
