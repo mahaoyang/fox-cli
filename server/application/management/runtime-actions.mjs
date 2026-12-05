@@ -71,7 +71,9 @@ export function createRuntimeActions({ instances, instanceHome, ensureProfile, r
         if (!item.simulation) await applyProxy(item, isolated);
         return actionResult(200, { binary, env: isolated, args: data.login ? ['acp', '--login'] : resume.args, ...resume });
       }
-      return actionResult( 200, { binary: await runtimes.resolve(provider.binary, item[provider.pathKey]), env: Object.fromEntries(['HOME', 'USERPROFILE', 'KIRO_HOME', 'CODEX_HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_STATE_HOME', 'APPDATA', 'LOCALAPPDATA'].map(key => [key, env[key]])), args: resume.args, ...resume });
+      const cliEnv = Object.fromEntries(['HOME', 'USERPROFILE', 'KIRO_HOME', 'CODEX_HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_STATE_HOME', 'APPDATA', 'LOCALAPPDATA'].map(key => [key, env[key]]));
+      if (!item.simulation) await applyProxy(item, cliEnv);
+      return actionResult(200, { binary: await runtimes.resolve(provider.binary, item[provider.pathKey]), env: cliEnv, args: resume.args, ...resume });
     }
   };
 }
