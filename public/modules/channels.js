@@ -1234,18 +1234,18 @@ export function setupChannels({ $, toast }) {
     toast(`已自动选中：${nodes[0].name}`);
   }
 
-  channelsListEl?.addEventListener('dragover', (e) => {
+  listEl?.addEventListener('dragover', (e) => {
     const box = e.target.closest?.('[data-proxy-drop]');
     if (!box) return;
     e.preventDefault();
     box.classList.add('is-dragging');
   });
-  channelsListEl?.addEventListener('dragleave', (e) => {
+  listEl?.addEventListener('dragleave', (e) => {
     const box = e.target.closest?.('[data-proxy-drop]');
     if (!box || box.contains(e.relatedTarget)) return;
     box.classList.remove('is-dragging');
   });
-  channelsListEl?.addEventListener('drop', async (e) => {
+  listEl?.addEventListener('drop', async (e) => {
     const box = e.target.closest?.('[data-proxy-drop]');
     if (!box) return;
     e.preventDefault();
@@ -1259,7 +1259,7 @@ export function setupChannels({ $, toast }) {
       toast(error);
     }
   });
-  channelsListEl?.addEventListener('paste', (e) => {
+  listEl?.addEventListener('paste', (e) => {
     const textarea = e.target.closest?.('textarea[data-proxy-uri]');
     if (!textarea) return;
     const content = e.clipboardData?.getData('text')?.trim() || '';
@@ -1272,7 +1272,7 @@ export function setupChannels({ $, toast }) {
       }
     }
   });
-  channelsListEl?.addEventListener('change', async (e) => {
+  listEl?.addEventListener('change', async (e) => {
     const fileInput = e.target.closest?.('input[data-proxy-file]');
     if (fileInput) {
       const file = fileInput.files?.[0];
