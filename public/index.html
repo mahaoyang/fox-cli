@@ -199,12 +199,30 @@
     <div class="modal-backdrop"></div>
     <div class="modal-card" style="width:min(560px,92vw)">
       <div class="modal-head">
-        <h2>添加长期 IP 素材</h2>
+        <h2 id="asset-modal-title">添加长期 IP 素材</h2>
         <button id="asset-add-close" class="icon-button" aria-label="关闭"><svg class="lucide" aria-hidden="true"><use href="/icons.svg#x"></use></svg></button>
       </div>
       <div class="modal-content" style="display:flex;flex-direction:column;gap:12px">
         <p class="settings-note" style="margin:0">全局共享层可供所有频道继承；频道专属层支持通过角色键（如 main_host / default_bgm）覆盖共享层。</p>
         <div class="channel-form-grid">
+          <label id="asset-edit-name-field" class="channel-field hidden">
+            <span>素材名称</span>
+            <input id="asset-input-name" autocomplete="off" placeholder="素材名称" />
+          </label>
+          <label id="asset-edit-cat-field" class="channel-field hidden">
+            <span>分类</span>
+            <select id="asset-input-category">
+              <option value="character">角色/形象</option>
+              <option value="bgm">BGM/音乐</option>
+              <option value="sfx">音效</option>
+              <option value="intro_outro">片头/片尾</option>
+              <option value="brand">品牌/Logo</option>
+              <option value="font">字体</option>
+              <option value="broll">常用画面</option>
+              <option value="template">模板/预设</option>
+              <option value="other">其他</option>
+            </select>
+          </label>
           <label class="channel-field">
             <span>归属层</span>
             <select id="asset-input-scope">
@@ -226,6 +244,10 @@
           <span class="settings-note">自动托管并智能归类；导入后下方可直接下拉改分类，不改即认可</span>
         </div>
         <div id="asset-recent-imported" class="asset-recent-imported hidden"></div>
+        <div id="asset-edit-actions" class="channel-actions-row hidden" style="justify-content:flex-end">
+          <button id="asset-edit-cancel" class="secondary-button small" type="button">取消</button>
+          <button id="asset-edit-save" class="primary-button small" type="button">保存修改</button>
+        </div>
       </div>
     </div>
   </div>

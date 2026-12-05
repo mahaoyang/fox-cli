@@ -57,12 +57,20 @@ export function setupChannels({ $, toast }) {
   const assetOpenAddBtn = $('#asset-open-add-btn');
   const assetAddModal = $('#asset-add-modal');
   const assetAddCloseBtn = $('#asset-add-close');
+  const assetModalTitle = $('#asset-modal-title');
+  const assetEditNameField = $('#asset-edit-name-field');
+  const assetEditCatField = $('#asset-edit-cat-field');
+  const assetInputName = $('#asset-input-name');
+  const assetInputCategory = $('#asset-input-category');
   const assetInputScope = $('#asset-input-scope');
   const assetInputRole = $('#asset-input-role');
   const assetInputNotes = $('#asset-input-notes');
   const assetDropzone = $('#channel-asset-dropzone');
   const assetFileInput = $('#asset-file-input');
   const assetDropzoneTitle = $('#asset-dropzone-title');
+  const assetEditActions = $('#asset-edit-actions');
+  const assetEditCancelBtn = $('#asset-edit-cancel');
+  const assetEditSaveBtn = $('#asset-edit-save');
   const assetsSummaryEl = $('#channel-assets-summary');
   const assetsReviewEl = $('#channel-assets-review');
   const assetsListEl = $('#channel-assets-list');
@@ -86,6 +94,8 @@ export function setupChannels({ $, toast }) {
   let currentStatus = null;
   let activeTab = 'channels';
   let pendingFileName = '';
+  let lastAssets = [];
+  let editingAssetId = null;
   const pollTimers = new Map();
   const expandedEpisodes = new Map(); // channelId -> episodes[]
   const expandedPlaylists = new Map(); // channelId -> playlists[]
@@ -972,6 +982,7 @@ export function setupChannels({ $, toast }) {
 
   function renderAssets(items = []) {
     if (!assetsListEl) return;
+    lastAssets = Array.isArray(items) ? items : [];
     const reviewItems = items.filter(a => Array.isArray(a.tags) && a.tags.includes('needs_review'));
     const normalItems = items.filter(a => !Array.isArray(a.tags) || !a.tags.includes('needs_review'));
 
@@ -1041,9 +1052,14 @@ export function setupChannels({ $, toast }) {
           <div class="asset-card-preview">
             ${renderAssetCardPreview(a)}
             ${!a.exists ? '<span class="asset-thumb-badge" style="left:4px;right:auto;background:rgba(210,153,34,0.85)">缺失</span>' : ''}
-            <button type="button" class="asset-card-del" data-asset-delete="${escapeHtml(a.id)}" data-managed="${a.storage_mode === 'managed' ? '1' : '0'}" title="删除素材" aria-label="删除素材">
-              <svg class="lucide" aria-hidden="true"><use href="/icons.svg#trash-2"></use></svg>
-            </button>
+            <div class="asset-card-actions">
+              <button type="button" class="asset-card-action-btn" data-asset-edit="${escapeHtml(a.id)}" title="编辑素材" aria-label="编辑素材">
+                <svg class="lucide" aria-hidden="true"><use href="/icons.svg#pencil"></use></svg>
+              </button>
+              <button type="button" class="asset-card-action-btn is-danger" data-asset-delete="${escapeHtml(a.id)}" data-managed="${a.storage_mode === 'managed' ? '1' : '0'}" title="删除素材" aria-label="删除素材">
+                <svg class="lucide" aria-hidden="true"><use href="/icons.svg#trash-2"></use></svg>
+              </button>
+            </div>
           </div>
           <div class="asset-card-body">
             <div class="asset-card-name" title="${escapeHtml(tip)}">${escapeHtml(a.name)}</div>
@@ -1151,12 +1167,104 @@ export function setupChannels({ $, toast }) {
     }
   });
 
-  assetOpenAddBtn?.addEventListener('click', () => {
+  function openAssetAddModal() {
+    editingAssetId = null;
+    if (assetModalTitle) assetModalTitle.textContent = '添加长期 IP 素材';
+    assetEditNameField?.classList.add('hidden');
+    assetEditCatField?.classList.add('hidden');
+    assetEditActions?.classList.add('hidden');
+    assetDropzone?.classList.remove('hidden');
+    if (assetInputRole) assetInputRole.value = '';
+    if (assetInputNotes) assetInputNotes.value = '';
     renderRecentImported([]);
     assetAddModal?.classList.remove('hidden');
+  }
+
+  function openAssetEditModal(asset) {
+    if (!asset) return;
+    editingAssetId = asset.id;
+    if (assetModalTitle) assetModalTitle.textContent = '编辑 IP 素材';
+    assetEditNameField?.classList.remove('hidden');
+    assetEditCatField?.classList.remove('hidden');
+    assetEditActions?.classList.remove('hidden');
+    assetDropzone?.classList.add('hidden');
+    renderRecentImported([]);
+    if (assetInputName) assetInputName.value = asset.name || '';
+    if (assetInputCategory) {
+      assetInputCategory.value = asset.category || 'other';
+      assetInputCategory.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    if (assetInputScope) {
+      assetInputScope.value = asset.scope === 'channel' && asset.channel_id ? `channel:${asset.channel_id}` : 'shared';
+      assetInputScope.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    if (assetInputRole) assetInputRole.value = asset.role_key || '';
+    if (assetInputNotes) assetInputNotes.value = asset.notes || '';
+    assetAddModal?.classList.remove('hidden');
+  }
+
+  function closeAssetModal() {
+    editingAssetId = null;
+    assetAddModal?.classList.add('hidden');
+  }
+
+  assetOpenAddBtn?.addEventListener('click', () => openAssetAddModal());
+  assetAddCloseBtn?.addEventListener('click', () => closeAssetModal());
+  assetEditCancelBtn?.addEventListener('click', () => closeAssetModal());
+  assetAddModal?.querySelector('.modal-backdrop')?.addEventListener('click', () => closeAssetModal());
+
+  assetEditSaveBtn?.addEventListener('click', async () => {
+    if (!editingAssetId) return;
+    const scopeVal = assetInputScope?.value || 'shared';
+    const isChannel = scopeVal.startsWith('channel:');
+    assetEditSaveBtn.disabled = true;
+    try {
+      await api(`/api/channels/assets/${encodeURIComponent(editingAssetId)}`, 'PATCH', {
+        name: assetInputName?.value.trim() || '',
+        category: assetInputCategory?.value || 'other',
+        scope: isChannel ? 'channel' : 'shared',
+        channel: isChannel ? scopeVal.slice('channel:'.length) : '',
+        roleKey: assetInputRole?.value.trim() || '',
+        notes: assetInputNotes?.value.trim() || '',
+      });
+      toast('素材信息已更新');
+      closeAssetModal();
+      await refreshAssets();
+    } catch (error) {
+      toast(error);
+    } finally {
+      assetEditSaveBtn.disabled = false;
+    }
   });
-  assetAddCloseBtn?.addEventListener('click', () => assetAddModal?.classList.add('hidden'));
-  assetAddModal?.querySelector('.modal-backdrop')?.addEventListener('click', () => assetAddModal.classList.add('hidden'));
+
+  // Allow dropping files directly onto the assets panel without clicking "+"
+  if (panelAssets) {
+    let panelDragDepth = 0;
+    const hasFiles = (e) => Array.from(e.dataTransfer?.types || []).includes('Files');
+    panelAssets.addEventListener('dragenter', (e) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      panelDragDepth += 1;
+      panelAssets.classList.add('is-dragover');
+    });
+    panelAssets.addEventListener('dragover', (e) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      panelAssets.classList.add('is-dragover');
+    });
+    panelAssets.addEventListener('dragleave', () => {
+      panelDragDepth = Math.max(0, panelDragDepth - 1);
+      if (panelDragDepth === 0) panelAssets.classList.remove('is-dragover');
+    });
+    panelAssets.addEventListener('drop', (e) => {
+      if (!e.dataTransfer?.files?.length) return;
+      e.preventDefault();
+      panelDragDepth = 0;
+      panelAssets.classList.remove('is-dragover');
+      openAssetAddModal();
+      void uploadAssetFiles(e.dataTransfer.files);
+    });
+  }
 
   assetDropzone?.addEventListener('click', () => assetFileInput?.click());
   assetDropzone?.addEventListener('keydown', (e) => {
@@ -1186,6 +1294,14 @@ export function setupChannels({ $, toast }) {
   });
 
   async function handleAssetClick(e) {
+    const editBtn = e.target.closest('button[data-asset-edit]');
+    if (editBtn) {
+      const aid = editBtn.dataset.assetEdit;
+      const asset = lastAssets.find(a => a.id === aid);
+      if (asset) openAssetEditModal(asset);
+      return;
+    }
+
     const classifyBtn = e.target.closest('button[data-asset-classify]');
     if (classifyBtn) {
       const aid = classifyBtn.dataset.assetClassify;
