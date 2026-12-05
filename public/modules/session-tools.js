@@ -104,7 +104,8 @@ export function createSessionTools({ $, toast, selected }) {
           <div class="session-tool-info">
             <div class="session-tool-title">
               <b>${escapeHtml(t.name)}</b>
-              ${!t.exists ? '<span class="channel-badge warn">目录不存在</span>' : ''}
+              ${t.builtin ? '<span class="channel-badge ok">内置</span>' : ''}
+              ${!t.exists ? `<span class="channel-badge warn">${t.builtin ? '未初始化' : '目录不存在'}</span>` : ''}
             </div>
             <div class="session-tool-path" title="${escapeHtml(t.path)}">${escapeHtml(t.path)}</div>
             ${t.description ? `<div class="session-tool-desc">${escapeHtml(t.description)}</div>` : ''}
@@ -113,7 +114,7 @@ export function createSessionTools({ $, toast, selected }) {
             <label class="checkbox-label channel-switch-label" title="挂载到当前会话">
               <input type="checkbox" role="switch" data-toggle-tool="${escapeHtml(t.id)}" ${checked ? 'checked' : ''} ${!t.exists ? 'disabled' : ''} />
             </label>
-            <button type="button" class="channel-btn danger" data-delete-tool="${escapeHtml(t.id)}" title="从工具库移除">删除</button>
+            ${t.builtin ? '' : `<button type="button" class="channel-btn danger" data-delete-tool="${escapeHtml(t.id)}" title="从工具库移除">删除</button>`}
           </div>
         </div>
       `;
