@@ -1,7 +1,7 @@
 import { sessionTrustAllTools } from '../../../shared/policies/settings.js';
 import { createCcrClientAdapter, getCcrUsage } from '../../infrastructure/providers/ccr.mjs';
 import { cachedCcrModels } from '../../infrastructure/providers/ccr-model-cache.mjs';
-import { claudeEnv, resolveClaude } from '../../infrastructure/providers/claude-runtime.mjs';
+import { claudeEnv, claudeSystemEnv, resolveClaude } from '../../infrastructure/providers/claude-runtime.mjs';
 import { createClaudeAdapter } from '../../infrastructure/providers/claude.mjs';
 import { createDeepseekAdapter } from '../../infrastructure/providers/deepseek.mjs';
 import { ccrOrigin, deepseekCredentials } from '../../infrastructure/providers/deepseek-credentials.mjs';
@@ -15,7 +15,7 @@ import { createCcrModelDiscovery } from '../../infrastructure/providers/codex-cc
 import { createCodexAdapter } from '../../infrastructure/providers/codex.mjs';
 import { createSimulation } from '../../infrastructure/providers/simulation.mjs';
 import { restorePendingKiroCredentials } from '../../infrastructure/providers/kiro-credentials.mjs';
-import { agentEnv, agentDirectories } from '../../infrastructure/processes/agent-env.mjs';
+import { agentEnv, agentDirectories, realUserHome, systemAgentEnv } from '../../infrastructure/processes/agent-env.mjs';
 import { antigravityEnv, deleteAntigravityConversation, readAntigravityUsage, resolveAntigravity } from '../../infrastructure/providers/antigravity.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -103,7 +103,9 @@ async function startAcpOnce(item, { signal, checkAborted = () => {} } = {}) {
   }
   const antigravity = item.provider === 'antigravity';
   const profileEnv = ensureProfile(item.id);
-  const env = antigravity ? antigravityEnv(path.dirname(profileEnv.CODEX_HOME), profileEnv) : profileEnv;
+  const env = item.systemMode
+    ? systemAgentEnv()
+    : (antigravity ? antigravityEnv(path.dirname(profileEnv.CODEX_HOME), profileEnv) : profileEnv);
   const agy = antigravity ? await resolveAntigravity(runtimes) : null;
   checkAborted();
   diagnostics.delete(item.id);
@@ -111,13 +113,13 @@ async function startAcpOnce(item, { signal, checkAborted = () => {} } = {}) {
   kiroModelRefreshes.delete(item.id);
   await applyProxy(item, env, { signal });
   checkAborted();
-  if (item.provider === 'kiro' || !item.provider) {
+  if ((item.provider === 'kiro' || !item.provider) && !item.systemMode) {
     await prepareKiro(item, env, false, { signal });
     checkAborted();
     await restorePendingKiroCredentials(path.dirname(env.CODEX_HOME), stage => initializeKiroCredentials(item, stage));
     checkAborted();
   }
-  if (item.provider === 'claude') return startClaude(item, env, { checkAborted });
+  if (item.provider === 'claude') return startClaude(item, env, { checkAborted, home: path.dirname(profileEnv.CODEX_HOME) });
   if (item.provider === 'ccr') return startCcr(item, env, { signal, checkAborted });
   if (item.provider === 'deepseek') return startHttpProvider(item, env, { checkAborted });
   if (item.provider === 'codex') return startCodex(item, env, { checkAborted });
@@ -190,7 +192,7 @@ async function queryAntigravityUsage(item) {
 }
 async function deleteAntigravitySession(item, sessionId) {
   const profileEnv = ensureProfile(item.id);
-  const env = antigravityEnv(path.dirname(profileEnv.CODEX_HOME), profileEnv);
+  const env = item.systemMode ? systemAgentEnv() : antigravityEnv(path.dirname(profileEnv.CODEX_HOME), profileEnv);
   const binary = acpProcesses.get(item.id)?.spawnfile || await resolveAntigravity(runtimes);
   return deleteAntigravityConversation(binary, sessionId, { env });
 }
@@ -260,16 +262,16 @@ function publishPermission(item, packet) {
   permissionRequests.set(`${item.id}:${packet.id}`, { instanceId: item.id, requestId: packet.id, sessionId: packet.params.sessionId });
   publish(item.id, 'permission', packet);
 }
-async function startClaude(item, env, { checkAborted = () => {} } = {}) {
+async function startClaude(item, env, { checkAborted = () => {}, home: profileHome } = {}) {
   checkAborted();
-  const home = path.dirname(env.CODEX_HOME);
-  const isolated = claudeEnv(home, env);
+  const home = profileHome || path.dirname(env.CODEX_HOME);
+  const isolated = item.systemMode ? claudeSystemEnv(env) : claudeEnv(home, env);
   const binary = await resolveClaude(runtimes);
   checkAborted();
   assertProxy(item, isolated);
   const adapter = createClaudeAdapter({
     directory: path.join(home, 'claude-sessions'),
-    configDirectory: isolated.CLAUDE_CONFIG_DIR,
+    configDirectory: item.systemMode ? (isolated.CLAUDE_CONFIG_DIR || path.join(realUserHome(), '.claude')) : isolated.CLAUDE_CONFIG_DIR,
     defaultModel: () => item.settings.model,
     emit: packet => handleAcpLine(item.id, JSON.stringify({ method: 'session/update', params: packet })),
     redact: text => text,
@@ -376,7 +378,7 @@ async function startCcr(item, env, { signal, checkAborted = () => {} } = {}) {
 async function launchCodex(item, env, { overrides = [], redact = text => text, discoverGatewayModels, publishCatalog = true } = {}) {
   const binary = await runtimes.resolve('codex', item.codexPath);
   assertProxy(item, env);
-  const child = spawn(binary, ['app-server', '--listen', 'stdio://', '-c', 'cli_auth_credentials_store="file"', ...overrides.flatMap(value => ['-c', value])], { cwd: item.cwd, env, stdio: ['pipe','pipe','pipe'] });
+  const child = spawn(binary, ['app-server', '--listen', 'stdio://', ...(item.systemMode ? [] : ['-c', 'cli_auth_credentials_store="file"']), ...overrides.flatMap(value => ['-c', value])], { cwd: item.cwd, env, stdio: ['pipe','pipe','pipe'] });
   readCliLogs(child.stderr, raw => { const text = redact(raw); diagnostics.set(item.id, text.slice(-4000)); publish(item.id, 'log', { text }); });
   return createCodexAdapter(child, {
     cwd: item.cwd,

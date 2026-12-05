@@ -25,12 +25,13 @@
 #modal .name-field-row { display: grid; grid-template-columns: minmax(0px, 1fr); gap: var(--space-6); }
 .name-field-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--space-12); }
 .name-field-heading > label:first-child { margin: 0px; }
-#modal .name-field-row #simulation-label { display: flex; align-items: center; min-height: 24px; margin: 0px; padding: 0px var(--space-2); white-space: nowrap; font-size: var(--font-size-12); color: var(--text); flex: 0 0 auto; }
-#modal .name-field-row #simulation-label input { flex: 0 0 auto; }
+.name-field-toggles { display: flex; align-items: center; gap: var(--space-8); flex-wrap: wrap; justify-content: flex-end; }
+#modal .name-field-row #simulation-label, #modal .name-field-row #system-mode-label { display: flex; align-items: center; min-height: 24px; margin: 0px; padding: 0px var(--space-2); white-space: nowrap; font-size: var(--font-size-12); color: var(--text); flex: 0 0 auto; }
+#modal .name-field-row #simulation-label input, #modal .name-field-row #system-mode-label input { flex: 0 0 auto; }
 @media (max-width: 480px) {
 #modal .modal-footer { flex-wrap: wrap; padding: var(--space-12) var(--space-16); gap: var(--space-8); }
 #modal .name-field-row { gap: 5px; }
-#modal .name-field-row #simulation-label { font-size: var(--font-size-11); }
+#modal .name-field-row #simulation-label, #modal .name-field-row #system-mode-label { font-size: var(--font-size-11); }
 }
 .app-confirm .modal-content { line-height: 1.7; }
 .delete-scope { line-height: 1.7; }

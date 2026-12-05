@@ -20,6 +20,7 @@ export function createAccountProfileActions({ profileState, conversationState, D
         await stopAcpAndWait(id); markDisconnected(id); publish(id, 'status', { status: 'stopped' });
       }
       if (['deepseek', 'ccr'].includes(item.provider) && data.importPath) return actionResult(400, { error: '此提供商请使用 API Key' });
+      if (item.systemMode && data.importPath) return actionResult(400, { error: '本机系统模式直接复用本机 CLI，无需导入目录' });
       const nextSettings = data.settings ? copySettings(item.settings, data.settings) : item.settings; let importResult; if (data.importPath) {
         if (hasActivePrompt(id) || [...compactWaiters.keys()].some(key => key.startsWith(`${id}:`))) return actionResult( 409, { error: '请等待回复或压缩完成后再导入' });
         importingProfiles.add(id);

@@ -17,6 +17,14 @@ export function claudeEnv(home, base) {
   };
 }
 
+export function claudeSystemEnv(base = process.env) {
+  const env = Object.fromEntries(Object.entries(base).filter(([key]) => key.toUpperCase() !== 'CLAUDECODE'));
+  return {
+    ...env,
+    DISABLE_AUTOUPDATER: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+  };
+}
+
 export function claudeTerminalUnset() {
   return [...new Set([
     'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL', 'ANTHROPIC_CUSTOM_HEADERS',

@@ -11,13 +11,18 @@ export function createProfilesController({ state, selected, focusAccount, resour
     const rememberedProvider = browserPreference('creation-provider', 'claude');
     const providerId = item ? providerFor(item).id : (['claude', 'codex', 'antigravity', 'kiro', 'ccr', 'deepseek'].includes(rememberedProvider) ? rememberedProvider : 'claude');
     $('#field-provider').value = providerId; $('#field-provider').disabled = !!item; $('#provider-label').classList.toggle('hidden', importOnly);
+    $('#field-system-mode').checked = item ? !!item.systemMode : false;
+    $('#field-system-mode').disabled = !!item;
+    $('#system-mode-label').classList.toggle('hidden', importOnly);
+    $('#system-mode-label').classList.toggle('is-disabled', !!item);
+    $('#system-mode-label').title = item ? '本机系统模式在创建后不可更改' : '';
     $('#field-simulation').checked = item ? !!item.simulation : switchPreference('simulation', false);
     $('#field-simulation').disabled = !!item;
     $('#simulation-label').classList.toggle('hidden', importOnly);
     $('#simulation-label').classList.toggle('is-disabled', !!item);
     $('#simulation-label').title = item ? '测试模式在创建后不可更改' : '';
     $('#name-field-row').classList.toggle('hidden', importOnly);
-    $('#config-account-methods').classList.toggle('hidden', !item || importOnly);
+    $('#config-account-methods').classList.toggle('hidden', !item || importOnly || !!item?.systemMode);
     $('#modal').classList.remove('hidden'); $('#modal-error').classList.add('hidden'); $('#modal-title').textContent = item ? '编辑配置' : '添加配置';
     if (importOnly) $('#modal-title').textContent = '导入账号';
     $('#field-import').value = ''; $('#import-path-label').classList.remove('hidden'); $('#import-help').classList.remove('hidden'); $('#field-import').placeholder = item?.provider === 'codex' ? '用户目录或 .codex' : state.defaultImportPath || '用户目录、.kiro 或 kiro-cli 登录数据目录';
@@ -25,7 +30,8 @@ export function createProfilesController({ state, selected, focusAccount, resour
     $('#field-api-key').value = '';
     $('#field-ccr-url').value = item?.ccrUrl || '';
     if (item && !importOnly) { $('#import-path-label').classList.add('hidden'); $('#import-help').classList.add('hidden'); }
-    if (!item && $('#field-simulation').checked) { $('#import-path-label').classList.add('hidden'); $('#import-help').classList.add('hidden'); }
+    if (!item && ($('#field-simulation').checked || $('#field-system-mode').checked)) { $('#import-path-label').classList.add('hidden'); $('#import-help').classList.add('hidden'); }
+    $('#system-mode-help').classList.toggle('hidden', importOnly || !$('#field-system-mode').checked);
     $('#field-name').value = item?.name || defaultProfileName(providerId, state.instances); $('#modal-save').innerHTML = item ? `保存 ${icon('save')}` : `添加 ${icon('arrow-up-right')}`; $('#modal-save').dataset.id = item?.id || ''; updateProviderFields();
   }
   function updateProviderFields(reset = false) {
@@ -36,11 +42,15 @@ export function createProfilesController({ state, selected, focusAccount, resour
     if (apiProvider || ['antigravity', 'claude'].includes(provider)) {
       $('#import-path-label').classList.add('hidden'); $('#import-help').classList.add('hidden');
       $('#config-account-methods').classList.add('hidden'); $('#simulation-label').classList.toggle('hidden', apiProvider);
-      $('#field-import').value = ''; if (apiProvider) $('#field-simulation').checked = false;
+      $('#system-mode-label').classList.toggle('hidden', apiProvider);
+      $('#field-import').value = '';
+      if (apiProvider) { $('#field-simulation').checked = false; $('#field-system-mode').checked = false; $('#system-mode-help').classList.add('hidden'); }
     } else if (reset) {
-      $('#import-path-label').classList.toggle('hidden', !!$('#modal-save').dataset.id || $('#field-simulation').checked);
-      $('#import-help').classList.toggle('hidden', !!$('#modal-save').dataset.id || $('#field-simulation').checked);
+      const hideImport = !!$('#modal-save').dataset.id || $('#field-simulation').checked || $('#field-system-mode').checked;
+      $('#import-path-label').classList.toggle('hidden', hideImport);
+      $('#import-help').classList.toggle('hidden', hideImport);
       $('#simulation-label').classList.remove('hidden');
+      $('#system-mode-label').classList.remove('hidden');
     }
   }
   function updateImportHelp(provider) {
@@ -49,14 +59,31 @@ export function createProfilesController({ state, selected, focusAccount, resour
       : 'Kiro CLI 登录库在 Windows %LOCALAPPDATA%\\kiro-cli 或 Linux ~/.local/share/kiro-cli；选择 .kiro 只导入 IDE 设置。代理需单独配置，账号限制出口 IP 时登录和使用保持同一代理。';
   }
   $('#field-provider').onchange = () => { const providerId = $('#field-provider').value; rememberBrowserPreference('creation-provider', providerId); $('#field-name').value = defaultProfileName(providerId, state.instances); $('#field-import').placeholder = providerId === 'codex' ? '用户目录或 .codex' : state.defaultImportPath || '用户目录、.kiro 或 kiro-cli 登录数据目录'; updateImportHelp(providerId); updateProviderFields(true); };
-  $('#field-simulation').onchange = () => { const simulated = $('#field-simulation').checked; const hideImport = simulated || ['antigravity', 'claude'].includes($('#field-provider').value); rememberSwitch('simulation', simulated); $('#import-path-label').classList.toggle('hidden', hideImport); $('#import-help').classList.toggle('hidden', hideImport); if (simulated) $('#field-import').value = ''; };
+  $('#field-system-mode').onchange = () => {
+    const systemMode = $('#field-system-mode').checked;
+    if (systemMode) { $('#field-simulation').checked = false; rememberSwitch('simulation', false); }
+    const hideImport = systemMode || $('#field-simulation').checked || ['antigravity', 'claude'].includes($('#field-provider').value);
+    $('#import-path-label').classList.toggle('hidden', hideImport);
+    $('#import-help').classList.toggle('hidden', hideImport);
+    $('#system-mode-help').classList.toggle('hidden', !systemMode);
+    if (systemMode) $('#field-import').value = '';
+  };
+  $('#field-simulation').onchange = () => {
+    const simulated = $('#field-simulation').checked;
+    if (simulated) { $('#field-system-mode').checked = false; $('#system-mode-help').classList.add('hidden'); }
+    const hideImport = simulated || $('#field-system-mode').checked || ['antigravity', 'claude'].includes($('#field-provider').value);
+    rememberSwitch('simulation', simulated);
+    $('#import-path-label').classList.toggle('hidden', hideImport);
+    $('#import-help').classList.toggle('hidden', hideImport);
+    if (simulated) $('#field-import').value = '';
+  };
   // Session creation options belong to the new session, not global form preferences.
 
   function closeCreate() { $('#field-api-key').value = ''; $('#modal').classList.add('hidden'); }
   async function saveInstance() {
     if ($('#modal-save').disabled) return;
     $('#modal-save').disabled = true;
-    const id = $('#modal-save').dataset.id; const data = { provider: $('#field-provider').value, simulation: $('#field-simulation').checked, importPath: $('#field-import').value.trim().replace(/^["']|["']$/g, '').trim().replaceAll('\\', '/'), name: $('#field-name').value.trim() || defaultProfileName($('#field-provider').value, state.instances) };
+    const id = $('#modal-save').dataset.id; const systemMode = $('#field-system-mode').checked; const data = { provider: $('#field-provider').value, simulation: systemMode ? false : $('#field-simulation').checked, systemMode, importPath: systemMode ? '' : $('#field-import').value.trim().replace(/^["']|["']$/g, '').trim().replaceAll('\\', '/'), name: $('#field-name').value.trim() || defaultProfileName($('#field-provider').value, state.instances) };
 
     if (['deepseek', 'ccr'].includes(data.provider)) { data.apiKey = $('#field-api-key').value.trim(); data.importPath = ''; }
     if (data.provider === 'ccr') data.ccrUrl = $('#field-ccr-url').value.trim();
@@ -79,7 +106,10 @@ export function createProfilesController({ state, selected, focusAccount, resour
     const id = selected()?.id;
     if (!id || $('#modal-delete').disabled || $('#modal-save').disabled) return;
     const item = state.instances.find(item => item.id === id);
-    if (!await confirmAction({ title: '删除配置', danger: true, confirmLabel: '永久删除', body: `<p class="confirm-name">${esc(item?.name || 'Kiro')}</p><section class="delete-scope"><b>将删除</b><ul><li>此配置的登录信息与设置</li><li>全部会话、聊天记录、输入草稿和任务队列</li><li>此配置专属管理目录及其中全部文件</li></ul></section><section class="delete-scope keep"><b>保留</b><ul><li>用户指定的外部目录及文件</li><li>其他配置与会话</li></ul></section><p class="delete-warning">永久删除，无法恢复。</p>` })) return;
+    const deleteBody = item?.systemMode
+      ? `<p class="confirm-name">${esc(item?.name || 'Kiro')}</p><section class="delete-scope"><b>将删除</b><ul><li>此配置在 Fox CLI 中的会话记录、输入草稿和任务队列</li><li>此配置在 Fox CLI 下的元数据目录</li></ul></section><section class="delete-scope keep"><b>保留</b><ul><li>本机 CLI 登录信息与系统配置目录（不受影响）</li><li>用户指定的外部目录及文件</li><li>其他配置与会话</li></ul></section><p class="delete-warning">永久删除，无法恢复。</p>`
+      : `<p class="confirm-name">${esc(item?.name || 'Kiro')}</p><section class="delete-scope"><b>将删除</b><ul><li>此配置的登录信息与设置</li><li>全部会话、聊天记录、输入草稿和任务队列</li><li>此配置专属管理目录及其中全部文件</li></ul></section><section class="delete-scope keep"><b>保留</b><ul><li>用户指定的外部目录及文件</li><li>其他配置与会话</li></ul></section><p class="delete-warning">永久删除，无法恢复。</p>`;
+    if (!await confirmAction({ title: '删除配置', danger: true, confirmLabel: '永久删除', body: deleteBody })) return;
     $('#modal-delete').disabled = true; $('#modal-save').disabled = true;
     try {
       const nextId = previousAfterDeletion(state.instances, id);

@@ -23,9 +23,16 @@ export function createRuntimeActions({ instances, instanceHome, ensureProfile, r
     if (command === 'cli-command') {
       const data = input, item = instances.get(data.id);
       if (!item) return actionResult( 404, { error: '配置不存在' });
-      if (!item.provider || item.provider === 'kiro') await prepareKiro(item, ensureProfile(item.id));
+      if (!item.systemMode && (!item.provider || item.provider === 'kiro')) await prepareKiro(item, ensureProfile(item.id));
       const provider = providerFor(item);
       if (!provider.binary) return actionResult(400, { error: '此配置由 Fox 管理连接' });
+      if (item.systemMode) {
+        const env = {};
+        if (!item.simulation) await applyProxy(item, env);
+        if (provider.id === 'claude') return actionResult(200, { binary: await resolveClaude(runtimes), env, unsetEnv: [], args: data.login ? ['auth', 'login'] : [] });
+        if (provider.id === 'antigravity') return actionResult(200, { binary: await resolveAntigravity(runtimes), env, args: data.login ? ['acp', '--login'] : [] });
+        return actionResult(200, { binary: await runtimes.resolve(provider.binary, item[provider.pathKey]), env });
+      }
       const env = agentEnv(instanceHome(item.id), {});
       if (provider.id === 'claude') {
         ensureProfile(item.id);

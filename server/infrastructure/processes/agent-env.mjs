@@ -23,4 +23,7 @@ export function agentEnv(home, base = process.env) {
     XDG_CONFIG_HOME: path.join(home, '.config'), XDG_DATA_HOME: path.join(home, '.local', 'share'), XDG_STATE_HOME: path.join(home, '.local', 'state'),
   };
 }
+export function systemAgentEnv(base = process.env) {
+  return { ...base };
+}
 export const agentDirectories = env => [env.APPDATA, env.LOCALAPPDATA, env.KIRO_HOME, env.CODEX_HOME, env.XDG_CONFIG_HOME, env.XDG_DATA_HOME, env.XDG_STATE_HOME];

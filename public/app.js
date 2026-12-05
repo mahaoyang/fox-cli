@@ -288,7 +288,7 @@ function renderAccountStatus() {
   const status = connectionStatus(item, item?.status);
   const stopping = !!item && stoppingProfiles.has(item.id);
   $('#cancel-login').classList.toggle('hidden', !(item?.loginPending || status === 'login'));
-  $('#login-button').classList.toggle('hidden', !!(item?.loginPending || status === 'login' || item?.simulation || ['deepseek', 'ccr'].includes(item?.provider)));
+  $('#login-button').classList.toggle('hidden', !!(item?.loginPending || status === 'login' || item?.simulation || item?.systemMode || ['deepseek', 'ccr'].includes(item?.provider)));
   $('#login-button').textContent = ['antigravity', 'claude'].includes(item?.provider) ? '复制终端登录命令' : '获取登录链接';
   $('#import-account').classList.toggle('hidden', ['deepseek', 'ccr', 'antigravity', 'claude'].includes(item?.provider));
   const chip = $('#status-chip');

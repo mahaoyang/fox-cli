@@ -51,7 +51,12 @@ export function createAccountRegistrationActions({ profileState, sharedWorkspace
       const cwd = sharedWorkspace;
       fs.mkdirSync(cwd, { recursive: true, mode: 0o700 });
       if (!fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) return actionResult( 400, { error: '工作目录不存在' });
-      const item = { id, settingsSource: data.settings ? 'remembered' : 'global', settings: copySettings(appSettings.tools[data.provider || 'kiro'], data.settings), provider: data.provider || 'kiro', codexPath: data.codexPath || 'codex', simulation: data.simulation === true, name: String(data.name?.trim() || defaultProfileName(data.provider, instances.values())).slice(0, 48), cwd, kiroPath: data.kiroPath || 'kiro-cli', singboxPath: data.singboxPath || 'sing-box', proxyUri: '', proxyEnabled: true };
+      const provider = data.provider || 'kiro';
+      const systemMode = data.systemMode === true;
+      if (systemMode && ['deepseek', 'ccr'].includes(provider)) throw new Error('此提供商不支持本机系统模式');
+      if (systemMode && data.simulation === true) throw new Error('本机系统模式与测试模式不能同时开启');
+      if (systemMode && data.importPath) throw new Error('本机系统模式直接复用本机 CLI，无需导入目录');
+      const item = { id, settingsSource: data.settings ? 'remembered' : 'global', settings: copySettings(appSettings.tools[provider], data.settings), provider, codexPath: data.codexPath || 'codex', simulation: systemMode ? false : data.simulation === true, ...(systemMode ? { systemMode: true } : {}), name: String(data.name?.trim() || defaultProfileName(data.provider, instances.values())).slice(0, 48), cwd, kiroPath: data.kiroPath || 'kiro-cli', singboxPath: data.singboxPath || 'sing-box', proxyUri: '', proxyEnabled: true };
       let importResult;
       try {
         if (item.provider === 'ccr') item.ccrUrl = ccrOrigin(data.ccrUrl);

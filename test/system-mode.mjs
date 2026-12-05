@@ -1,0 +1,94 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { systemAgentEnv } from '../server/infrastructure/processes/agent-env.mjs';
+import { claudeSystemEnv } from '../server/infrastructure/providers/claude-runtime.mjs';
+import { createAccountRegistrationActions } from '../server/application/accounts/registration-actions.mjs';
+import { createAccountProfileActions } from '../server/application/accounts/profile-actions.mjs';
+import { createRuntimeActions } from '../server/application/management/runtime-actions.mjs';
+
+// 1. systemAgentEnv preserves host env without injecting isolated dirs
+{
+  const base = { HOME: '/real/home', CODEX_HOME: '/real/.codex', KIRO_HOME: '/real/.kiro', CUSTOM: '1' };
+  const env = systemAgentEnv(base);
+  assert.deepEqual(env, base);
+  assert.notEqual(env, base);
+}
+
+// 2. claudeSystemEnv strips CLAUDECODE while preserving host auth/config vars
+{
+  const base = { HOME: '/real/home', CLAUDE_CONFIG_DIR: '/real/.claude', ANTHROPIC_API_KEY: 'sk-host', CLAUDECODE: '1' };
+  const env = claudeSystemEnv(base);
+  assert.equal(env.HOME, '/real/home');
+  assert.equal(env.CLAUDE_CONFIG_DIR, '/real/.claude');
+  assert.equal(env.ANTHROPIC_API_KEY, 'sk-host');
+  assert.equal(env.CLAUDECODE, undefined);
+  assert.equal(env.DISABLE_AUTOUPDATER, '1');
+  assert.equal(env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, '1');
+}
+
+// 3. Account registration + profile update + cli-command for systemMode
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fox-system-mode-'));
+try {
+  const sharedWorkspace = path.join(tmp, 'workspace');
+  const instances = new Map();
+  const instanceHome = id => path.join(tmp, 'profiles', id);
+  const ensureProfile = id => { fs.mkdirSync(instanceHome(id), { recursive: true }); return { CODEX_HOME: path.join(instanceHome(id), '.codex') }; };
+  const profileState = { put: item => instances.set(item.id, item), remove: id => instances.delete(id) };
+  const appSettings = { tools: { claude: {}, codex: {}, antigravity: {}, kiro: {}, deepseek: {}, ccr: {} } };
+  const register = createAccountRegistrationActions({
+    profileState, sharedWorkspace, instances, loginProcesses: new Map(), importingProfiles: new Set(),
+    instanceHome, ensureProfile, initializeKiroCredentials: async () => {}, save: () => {},
+    appSettings, importProfile: async () => ({}), sanitize: item => item,
+  });
+
+  // Valid systemMode creation for claude
+  const created = await register({ operation: 'create-profile', input: { provider: 'claude', name: 'Host Claude', systemMode: true } });
+  assert.equal(created.status, 201);
+  assert.equal(created.value.instance.systemMode, true);
+  assert.equal(created.value.instance.simulation, false);
+
+  // Rejects systemMode for API providers, simulation combo, and importPath
+  await assert.rejects(() => register({ operation: 'create-profile', input: { provider: 'deepseek', systemMode: true } }), /不支持本机系统模式/);
+  await assert.rejects(() => register({ operation: 'create-profile', input: { provider: 'codex', systemMode: true, simulation: true } }), /不能同时开启/);
+  await assert.rejects(() => register({ operation: 'create-profile', input: { provider: 'kiro', systemMode: true, importPath: '/tmp' } }), /无需导入目录/);
+
+  // Update rejects importPath on systemMode profile
+  const profileActions = createAccountProfileActions({
+    profileState, conversationState: { forget: () => {} }, DATA: tmp, managedWorkspace: () => false,
+    forgetProxyDiagnostics: () => {}, runner: { forget: () => {} }, queueService: { forget: () => {} },
+    instances, closeStreams: () => {}, loginProcesses: new Map(), proxyProcesses: new Map(), importingProfiles: new Set(),
+    instanceHome, save: () => {}, lifecycle: { exclusive: async (_id, fn) => fn(), forgetProfile: () => {} },
+    runtimeResources: { forget: () => {} }, importProfile: async () => ({}), conversations: new Map(),
+    saveConversations: async () => {}, sanitize: item => item, kiroModelRefreshes: new Map(), kiroModels: new Map(),
+    hasActivePrompt: () => false, markDisconnected: () => {}, publish: () => {}, stopAcpAndWait: async () => {},
+    starts: new Map(), codexLogin: { cancel: async () => {} }, checkProxyConfig: async () => {},
+    initializations: new Map(), diagnostics: new Map(), proxyDefaults: new Map(),
+  });
+  const badUpdate = await profileActions({ operation: 'update', id: created.value.instance.id, item: created.value.instance, input: { importPath: '/tmp' } });
+  assert.equal(badUpdate.status, 400);
+  assert.match(badUpdate.value.error, /无需导入目录/);
+
+  // cli-command for systemMode returns no isolated dir overrides and empty unsetEnv
+  const runtimeActions = createRuntimeActions({
+    instances, instanceHome, ensureProfile,
+    runtimes: { status: () => [], resolve: async (_name, fallback) => fallback || '/usr/bin/claude' },
+    prepareKiro: async () => { throw new Error('should not call prepareKiro in systemMode'); },
+    applyProxy: async () => {},
+  });
+  const cli = await runtimeActions({ operation: 'cli-command', input: { id: created.value.instance.id } });
+  assert.equal(cli.status, 200);
+  assert.deepEqual(cli.value.env, {});
+  assert.deepEqual(cli.value.unsetEnv, []);
+
+  // Kiro systemMode cli-command does not call prepareKiro
+  const kiroCreated = await register({ operation: 'create-profile', input: { provider: 'kiro', name: 'Host Kiro', systemMode: true } });
+  const kiroCli = await runtimeActions({ operation: 'cli-command', input: { id: kiroCreated.value.instance.id } });
+  assert.equal(kiroCli.status, 200);
+  assert.deepEqual(kiroCli.value.env, {});
+} finally {
+  fs.rmSync(tmp, { recursive: true, force: true });
+}
+
+console.log('system-mode ok');
