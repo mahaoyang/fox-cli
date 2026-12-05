@@ -931,6 +931,14 @@ export function setupChannels({ $, toast }) {
 
   const ASSET_IMG_EXT_RE = /\.(png|jpe?g|webp|gif|svg|bmp)$/i;
   const ASSET_VID_EXT_RE = /\.(mp4|webm|mov|mkv|avi)$/i;
+  const ASSET_AUD_EXT_RE = /\.(mp3|wav|ogg|flac|m4a|aac)$/i;
+  const assetRecentImportedEl = document.getElementById('asset-recent-imported');
+
+  function renderAssetCatOptions(selectedCat) {
+    return ASSET_QUICK_CATS.map(([cat, label]) =>
+      `<option value="${cat}"${cat === selectedCat ? ' selected' : ''}>${label}</option>`
+    ).join('');
+  }
 
   function renderAssetThumb(asset, compact = false) {
     if (!asset?.id || asset.exists === false) return '';
@@ -944,6 +952,22 @@ export function setupChannels({ $, toast }) {
       return `<div class="${cls} is-video"><video src="${url}#t=0.1" preload="metadata" muted playsinline></video><span class="asset-thumb-badge">视频</span></div>`;
     }
     return '';
+  }
+
+  function renderAssetCardPreview(asset) {
+    const ref = String(asset.path || asset.name || '');
+    const ext = (ref.match(/\.([a-z0-9]+)$/i)?.[1] || '').toUpperCase();
+    const url = asset?.id ? `/api/channels/assets/${encodeURIComponent(asset.id)}/file` : '';
+    if (asset?.exists !== false && url && ASSET_IMG_EXT_RE.test(ref)) {
+      return `<img src="${url}" alt="" loading="lazy" />`;
+    }
+    if (asset?.exists !== false && url && ASSET_VID_EXT_RE.test(ref)) {
+      return `<video src="${url}#t=0.1" preload="metadata" muted playsinline></video><span class="asset-thumb-badge">视频</span>`;
+    }
+    if (ASSET_AUD_EXT_RE.test(ref)) {
+      return `<div class="asset-card-placeholder"><svg class="lucide" aria-hidden="true"><use href="/icons.svg#play"></use></svg><span>${escapeHtml(ext || 'AUDIO')}</span></div>`;
+    }
+    return `<div class="asset-card-placeholder"><svg class="lucide" aria-hidden="true"><use href="/icons.svg#paperclip"></use></svg><span>${escapeHtml(ext || 'FILE')}</span></div>`;
   }
 
   function renderAssets(items = []) {
@@ -1006,37 +1030,57 @@ export function setupChannels({ $, toast }) {
       return;
     }
     assetsListEl.innerHTML = normalItems.map(a => {
-      const catLabel = ASSET_CATEGORY_LABELS[a.category] || a.category;
-      const scopeBadge = a.inherited
-        ? '<span class="channel-badge">继承自共享</span>'
+      const scopeText = a.inherited
+        ? '继承'
         : a.scope === 'shared'
-          ? '<span class="channel-badge ok">全局共享</span>'
-          : `<span class="channel-badge">频道: ${escapeHtml(a.channel_id)}</span>`;
-      const visibleTags = (a.tags || []).filter(t => t !== 'needs_review');
+          ? '共享'
+          : (a.channel_id || '频道');
+      const tip = [a.name, a.role_key ? `槽位: ${a.role_key}` : '', a.notes || ''].filter(Boolean).join(' · ');
       return `
-        <div class="channel-card" data-asset-id="${escapeHtml(a.id)}">
-          <div class="channel-card-head">
-            ${renderAssetThumb(a, false)}
-            <div class="channel-card-info">
-              <div class="channel-card-title">
-                <b>${escapeHtml(a.name)}</b>
-                <span class="channel-badge">${escapeHtml(catLabel)}</span>
-                ${scopeBadge}
-                ${a.role_key ? `<span class="channel-badge">槽位: ${escapeHtml(a.role_key)}</span>` : ''}
-                ${!a.exists ? '<span class="channel-badge warn">文件缺失</span>' : ''}
-              </div>
-              <div class="channel-card-meta">
-                ${visibleTags.length ? `标签: ${escapeHtml(visibleTags.join(', '))}` : '由 channel-bridge 自动托管'}
-                ${a.notes ? ` · ${escapeHtml(a.notes)}` : ''}
-              </div>
-            </div>
-            <div class="channel-card-actions">
-              <button class="channel-btn danger" data-asset-delete="${escapeHtml(a.id)}" data-managed="${a.storage_mode === 'managed' ? '1' : '0'}">删除</button>
+        <div class="asset-card" data-asset-id="${escapeHtml(a.id)}">
+          <div class="asset-card-preview">
+            ${renderAssetCardPreview(a)}
+            ${!a.exists ? '<span class="asset-thumb-badge" style="left:4px;right:auto;background:rgba(210,153,34,0.85)">缺失</span>' : ''}
+            <button type="button" class="asset-card-del" data-asset-delete="${escapeHtml(a.id)}" data-managed="${a.storage_mode === 'managed' ? '1' : '0'}" title="删除素材" aria-label="删除素材">
+              <svg class="lucide" aria-hidden="true"><use href="/icons.svg#trash-2"></use></svg>
+            </button>
+          </div>
+          <div class="asset-card-body">
+            <div class="asset-card-name" title="${escapeHtml(tip)}">${escapeHtml(a.name)}</div>
+            <div class="asset-card-controls">
+              <select class="asset-cat-select" data-asset-cat-select="${escapeHtml(a.id)}" title="调整素材分类">
+                ${renderAssetCatOptions(a.category)}
+              </select>
+              <span class="asset-card-scope" title="${escapeHtml(scopeText)}">${escapeHtml(scopeText)}</span>
             </div>
           </div>
         </div>
       `;
     }).join('');
+  }
+
+  function renderRecentImported(items = []) {
+    if (!assetRecentImportedEl) return;
+    if (!items.length) {
+      assetRecentImportedEl.classList.add('hidden');
+      assetRecentImportedEl.innerHTML = '';
+      return;
+    }
+    assetRecentImportedEl.classList.remove('hidden');
+    assetRecentImportedEl.innerHTML = `
+      <div class="settings-note" style="margin:0 0 2px">本次已导入 ${items.length} 个素材（可下拉调整自动识别的分类，不改即认可）：</div>
+      ${items.map(a => `
+        <div class="asset-recent-row" data-asset-id="${escapeHtml(a.id)}">
+          <div class="asset-recent-name">
+            ${renderAssetThumb(a, true)}
+            <span title="${escapeHtml(a.name)}">${escapeHtml(a.name)}</span>
+          </div>
+          <select class="asset-cat-select" data-asset-cat-select="${escapeHtml(a.id)}" title="调整素材分类">
+            ${renderAssetCatOptions(a.category)}
+          </select>
+        </div>
+      `).join('')}
+    `;
   }
 
   async function uploadAssetFiles(fileList) {
@@ -1049,6 +1093,7 @@ export function setupChannels({ $, toast }) {
 
     let autoCount = 0;
     let reviewCount = 0;
+    const imported = [];
     if (assetDropzoneTitle) assetDropzoneTitle.textContent = `正在导入 ${files.length} 个素材…`;
     assetDropzone?.classList.add('is-uploading');
 
@@ -1069,17 +1114,18 @@ export function setupChannels({ $, toast }) {
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(data.error || `导入 ${file.name} 失败`);
+        if (data?.asset) imported.push(data.asset);
         if (data?.classification?.needs_review) reviewCount += 1;
         else autoCount += 1;
       }
       if (assetInputRole) assetInputRole.value = '';
       if (assetInputNotes) assetInputNotes.value = '';
       if (reviewCount > 0) {
-        toast(`已导入 ${files.length} 个素材（自动归类 ${autoCount} 个，待手动归类 ${reviewCount} 个）`);
+        toast(`已导入 ${files.length} 个素材（自动归类 ${autoCount} 个，待确认 ${reviewCount} 个）`);
       } else {
         toast(`已自动归类并托管 ${autoCount} 个素材`);
       }
-      assetAddModal?.classList.add('hidden');
+      renderRecentImported(imported);
       await refreshAssets();
     } catch (error) {
       toast(error);
@@ -1106,6 +1152,7 @@ export function setupChannels({ $, toast }) {
   });
 
   assetOpenAddBtn?.addEventListener('click', () => {
+    renderRecentImported([]);
     assetAddModal?.classList.remove('hidden');
   });
   assetAddCloseBtn?.addEventListener('click', () => assetAddModal?.classList.add('hidden'));
@@ -1248,8 +1295,28 @@ export function setupChannels({ $, toast }) {
     }
   });
 
+  async function handleAssetCatChange(event) {
+    const sel = event.target.closest?.('select[data-asset-cat-select]');
+    if (!sel) return;
+    const assetId = sel.dataset.assetCatSelect;
+    const category = sel.value;
+    if (!assetId || !category) return;
+    sel.disabled = true;
+    try {
+      await api(`/api/channels/assets/${encodeURIComponent(assetId)}`, 'PATCH', { category });
+      toast(`已归类为「${ASSET_CATEGORY_LABELS[category] || category}」`);
+      await refreshAssets();
+    } catch (error) {
+      toast(error);
+    } finally {
+      sel.disabled = false;
+    }
+  }
+
   assetsReviewEl?.addEventListener('click', (e) => void handleAssetClick(e));
   assetsListEl?.addEventListener('click', (e) => void handleAssetClick(e));
+  assetsListEl?.addEventListener('change', (e) => void handleAssetCatChange(e));
+  assetRecentImportedEl?.addEventListener('change', (e) => void handleAssetCatChange(e));
 
   openBtn.addEventListener('click', () => {
     modal.classList.remove('hidden');

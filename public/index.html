@@ -115,13 +115,13 @@
         </div>
 
         <div id="channels-panel-assets" class="channels-panel hidden">
-          <div class="channel-subbar">
-            <div class="channel-actions-row" style="margin-top:0;flex-wrap:wrap">
-              <select id="asset-filter-scope" class="channel-inline-select" title="按作用域筛选">
+          <div class="asset-toolbar">
+            <div class="asset-toolbar-filters">
+              <select id="asset-filter-scope" class="asset-toolbar-select" title="按作用域筛选">
                 <option value="all">全部素材</option>
                 <option value="shared">仅全局共享</option>
               </select>
-              <select id="asset-filter-category" class="channel-inline-select" title="按分类筛选">
+              <select id="asset-filter-category" class="asset-toolbar-select" title="按分类筛选">
                 <option value="">全部分类</option>
                 <option value="character">人物 / 人设</option>
                 <option value="bgm">背景音乐 (BGM)</option>
@@ -131,18 +131,21 @@
                 <option value="other">其他</option>
               </select>
             </div>
-            <div class="channel-actions-row" style="margin-top:0">
-              <button id="asset-open-dir-btn" class="channel-btn" type="button" title="在文件管理器中打开素材托管目录">
-                <svg class="lucide" aria-hidden="true" style="width:14px;height:14px;vertical-align:-2px"><use href="/icons.svg#folder"></use></svg>
-                打开目录
+            <div class="asset-toolbar-actions">
+              <button id="asset-open-dir-btn" class="asset-icon-btn" type="button" title="打开素材托管目录" aria-label="打开素材托管目录">
+                <svg class="lucide" aria-hidden="true"><use href="/icons.svg#folder"></use></svg>
               </button>
-              <button id="asset-refresh-btn" class="channel-btn" type="button">刷新</button>
-              <button id="asset-open-add-btn" class="primary-button small" type="button">+ 添加素材</button>
+              <button id="asset-refresh-btn" class="asset-icon-btn" type="button" title="刷新素材" aria-label="刷新素材">
+                <svg class="lucide" aria-hidden="true"><use href="/icons.svg#rotate-ccw"></use></svg>
+              </button>
+              <button id="asset-open-add-btn" class="asset-icon-btn is-primary" type="button" title="添加素材" aria-label="添加素材">
+                <svg class="lucide" aria-hidden="true"><use href="/icons.svg#plus"></use></svg>
+              </button>
             </div>
           </div>
           <div id="channel-assets-summary" class="channel-assets-summary"></div>
           <div id="channel-assets-review" class="asset-review-box hidden"></div>
-          <div id="channel-assets-list" class="channels-list"></div>
+          <div id="channel-assets-list" class="assets-grid"></div>
         </div>
 
         <div id="channels-panel-keys" class="channels-panel hidden">
@@ -220,8 +223,9 @@
         <div id="channel-asset-dropzone" class="channel-asset-dropzone" tabindex="0" role="button" aria-label="拖入或点击选择素材文件">
           <input id="asset-file-input" type="file" multiple hidden />
           <b id="asset-dropzone-title">拖入素材文件到这里，或点击选择文件</b>
-          <span class="settings-note">自动复制到 channel-bridge 托管目录并自动归类；无法自动判断的文件会在素材库顶部列出供手动点选</span>
+          <span class="settings-note">自动托管并智能归类；导入后下方可直接下拉改分类，不改即认可</span>
         </div>
+        <div id="asset-recent-imported" class="asset-recent-imported hidden"></div>
       </div>
     </div>
   </div>
