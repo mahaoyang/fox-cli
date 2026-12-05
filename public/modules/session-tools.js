@@ -8,8 +8,21 @@ function escapeHtml(value) {
     .replace(/"/g, '&quot;');
 }
 
+const FRIENDLY_TOOL_NAMES = {
+  'video-studio': '视频制作',
+  'assets-downloader': '素材下载',
+  'demo-recorder': '录屏演示',
+};
+
+function displayToolName(tool) {
+  const raw = String(tool?.name || '').trim();
+  const key = raw.toLowerCase();
+  return FRIENDLY_TOOL_NAMES[key] || raw || '未命名工具';
+}
+
 export function createSessionTools({ $, toast, selected }) {
   const openBtn = $('#session-tools-btn');
+  const countEl = $('#session-tools-count');
   const channelSelect = $('#session-channel-select');
   const playlistSelect = $('#session-playlist-select');
   const chipsEl = $('#session-tools-chips');
@@ -136,8 +149,11 @@ export function createSessionTools({ $, toast, selected }) {
     const activeTools = set ? catalog.filter(t => set.has(t.id)) : [];
 
     if (openBtn) {
-      openBtn.textContent = activeTools.length ? `工具 (${activeTools.length})` : '工具';
       openBtn.classList.toggle('is-active', activeTools.length > 0);
+    }
+    if (countEl) {
+      countEl.textContent = activeTools.length ? String(activeTools.length) : '';
+      countEl.classList.toggle('hidden', !activeTools.length);
     }
 
     if (!chipsEl) return;
@@ -148,12 +164,15 @@ export function createSessionTools({ $, toast, selected }) {
     }
 
     chipsEl.classList.remove('hidden');
-    chipsEl.innerHTML = activeTools.map(t => `
+    chipsEl.innerHTML = activeTools.map(t => {
+      const label = displayToolName(t);
+      return `
       <span class="session-tool-chip" title="${escapeHtml(t.path)}">
-        <span class="session-tool-chip-name">${escapeHtml(t.name)}</span>
-        <button type="button" class="session-tool-chip-remove" data-remove-tool="${escapeHtml(t.id)}" aria-label="移除 ${escapeHtml(t.name)}">×</button>
+        <span class="session-tool-chip-name">${escapeHtml(label)}</span>
+        <button type="button" class="session-tool-chip-remove" data-remove-tool="${escapeHtml(t.id)}" aria-label="移除 ${escapeHtml(label)}">×</button>
       </span>
-    `).join('');
+    `;
+    }).join('');
   }
 
   function renderModalList() {
@@ -166,16 +185,14 @@ export function createSessionTools({ $, toast, selected }) {
     const set = getSelectedSet(key);
     listEl.innerHTML = catalog.map(t => {
       const checked = Boolean(set?.has(t.id));
+      const label = displayToolName(t);
       return `
-        <div class="session-tool-row" data-tool-id="${escapeHtml(t.id)}">
+        <div class="session-tool-row is-compact" data-tool-id="${escapeHtml(t.id)}" title="${escapeHtml(t.path)}">
           <div class="session-tool-info">
             <div class="session-tool-title">
-              <b>${escapeHtml(t.name)}</b>
-              ${t.builtin ? '<span class="channel-badge ok">内置</span>' : ''}
-              ${!t.exists ? `<span class="channel-badge warn">${t.builtin ? '未初始化' : '目录不存在'}</span>` : ''}
+              <b>${escapeHtml(label)}</b>
+              ${!t.exists ? '<span class="channel-badge warn">目录不存在</span>' : ''}
             </div>
-            <div class="session-tool-path" title="${escapeHtml(t.path)}">${escapeHtml(t.path)}</div>
-            ${t.description ? `<div class="session-tool-desc">${escapeHtml(t.description)}</div>` : ''}
           </div>
           <div class="session-tool-controls">
             <label class="checkbox-label channel-switch-label" title="挂载到当前会话">

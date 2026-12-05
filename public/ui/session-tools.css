@@ -46,8 +46,8 @@
 }
 
 #session-tools-modal .modal-card {
-  width: min(640px, 92vw);
-  max-height: 82vh;
+  width: min(420px, 92vw);
+  max-height: 76vh;
   display: flex;
   flex-direction: column;
 }
@@ -189,4 +189,30 @@
 .session-context-select:disabled {
   opacity: 0.45;
   cursor: not-allowed;
+}
+
+.session-tools-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 5px;
+}
+
+.session-tools-trigger .lucide {
+  width: 14px;
+  height: 14px;
+}
+
+.session-tools-count {
+  font-size: 11px;
+  line-height: 1;
+  font-weight: 600;
+}
+
+.session-tools-count.hidden {
+  display: none;
+}
+
+.session-tool-row.is-compact {
+  padding: 9px 12px;
 }
