@@ -78,10 +78,7 @@ export function createNativeTerminal({ selected, activeCwd }) {
     term.open(stage);
     term.onData(data => {
       if (!currentId || !open) return;
-      api(`/api/instances/${currentId}/terminal/input`, {
-        method: 'POST',
-        body: JSON.stringify({ data }),
-      }).catch(() => {});
+      api(`/api/instances/${currentId}/terminal/input`, 'POST', { data }).catch(() => {});
     });
     resizeObserver = new ResizeObserver(() => {
       if (!open || !term || !fitAddon) return;
@@ -90,10 +87,7 @@ export function createNativeTerminal({ selected, activeCwd }) {
         try {
           fitAddon.fit();
           if (currentId && alive) {
-            api(`/api/instances/${currentId}/terminal/resize`, {
-              method: 'POST',
-              body: JSON.stringify({ cols: term.cols, rows: term.rows }),
-            }).catch(() => {});
+            api(`/api/instances/${currentId}/terminal/resize`, 'POST', { cols: term.cols, rows: term.rows }).catch(() => {});
           }
         } catch {}
       }, 60);
@@ -111,10 +105,7 @@ export function createNativeTerminal({ selected, activeCwd }) {
     const t = ensureTerminal();
     try { fitAddon?.fit(); } catch {}
     const cwd = activeCwd?.() || '';
-    const meta = await api(`/api/instances/${id}/terminal/start`, {
-      method: 'POST',
-      body: JSON.stringify({ cwd, cols: t.cols || 120, rows: t.rows || 30 }),
-    });
+    const meta = await api(`/api/instances/${id}/terminal/start`, 'POST', { cwd, cols: t.cols || 120, rows: t.rows || 30 });
     setAlive(true, meta);
   }
 
@@ -136,10 +127,7 @@ export function createNativeTerminal({ selected, activeCwd }) {
       } else if (payload.meta?.alive) {
         try {
           fitAddon?.fit();
-          api(`/api/instances/${id}/terminal/resize`, {
-            method: 'POST',
-            body: JSON.stringify({ cols: t.cols, rows: t.rows }),
-          }).catch(() => {});
+          api(`/api/instances/${id}/terminal/resize`, 'POST', { cols: t.cols, rows: t.rows }).catch(() => {});
         } catch {}
       }
     });
@@ -183,16 +171,10 @@ export function createNativeTerminal({ selected, activeCwd }) {
       try { await startProcess(currentId); } catch (err) { toast(err, { prefix: '启动原生终端失败：', suffix: '' }); return true; }
     }
     const payload = `\x1b[200~${trimmed}\x1b[201~`;
-    await api(`/api/instances/${currentId}/terminal/input`, {
-      method: 'POST',
-      body: JSON.stringify({ data: payload }),
-    });
+    await api(`/api/instances/${currentId}/terminal/input`, 'POST', { data: payload });
     setTimeout(() => {
       if (!currentId) return;
-      api(`/api/instances/${currentId}/terminal/input`, {
-        method: 'POST',
-        body: JSON.stringify({ data: '\r' }),
-      }).catch(() => {});
+      api(`/api/instances/${currentId}/terminal/input`, 'POST', { data: '\r' }).catch(() => {});
     }, 25);
     return true;
   }
@@ -211,10 +193,10 @@ export function createNativeTerminal({ selected, activeCwd }) {
   const btnStop = $('#native-terminal-stop');
   const btnRestart = $('#native-terminal-restart');
   const btnExit = $('#native-terminal-exit');
-  if (btnCtrlC) btnCtrlC.onclick = () => currentId && api(`/api/instances/${currentId}/terminal/input`, { method: 'POST', body: JSON.stringify({ data: '\x03' }) }).catch(() => {});
-  if (btnEsc) btnEsc.onclick = () => currentId && api(`/api/instances/${currentId}/terminal/input`, { method: 'POST', body: JSON.stringify({ data: '\x1b' }) }).catch(() => {});
+  if (btnCtrlC) btnCtrlC.onclick = () => currentId && api(`/api/instances/${currentId}/terminal/input`, 'POST', { data: '\x03' }).catch(() => {});
+  if (btnEsc) btnEsc.onclick = () => currentId && api(`/api/instances/${currentId}/terminal/input`, 'POST', { data: '\x1b' }).catch(() => {});
   if (btnClear) btnClear.onclick = () => term?.clear();
-  if (btnStop) btnStop.onclick = () => currentId && api(`/api/instances/${currentId}/terminal/stop`, { method: 'POST' }).then(() => setAlive(false)).catch(err => toast(err, { prefix: '停止失败：', suffix: '' }));
+  if (btnStop) btnStop.onclick = () => currentId && api(`/api/instances/${currentId}/terminal/stop`, 'POST').then(() => setAlive(false)).catch(err => toast(err, { prefix: '停止失败：', suffix: '' }));
   if (btnRestart) btnRestart.onclick = () => currentId && startProcess(currentId).catch(err => toast(err, { prefix: '重启失败：', suffix: '' }));
   if (btnExit) btnExit.onclick = () => setOpen(false);
   window.addEventListener('keydown', e => {
