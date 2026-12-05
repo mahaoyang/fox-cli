@@ -79,6 +79,21 @@ export function createNativeTerminal({ selected, activeCwd }) {
         };
   }
 
+  function resolveFontSize() {
+    const scale = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--font-scale')) || 1;
+    return Math.round(12 * scale * 2) / 2;
+  }
+
+  function fitAndSyncSize() {
+    if (!open || !term || !fitAddon) return;
+    try {
+      fitAddon.fit();
+      if (currentId && alive) {
+        api(`/api/instances/${currentId}/terminal/resize`, 'POST', { cols: term.cols, rows: term.rows }).catch(() => {});
+      }
+    } catch {}
+  }
+
   function currentTabKey(item = selected()) {
     return item ? `${item.id}:${item.sessionId || ''}` : '';
   }
@@ -102,15 +117,21 @@ export function createNativeTerminal({ selected, activeCwd }) {
     term = new TerminalCtor({
       allowTransparency: true,
       cursorBlink: true,
-      fontSize: 13,
-      lineHeight: 1.35,
+      fontSize: resolveFontSize(),
+      lineHeight: 1.45,
       fontFamily: '"JetBrains Mono", "Cascadia Code", "Fira Code", Menlo, Consolas, monospace',
       theme: buildTheme(),
       scrollback: 5000,
     });
     new MutationObserver(() => {
-      if (term) term.options.theme = buildTheme();
-    }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-tone'] });
+      if (!term) return;
+      term.options.theme = buildTheme();
+      const nextSize = resolveFontSize();
+      if (term.options.fontSize !== nextSize) {
+        term.options.fontSize = nextSize;
+        fitAndSyncSize();
+      }
+    }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-tone', 'data-font-size'] });
     if (FitCtor) {
       fitAddon = new FitCtor();
       term.loadAddon(fitAddon);
@@ -123,14 +144,7 @@ export function createNativeTerminal({ selected, activeCwd }) {
     resizeObserver = new ResizeObserver(() => {
       if (!open || !term || !fitAddon) return;
       clearTimeout(resizeTimer);
-      resizeTimer = setTimeout(() => {
-        try {
-          fitAddon.fit();
-          if (currentId && alive) {
-            api(`/api/instances/${currentId}/terminal/resize`, 'POST', { cols: term.cols, rows: term.rows }).catch(() => {});
-          }
-        } catch {}
-      }, 60);
+      resizeTimer = setTimeout(() => fitAndSyncSize(), 60);
     });
     resizeObserver.observe(stage);
     return term;
