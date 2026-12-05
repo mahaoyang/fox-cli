@@ -1,0 +1,104 @@
+.native-terminal {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 8px 16px 8px;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #0c0d10;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+
+.native-terminal.hidden {
+  display: none;
+}
+
+.native-terminal-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 12px;
+  background: #14161b;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  color: #c9d1d9;
+  font-size: 12px;
+  user-select: none;
+}
+
+.native-terminal-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.native-terminal-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: #6e7681;
+  flex: 0 0 auto;
+}
+
+.native-terminal-dot.alive {
+  background: #3fb950;
+  box-shadow: 0 0 8px rgba(63, 185, 80, 0.65);
+}
+
+.native-terminal-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+.native-terminal-btn {
+  appearance: none;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.05);
+  color: #d0d7de;
+  border-radius: 6px;
+  padding: 2px 8px;
+  font-size: 11px;
+  line-height: 1.6;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.native-terminal-btn:hover {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+.native-terminal-stage {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 8px 10px;
+  background: #0c0d10;
+  overflow: hidden;
+}
+
+.native-terminal-stage .xterm {
+  height: 100%;
+}
+
+.native-terminal-stage .xterm-viewport {
+  background-color: #0c0d10 !important;
+}
+
+.chat-body.terminal-mode .chat-transcript,
+.chat-body.terminal-mode #chat-align,
+.chat-body.terminal-mode #prompt-queue {
+  display: none !important;
+}
+
+#terminal-toggle[aria-pressed="true"] {
+  color: var(--accent, #7ee787);
+  background: color-mix(in srgb, var(--accent, #7ee787) 14%, transparent);
+}

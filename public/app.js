@@ -11,6 +11,7 @@ import { createCompressionSettings } from './features/composer/compression-setti
 import { createSessionTabs } from './features/session/tabs.js';
 import { createCredits } from './features/usage/credits.js';
 import { createPrompting } from './features/composer/prompting.js';
+import { createNativeTerminal } from './features/terminal/controller.js';
 import { createSessionEvents } from './features/session/events.js';
 import { createLogin } from './features/accounts/login.js';
 import { createAgentRequests } from './features/session/agent-requests.js';
@@ -313,6 +314,7 @@ function render() {
   if (!item) { $('#top-instance').textContent = '选择配置'; $('#session-directory-shortcut').title = ''; $('#session-directory-shortcut').disabled = true; return; }
   $('#top-instance').textContent = item.name; setStatus(item.status);
   renderSessions(); renderMessages(); renderUsage(); renderCancelReply();
+  nativeTerminal?.syncInstance();
 }
 let archiveSessionTab = () => {};
 const { tabKey, tabOrder, saveTabOrder, renderSessionTabs, openSessionTab } = createSessionTabs({ state, selectInstance: (...args) => selectInstance(...args), loadSession: (...args) => loadSession(...args), archiveSessionTab: (...args) => archiveSessionTab(...args) });
@@ -570,7 +572,27 @@ $('#composer-defaults').onclick = async () => {
 };
 
 
-const { pauseQueue, executePrompt, saveDraft, syncDraft, persistChatWork, clearChatWork, migrateNewDraft, carryNewDraft, insertAttachment, queueKey, renderQueue, ensureSession, acceptQueueSnapshot, drainQueue } = createPrompting({ annotations, state, selected, activityFor, resources, composerDefaults, compression, acceptInit, acceptSession, cancelReply, changeModel, compressionKey, openModels, refreshCredits, replayHistory, sessionDialogScope, sessionLoads, renderMessages, renderUsage, renderSaveStatus, renderCancelReply, applyPendingModelOptions, ensureConnected, supports, focusPromptInput, applyCreatedSession, renderSessions, conversationScope });
+const nativeTerminal = createNativeTerminal({
+  selected,
+  activeCwd: () => {
+    const item = selected();
+    const conv = item?.conversations?.find(c => c.sessionId === item.sessionId);
+    return conv?.cwd || item?.cwd || '';
+  },
+});
+const { pauseQueue, executePrompt, saveDraft, syncDraft, persistChatWork, clearChatWork, migrateNewDraft, carryNewDraft, insertAttachment, queueKey, renderQueue, ensureSession, acceptQueueSnapshot, drainQueue } = createPrompting({
+  annotations, state, selected, activityFor, resources, composerDefaults, compression, acceptInit, acceptSession, cancelReply, changeModel, compressionKey, openModels, refreshCredits, replayHistory, sessionDialogScope, sessionLoads, renderMessages, renderUsage, renderSaveStatus, renderCancelReply, applyPendingModelOptions, ensureConnected, supports, focusPromptInput, applyCreatedSession, renderSessions, conversationScope,
+  onTerminalSend: ({ input, saveDraft: save, promptHistory }) => {
+    if (!nativeTerminal.isOpen()) return false;
+    const text = input.value;
+    if (!text.trim()) return true;
+    void promptHistory.record(text, selected());
+    input.value = '';
+    save();
+    nativeTerminal.sendFromComposer(text).catch(err => toast(err, { prefix: '发送失败：', suffix: '' }));
+    return true;
+  },
+});
 const { connectEvents } = createSessionEvents({ acceptUsage, acceptInit, acceptQueueSnapshot, acceptSession, activityFor, applyCreatedSession, composerDefaults, focused, handleUpdate, hasSessionLoad, loginInfo, openModels, queueKey, rebuildCommands, refreshCredits, refreshProfileModels, rememberActiveTab, renderCancelReply, renderCreditPlaceholder, renderList, renderMessages, renderQueue, renderSessions, resetLogin, resources, sessionActivity, setConfigOptions, setContextUsage, setStatus, showExternalUrl, showLogin, showPermission, state });
 function applyCreatedSession(item, data, activate = true) {
   const entry = data.entry || { sessionId: data.sessionId, title: `会话 ${1 + Math.max(0, ...state.instances.flatMap(profile => (profile.conversations || []).map(row => Number(/^会话 (\d+)$/.exec(row.title || '')?.[1]) || 0)))}`, cwd: data.session.cwd, createdAt: new Date().toISOString(), session: data.session };

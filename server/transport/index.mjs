@@ -7,13 +7,14 @@ import { createSessionsRoutes } from './sessions.mjs';
 import { createTasksRoutes } from './tasks.mjs';
 import { createProfilesRoutes } from './profiles.mjs';
 import { createApplicationRoutes } from './application.mjs';
+import { createTerminalRoutes } from './terminal.mjs';
 
 export function createHttpHandler(deps) {
   const { ROOT, queries, eventStreams } = deps;
   const promptHistoryRoutes = createPromptHistoryRoutes({ execute: deps.promptHistory });
   const serveStatic = createStaticHandler(ROOT);
   const applicationRoutes = createApplicationRoutes({ execute: deps.actions?.application });
-  const profileRoutes = [createLiveRoutes({ execute: deps.live }), createSessionsRoutes({ execute: deps.actions?.sessions }), createTasksRoutes({ execute: deps.actions?.tasks }), createProfilesRoutes({ execute: deps.actions?.profiles })];
+  const profileRoutes = [createLiveRoutes({ execute: deps.live }), createSessionsRoutes({ execute: deps.actions?.sessions }), createTasksRoutes({ execute: deps.actions?.tasks }), createProfilesRoutes({ execute: deps.actions?.profiles, terminal: deps.terminal }), createTerminalRoutes({ terminal: deps.terminal, resolveCommand: ({ id }) => deps.actions.application({ operation: 'cli-command', input: { id } }) })];
 return async (req, res) => {
   try {
   const denied = checkAccess(req, deps.accessToken);
