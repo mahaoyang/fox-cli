@@ -3,12 +3,9 @@
   flex-direction: column;
   flex: 1 1 auto;
   min-height: 0;
-  margin: 8px 16px 8px;
-  border-radius: 12px;
+  margin: 0 var(--space-20, 20px) 8px calc(var(--chat-indent, 28px) + 9px);
   overflow: hidden;
-  background: #0c0d10;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  background: transparent;
 }
 
 .native-terminal.hidden {
@@ -20,10 +17,10 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 7px 12px;
-  background: #14161b;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-  color: #c9d1d9;
+  padding: 6px 4px 8px;
+  background: transparent;
+  border-bottom: 1px solid color-mix(in srgb, var(--line, rgba(255, 255, 255, 0.1)) 70%, transparent);
+  color: var(--muted, #9aa4b2);
   font-size: 12px;
   user-select: none;
 }
@@ -39,16 +36,18 @@
 }
 
 .native-terminal-dot {
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
   border-radius: 999px;
-  background: #6e7681;
+  background: var(--muted, #6e7681);
+  opacity: 0.6;
   flex: 0 0 auto;
 }
 
 .native-terminal-dot.alive {
-  background: #3fb950;
-  box-shadow: 0 0 8px rgba(63, 185, 80, 0.65);
+  background: var(--green, #3fb950);
+  opacity: 1;
+  box-shadow: 0 0 6px color-mix(in srgb, var(--green, #3fb950) 60%, transparent);
 }
 
 .native-terminal-actions {
@@ -60,27 +59,28 @@
 
 .native-terminal-btn {
   appearance: none;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(255, 255, 255, 0.05);
-  color: #d0d7de;
+  border: 1px solid color-mix(in srgb, var(--line, rgba(255, 255, 255, 0.12)) 85%, transparent);
+  background: transparent;
+  color: var(--muted, #9aa4b2);
   border-radius: 6px;
   padding: 2px 8px;
   font-size: 11px;
   line-height: 1.6;
   cursor: pointer;
-  transition: background 120ms ease, border-color 120ms ease;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
 }
 
 .native-terminal-btn:hover {
-  background: rgba(255, 255, 255, 0.12);
-  border-color: rgba(255, 255, 255, 0.22);
+  background: color-mix(in srgb, var(--ink, #e6edf3) 8%, transparent);
+  border-color: color-mix(in srgb, var(--ink, #e6edf3) 22%, transparent);
+  color: var(--ink, #e6edf3);
 }
 
 .native-terminal-stage {
   flex: 1 1 auto;
   min-height: 0;
-  padding: 8px 10px;
-  background: #0c0d10;
+  padding: 10px 4px 4px;
+  background: transparent;
   overflow: hidden;
 }
 
@@ -89,16 +89,15 @@
 }
 
 .native-terminal-stage .xterm-viewport {
-  background-color: #0c0d10 !important;
+  background-color: transparent !important;
 }
 
 .chat-body.terminal-mode .chat-transcript,
-.chat-body.terminal-mode #chat-align,
 .chat-body.terminal-mode #prompt-queue {
   display: none !important;
 }
 
 #terminal-toggle[aria-pressed="true"] {
-  color: var(--accent, #7ee787);
-  background: color-mix(in srgb, var(--accent, #7ee787) 14%, transparent);
+  color: var(--green, #7ee787);
+  background: color-mix(in srgb, var(--green, #7ee787) 14%, transparent);
 }

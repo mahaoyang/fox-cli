@@ -19,12 +19,69 @@ export function createNativeTerminal({ selected, activeCwd }) {
 
   let open = false;
   let currentId = null;
+  let openedTabKey = null;
   let source = null;
   let term = null;
   let fitAddon = null;
   let resizeObserver = null;
   let resizeTimer = null;
   let alive = false;
+
+  function buildTheme() {
+    const isLight = document.documentElement.getAttribute('data-tone') === 'light';
+    const styles = getComputedStyle(document.documentElement);
+    const fg = styles.getPropertyValue('--ink').trim() || (isLight ? '#1f2328' : '#e6edf3');
+    const cursor = styles.getPropertyValue('--green').trim() || (isLight ? '#1a7f37' : '#7ee787');
+    return isLight
+      ? {
+          background: 'rgba(0, 0, 0, 0)',
+          foreground: fg,
+          cursor,
+          selectionBackground: 'rgba(26, 127, 55, 0.18)',
+          black: '#24292f',
+          red: '#cf222e',
+          green: '#116329',
+          yellow: '#9a6700',
+          blue: '#0969da',
+          magenta: '#8250df',
+          cyan: '#1b7c83',
+          white: '#6e7781',
+          brightBlack: '#57606a',
+          brightRed: '#a40e26',
+          brightGreen: '#1a7f37',
+          brightYellow: '#bf8700',
+          brightBlue: '#218bff',
+          brightMagenta: '#a475f9',
+          brightCyan: '#3192aa',
+          brightWhite: '#8c959f',
+        }
+      : {
+          background: 'rgba(0, 0, 0, 0)',
+          foreground: fg,
+          cursor,
+          selectionBackground: 'rgba(126, 231, 135, 0.22)',
+          black: '#161b22',
+          red: '#ff7b72',
+          green: '#3fb950',
+          yellow: '#d29922',
+          blue: '#58a6ff',
+          magenta: '#bc8cff',
+          cyan: '#39c5cf',
+          white: '#b1bac4',
+          brightBlack: '#6e7681',
+          brightRed: '#ffa198',
+          brightGreen: '#56d364',
+          brightYellow: '#e3b341',
+          brightBlue: '#79c0ff',
+          brightMagenta: '#d2a8ff',
+          brightCyan: '#56d4dd',
+          brightWhite: '#f0f6fc',
+        };
+  }
+
+  function currentTabKey(item = selected()) {
+    return item ? `${item.id}:${item.sessionId || ''}` : '';
+  }
 
   function setAlive(next, meta = null) {
     alive = !!next;
@@ -43,34 +100,17 @@ export function createNativeTerminal({ selected, activeCwd }) {
     const FitCtor = window.FitAddon?.FitAddon;
     if (!TerminalCtor) throw new Error('xterm.js 未加载');
     term = new TerminalCtor({
+      allowTransparency: true,
       cursorBlink: true,
       fontSize: 13,
-      lineHeight: 1.25,
+      lineHeight: 1.35,
       fontFamily: '"JetBrains Mono", "Cascadia Code", "Fira Code", Menlo, Consolas, monospace',
-      theme: {
-        background: '#0c0d10',
-        foreground: '#e6edf3',
-        cursor: '#7ee787',
-        selectionBackground: 'rgba(126, 231, 135, 0.25)',
-        black: '#0c0d10',
-        red: '#ff7b72',
-        green: '#3fb950',
-        yellow: '#d29922',
-        blue: '#58a6ff',
-        magenta: '#bc8cff',
-        cyan: '#39c5cf',
-        white: '#b1bac4',
-        brightBlack: '#6e7681',
-        brightRed: '#ffa198',
-        brightGreen: '#56d364',
-        brightYellow: '#e3b341',
-        brightBlue: '#79c0ff',
-        brightMagenta: '#d2a8ff',
-        brightCyan: '#56d4dd',
-        brightWhite: '#f0f6fc',
-      },
+      theme: buildTheme(),
       scrollback: 5000,
     });
+    new MutationObserver(() => {
+      if (term) term.options.theme = buildTheme();
+    }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-tone'] });
     if (FitCtor) {
       fitAddon = new FitCtor();
       term.loadAddon(fitAddon);
@@ -156,9 +196,11 @@ export function createNativeTerminal({ selected, activeCwd }) {
     chatBody?.classList.toggle('terminal-mode', open);
     toggleBtn?.setAttribute('aria-pressed', String(open));
     if (open) {
+      openedTabKey = currentTabKey(item);
       attach(item.id, { autoStart: true });
       requestAnimationFrame(() => { try { fitAddon?.fit(); } catch {} });
     } else {
+      openedTabKey = null;
       closeStream();
     }
   }
@@ -182,8 +224,9 @@ export function createNativeTerminal({ selected, activeCwd }) {
   function syncInstance() {
     if (!open) return;
     const item = selected();
-    if (!item) { setOpen(false); return; }
-    if (item.id !== currentId) attach(item.id, { autoStart: true });
+    if (!item || currentTabKey(item) !== openedTabKey) {
+      setOpen(false);
+    }
   }
 
   if (toggleBtn) toggleBtn.onclick = () => setOpen(!open);
