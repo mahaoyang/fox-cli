@@ -24,6 +24,15 @@ const KIND_LABELS = {
   other: '其他凭据',
 };
 
+const ASSET_CATEGORY_LABELS = {
+  character: '人物',
+  bgm: 'BGM',
+  sfx: '音效',
+  branding: '品牌/片头',
+  template: '模板/字体',
+  other: '其他',
+};
+
 export function setupChannels({ $, toast }) {
   const modal = $('#channels-modal');
   const openBtn = $('#channels-open');
@@ -35,8 +44,24 @@ export function setupChannels({ $, toast }) {
   const credsBadges = $('#channels-creds-badges');
   const gotoKeysBtn = $('#channels-goto-keys');
   const panelChannels = $('#channels-panel-channels');
+  const panelAssets = $('#channels-panel-assets');
   const panelKeys = $('#channels-panel-keys');
   const tabBtns = Array.from(modal.querySelectorAll('.channel-platform-tab[data-tab]'));
+
+  // Assets controls
+  const assetFilterScope = $('#asset-filter-scope');
+  const assetFilterCategory = $('#asset-filter-category');
+  const assetRefreshBtn = $('#asset-refresh-btn');
+  const assetInputPath = $('#asset-input-path');
+  const assetInputName = $('#asset-input-name');
+  const assetInputCategory = $('#asset-input-category');
+  const assetInputScope = $('#asset-input-scope');
+  const assetInputRole = $('#asset-input-role');
+  const assetInputTags = $('#asset-input-tags');
+  const assetInputNotes = $('#asset-input-notes');
+  const assetInputCopy = $('#asset-input-copy');
+  const assetAddBtn = $('#asset-add-btn');
+  const assetsListEl = $('#channel-assets-list');
 
   // Connect channel controls
   const connectBtn = $('#channel-connect-btn');
@@ -59,6 +84,7 @@ export function setupChannels({ $, toast }) {
   let pendingFileName = '';
   const pollTimers = new Map();
   const expandedEpisodes = new Map(); // channelId -> episodes[]
+  const expandedPlaylists = new Map(); // channelId -> playlists[]
   const expandedProxies = new Set();  // channelId
 
   const switchTab = (tab) => {
@@ -69,7 +95,9 @@ export function setupChannels({ $, toast }) {
       btn.setAttribute('aria-selected', isCurrent ? 'true' : 'false');
     });
     panelChannels.classList.toggle('hidden', tab !== 'channels');
+    panelAssets?.classList.toggle('hidden', tab !== 'assets');
     panelKeys.classList.toggle('hidden', tab !== 'keys');
+    if (tab === 'assets') void refreshAssets();
   };
 
   tabBtns.forEach(btn => btn.addEventListener('click', () => switchTab(btn.dataset.tab)));
@@ -291,6 +319,7 @@ export function setupChannels({ $, toast }) {
     ].join(' ');
 
     renderKeys(credentials?.platformKeys || []);
+    syncAssetChannelOptions(channels || []);
 
     if (!channels || !channels.length) {
       listEl.innerHTML = '<p class="settings-note">还没有关联的频道。点击上方「+ 授权连接 YouTube 频道」，在浏览器完成授权后将自动拉取频道信息。</p>';
@@ -302,6 +331,7 @@ export function setupChannels({ $, toast }) {
       const authJob = ch.authJob;
       const isPending = authJob?.status === 'pending';
       const episodes = expandedEpisodes.get(id);
+      const playlists = expandedPlaylists.get(id);
       const proxyOpen = expandedProxies.has(id);
       const proxy = ch.proxy;
       if (isPending && !pollTimers.has(id)) startAuthPoll(id);
@@ -323,11 +353,35 @@ export function setupChannels({ $, toast }) {
             <div class="channel-card-actions">
               <button class="channel-btn" data-action="sync" data-id="${escapeHtml(id)}" title="同步往期视频">同步</button>
               <button class="channel-btn" data-action="episodes" data-id="${escapeHtml(id)}" title="查看已同步的往期视频记忆">${episodes ? '收起' : '记忆'}</button>
+              <button class="channel-btn" data-action="playlists" data-id="${escapeHtml(id)}" title="管理频道播放列表">${playlists ? '收起列表' : '播放列表'}</button>
+              <button class="channel-btn" data-action="goto-assets" data-id="${escapeHtml(id)}" title="查看该频道 IP 素材">素材</button>
               <button class="channel-btn" data-action="proxy-toggle" data-id="${escapeHtml(id)}" title="配置频道代理">代理</button>
               <button class="channel-btn" data-action="auth" data-id="${escapeHtml(id)}" title="${ch.authorized ? '重新进行 OAuth 授权' : '进行 OAuth 授权登录'}">${ch.authorized ? '重授' : '授权'}</button>
               <button class="channel-btn danger" data-action="delete" data-id="${escapeHtml(id)}" title="删除此频道">删除</button>
             </div>
           </div>
+          ${playlists ? `
+            <div class="channel-episodes">
+              <div class="channel-proxy-row" style="margin-bottom:8px">
+                <input type="text" data-playlist-title="${escapeHtml(id)}" placeholder="新建播放列表标题" />
+                <select data-playlist-privacy="${escapeHtml(id)}" class="channel-inline-select">
+                  <option value="public">公开</option>
+                  <option value="unlisted">不公开列出</option>
+                  <option value="private">私享</option>
+                </select>
+                <button class="channel-btn" data-action="playlist-create" data-id="${escapeHtml(id)}">新建</button>
+              </div>
+              ${playlists.length ? playlists.map(pl => `
+                <div class="channel-episode-item">
+                  <span><b>${escapeHtml(pl.title)}</b> · <code>${escapeHtml(pl.id)}</code> · ${pl.item_count ?? 0} 个视频</span>
+                  <span style="display:inline-flex;gap:6px;flex-shrink:0">
+                    <button class="channel-btn" data-action="playlist-copy" data-id="${escapeHtml(id)}" data-playlist-id="${escapeHtml(pl.id)}">复制ID</button>
+                    <button class="channel-btn danger" data-action="playlist-delete" data-id="${escapeHtml(id)}" data-playlist-id="${escapeHtml(pl.id)}">删除</button>
+                  </span>
+                </div>
+              `).join('') : '<p class="settings-note" style="margin:4px 0">该频道还没有播放列表。</p>'}
+            </div>
+          ` : ''}
           ${proxyOpen ? `
             <div class="channel-proxy-box">
               <div class="channel-proxy-row">
@@ -680,6 +734,221 @@ export function setupChannels({ $, toast }) {
       } finally {
         btn.disabled = false;
       }
+      return;
+    }
+
+    if (action === 'playlists') {
+      if (expandedPlaylists.has(id)) {
+        expandedPlaylists.delete(id);
+        render();
+        return;
+      }
+      btn.disabled = true;
+      try {
+        const res = await api(`/api/channels/${encodeURIComponent(id)}/playlists`);
+        expandedPlaylists.set(id, Array.isArray(res?.playlists) ? res.playlists : []);
+        render();
+      } catch (error) {
+        toast(error);
+      } finally {
+        btn.disabled = false;
+      }
+      return;
+    }
+
+    if (action === 'playlist-create') {
+      const titleInput = listEl.querySelector(`input[data-playlist-title="${CSS.escape(id)}"]`);
+      const privacySelect = listEl.querySelector(`select[data-playlist-privacy="${CSS.escape(id)}"]`);
+      const title = titleInput?.value.trim() || '';
+      if (!title) {
+        toast('请输入播放列表标题');
+        return;
+      }
+      btn.disabled = true;
+      try {
+        await api(`/api/channels/${encodeURIComponent(id)}/playlists`, 'POST', {
+          title,
+          privacy: privacySelect?.value || 'public',
+        });
+        toast(`已创建播放列表：${title}`);
+        const res = await api(`/api/channels/${encodeURIComponent(id)}/playlists`);
+        expandedPlaylists.set(id, Array.isArray(res?.playlists) ? res.playlists : []);
+        render();
+      } catch (error) {
+        toast(error);
+      } finally {
+        btn.disabled = false;
+      }
+      return;
+    }
+
+    if (action === 'playlist-copy') {
+      const pid = btn.dataset.playlistId || '';
+      if (pid) {
+        await navigator.clipboard?.writeText(pid).catch(() => {});
+        toast(`已复制播放列表 ID：${pid}`);
+      }
+      return;
+    }
+
+    if (action === 'playlist-delete') {
+      const pid = btn.dataset.playlistId || '';
+      if (!pid || !confirm('确定要删除该 YouTube 播放列表吗？')) return;
+      btn.disabled = true;
+      try {
+        await api(`/api/channels/${encodeURIComponent(id)}/playlists/${encodeURIComponent(pid)}`, 'DELETE');
+        toast('播放列表已删除');
+        const res = await api(`/api/channels/${encodeURIComponent(id)}/playlists`);
+        expandedPlaylists.set(id, Array.isArray(res?.playlists) ? res.playlists : []);
+        render();
+      } catch (error) {
+        toast(error);
+      } finally {
+        btn.disabled = false;
+      }
+      return;
+    }
+
+    if (action === 'goto-assets') {
+      if (assetFilterScope) assetFilterScope.value = `channel:${id}`;
+      if (assetInputScope) assetInputScope.value = `channel:${id}`;
+      switchTab('assets');
+      return;
+    }
+  });
+
+  function syncAssetChannelOptions(channels = []) {
+    if (!assetFilterScope || !assetInputScope) return;
+    const prevFilter = assetFilterScope.value || 'all';
+    const prevInput = assetInputScope.value || 'shared';
+
+    const channelOpts = channels.map(ch => {
+      const cid = ch.channel_id || ch.id || '';
+      const label = ch.name ? `${ch.name} (${cid})` : cid;
+      return `<option value="channel:${escapeHtml(cid)}">${escapeHtml(label)}</option>`;
+    }).join('');
+
+    assetFilterScope.innerHTML = `<option value="all">全部素材</option><option value="shared">仅全局共享</option>${channelOpts}`;
+    assetInputScope.innerHTML = `<option value="shared">全局共享（多频道共用）</option>${channelOpts}`;
+
+    if ([...assetFilterScope.options].some(o => o.value === prevFilter)) assetFilterScope.value = prevFilter;
+    if ([...assetInputScope.options].some(o => o.value === prevInput)) assetInputScope.value = prevInput;
+  }
+
+  async function refreshAssets() {
+    if (!assetsListEl) return;
+    assetsListEl.innerHTML = '<p class="settings-note">正在加载素材库…</p>';
+    try {
+      const scopeVal = assetFilterScope?.value || 'all';
+      const catVal = assetFilterCategory?.value || '';
+      const qs = new URLSearchParams();
+      if (scopeVal.startsWith('channel:')) {
+        qs.set('channel', scopeVal.slice('channel:'.length));
+      } else if (scopeVal === 'shared') {
+        qs.set('scope', 'shared');
+      }
+      if (catVal) qs.set('category', catVal);
+      const res = await api(`/api/channels/assets?${qs.toString()}`);
+      renderAssets(res?.assets || []);
+    } catch (error) {
+      assetsListEl.innerHTML = `<p class="settings-note">加载失败：${escapeHtml(error.message || error)}</p>`;
+    }
+  }
+
+  function renderAssets(items = []) {
+    if (!assetsListEl) return;
+    if (!items.length) {
+      assetsListEl.innerHTML = '<p class="settings-note">当前筛选下还没有 IP 素材。可在上方添加人物、BGM、片头等长期素材。</p>';
+      return;
+    }
+    assetsListEl.innerHTML = items.map(a => {
+      const catLabel = ASSET_CATEGORY_LABELS[a.category] || a.category;
+      const scopeBadge = a.inherited
+        ? '<span class="channel-badge">继承自共享</span>'
+        : a.scope === 'shared'
+          ? '<span class="channel-badge ok">全局共享</span>'
+          : `<span class="channel-badge">频道: ${escapeHtml(a.channel_id)}</span>`;
+      return `
+        <div class="channel-card" data-asset-id="${escapeHtml(a.id)}">
+          <div class="channel-card-head">
+            <div class="channel-card-info">
+              <div class="channel-card-title">
+                <b>${escapeHtml(a.name)}</b>
+                <span class="channel-badge">${escapeHtml(catLabel)}</span>
+                ${scopeBadge}
+                ${a.role_key ? `<span class="channel-badge">槽位: ${escapeHtml(a.role_key)}</span>` : ''}
+                ${a.storage_mode === 'managed' ? '<span class="channel-badge">托管副本</span>' : ''}
+                ${!a.exists ? '<span class="channel-badge warn">路径不存在</span>' : ''}
+              </div>
+              <div class="channel-card-meta" title="${escapeHtml(a.path)}">
+                <code>${escapeHtml(a.path)}</code>
+                ${a.tags?.length ? ` · 标签: ${escapeHtml(a.tags.join(', '))}` : ''}
+                ${a.notes ? ` · ${escapeHtml(a.notes)}` : ''}
+              </div>
+            </div>
+            <div class="channel-card-actions">
+              <button class="channel-btn danger" data-asset-delete="${escapeHtml(a.id)}" data-managed="${a.storage_mode === 'managed' ? '1' : '0'}">删除</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  assetFilterScope?.addEventListener('change', () => void refreshAssets());
+  assetFilterCategory?.addEventListener('change', () => void refreshAssets());
+  assetRefreshBtn?.addEventListener('click', () => void refreshAssets());
+
+  assetAddBtn?.addEventListener('click', async () => {
+    const assetPath = assetInputPath?.value.trim() || '';
+    if (!assetPath) {
+      toast('请输入素材文件或目录路径');
+      return;
+    }
+    const scopeVal = assetInputScope?.value || 'shared';
+    const isChannel = scopeVal.startsWith('channel:');
+    assetAddBtn.disabled = true;
+    try {
+      await api('/api/channels/assets', 'POST', {
+        path: assetPath,
+        name: assetInputName?.value.trim() || '',
+        category: assetInputCategory?.value || 'other',
+        scope: isChannel ? scopeVal : 'shared',
+        channel: isChannel ? scopeVal.slice('channel:'.length) : '',
+        roleKey: assetInputRole?.value.trim() || '',
+        tags: assetInputTags?.value.trim() || '',
+        notes: assetInputNotes?.value.trim() || '',
+        copy: Boolean(assetInputCopy?.checked),
+      });
+      if (assetInputPath) assetInputPath.value = '';
+      if (assetInputName) assetInputName.value = '';
+      if (assetInputRole) assetInputRole.value = '';
+      if (assetInputTags) assetInputTags.value = '';
+      if (assetInputNotes) assetInputNotes.value = '';
+      toast('IP 素材已添加');
+      await refreshAssets();
+    } catch (error) {
+      toast(error);
+    } finally {
+      assetAddBtn.disabled = false;
+    }
+  });
+
+  assetsListEl?.addEventListener('click', async (e) => {
+    const btn = e.target.closest('button[data-asset-delete]');
+    if (!btn) return;
+    const aid = btn.dataset.assetDelete;
+    const isManaged = btn.dataset.managed === '1';
+    if (!confirm('确定要删除这条素材记录吗？')) return;
+    btn.disabled = true;
+    try {
+      await api(`/api/channels/assets/${encodeURIComponent(aid)}${isManaged ? '?deleteFile=1' : ''}`, 'DELETE');
+      toast('素材已删除');
+      await refreshAssets();
+    } catch (error) {
+      toast(error);
+    } finally {
+      btn.disabled = false;
     }
   });
 

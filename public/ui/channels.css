@@ -428,3 +428,12 @@
     grid-template-columns: 1fr;
   }
 }
+
+.channel-inline-select {
+  padding: 5px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 12px;
+}

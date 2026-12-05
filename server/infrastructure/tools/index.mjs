@@ -34,6 +34,8 @@ CHANNEL_BRIDGE_HOME="${homeDir}" "${binPath}" --envelope memory check --channel 
 
 - \`manifest\`：查看组件能力清单与协议版本
 - \`channel {list,add,connect,delete}\`：查看/管理已关联频道
+- \`playlist {list,create,update,delete}\`：查看、新建、更新或删除频道 YouTube 播放列表
+- \`asset {list,add,update,delete}\`：分层 IP 素材管理（全局共享 + 频道专属，支持 \`--channel\` 自动合并共享层与 \`--resolve-overrides\`）
 - \`memory {list,add,sync,check}\`：查看/同步往期视频记忆，检查新选题重合度
 - \`video {upload,publish,schedule,update,delete}\`：上传、按清单发布、定时发布、更新或删除视频
 - \`analytics {sync,sync-reach,list}\`：回流与查看视频表现数据（播放、完播、CTR 等）

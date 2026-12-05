@@ -853,6 +853,61 @@ export function createChannelBridgeService({ ROOT, DATA }) {
     return cancelAuth(CONNECT_JOB_KEY);
   }
 
+  async function listPlaylists(channelId) {
+    const cid = String(channelId || '').trim();
+    if (!cid) throw Object.assign(new Error('缺少频道标识'), { status: 400 });
+    return await runBridge(['playlist', 'list', cid], { channelId: cid, timeout: 60000 });
+  }
+
+  async function createPlaylist(channelId, { title, description = '', privacy = 'public' } = {}) {
+    const cid = String(channelId || '').trim();
+    const t = String(title || '').trim();
+    if (!cid || !t) throw Object.assign(new Error('请填写播放列表标题'), { status: 400 });
+    const args = ['playlist', 'create', cid, '--title', t, '--privacy', String(privacy || 'public')];
+    if (String(description || '').trim()) args.push('--description', String(description).trim());
+    return await runBridge(args, { channelId: cid, timeout: 60000 });
+  }
+
+  async function deletePlaylist(channelId, playlistId) {
+    const cid = String(channelId || '').trim();
+    const pid = String(playlistId || '').trim();
+    if (!cid || !pid) throw Object.assign(new Error('缺少播放列表 ID'), { status: 400 });
+    return await runBridge(['playlist', 'delete', cid, pid], { channelId: cid, timeout: 60000 });
+  }
+
+  async function listAssets({ channel = '', category = '', scope = '', tag = '', noShared = false, resolveOverrides = false } = {}) {
+    const args = ['asset', 'list'];
+    if (channel) args.push('--channel', String(channel));
+    if (category) args.push('--category', String(category));
+    if (scope) args.push('--scope', String(scope));
+    if (tag) args.push('--tag', String(tag));
+    if (noShared) args.push('--no-shared');
+    if (resolveOverrides) args.push('--resolve-overrides');
+    return await runBridge(args, { timeout: 30000 });
+  }
+
+  async function addAsset({ path: assetPath, name = '', category = 'other', scope = 'shared', channel = '', roleKey = '', tags = '', notes = '', copy = false } = {}) {
+    const p = String(assetPath || '').trim();
+    if (!p) throw Object.assign(new Error('请输入素材路径'), { status: 400 });
+    const args = ['asset', 'add', '--path', p, '--category', String(category || 'other')];
+    if (String(name || '').trim()) args.push('--name', String(name).trim());
+    if (String(channel || '').trim()) args.push('--channel', String(channel).trim());
+    else if (String(scope || '').trim()) args.push('--scope', String(scope).trim());
+    if (String(roleKey || '').trim()) args.push('--role-key', String(roleKey).trim());
+    if (String(tags || '').trim()) args.push('--tags', String(tags).trim());
+    if (String(notes || '').trim()) args.push('--notes', String(notes).trim());
+    if (copy) args.push('--copy');
+    return await runBridge(args, { timeout: 60000 });
+  }
+
+  async function deleteAsset(assetId, { deleteFile = false } = {}) {
+    const aid = String(assetId || '').trim();
+    if (!aid) throw Object.assign(new Error('缺少素材 ID'), { status: 400 });
+    const args = ['asset', 'delete', aid];
+    if (deleteFile) args.push('--delete-file');
+    return await runBridge(args, { timeout: 30000 });
+  }
+
   return {
     getStatus,
     saveCredentials,
@@ -871,5 +926,11 @@ export function createChannelBridgeService({ ROOT, DATA }) {
     startConnectChannel,
     getConnectStatus,
     cancelConnect,
+    listPlaylists,
+    createPlaylist,
+    deletePlaylist,
+    listAssets,
+    addAsset,
+    deleteAsset,
   };
 }

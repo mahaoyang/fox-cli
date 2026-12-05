@@ -50,16 +50,56 @@ export function createChannelsRoutes({ channelBridge }) {
       }
     }
 
+    if (url.pathname === '/api/channels/assets') {
+      if (req.method === 'GET') {
+        return sendJson(res, 200, await channelBridge.listAssets({
+          channel: url.searchParams.get('channel') || '',
+          category: url.searchParams.get('category') || '',
+          scope: url.searchParams.get('scope') || '',
+          tag: url.searchParams.get('tag') || '',
+          noShared: url.searchParams.get('noShared') === '1',
+          resolveOverrides: url.searchParams.get('resolveOverrides') === '1',
+        }));
+      }
+      if (req.method === 'POST') {
+        const payload = await body(req);
+        return sendJson(res, 200, await channelBridge.addAsset(payload || {}));
+      }
+    }
+
+    const assetDelMatch = url.pathname.match(/^\/api\/channels\/assets\/([^/]+)$/);
+    if (assetDelMatch && req.method === 'DELETE') {
+      const assetId = decodeURIComponent(assetDelMatch[1]);
+      const deleteFile = url.searchParams.get('deleteFile') === '1';
+      return sendJson(res, 200, await channelBridge.deleteAsset(assetId, { deleteFile }));
+    }
+
+    const plItemMatch = url.pathname.match(/^\/api\/channels\/([^/]+)\/playlists\/([^/]+)$/);
+    if (plItemMatch && req.method === 'DELETE') {
+      const channelId = decodeURIComponent(plItemMatch[1]);
+      const playlistId = decodeURIComponent(plItemMatch[2]);
+      return sendJson(res, 200, await channelBridge.deletePlaylist(channelId, playlistId));
+    }
+
     const delMatch = url.pathname.match(/^\/api\/channels\/([^/]+)$/);
     if (delMatch && req.method === 'DELETE') {
       const channelId = decodeURIComponent(delMatch[1]);
       return sendJson(res, 200, await channelBridge.deleteChannel(channelId));
     }
 
-    const match = url.pathname.match(/^\/api\/channels\/([^/]+)\/(sync|episodes|auth|proxy)$/);
+    const match = url.pathname.match(/^\/api\/channels\/([^/]+)\/(sync|episodes|auth|proxy|playlists)$/);
     if (!match) return;
     const channelId = decodeURIComponent(match[1]);
     const action = match[2];
+
+    if (action === 'playlists' && req.method === 'GET') {
+      return sendJson(res, 200, await channelBridge.listPlaylists(channelId));
+    }
+
+    if (action === 'playlists' && req.method === 'POST') {
+      const payload = await body(req);
+      return sendJson(res, 200, await channelBridge.createPlaylist(channelId, payload || {}));
+    }
 
     if (action === 'proxy' && req.method === 'PUT') {
       const payload = await body(req);
