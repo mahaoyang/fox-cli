@@ -337,7 +337,7 @@ export function setupChannels({ $, toast }) {
             <div class="channel-proxy-box">
               <div class="channel-proxy-row">
                 <input type="text" data-proxy-uri="${escapeHtml(id)}" value="${escapeHtml(proxy?.uri || '')}" placeholder="例如 http://127.0.0.1:7890 或 socks5://127.0.0.1:1080" />
-                <label class="checkbox-label"><input type="checkbox" data-proxy-enabled="${escapeHtml(id)}" ${proxy?.enabled !== false ? 'checked' : ''} /> 启用</label>
+                <label class="checkbox-label channel-switch-label"><input type="checkbox" role="switch" data-proxy-enabled="${escapeHtml(id)}" ${proxy?.enabled !== false ? 'checked' : ''} /> 启用</label>
                 <button class="primary-button small" data-action="proxy-save" data-id="${escapeHtml(id)}">保存代理</button>
                 ${proxy?.uri ? `<button class="outline-button small" data-action="proxy-clear" data-id="${escapeHtml(id)}">清除</button>` : ''}
               </div>

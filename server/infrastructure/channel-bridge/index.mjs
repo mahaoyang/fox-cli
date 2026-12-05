@@ -83,7 +83,11 @@ export function createChannelBridgeService({ ROOT, DATA }) {
         if (!(await exists(pyBin))) {
           await execFileAsync(uvCmd, ['venv', venvDir], { timeout: 60000 });
         }
-        await execFileAsync(uvCmd, ['pip', 'install', '--python', pyBin, '--force-reinstall', wheel.fullPath], { timeout: 120000 });
+        await execFileAsync(
+          uvCmd,
+          ['pip', 'install', '--python', pyBin, '--index-strategy', 'unsafe-best-match', '--force-reinstall', wheel.fullPath],
+          { timeout: 120000 }
+        );
       } else {
         const pythonCmd = await findCommand(IS_WIN ? ['python', 'py'] : ['python3', 'python']);
         if (!pythonCmd) {

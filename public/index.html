@@ -78,7 +78,7 @@
         <h2>频道管理</h2>
         <button id="channels-close" class="icon-button" aria-label="关闭"><svg class="lucide" aria-hidden="true"><use href="/icons.svg#x"></use></svg></button>
       </div>
-      <div class="channels-body">
+      <div class="modal-content channels-body">
         <div class="channel-platform-tabs" role="tablist" aria-label="频道管理视图">
           <button class="channel-platform-tab active" type="button" role="tab" data-tab="channels" aria-selected="true">频道列表</button>
           <button class="channel-platform-tab" type="button" role="tab" data-tab="keys" aria-selected="false">平台 Key 管理 <span id="channels-keys-count" class="channel-tab-count">0</span></button>
@@ -160,12 +160,12 @@
               </label>
               <label class="channel-field full">
                 <span>Key 或配置内容（可粘贴或将文件拖到此处）</span>
-                <textarea id="channel-key-value" placeholder="粘贴 API Key、client_secret.json 内容，或直接拖入 .json / .txt 文件"></textarea>
+                <textarea id="channel-key-value" placeholder="粘贴规范凭据 youtube.json（Schema v1）、Google client_secret.json 或 API Key 原文，也可直接拖入文件"></textarea>
               </label>
             </div>
             <div class="channel-actions-row">
               <label class="secondary-button small" style="cursor:pointer">选择文件导入<input id="channel-key-file" type="file" accept=".json,.txt,.key,application/json,text/plain" hidden /></label>
-              <label class="checkbox-label" style="margin-left:4px"><input id="channel-key-active" type="checkbox" checked /> 保存后设为当前启用</label>
+              <label class="checkbox-label channel-switch-label"><input id="channel-key-active" type="checkbox" role="switch" checked /> 保存后设为当前启用</label>
               <button id="channel-key-save" class="primary-button small" type="button" style="margin-left:auto">保存 Key</button>
             </div>
           </div>
