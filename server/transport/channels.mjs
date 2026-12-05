@@ -38,6 +38,18 @@ export function createChannelsRoutes({ channelBridge }) {
       return sendJson(res, 200, await channelBridge.addChannel(payload || {}));
     }
 
+    if (url.pathname === '/api/channels/connect') {
+      if (req.method === 'POST') {
+        return sendJson(res, 200, await channelBridge.startConnectChannel());
+      }
+      if (req.method === 'GET') {
+        return sendJson(res, 200, channelBridge.getConnectStatus());
+      }
+      if (req.method === 'DELETE') {
+        return sendJson(res, 200, channelBridge.cancelConnect());
+      }
+    }
+
     const match = url.pathname.match(/^\/api\/channels\/([^/]+)\/(sync|episodes|auth|proxy)$/);
     if (!match) return;
     const channelId = decodeURIComponent(match[1]);

@@ -88,42 +88,12 @@
         <div id="channels-panel-channels" class="channels-panel">
           <div class="channel-subbar">
             <div id="channels-creds-badges" class="channel-badges-row"></div>
-            <button id="channels-goto-keys" class="text-button" type="button">配置平台 Key →</button>
+            <div class="channel-actions-row" style="margin-top:0">
+              <button id="channels-goto-keys" class="text-button" type="button">配置平台 Key →</button>
+              <button id="channel-connect-btn" class="primary-button small" type="button">+ 授权连接 YouTube 频道</button>
+            </div>
           </div>
-          <details id="channel-add-details" class="channel-section">
-            <summary><span>添加 / 关联频道</span></summary>
-            <div class="channel-form-grid">
-              <label class="channel-field">
-                <span>平台</span>
-                <select id="channel-add-platform">
-                  <option value="youtube">YouTube</option>
-                </select>
-              </label>
-              <label class="channel-field">
-                <span>频道标识（唯一 ID，如 ai-daily）</span>
-                <input id="channel-add-id" autocomplete="off" placeholder="ai-daily" />
-              </label>
-              <label class="channel-field">
-                <span>频道名称</span>
-                <input id="channel-add-name" autocomplete="off" placeholder="AI 日报" />
-              </label>
-              <label class="channel-field">
-                <span>YouTube Channel ID（UC...）</span>
-                <input id="channel-add-yt-id" autocomplete="off" placeholder="UCxxxxxxxxxxxxxxxx" />
-              </label>
-              <label class="channel-field">
-                <span>语言</span>
-                <select id="channel-add-lang"><option value="zh">中文 (zh)</option><option value="en">English (en)</option><option value="ja">日本語 (ja)</option></select>
-              </label>
-              <label class="channel-field">
-                <span>频道口播风格 / 话术指南（可选）</span>
-                <input id="channel-add-tone" autocomplete="off" placeholder="节奏紧凑、先给结论" />
-              </label>
-            </div>
-            <div class="channel-actions-row">
-              <button id="channel-add-submit" class="primary-button small" type="button">保存频道</button>
-            </div>
-          </details>
+          <div id="channel-connect-box" class="channel-auth-box hidden"></div>
           <div id="channels-list" class="channels-list"></div>
         </div>
 

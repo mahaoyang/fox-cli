@@ -708,6 +708,126 @@ export function createChannelBridgeService({ ROOT, DATA }) {
     return { channelId: id, ok: true };
   }
 
+  const CONNECT_JOB_KEY = '__connect__';
+
+  async function startConnectChannel() {
+    const existing = authJobs.get(CONNECT_JOB_KEY);
+    if (existing?.child && existing.status === 'pending') {
+      try { existing.child.kill(); } catch {}
+    }
+
+    const bin = await ensureInstalled();
+    const child = spawn(bin, ['--envelope', '--stream-events', 'channel', 'connect', '--no-browser'], {
+      env: bridgeEnv(),
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+
+    const job = {
+      status: 'pending',
+      authUrl: '',
+      error: '',
+      channel: null,
+      child,
+      startedAt: Date.now(),
+      finishedAt: null,
+    };
+    authJobs.set(CONNECT_JOB_KEY, job);
+
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      let stdoutBuf = '';
+      let stderrBuf = '';
+
+      const finishResolve = () => {
+        if (settled) return;
+        settled = true;
+        resolve({ ...serializeAuthJob(job), channel: job.channel });
+      };
+
+      const finishReject = (err) => {
+        if (settled) return;
+        settled = true;
+        reject(err);
+      };
+
+      const parseLine = (trimmed) => {
+        if (!trimmed) return;
+        try {
+          const msg = JSON.parse(trimmed);
+          if (msg.event === 'auth_url' && msg.url) {
+            job.authUrl = msg.url;
+            finishResolve();
+          } else if ('ok' in msg) {
+            if (msg.ok && msg.data?.channel) {
+              job.channel = msg.data.channel;
+            } else if (!msg.ok) {
+              job.error = msg.error?.message || '授权连接失败';
+            }
+          }
+        } catch {
+          // ignore partial JSON
+        }
+      };
+
+      child.stdout.on('data', (chunk) => {
+        stdoutBuf += chunk.toString('utf8');
+        const lines = stdoutBuf.split(/\r?\n/);
+        stdoutBuf = lines.pop() || '';
+        for (const line of lines) {
+          parseLine(line.trim());
+        }
+      });
+
+      child.stderr.on('data', (chunk) => {
+        stderrBuf += chunk.toString('utf8');
+      });
+
+      child.on('error', (err) => {
+        job.status = 'error';
+        job.error = err.message || String(err);
+        job.finishedAt = Date.now();
+        job.child = null;
+        finishReject(Object.assign(new Error(job.error), { status: 500 }));
+      });
+
+      child.on('close', (code) => {
+        job.child = null;
+        job.finishedAt = Date.now();
+        if (stdoutBuf.trim()) {
+          parseLine(stdoutBuf.trim());
+        }
+        if (code === 0) {
+          job.status = 'done';
+          finishResolve();
+        } else {
+          if (job.status !== 'cancelled') {
+            job.status = 'error';
+            job.error = job.error || stderrBuf.trim() || `授权进程退出 (code ${code})`;
+          }
+          finishReject(Object.assign(new Error(job.error || '授权连接失败'), { status: 400 }));
+        }
+      });
+
+      setTimeout(() => {
+        if (!settled && job.status === 'pending') {
+          finishResolve();
+        }
+      }, 4000);
+    });
+  }
+
+  function getConnectStatus() {
+    const job = authJobs.get(CONNECT_JOB_KEY);
+    return {
+      connectJob: serializeAuthJob(job),
+      channel: job?.channel || null,
+    };
+  }
+
+  function cancelConnect() {
+    return cancelAuth(CONNECT_JOB_KEY);
+  }
+
   return {
     getStatus,
     saveCredentials,
@@ -722,5 +842,8 @@ export function createChannelBridgeService({ ROOT, DATA }) {
     startAuth,
     getAuthStatus,
     cancelAuth,
+    startConnectChannel,
+    getConnectStatus,
+    cancelConnect,
   };
 }

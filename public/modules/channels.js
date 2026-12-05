@@ -38,13 +38,9 @@ export function setupChannels({ $, toast }) {
   const panelKeys = $('#channels-panel-keys');
   const tabBtns = Array.from(modal.querySelectorAll('.channel-platform-tab[data-tab]'));
 
-  // Add channel inputs
-  const addIdInput = $('#channel-add-id');
-  const addNameInput = $('#channel-add-name');
-  const addYtIdInput = $('#channel-add-yt-id');
-  const addLangInput = $('#channel-add-lang');
-  const addToneInput = $('#channel-add-tone');
-  const addBtn = $('#channel-add-submit');
+  // Connect channel controls
+  const connectBtn = $('#channel-connect-btn');
+  const connectBox = $('#channel-connect-box');
   const listEl = $('#channels-list');
 
   // Platform keys inputs
@@ -297,7 +293,7 @@ export function setupChannels({ $, toast }) {
     renderKeys(credentials?.platformKeys || []);
 
     if (!channels || !channels.length) {
-      listEl.innerHTML = '<p class="settings-note">还没有关联的频道。展开上方“添加 / 关联频道”新增一个频道，然后点击“授权登录”或“同步往期视频”。</p>';
+      listEl.innerHTML = '<p class="settings-note">还没有关联的频道。点击上方「+ 授权连接 YouTube 频道」，在浏览器完成授权后将自动拉取频道信息。</p>';
       return;
     }
 
@@ -414,32 +410,101 @@ export function setupChannels({ $, toast }) {
     }
   });
 
-  addBtn?.addEventListener('click', async () => {
-    const channelId = addIdInput.value.trim();
-    const name = addNameInput.value.trim();
-    if (!channelId || !name) {
-      toast('请填写频道标识和频道名称');
+  const renderConnectBox = (job) => {
+    if (!connectBox) return;
+    if (!job || job.status !== 'pending') {
+      connectBox.classList.add('hidden');
+      connectBox.innerHTML = '';
       return;
     }
-    addBtn.disabled = true;
+    connectBox.classList.remove('hidden');
+    connectBox.innerHTML = `
+      <div><strong>等待浏览器完成 Google OAuth 授权…</strong>（授权后将自动获取频道名称与 ID）</div>
+      ${job.authUrl ? `<a href="${escapeHtml(job.authUrl)}" target="_blank" rel="noopener">${escapeHtml(job.authUrl)}</a>` : '<span class="settings-note">正在生成授权链接…</span>'}
+      <div class="channel-actions-row" style="margin-top:4px">
+        ${job.authUrl ? `<button class="secondary-button small" type="button" data-connect-action="copy" data-url="${escapeHtml(job.authUrl)}">复制链接</button>` : ''}
+        <button class="text-button" type="button" data-connect-action="cancel">取消授权</button>
+      </div>
+    `;
+  };
+
+  const pollConnect = () => {
+    clearPoll('__connect__');
+    const timer = setInterval(async () => {
+      try {
+        const res = await api('/api/channels/connect');
+        const job = res.connectJob;
+        if (!job || job.status === 'done') {
+          clearPoll('__connect__');
+          renderConnectBox(null);
+          if (connectBtn) connectBtn.disabled = false;
+          const name = res.channel?.name || res.channel?.channel_id || 'YouTube 频道';
+          toast(`已授权连接频道：${name}`);
+          await refreshStatus();
+          return;
+        }
+        if (job.status === 'error' || job.status === 'cancelled') {
+          clearPoll('__connect__');
+          renderConnectBox(null);
+          if (connectBtn) connectBtn.disabled = false;
+          if (job.error) toast(job.error);
+          return;
+        }
+        renderConnectBox(job);
+      } catch {
+        clearPoll('__connect__');
+        renderConnectBox(null);
+        if (connectBtn) connectBtn.disabled = false;
+      }
+    }, 2000);
+    pollTimers.set('__connect__', timer);
+  };
+
+  connectBtn?.addEventListener('click', async () => {
+    connectBtn.disabled = true;
     try {
-      await api('/api/channels', 'POST', {
-        channelId,
-        name,
-        ytChannelId: addYtIdInput.value.trim(),
-        language: addLangInput.value || 'zh',
-        tone: addToneInput.value.trim(),
-      });
-      addIdInput.value = '';
-      addNameInput.value = '';
-      addYtIdInput.value = '';
-      addToneInput.value = '';
-      toast(`频道 ${name} 已保存`);
-      await refreshStatus();
+      const res = await api('/api/channels/connect', 'POST');
+      if (res.authUrl) {
+        window.open(res.authUrl, '_blank', 'noopener');
+      }
+      if (res.status === 'done') {
+        renderConnectBox(null);
+        connectBtn.disabled = false;
+        const name = res.channel?.name || res.channel?.channel_id || 'YouTube 频道';
+        toast(`已授权连接频道：${name}`);
+        await refreshStatus();
+        return;
+      }
+      renderConnectBox(res);
+      pollConnect();
     } catch (error) {
+      connectBtn.disabled = false;
+      renderConnectBox(null);
       toast(error);
-    } finally {
-      addBtn.disabled = false;
+    }
+  });
+
+  connectBox?.addEventListener('click', async (event) => {
+    const btn = event.target.closest('button[data-connect-action]');
+    if (!btn) return;
+    const action = btn.dataset.connectAction;
+    if (action === 'copy') {
+      try {
+        await navigator.clipboard.writeText(btn.dataset.url || '');
+        toast('授权链接已复制');
+      } catch {
+        toast('复制失败，请手动点击链接');
+      }
+      return;
+    }
+    if (action === 'cancel') {
+      clearPoll('__connect__');
+      try {
+        await api('/api/channels/connect', 'DELETE');
+      } catch {}
+      renderConnectBox(null);
+      if (connectBtn) connectBtn.disabled = false;
+      toast('已取消授权');
     }
   });
 
