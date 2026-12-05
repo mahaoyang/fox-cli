@@ -1,0 +1,143 @@
+/* Per-session on-demand tools picker */
+#session-tools-btn.is-active {
+  color: var(--accent, #c7d49c);
+  font-weight: 600;
+}
+
+.session-tools-chips {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 12px 0;
+}
+
+.session-tools-chips.hidden {
+  display: none;
+}
+
+.session-tool-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(199, 212, 156, 0.28);
+  background: rgba(199, 212, 156, 0.1);
+  color: var(--accent, #c7d49c);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+.session-tool-chip-remove {
+  border: none;
+  background: transparent;
+  color: inherit;
+  opacity: 0.7;
+  cursor: pointer;
+  padding: 0 2px;
+  font-size: 13px;
+  line-height: 1;
+}
+
+.session-tool-chip-remove:hover {
+  opacity: 1;
+}
+
+#session-tools-modal .modal-card {
+  width: min(640px, 92vw);
+  max-height: 82vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.session-tools-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  overflow-y: auto;
+}
+
+.session-tools-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.session-tool-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface, rgba(255, 255, 255, 0.025));
+}
+
+.session-tool-info {
+  min-width: 0;
+  flex: 1;
+}
+
+.session-tool-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.session-tool-path {
+  font-family: var(--font-mono, monospace);
+  font-size: 11.5px;
+  color: var(--muted);
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.session-tool-desc {
+  font-size: 11.5px;
+  color: var(--muted);
+  margin-top: 3px;
+  opacity: 0.85;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.session-tool-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.session-tool-add-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.session-tool-add-bar input {
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface, rgba(255, 255, 255, 0.03));
+  color: var(--text);
+  font-size: 12.5px;
+}
+
+.session-tool-add-bar input[data-role="path"] {
+  flex: 1;
+  min-width: 0;
+}
+
+.session-tool-add-bar input[data-role="name"] {
+  width: 130px;
+}

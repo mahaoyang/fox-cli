@@ -10,7 +10,7 @@ import { $, toast } from '../../modules/ui.js';
 import { api } from '../../modules/api.js';
 
 // Sending prompts: compaction requests, the per-session queue, steering, session creation on first send, and draft/work persistence.
-export function createPrompting({ annotations, state, selected, activityFor, resources, composerDefaults, compression, acceptInit, acceptSession, cancelReply, changeModel, compressionKey, openModels, refreshCredits, replayHistory, sessionDialogScope, sessionLoads, renderMessages, renderUsage, renderSaveStatus, renderCancelReply, applyPendingModelOptions, ensureConnected, focusPromptInput, applyCreatedSession, renderSessions, conversationScope }) {
+export function createPrompting({ annotations, state, selected, activityFor, resources, composerDefaults, compression, acceptInit, acceptSession, cancelReply, changeModel, compressionKey, openModels, refreshCredits, replayHistory, sessionDialogScope, sessionLoads, renderMessages, renderUsage, renderSaveStatus, renderCancelReply, applyPendingModelOptions, ensureConnected, focusPromptInput, applyCreatedSession, renderSessions, conversationScope, sessionTools }) {
   async function compactSession(clearInput = false) {
     if (state.busy) return toast('请等待当前回复完成');
     const item = selected();
@@ -53,7 +53,9 @@ export function createPrompting({ annotations, state, selected, activityFor, res
   async function promptRequest(item, text, queued, sessionId = item.sessionId) {
     const key = `${item.id}:${sessionId}`, activity = activityFor(key);
     activity.localRequest = true; activity.replyPending = true; activity.cancelRequested = false; renderCancelReply();
-    try { return await api(`/api/instances/${item.id}/prompt`, 'POST', { text, queued, sessionId }); }
+    const prefix = sessionTools?.buildPromptPrefix?.(item.id, sessionId) || '';
+    const outgoingText = prefix ? `${prefix}${text}` : text;
+    try { return await api(`/api/instances/${item.id}/prompt`, 'POST', { text: outgoingText, queued, sessionId }); }
     finally { activity.localRequest = false; activity.replyPending = false; restoreRunningTask(activity); if (queueKey() === key) renderCancelReply(); }
   }
   async function executePrompt(text, queued = false, sent = null, { alreadyDisplayed = false } = {}) {

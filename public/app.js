@@ -41,6 +41,7 @@ import { initSelects } from './modules/select.js';
 import { statusTone, aiMarker } from './modules/indicators.js';
 import { $, icon, esc, toast, dismissToast } from './modules/ui.js';
 import { setupChannels } from './modules/channels.js';
+import { createSessionTools } from './modules/session-tools.js';
 import { api } from './modules/api.js';
 import { initLayout } from './modules/layout.js';
 import { bindSortable } from './modules/sortable.js';
@@ -319,6 +320,7 @@ let archiveSessionTab = () => {};
 const { tabKey, tabOrder, saveTabOrder, renderSessionTabs, openSessionTab } = createSessionTabs({ state, selectInstance: (...args) => selectInstance(...args), loadSession: (...args) => loadSession(...args), archiveSessionTab: (...args) => archiveSessionTab(...args) });
 function renderSessions() {
   syncDraft();
+  if (typeof sessionTools !== 'undefined') sessionTools.syncSession();
   syncCompressionSettings();
   updateSessionDot();
   const item = selected();
@@ -607,8 +609,9 @@ $('#composer-defaults').onclick = async () => {
 };
 
 
+const sessionTools = createSessionTools({ $, toast, selected });
 const { pauseQueue, executePrompt, saveDraft, syncDraft, persistChatWork, clearChatWork, migrateNewDraft, carryNewDraft, insertAttachment, queueKey, renderQueue, ensureSession, acceptQueueSnapshot, drainQueue } = createPrompting({
-  annotations, state, selected, activityFor, resources, composerDefaults, compression, acceptInit, acceptSession, cancelReply, changeModel, compressionKey, openModels, refreshCredits, replayHistory, sessionDialogScope, sessionLoads, renderMessages, renderUsage, renderSaveStatus, renderCancelReply, applyPendingModelOptions, ensureConnected, supports, focusPromptInput, applyCreatedSession, renderSessions, conversationScope,
+  annotations, state, selected, activityFor, resources, composerDefaults, compression, acceptInit, acceptSession, cancelReply, changeModel, compressionKey, openModels, refreshCredits, replayHistory, sessionDialogScope, sessionLoads, renderMessages, renderUsage, renderSaveStatus, renderCancelReply, applyPendingModelOptions, ensureConnected, supports, focusPromptInput, applyCreatedSession, renderSessions, conversationScope, sessionTools,
 });
 const { connectEvents } = createSessionEvents({ acceptUsage, acceptInit, acceptQueueSnapshot, acceptSession, activityFor, applyCreatedSession, composerDefaults, focused, handleUpdate, hasSessionLoad, loginInfo, openModels, queueKey, rebuildCommands, refreshCredits, refreshProfileModels, rememberActiveTab, renderCancelReply, renderCreditPlaceholder, renderList, renderMessages, renderQueue, renderSessions, resetLogin, resources, sessionActivity, setConfigOptions, setContextUsage, setStatus, showExternalUrl, showLogin, showPermission, state });
 function applyCreatedSession(item, data, activate = true) {
@@ -628,7 +631,10 @@ function applyCreatedSession(item, data, activate = true) {
   }
   if (!activate) { renderSessions(); return; }
   conversationScope.invalidate();
-  if (state.selected === item.id) migrateNewDraft(item, data.sessionId);
+  if (state.selected === item.id) {
+    migrateNewDraft(item, data.sessionId);
+    sessionTools.migrateNewSession(item.id, data.sessionId);
+  }
   if (state.selected === item.id) { persistChatWork();  }
   item.sessionId = data.sessionId;
   if (state.selected === item.id) rememberActiveTab();
