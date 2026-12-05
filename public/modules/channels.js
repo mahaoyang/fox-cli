@@ -428,23 +428,48 @@ export function setupChannels({ $, toast }) {
     `;
   };
 
-  const pollConnect = () => {
+  const mergeConnectedChannel = (ch) => {
+    if (!ch || !ch.channel_id || !currentStatus) return;
+    const list = Array.isArray(currentStatus.channels) ? [...currentStatus.channels] : [];
+    const entry = { ...ch, platform: ch.platform || 'youtube', authorized: true };
+    const idx = list.findIndex(item => item.channel_id === ch.channel_id);
+    if (idx >= 0) list[idx] = { ...list[idx], ...entry };
+    else list.unshift(entry);
+    currentStatus = { ...currentStatus, channels: list };
+    render();
+  };
+
+  let connectFocusHandler = null;
+  const stopConnectPoll = () => {
     clearPoll('__connect__');
-    const timer = setInterval(async () => {
+    if (connectFocusHandler) {
+      window.removeEventListener('focus', connectFocusHandler);
+      document.removeEventListener('visibilitychange', connectFocusHandler);
+      connectFocusHandler = null;
+    }
+  };
+
+  const pollConnect = () => {
+    stopConnectPoll();
+    let checking = false;
+    const check = async () => {
+      if (checking) return;
+      checking = true;
       try {
         const res = await api('/api/channels/connect');
         const job = res.connectJob;
         if (!job || job.status === 'done') {
-          clearPoll('__connect__');
+          stopConnectPoll();
           renderConnectBox(null);
           if (connectBtn) connectBtn.disabled = false;
           const name = res.channel?.name || res.channel?.channel_id || 'YouTube 频道';
           toast(`已授权连接频道：${name}`);
-          await refreshStatus();
+          mergeConnectedChannel(res.channel);
+          refreshStatus();
           return;
         }
         if (job.status === 'error' || job.status === 'cancelled') {
-          clearPoll('__connect__');
+          stopConnectPoll();
           renderConnectBox(null);
           if (connectBtn) connectBtn.disabled = false;
           if (job.error) toast(job.error);
@@ -452,11 +477,19 @@ export function setupChannels({ $, toast }) {
         }
         renderConnectBox(job);
       } catch {
-        clearPoll('__connect__');
+        stopConnectPoll();
         renderConnectBox(null);
         if (connectBtn) connectBtn.disabled = false;
+      } finally {
+        checking = false;
       }
-    }, 2000);
+    };
+    connectFocusHandler = () => {
+      if (document.visibilityState !== 'hidden') check();
+    };
+    window.addEventListener('focus', connectFocusHandler);
+    document.addEventListener('visibilitychange', connectFocusHandler);
+    const timer = setInterval(check, 600);
     pollTimers.set('__connect__', timer);
   };
 
@@ -498,7 +531,7 @@ export function setupChannels({ $, toast }) {
       return;
     }
     if (action === 'cancel') {
-      clearPoll('__connect__');
+      stopConnectPoll();
       try {
         await api('/api/channels/connect', 'DELETE');
       } catch {}

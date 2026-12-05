@@ -509,24 +509,32 @@ export function createChannelBridgeService({ ROOT, DATA }) {
     if (!job) return null;
     return {
       status: job.status,
-      authUrl: job.authUrl || '',
+      authUrl: job.status === 'pending' ? (job.authUrl || '') : '',
       error: job.error || '',
       startedAt: job.startedAt,
       finishedAt: job.finishedAt || null,
     };
   }
 
+  let cachedManifest = null;
+
   async function getStatus() {
     const wheel = await findBundledWheel();
     const credentials = await getCredentialsStatus();
-    let manifest = null;
+    let manifest = cachedManifest;
     let channels = [];
     let installError = '';
     try {
-      manifest = await runBridge(['manifest']);
-      const rawChannels = (await runBridge(['channel', 'list'])) || [];
+      const [nextManifest, rawChannels] = await Promise.all([
+        cachedManifest ? Promise.resolve(cachedManifest) : runBridge(['manifest']),
+        runBridge(['channel', 'list']),
+      ]);
+      if (nextManifest) {
+        cachedManifest = nextManifest;
+        manifest = nextManifest;
+      }
       const channelMeta = await readChannelMeta();
-      channels = await Promise.all(rawChannels.map(async ch => ({
+      channels = await Promise.all((rawChannels || []).map(async ch => ({
         ...ch,
         platform: 'youtube',
         authorized: await hasChannelToken(ch.channel_id),
