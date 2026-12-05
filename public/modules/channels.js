@@ -892,6 +892,23 @@ export function setupChannels({ $, toast }) {
     ['other', '其他'],
   ];
 
+  const ASSET_IMG_EXT_RE = /\.(png|jpe?g|webp|gif|svg|bmp)$/i;
+  const ASSET_VID_EXT_RE = /\.(mp4|webm|mov|mkv|avi)$/i;
+
+  function renderAssetThumb(asset, compact = false) {
+    if (!asset?.id || asset.exists === false) return '';
+    const ref = String(asset.path || asset.name || '');
+    const url = `/api/channels/assets/${encodeURIComponent(asset.id)}/file`;
+    const cls = compact ? 'asset-thumb is-compact' : 'asset-thumb';
+    if (ASSET_IMG_EXT_RE.test(ref)) {
+      return `<div class="${cls}"><img src="${url}" alt="" loading="lazy" /></div>`;
+    }
+    if (ASSET_VID_EXT_RE.test(ref)) {
+      return `<div class="${cls} is-video"><video src="${url}#t=0.1" preload="metadata" muted playsinline></video><span class="asset-thumb-badge">视频</span></div>`;
+    }
+    return '';
+  }
+
   function renderAssets(items = []) {
     if (!assetsListEl) return;
     const reviewItems = items.filter(a => Array.isArray(a.tags) && a.tags.includes('needs_review'));
@@ -928,6 +945,7 @@ export function setupChannels({ $, toast }) {
             ${reviewItems.map(a => `
               <div class="asset-review-row" data-asset-id="${escapeHtml(a.id)}">
                 <div class="asset-review-name">
+                  ${renderAssetThumb(a, true)}
                   <b>${escapeHtml(a.name)}</b>
                   <span class="channel-badge">${a.scope === 'shared' ? '全局共享' : `频道: ${escapeHtml(a.channel_id)}`}</span>
                 </div>
@@ -961,6 +979,7 @@ export function setupChannels({ $, toast }) {
       return `
         <div class="channel-card" data-asset-id="${escapeHtml(a.id)}">
           <div class="channel-card-head">
+            ${renderAssetThumb(a, false)}
             <div class="channel-card-info">
               <div class="channel-card-title">
                 <b>${escapeHtml(a.name)}</b>

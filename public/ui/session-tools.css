@@ -161,34 +161,27 @@
   margin-top: 10px;
 }
 
-.session-context-select {
-  max-width: 132px;
-  height: 24px;
-  padding: 0 6px;
-  border-radius: 6px;
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--muted);
-  font-size: 12px;
-  cursor: pointer;
-  outline: none;
+.session-channel-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
-.session-context-select:hover:not(:disabled),
-.session-context-select:focus {
-  border-color: var(--border);
-  background: var(--surface, rgba(255, 255, 255, 0.04));
-  color: var(--text);
-}
-
-.session-context-select.is-active {
-  color: var(--accent, #f97316);
+#session-channel-btn.is-active,
+#session-playlist-btn.is-active {
+  color: var(--accent, #c7d49c);
   font-weight: 500;
 }
 
-.session-context-select:disabled {
+#session-playlist-btn:disabled {
   opacity: 0.45;
   cursor: not-allowed;
+}
+
+#session-channel-menu {
+  max-height: 240px;
+  overflow-y: auto;
+  min-width: 140px;
 }
 
 .session-tools-trigger {

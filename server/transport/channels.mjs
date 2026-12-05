@@ -1,3 +1,4 @@
+import { createReadStream } from 'node:fs';
 import { sendJson, body } from './http.mjs';
 
 export function createChannelsRoutes({ channelBridge }) {
@@ -96,6 +97,39 @@ export function createChannelsRoutes({ channelBridge }) {
         const payload = await body(req);
         return sendJson(res, 200, await channelBridge.addAsset(payload || {}));
       }
+    }
+
+    const assetFileMatch = url.pathname.match(/^\/api\/channels\/assets\/([^/]+)\/file$/);
+    if (assetFileMatch && req.method === 'GET') {
+      const assetId = decodeURIComponent(assetFileMatch[1]);
+      const { filePath, size, mime } = await channelBridge.getAssetFile(assetId);
+      const range = req.headers.range;
+      if (range && typeof range === 'string') {
+        const m = range.match(/bytes=(\d*)-(\d*)/);
+        if (m) {
+          const start = m[1] ? Number.parseInt(m[1], 10) : 0;
+          const end = m[2] ? Math.min(Number.parseInt(m[2], 10), size - 1) : size - 1;
+          if (!Number.isNaN(start) && !Number.isNaN(end) && start <= end && start < size) {
+            res.writeHead(206, {
+              'Content-Type': mime,
+              'Content-Range': `bytes ${start}-${end}/${size}`,
+              'Accept-Ranges': 'bytes',
+              'Content-Length': String(end - start + 1),
+              'Cache-Control': 'private, max-age=300',
+            });
+            createReadStream(filePath, { start, end }).pipe(res);
+            return;
+          }
+        }
+      }
+      res.writeHead(200, {
+        'Content-Type': mime,
+        'Content-Length': String(size),
+        'Accept-Ranges': 'bytes',
+        'Cache-Control': 'private, max-age=300',
+      });
+      createReadStream(filePath).pipe(res);
+      return;
     }
 
     const assetItemMatch = url.pathname.match(/^\/api\/channels\/assets\/([^/]+)$/);

@@ -877,6 +877,23 @@ export function createChannelBridgeService({ ROOT, DATA }) {
     return await runBridge(['playlist', 'delete', cid, pid], { channelId: cid, timeout: 60000 });
   }
 
+  const assetPathCache = new Map();
+
+  const ASSET_MIME_MAP = {
+    '.png': 'image/png',
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.webp': 'image/webp',
+    '.gif': 'image/gif',
+    '.svg': 'image/svg+xml',
+    '.bmp': 'image/bmp',
+    '.mp4': 'video/mp4',
+    '.webm': 'video/webm',
+    '.mov': 'video/quicktime',
+    '.mkv': 'video/x-matroska',
+    '.avi': 'video/x-msvideo',
+  };
+
   async function listAssets({ channel = '', category = '', scope = '', tag = '', noShared = false, resolveOverrides = false } = {}) {
     const args = ['asset', 'list'];
     if (channel) args.push('--channel', String(channel));
@@ -885,7 +902,34 @@ export function createChannelBridgeService({ ROOT, DATA }) {
     if (tag) args.push('--tag', String(tag));
     if (noShared) args.push('--no-shared');
     if (resolveOverrides) args.push('--resolve-overrides');
-    return await runBridge(args, { timeout: 30000 });
+    const res = await runBridge(args, { timeout: 30000 });
+    if (Array.isArray(res?.assets)) {
+      for (const a of res.assets) {
+        if (a?.id && a?.path) assetPathCache.set(String(a.id), String(a.path));
+      }
+    }
+    return res;
+  }
+
+  async function getAssetFile(assetId) {
+    const aid = String(assetId || '').trim();
+    if (!aid) throw Object.assign(new Error('缺少素材 ID'), { status: 400 });
+    let filePath = assetPathCache.get(aid);
+    if (!filePath) {
+      await listAssets({});
+      filePath = assetPathCache.get(aid);
+    }
+    if (!filePath) throw Object.assign(new Error('素材不存在'), { status: 404 });
+    let stat;
+    try {
+      stat = await fs.stat(filePath);
+    } catch {
+      throw Object.assign(new Error('素材文件不存在'), { status: 404 });
+    }
+    if (!stat.isFile()) throw Object.assign(new Error('素材路径不是文件'), { status: 404 });
+    const ext = path.extname(filePath).toLowerCase();
+    const mime = ASSET_MIME_MAP[ext] || 'application/octet-stream';
+    return { filePath, size: stat.size, mime };
   }
 
   async function addAsset({ path: assetPath, name = '', category = 'auto', scope = 'shared', channel = '', roleKey = '', tags = '', notes = '', copy = true, autoClassify = false } = {}) {
@@ -977,6 +1021,7 @@ export function createChannelBridgeService({ ROOT, DATA }) {
     createPlaylist,
     deletePlaylist,
     listAssets,
+    getAssetFile,
     addAsset,
     importUploadedAsset,
     updateAsset,

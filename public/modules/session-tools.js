@@ -23,8 +23,10 @@ function displayToolName(tool) {
 export function createSessionTools({ $, toast, selected }) {
   const openBtn = $('#session-tools-btn');
   const countEl = $('#session-tools-count');
-  const channelSelect = $('#session-channel-select');
-  const playlistSelect = $('#session-playlist-select');
+  const channelBtn = $('#session-channel-btn');
+  const playlistBtn = $('#session-playlist-btn');
+  const channelMenu = $('#session-channel-menu');
+  let activeMenuKind = ''; // '' | 'channel' | 'playlist'
   const chipsEl = $('#session-tools-chips');
   const modal = $('#session-tools-modal');
   const closeBtn = $('#session-tools-close');
@@ -90,7 +92,7 @@ export function createSessionTools({ $, toast, selected }) {
   }
 
   async function loadChannelsCatalog() {
-    if (!channelSelect) return;
+    if (!channelBtn) return;
     try {
       const res = await api('/api/channels/status');
       channelsCatalog = Array.isArray(res?.channels) ? res.channels : [];
@@ -113,34 +115,71 @@ export function createSessionTools({ $, toast, selected }) {
     }
   }
 
-  function renderChannelSelectors() {
-    if (!channelSelect || !playlistSelect) return;
-    const key = currentKey();
-    const ctx = (key && channelCtxBySession.get(key)) || { channelId: '', playlistId: '' };
+  function closeChannelMenu() {
+    activeMenuKind = '';
+    if (channelMenu) {
+      channelMenu.classList.add('hidden');
+      channelMenu.innerHTML = '';
+    }
+  }
 
-    channelSelect.innerHTML = '<option value="">频道：无</option>' + channelsCatalog.map(ch => {
-      const id = ch.id || ch.channel_id || '';
-      const name = ch.name || id;
-      return `<option value="${escapeHtml(id)}">频道：${escapeHtml(name)}</option>`;
-    }).join('');
-    channelSelect.value = ctx.channelId || '';
-    channelSelect.classList.toggle('is-active', Boolean(ctx.channelId));
+  function renderChannelSelectors() {
+    if (!channelBtn || !playlistBtn) return;
+    const key = currentKey();
+    const ctx = (key && channelCtxBySession.get(key)) || { channelId: '', channelName: '', playlistId: '', playlistTitle: '' };
+
+    const chLabel = ctx.channelId ? (ctx.channelName || ctx.channelId) : '无';
+    channelBtn.textContent = `频道：${chLabel}`;
+    channelBtn.classList.toggle('is-active', Boolean(ctx.channelId));
 
     if (!ctx.channelId) {
-      playlistSelect.innerHTML = '<option value="">播放列表：无</option>';
-      playlistSelect.value = '';
-      playlistSelect.disabled = true;
-      playlistSelect.classList.remove('is-active');
+      playlistBtn.textContent = '播放列表：无';
+      playlistBtn.disabled = true;
+      playlistBtn.classList.remove('is-active');
       return;
     }
 
-    const pls = playlistsCache.get(ctx.channelId) || [];
-    playlistSelect.disabled = false;
-    playlistSelect.innerHTML = '<option value="">播放列表：无</option>' + pls.map(pl =>
-      `<option value="${escapeHtml(pl.id)}">列表：${escapeHtml(pl.title)}</option>`
-    ).join('');
-    playlistSelect.value = ctx.playlistId || '';
-    playlistSelect.classList.toggle('is-active', Boolean(ctx.playlistId));
+    playlistBtn.disabled = false;
+    const plLabel = ctx.playlistId ? (ctx.playlistTitle || ctx.playlistId) : '无';
+    playlistBtn.textContent = `列表：${plLabel}`;
+    playlistBtn.classList.toggle('is-active', Boolean(ctx.playlistId));
+  }
+
+  function openChannelMenu(kind) {
+    if (!channelMenu) return;
+    if (activeMenuKind === kind && !channelMenu.classList.contains('hidden')) {
+      closeChannelMenu();
+      return;
+    }
+    const key = currentKey();
+    const ctx = (key && channelCtxBySession.get(key)) || { channelId: '', playlistId: '' };
+    activeMenuKind = kind;
+
+    if (kind === 'channel') {
+      const items = [
+        `<button type="button" class="${!ctx.channelId ? 'active' : ''}" data-pick-channel="">无</button>`,
+        ...channelsCatalog.map(ch => {
+          const id = ch.id || ch.channel_id || '';
+          const name = ch.name || id;
+          return `<button type="button" class="${ctx.channelId === id ? 'active' : ''}" data-pick-channel="${escapeHtml(id)}">${escapeHtml(name)}</button>`;
+        }),
+      ];
+      channelMenu.innerHTML = items.join('');
+    } else if (kind === 'playlist') {
+      if (!ctx.channelId) {
+        closeChannelMenu();
+        return;
+      }
+      const pls = playlistsCache.get(ctx.channelId) || [];
+      const items = [
+        `<button type="button" class="${!ctx.playlistId ? 'active' : ''}" data-pick-playlist="">无</button>`,
+        ...pls.map(pl =>
+          `<button type="button" class="${ctx.playlistId === pl.id ? 'active' : ''}" data-pick-playlist="${escapeHtml(pl.id)}">${escapeHtml(pl.title)}</button>`
+        ),
+      ];
+      channelMenu.innerHTML = items.join('');
+    }
+    channelMenu.classList.remove('hidden');
   }
 
   function renderButtonAndChips() {
@@ -377,43 +416,77 @@ export function createSessionTools({ $, toast, selected }) {
     }
   });
 
-  channelSelect?.addEventListener('focus', () => { void loadChannelsCatalog(); });
-  channelSelect?.addEventListener('change', async () => {
+  channelBtn?.addEventListener('click', async (e) => {
+    e.stopPropagation();
+    await loadChannelsCatalog();
+    openChannelMenu('channel');
+  });
+
+  playlistBtn?.addEventListener('click', async (e) => {
+    e.stopPropagation();
     const key = currentKey();
-    if (!key) {
-      toast('请先选择或新建一个会话');
-      channelSelect.value = '';
-      return;
+    const ctx = key && channelCtxBySession.get(key);
+    if (!ctx?.channelId) return;
+    if (!playlistsCache.has(ctx.channelId)) {
+      await loadPlaylistsForChannel(ctx.channelId);
     }
-    const cid = channelSelect.value || '';
-    if (!cid) {
-      channelCtxBySession.delete(key);
+    openChannelMenu('playlist');
+  });
+
+  channelMenu?.addEventListener('click', async (e) => {
+    const chOpt = e.target.closest('button[data-pick-channel]');
+    if (chOpt) {
+      const key = currentKey();
+      if (!key) {
+        toast('请先选择或新建一个会话');
+        closeChannelMenu();
+        return;
+      }
+      const cid = chOpt.dataset.pickChannel || '';
+      closeChannelMenu();
+      if (!cid) {
+        channelCtxBySession.delete(key);
+        renderChannelSelectors();
+        return;
+      }
+      const ch = channelsCatalog.find(c => (c.id || c.channel_id) === cid);
+      channelCtxBySession.set(key, {
+        channelId: cid,
+        channelName: ch?.name || cid,
+        playlistId: '',
+        playlistTitle: '',
+      });
+      renderChannelSelectors();
+      await loadPlaylistsForChannel(cid);
       renderChannelSelectors();
       return;
     }
-    const ch = channelsCatalog.find(c => (c.id || c.channel_id) === cid);
-    channelCtxBySession.set(key, {
-      channelId: cid,
-      channelName: ch?.name || cid,
-      playlistId: '',
-      playlistTitle: '',
-    });
-    renderChannelSelectors();
-    await loadPlaylistsForChannel(cid);
-    renderChannelSelectors();
+
+    const plOpt = e.target.closest('button[data-pick-playlist]');
+    if (plOpt) {
+      const key = currentKey();
+      const ctx = key && channelCtxBySession.get(key);
+      closeChannelMenu();
+      if (!ctx?.channelId) return;
+      const pid = plOpt.dataset.pickPlaylist || '';
+      const pls = playlistsCache.get(ctx.channelId) || [];
+      const pl = pls.find(p => p.id === pid);
+      ctx.playlistId = pid;
+      ctx.playlistTitle = pl?.title || '';
+      renderChannelSelectors();
+    }
   });
 
-  playlistSelect?.addEventListener('change', () => {
-    const key = currentKey();
-    if (!key) return;
-    const ctx = channelCtxBySession.get(key);
-    if (!ctx?.channelId) return;
-    const pid = playlistSelect.value || '';
-    const pls = playlistsCache.get(ctx.channelId) || [];
-    const pl = pls.find(p => p.id === pid);
-    ctx.playlistId = pid;
-    ctx.playlistTitle = pl?.title || '';
-    renderChannelSelectors();
+  document.addEventListener('click', (e) => {
+    if (!channelMenu || channelMenu.classList.contains('hidden')) return;
+    if (e.target.closest('.session-channel-controls')) return;
+    closeChannelMenu();
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && channelMenu && !channelMenu.classList.contains('hidden')) {
+      closeChannelMenu();
+    }
   });
 
   // Initial background load so chips/button work immediately
