@@ -143,9 +143,17 @@ export function setupChannels({ $, toast }) {
       try {
         const parsed = JSON.parse(trimmed);
         keyKindSelect.value = 'oauth_json';
-        if (parsed.installed || parsed.web) {
+        if (parsed.platform && PLATFORM_LABELS[String(parsed.platform).toLowerCase()]) {
+          keyPlatformSelect.value = String(parsed.platform).toLowerCase();
+        } else if (parsed.installed || parsed.web || parsed.oauth_client) {
           keyPlatformSelect.value = 'youtube';
-          if (!keyNameInput.value.trim()) keyNameInput.value = 'Google OAuth client_secret';
+        }
+        if (!keyNameInput.value.trim()) {
+          if (parsed.schema_version) {
+            keyNameInput.value = `${keyPlatformSelect.value} 规范凭据`;
+          } else if (parsed.installed || parsed.web || parsed.oauth_client) {
+            keyNameInput.value = 'YouTube OAuth Client';
+          }
         }
         return;
       } catch {}

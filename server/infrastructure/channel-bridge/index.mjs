@@ -157,13 +157,27 @@ export function createChannelBridgeService({ ROOT, DATA }) {
     return `${s.slice(0, 6)}••••••${s.slice(-4)}`;
   }
 
-  function extractClientSecretPreview(raw) {
+  const DEFAULT_OAUTH_TOKEN_URI = 'https://oauth2.googleapis.com/token';
+
+  function parseOAuthClientConfig(raw) {
     try {
-      const parsed = JSON.parse(raw);
-      const section = parsed.installed || parsed.web || parsed;
-      const clientId = section?.client_id || '';
-      if (clientId) return `client_id: ${maskSecret(clientId)}`;
+      const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      if (!parsed || typeof parsed !== 'object') return null;
+      const cfg = parsed.oauth_client || parsed.installed || parsed.web || parsed;
+      if (cfg && typeof cfg === 'object' && cfg.client_id && cfg.client_secret) {
+        return {
+          client_id: String(cfg.client_id),
+          client_secret: String(cfg.client_secret),
+          token_uri: String(cfg.token_uri || DEFAULT_OAUTH_TOKEN_URI),
+        };
+      }
     } catch {}
+    return null;
+  }
+
+  function extractClientSecretPreview(raw) {
+    const cfg = parseOAuthClientConfig(raw);
+    if (cfg?.client_id) return `client_id: ${maskSecret(cfg.client_id)}`;
     return 'JSON 已配置';
   }
 
@@ -216,8 +230,44 @@ export function createChannelBridgeService({ ROOT, DATA }) {
       list = [];
     }
 
-    // Auto-import existing YTAPI.txt / client_secret*.json if not tracked yet
+    // Auto-import existing standardized youtube.json (Schema v1), or legacy YTAPI.txt / client_secret*.json
     let changed = false;
+    const ytCredPath = path.join(keysDir, 'youtube.json');
+    if (await exists(ytCredPath)) {
+      try {
+        const ytCred = JSON.parse(await fs.readFile(ytCredPath, 'utf8'));
+        if (ytCred?.api_key && !list.some(k => k.platform === 'youtube' && k.kind === 'api_key')) {
+          list.push({
+            id: 'yt-api-default',
+            platform: 'youtube',
+            name: 'YouTube Data API Key',
+            fileName: 'youtube.json',
+            kind: 'api_key',
+            value: String(ytCred.api_key).trim(),
+            active: true,
+            updatedAt: Date.now(),
+          });
+          changed = true;
+        }
+        const oauthCfg = parseOAuthClientConfig(ytCred);
+        if (oauthCfg && !list.some(k => k.platform === 'youtube' && k.kind === 'oauth_json')) {
+          list.push({
+            id: 'yt-oauth-default',
+            platform: 'youtube',
+            name: 'YouTube OAuth Client',
+            fileName: 'youtube.json',
+            kind: 'oauth_json',
+            value: JSON.stringify(oauthCfg, null, 2),
+            active: true,
+            updatedAt: Date.now(),
+          });
+          changed = true;
+        }
+      } catch {
+        // ignore invalid youtube.json
+      }
+    }
+
     const apiKeyPath = path.join(keysDir, 'YTAPI.txt');
     if ((await exists(apiKeyPath)) && !list.some(k => k.platform === 'youtube' && k.kind === 'api_key')) {
       const val = (await fs.readFile(apiKeyPath, 'utf8')).trim();
@@ -253,7 +303,10 @@ export function createChannelBridgeService({ ROOT, DATA }) {
         changed = true;
       }
     }
-    if (changed) await writeAllPlatformKeys(list);
+    if (changed) {
+      await writeAllPlatformKeys(list);
+      await syncActiveYoutubeFiles(list);
+    }
     return list;
   }
 
@@ -266,23 +319,23 @@ export function createChannelBridgeService({ ROOT, DATA }) {
     await ensureDirs();
     const activeApiKey = list.find(k => k.platform === 'youtube' && k.kind === 'api_key' && k.active)
       || list.find(k => k.platform === 'youtube' && k.kind === 'api_key');
-    const apiKeyPath = path.join(keysDir, 'YTAPI.txt');
-    if (activeApiKey?.value) {
-      await fs.writeFile(apiKeyPath, activeApiKey.value.trim() + '\n', 'utf8');
-    } else {
-      await fs.rm(apiKeyPath, { force: true });
-    }
-
     const activeSecret = list.find(k => k.platform === 'youtube' && k.kind === 'oauth_json' && k.active)
       || list.find(k => k.platform === 'youtube' && k.kind === 'oauth_json');
-    const entries = await fs.readdir(keysDir).catch(() => []);
-    for (const f of entries) {
-      if (f.startsWith('client_secret') && f.endsWith('.json')) {
-        await fs.rm(path.join(keysDir, f), { force: true });
-      }
-    }
-    if (activeSecret?.value) {
-      await fs.writeFile(path.join(keysDir, 'client_secret.json'), activeSecret.value.trim() + '\n', 'utf8');
+
+    const ytCredPath = path.join(keysDir, 'youtube.json');
+    const apiKey = activeApiKey?.value ? activeApiKey.value.trim() : '';
+    const oauthClient = activeSecret?.value ? parseOAuthClientConfig(activeSecret.value) : null;
+
+    if (apiKey || oauthClient) {
+      const payload = {
+        schema_version: 1,
+        platform: 'youtube',
+        ...(apiKey ? { api_key: apiKey } : {}),
+        ...(oauthClient ? { oauth_client: oauthClient } : {}),
+      };
+      await fs.writeFile(ytCredPath, JSON.stringify(payload, null, 2) + '\n', 'utf8');
+    } else {
+      await fs.rm(ytCredPath, { force: true });
     }
   }
 
@@ -322,13 +375,57 @@ export function createChannelBridgeService({ ROOT, DATA }) {
     const rawValue = String(value || '').trim();
     if (!rawValue) throw Object.assign(new Error('Key 或配置内容不能为空'), { status: 400 });
 
+    // Support importing a standardized Schema v1 platform credentials JSON (e.g. youtube.json)
+    // containing both api_key and/or oauth_client in one paste/drop.
+    if (rawValue.startsWith('{') && !id) {
+      try {
+        const parsed = JSON.parse(rawValue);
+        if (parsed && typeof parsed === 'object' && ('schema_version' in parsed || ('api_key' in parsed && 'oauth_client' in parsed))) {
+          const targetPlatform = String(parsed.platform || platform || 'youtube').trim().toLowerCase();
+          const baseName = String(name || fileName || `${targetPlatform}.json`).trim();
+          let imported = false;
+          if (typeof parsed.api_key === 'string' && parsed.api_key.trim()) {
+            await savePlatformKey({
+              platform: targetPlatform,
+              kind: 'api_key',
+              name: `${baseName} (API Key)`,
+              fileName,
+              value: parsed.api_key.trim(),
+              active,
+            });
+            imported = true;
+          }
+          const oauthCfg = parseOAuthClientConfig(parsed);
+          if (oauthCfg) {
+            await savePlatformKey({
+              platform: targetPlatform,
+              kind: 'oauth_json',
+              name: `${baseName} (OAuth Client)`,
+              fileName,
+              value: JSON.stringify(oauthCfg, null, 2),
+              active,
+            });
+            imported = true;
+          }
+          if (imported) return getCredentialsStatus();
+        }
+      } catch {
+        // fall through to normal validation
+      }
+    }
+
     const normPlatform = String(platform || 'other').trim().toLowerCase();
     const normKind = String(kind || 'api_key').trim();
+    let storedValue = rawValue;
     if (normKind === 'oauth_json') {
       try {
         JSON.parse(rawValue);
       } catch {
         throw Object.assign(new Error('JSON 配置格式不合法'), { status: 400 });
+      }
+      const normalized = parseOAuthClientConfig(rawValue);
+      if (normalized) {
+        storedValue = JSON.stringify(normalized, null, 2);
       }
     }
 
@@ -349,7 +446,7 @@ export function createChannelBridgeService({ ROOT, DATA }) {
       name: String(name || fileName || `${normPlatform} ${normKind}`).trim(),
       fileName: String(fileName || '').trim(),
       kind: normKind,
-      value: rawValue,
+      value: storedValue,
       active: shouldActivate,
       updatedAt: Date.now(),
     };
@@ -399,7 +496,8 @@ export function createChannelBridgeService({ ROOT, DATA }) {
     return { id, value: found.value || '' };
   }
 
-  async function hasChannelToken(channelId) {
+  async function hasChannelToken(channelId, platform = 'youtube') {
+    if (await exists(path.join(tokensDir, platform, `${channelId}.json`))) return true;
     return exists(path.join(tokensDir, `${channelId}.json`));
   }
 
