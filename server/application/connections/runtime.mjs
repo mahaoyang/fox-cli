@@ -16,6 +16,7 @@ import { createCodexAdapter } from '../../infrastructure/providers/codex.mjs';
 import { createSimulation } from '../../infrastructure/providers/simulation.mjs';
 import { restorePendingKiroCredentials } from '../../infrastructure/providers/kiro-credentials.mjs';
 import { agentEnv, agentDirectories, realUserHome, systemAgentEnv } from '../../infrastructure/processes/agent-env.mjs';
+import { resolveSystemBinary } from '../../infrastructure/processes/installed-binary.mjs';
 import { antigravityEnv, deleteAntigravityConversation, readAntigravityUsage, resolveAntigravity } from '../../infrastructure/providers/antigravity.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -28,7 +29,7 @@ async function initializeKiroCredentials(item, home) {
 }
 async function prepareKiro(item, env, initialize = false, { signal } = {}) {
   if (signal?.aborted) throw new Error(typeof signal.reason === 'string' ? signal.reason : '已手动断开');
-  const binary = await runtimes.resolve('kiro-cli', item.kiroPath);
+  const binary = item.systemMode ? resolveSystemBinary('kiro-cli', item.kiroPath) : await runtimes.resolve('kiro-cli', item.kiroPath);
   if (signal?.aborted) throw new Error(typeof signal.reason === 'string' ? signal.reason : '已手动断开');
   env.PATH = path.dirname(binary) + path.delimiter + (process.env.PATH || '');
   if (!initialize && item.kiroPath && item.kiroPath !== 'kiro-cli') return;
@@ -123,7 +124,7 @@ async function startAcpOnce(item, { signal, checkAborted = () => {} } = {}) {
   if (item.provider === 'ccr') return startCcr(item, env, { signal, checkAborted });
   if (item.provider === 'deepseek') return startHttpProvider(item, env, { checkAborted });
   if (item.provider === 'codex') return startCodex(item, env, { checkAborted });
-  const binary = agy || await runtimes.resolve('kiro-cli', item.kiroPath);
+  const binary = agy || (item.systemMode ? resolveSystemBinary('kiro-cli', item.kiroPath) : await runtimes.resolve('kiro-cli', item.kiroPath));
   checkAborted();
   const args = antigravity ? ['acp'] : ['acp', '--agent-engine=v3'];
 
@@ -205,7 +206,7 @@ async function refreshKiroModels(item, env, processRef) {
     return null;
   });
   try {
-    const binary = await runtimes.resolve('kiro-cli', item.kiroPath);
+    const binary = item.systemMode ? resolveSystemBinary('kiro-cli', item.kiroPath) : await runtimes.resolve('kiro-cli', item.kiroPath);
     assertProxy(item, env);
     const result = await new Promise((resolve, reject) => {
       const child = spawn(binary, ['chat', '--list-models', '--format', 'json', '--agent-engine', 'v3'], { cwd: item.cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -266,7 +267,7 @@ async function startClaude(item, env, { checkAborted = () => {}, home: profileHo
   checkAborted();
   const home = profileHome || path.dirname(env.CODEX_HOME);
   const isolated = item.systemMode ? claudeSystemEnv(env) : claudeEnv(home, env);
-  const binary = await resolveClaude(runtimes);
+  const binary = item.systemMode ? resolveSystemBinary('claude') : await resolveClaude(runtimes);
   checkAborted();
   assertProxy(item, isolated);
   const adapter = createClaudeAdapter({
@@ -376,7 +377,7 @@ async function startCcr(item, env, { signal, checkAborted = () => {} } = {}) {
   } catch (error) { stopChild(acpProcesses, item.id); throw error; }
 }
 async function launchCodex(item, env, { overrides = [], redact = text => text, discoverGatewayModels, publishCatalog = true } = {}) {
-  const binary = await runtimes.resolve('codex', item.codexPath);
+  const binary = item.systemMode ? resolveSystemBinary('codex', item.codexPath) : await runtimes.resolve('codex', item.codexPath);
   assertProxy(item, env);
   const child = spawn(binary, ['app-server', '--listen', 'stdio://', ...(item.systemMode ? [] : ['-c', 'cli_auth_credentials_store="file"']), ...overrides.flatMap(value => ['-c', value])], { cwd: item.cwd, env, stdio: ['pipe','pipe','pipe'] });
   readCliLogs(child.stderr, raw => { const text = redact(raw); diagnostics.set(item.id, text.slice(-4000)); publish(item.id, 'log', { text }); });

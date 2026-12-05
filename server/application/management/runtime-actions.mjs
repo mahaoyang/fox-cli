@@ -3,6 +3,7 @@ import { actionResult } from '../result.mjs';
 import { antigravityEnv, resolveAntigravity } from '../../infrastructure/providers/antigravity.mjs';
 import { claudeEnv, claudeTerminalUnset, resolveClaude } from '../../infrastructure/providers/claude-runtime.mjs';
 import { agentEnv } from '../../infrastructure/processes/agent-env.mjs';
+import { resolveSystemBinary } from '../../infrastructure/processes/installed-binary.mjs';
 
 export function createRuntimeActions({ instances, instanceHome, ensureProfile, runtimes, prepareKiro, applyProxy, conversations, sessions }) {
   function resolveResume(providerId, item, data) {
@@ -52,9 +53,9 @@ export function createRuntimeActions({ instances, instanceHome, ensureProfile, r
       if (item.systemMode) {
         const env = {};
         if (!item.simulation) await applyProxy(item, env);
-        if (provider.id === 'claude') return actionResult(200, { binary: await resolveClaude(runtimes), env, unsetEnv: [], args: data.login ? ['auth', 'login'] : resume.args, ...resume });
+        if (provider.id === 'claude') return actionResult(200, { binary: resolveSystemBinary('claude'), env, unsetEnv: [], args: data.login ? ['auth', 'login'] : resume.args, ...resume });
         if (provider.id === 'antigravity') return actionResult(200, { binary: await resolveAntigravity(runtimes), env, args: data.login ? ['acp', '--login'] : resume.args, ...resume });
-        return actionResult(200, { binary: await runtimes.resolve(provider.binary, item[provider.pathKey]), env, args: resume.args, ...resume });
+        return actionResult(200, { binary: resolveSystemBinary(provider.binary, item[provider.pathKey]), env, args: resume.args, ...resume });
       }
       const env = agentEnv(instanceHome(item.id), {});
       if (provider.id === 'claude') {
