@@ -50,6 +50,12 @@ export function createChannelsRoutes({ channelBridge }) {
       }
     }
 
+    const delMatch = url.pathname.match(/^\/api\/channels\/([^/]+)$/);
+    if (delMatch && req.method === 'DELETE') {
+      const channelId = decodeURIComponent(delMatch[1]);
+      return sendJson(res, 200, await channelBridge.deleteChannel(channelId));
+    }
+
     const match = url.pathname.match(/^\/api\/channels\/([^/]+)\/(sync|episodes|auth|proxy)$/);
     if (!match) return;
     const channelId = decodeURIComponent(match[1]);

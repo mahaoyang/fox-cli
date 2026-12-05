@@ -298,7 +298,7 @@ export function setupChannels({ $, toast }) {
     }
 
     listEl.innerHTML = channels.map(ch => {
-      const id = ch.channel_id;
+      const id = ch.channel_id || ch.id || '';
       const authJob = ch.authJob;
       const isPending = authJob?.status === 'pending';
       const episodes = expandedEpisodes.get(id);
@@ -327,6 +327,7 @@ export function setupChannels({ $, toast }) {
               <button class="secondary-button small" data-action="sync" data-id="${escapeHtml(id)}">同步往期视频</button>
               <button class="text-button" data-action="proxy-toggle" data-id="${escapeHtml(id)}">代理</button>
               <button class="text-button" data-action="episodes" data-id="${escapeHtml(id)}">${episodes ? '收起记忆' : '查看记忆'}</button>
+              <button class="outline-button small" data-action="delete" data-id="${escapeHtml(id)}">删除</button>
             </div>
           </div>
           ${proxyOpen ? `
@@ -429,10 +430,11 @@ export function setupChannels({ $, toast }) {
   };
 
   const mergeConnectedChannel = (ch) => {
-    if (!ch || !ch.channel_id || !currentStatus) return;
+    const id = ch?.channel_id || ch?.id;
+    if (!id || !currentStatus) return;
     const list = Array.isArray(currentStatus.channels) ? [...currentStatus.channels] : [];
-    const entry = { ...ch, platform: ch.platform || 'youtube', authorized: true };
-    const idx = list.findIndex(item => item.channel_id === ch.channel_id);
+    const entry = { ...ch, id, channel_id: id, platform: ch.platform || 'youtube', authorized: true };
+    const idx = list.findIndex(item => (item.channel_id || item.id) === id);
     if (idx >= 0) list[idx] = { ...list[idx], ...entry };
     else list.unshift(entry);
     currentStatus = { ...currentStatus, channels: list };
@@ -643,6 +645,23 @@ export function setupChannels({ $, toast }) {
       } finally {
         btn.disabled = false;
         btn.textContent = oldText;
+      }
+      return;
+    }
+
+    if (action === 'delete') {
+      if (!confirm('确定要删除该频道及其本地授权凭证和记忆记录吗？')) return;
+      btn.disabled = true;
+      try {
+        await api(`/api/channels/${encodeURIComponent(id)}`, 'DELETE');
+        expandedEpisodes.delete(id);
+        expandedProxies.delete(id);
+        toast('频道已删除');
+        await refreshStatus();
+      } catch (error) {
+        toast(error);
+      } finally {
+        btn.disabled = false;
       }
       return;
     }

@@ -534,13 +534,17 @@ export function createChannelBridgeService({ ROOT, DATA }) {
         manifest = nextManifest;
       }
       const channelMeta = await readChannelMeta();
-      channels = await Promise.all((rawChannels || []).map(async ch => ({
-        ...ch,
-        platform: 'youtube',
-        authorized: await hasChannelToken(ch.channel_id),
-        proxy: channelMeta[ch.channel_id]?.proxy || null,
-        authJob: serializeAuthJob(authJobs.get(ch.channel_id)),
-      })));
+      channels = await Promise.all((rawChannels || []).map(async ch => {
+        const id = ch.channel_id || ch.id || '';
+        return {
+          ...ch,
+          channel_id: id,
+          platform: 'youtube',
+          authorized: id ? await hasChannelToken(id) : false,
+          proxy: id ? (channelMeta[id]?.proxy || null) : null,
+          authJob: id ? serializeAuthJob(authJobs.get(id)) : null,
+        };
+      }));
     } catch (error) {
       installError = error.message || String(error);
     }
@@ -571,6 +575,19 @@ export function createChannelBridgeService({ ROOT, DATA }) {
       platform: 'youtube',
       authorized: await hasChannelToken(id),
     };
+  }
+
+  async function deleteChannel(channelId) {
+    const id = String(channelId || '').trim();
+    if (!id) throw Object.assign(new Error('缺少频道标识'), { status: 400 });
+    cancelAuth(id);
+    const res = await runBridge(['channel', 'delete', id]);
+    const meta = await readChannelMeta();
+    if (meta[id]) {
+      delete meta[id];
+      await writeChannelMeta(meta);
+    }
+    return { channelId: id, ...(res || { deleted: true }) };
   }
 
   async function syncChannel(channelId, { maxResults = 50 } = {}) {
@@ -845,6 +862,7 @@ export function createChannelBridgeService({ ROOT, DATA }) {
     revealPlatformKey,
     saveChannelProxy,
     addChannel,
+    deleteChannel,
     syncChannel,
     listEpisodes,
     startAuth,
