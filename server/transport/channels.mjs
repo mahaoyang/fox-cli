@@ -50,6 +50,33 @@ export function createChannelsRoutes({ channelBridge }) {
       }
     }
 
+    if (url.pathname === '/api/channels/assets/upload' && req.method === 'POST') {
+      const chunks = [];
+      let total = 0;
+      const MAX_BYTES = 200 * 1024 * 1024;
+      for await (const chunk of req) {
+        total += chunk.length;
+        if (total > MAX_BYTES) {
+          throw Object.assign(new Error('单个素材文件不能超过 200MB'), { status: 413 });
+        }
+        chunks.push(chunk);
+      }
+      const decodeHeader = (key) => {
+        const v = req.headers[key];
+        if (!v) return '';
+        try { return decodeURIComponent(String(v)); } catch { return String(v); }
+      };
+      return sendJson(res, 200, await channelBridge.importUploadedAsset({
+        fileName: decodeHeader('x-file-name') || 'asset.bin',
+        buffer: Buffer.concat(chunks),
+        category: decodeHeader('x-category') || 'auto',
+        scope: decodeHeader('x-scope') || 'shared',
+        channel: decodeHeader('x-channel') || '',
+        roleKey: decodeHeader('x-role-key') || '',
+        notes: decodeHeader('x-notes') || '',
+      }));
+    }
+
     if (url.pathname === '/api/channels/assets') {
       if (req.method === 'GET') {
         return sendJson(res, 200, await channelBridge.listAssets({
@@ -67,11 +94,17 @@ export function createChannelsRoutes({ channelBridge }) {
       }
     }
 
-    const assetDelMatch = url.pathname.match(/^\/api\/channels\/assets\/([^/]+)$/);
-    if (assetDelMatch && req.method === 'DELETE') {
-      const assetId = decodeURIComponent(assetDelMatch[1]);
-      const deleteFile = url.searchParams.get('deleteFile') === '1';
-      return sendJson(res, 200, await channelBridge.deleteAsset(assetId, { deleteFile }));
+    const assetItemMatch = url.pathname.match(/^\/api\/channels\/assets\/([^/]+)$/);
+    if (assetItemMatch) {
+      const assetId = decodeURIComponent(assetItemMatch[1]);
+      if (req.method === 'PATCH') {
+        const payload = await body(req);
+        return sendJson(res, 200, await channelBridge.updateAsset(assetId, payload || {}));
+      }
+      if (req.method === 'DELETE') {
+        const deleteFile = url.searchParams.get('deleteFile') !== '0';
+        return sendJson(res, 200, await channelBridge.deleteAsset(assetId, { deleteFile }));
+      }
     }
 
     const plItemMatch = url.pathname.match(/^\/api\/channels\/([^/]+)\/playlists\/([^/]+)$/);

@@ -886,10 +886,12 @@ export function createChannelBridgeService({ ROOT, DATA }) {
     return await runBridge(args, { timeout: 30000 });
   }
 
-  async function addAsset({ path: assetPath, name = '', category = 'other', scope = 'shared', channel = '', roleKey = '', tags = '', notes = '', copy = false } = {}) {
+  async function addAsset({ path: assetPath, name = '', category = 'auto', scope = 'shared', channel = '', roleKey = '', tags = '', notes = '', copy = true, autoClassify = false } = {}) {
     const p = String(assetPath || '').trim();
     if (!p) throw Object.assign(new Error('请输入素材路径'), { status: 400 });
-    const args = ['asset', 'add', '--path', p, '--category', String(category || 'other')];
+    const cat = String(category || 'auto').trim() || 'auto';
+    const args = ['asset', 'add', '--path', p, '--category', cat];
+    if (autoClassify || cat === 'auto') args.push('--auto-classify');
     if (String(name || '').trim()) args.push('--name', String(name).trim());
     if (String(channel || '').trim()) args.push('--channel', String(channel).trim());
     else if (String(scope || '').trim()) args.push('--scope', String(scope).trim());
@@ -900,7 +902,43 @@ export function createChannelBridgeService({ ROOT, DATA }) {
     return await runBridge(args, { timeout: 60000 });
   }
 
-  async function deleteAsset(assetId, { deleteFile = false } = {}) {
+  async function importUploadedAsset({ fileName = 'asset.bin', buffer, category = 'auto', scope = 'shared', channel = '', roleKey = '', notes = '' } = {}) {
+    if (!buffer || !buffer.length) throw Object.assign(new Error('上传文件内容为空'), { status: 400 });
+    const safeName = path.basename(String(fileName || 'asset.bin')).replace(/[\\/:*?"<>|\x00-\x1f]/g, '_') || 'asset.bin';
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'fox-cb-asset-'));
+    const tmpFile = path.join(tmpDir, safeName);
+    try {
+      await fs.writeFile(tmpFile, buffer);
+      return await addAsset({
+        path: tmpFile,
+        name: safeName,
+        category: category || 'auto',
+        scope,
+        channel,
+        roleKey,
+        notes,
+        copy: true,
+        autoClassify: !category || category === 'auto',
+      });
+    } finally {
+      await fs.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+    }
+  }
+
+  async function updateAsset(assetId, { category, name, scope, channel, roleKey, notes } = {}) {
+    const aid = String(assetId || '').trim();
+    if (!aid) throw Object.assign(new Error('缺少素材 ID'), { status: 400 });
+    const args = ['asset', 'update', aid];
+    if (category !== undefined && String(category).trim()) args.push('--category', String(category).trim());
+    if (name !== undefined && String(name).trim()) args.push('--name', String(name).trim());
+    if (channel !== undefined && String(channel).trim()) args.push('--channel', String(channel).trim());
+    else if (scope !== undefined && String(scope).trim()) args.push('--scope', String(scope).trim());
+    if (roleKey !== undefined) args.push('--role-key', String(roleKey).trim());
+    if (notes !== undefined) args.push('--notes', String(notes).trim());
+    return await runBridge(args, { timeout: 30000 });
+  }
+
+  async function deleteAsset(assetId, { deleteFile = true } = {}) {
     const aid = String(assetId || '').trim();
     if (!aid) throw Object.assign(new Error('缺少素材 ID'), { status: 400 });
     const args = ['asset', 'delete', aid];
@@ -931,6 +969,8 @@ export function createChannelBridgeService({ ROOT, DATA }) {
     deletePlaylist,
     listAssets,
     addAsset,
+    importUploadedAsset,
+    updateAsset,
     deleteAsset,
   };
 }

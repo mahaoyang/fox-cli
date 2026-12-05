@@ -52,15 +52,13 @@ export function setupChannels({ $, toast }) {
   const assetFilterScope = $('#asset-filter-scope');
   const assetFilterCategory = $('#asset-filter-category');
   const assetRefreshBtn = $('#asset-refresh-btn');
-  const assetInputPath = $('#asset-input-path');
-  const assetInputName = $('#asset-input-name');
-  const assetInputCategory = $('#asset-input-category');
   const assetInputScope = $('#asset-input-scope');
   const assetInputRole = $('#asset-input-role');
-  const assetInputTags = $('#asset-input-tags');
   const assetInputNotes = $('#asset-input-notes');
-  const assetInputCopy = $('#asset-input-copy');
-  const assetAddBtn = $('#asset-add-btn');
+  const assetDropzone = $('#channel-asset-dropzone');
+  const assetFileInput = $('#asset-file-input');
+  const assetDropzoneTitle = $('#asset-dropzone-title');
+  const assetsReviewEl = $('#channel-assets-review');
   const assetsListEl = $('#channel-assets-list');
 
   // Connect channel controls
@@ -855,19 +853,65 @@ export function setupChannels({ $, toast }) {
     }
   }
 
+  const ASSET_QUICK_CATS = [
+    ['character', '人物'],
+    ['bgm', '背景音乐'],
+    ['sfx', '音效'],
+    ['branding', '片头/Logo'],
+    ['template', '字体/模板'],
+    ['other', '其他'],
+  ];
+
   function renderAssets(items = []) {
     if (!assetsListEl) return;
-    if (!items.length) {
-      assetsListEl.innerHTML = '<p class="settings-note">当前筛选下还没有 IP 素材。可在上方添加人物、BGM、片头等长期素材。</p>';
+    const reviewItems = items.filter(a => Array.isArray(a.tags) && a.tags.includes('needs_review'));
+    const normalItems = items.filter(a => !Array.isArray(a.tags) || !a.tags.includes('needs_review'));
+
+    if (assetsReviewEl) {
+      if (!reviewItems.length) {
+        assetsReviewEl.classList.add('hidden');
+        assetsReviewEl.innerHTML = '';
+      } else {
+        assetsReviewEl.classList.remove('hidden');
+        assetsReviewEl.innerHTML = `
+          <div class="asset-review-head">
+            <b>待人工归类 (${reviewItems.length})</b>
+            <span class="settings-note">以下文件无法高置信度自动判断分类，请点选归类</span>
+          </div>
+          <div class="asset-review-list">
+            ${reviewItems.map(a => `
+              <div class="asset-review-row" data-asset-id="${escapeHtml(a.id)}">
+                <div class="asset-review-name">
+                  <b>${escapeHtml(a.name)}</b>
+                  <span class="channel-badge">${a.scope === 'shared' ? '全局共享' : `频道: ${escapeHtml(a.channel_id)}`}</span>
+                </div>
+                <div class="asset-review-cats">
+                  ${ASSET_QUICK_CATS.map(([cat, label]) => `
+                    <button type="button" class="channel-btn" data-asset-classify="${escapeHtml(a.id)}" data-cat="${cat}">${label}</button>
+                  `).join('')}
+                  <button type="button" class="channel-btn danger" data-asset-delete="${escapeHtml(a.id)}" data-managed="${a.storage_mode === 'managed' ? '1' : '0'}">删除</button>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        `;
+      }
+    }
+
+    if (!normalItems.length) {
+      assetsListEl.innerHTML = reviewItems.length
+        ? '<p class="settings-note">以上待归类文件确认后将显示在这里。</p>'
+        : '<p class="settings-note">当前筛选下还没有 IP 素材。直接把人物立绘、BGM、音效、片头、字体等文件拖入上方即可。</p>';
       return;
     }
-    assetsListEl.innerHTML = items.map(a => {
+    assetsListEl.innerHTML = normalItems.map(a => {
       const catLabel = ASSET_CATEGORY_LABELS[a.category] || a.category;
       const scopeBadge = a.inherited
         ? '<span class="channel-badge">继承自共享</span>'
         : a.scope === 'shared'
           ? '<span class="channel-badge ok">全局共享</span>'
           : `<span class="channel-badge">频道: ${escapeHtml(a.channel_id)}</span>`;
+      const visibleTags = (a.tags || []).filter(t => t !== 'needs_review');
       return `
         <div class="channel-card" data-asset-id="${escapeHtml(a.id)}">
           <div class="channel-card-head">
@@ -877,12 +921,10 @@ export function setupChannels({ $, toast }) {
                 <span class="channel-badge">${escapeHtml(catLabel)}</span>
                 ${scopeBadge}
                 ${a.role_key ? `<span class="channel-badge">槽位: ${escapeHtml(a.role_key)}</span>` : ''}
-                ${a.storage_mode === 'managed' ? '<span class="channel-badge">托管副本</span>' : ''}
-                ${!a.exists ? '<span class="channel-badge warn">路径不存在</span>' : ''}
+                ${!a.exists ? '<span class="channel-badge warn">文件缺失</span>' : ''}
               </div>
-              <div class="channel-card-meta" title="${escapeHtml(a.path)}">
-                <code>${escapeHtml(a.path)}</code>
-                ${a.tags?.length ? ` · 标签: ${escapeHtml(a.tags.join(', '))}` : ''}
+              <div class="channel-card-meta">
+                ${visibleTags.length ? `标签: ${escapeHtml(visibleTags.join(', '))}` : '由 channel-bridge 自动托管'}
                 ${a.notes ? ` · ${escapeHtml(a.notes)}` : ''}
               </div>
             </div>
@@ -895,62 +937,124 @@ export function setupChannels({ $, toast }) {
     }).join('');
   }
 
-  assetFilterScope?.addEventListener('change', () => void refreshAssets());
-  assetFilterCategory?.addEventListener('change', () => void refreshAssets());
-  assetRefreshBtn?.addEventListener('click', () => void refreshAssets());
-
-  assetAddBtn?.addEventListener('click', async () => {
-    const assetPath = assetInputPath?.value.trim() || '';
-    if (!assetPath) {
-      toast('请输入素材文件或目录路径');
-      return;
-    }
+  async function uploadAssetFiles(fileList) {
+    const files = Array.from(fileList || []).filter(Boolean);
+    if (!files.length) return;
     const scopeVal = assetInputScope?.value || 'shared';
     const isChannel = scopeVal.startsWith('channel:');
-    assetAddBtn.disabled = true;
+    const roleKey = assetInputRole?.value.trim() || '';
+    const notes = assetInputNotes?.value.trim() || '';
+
+    let autoCount = 0;
+    let reviewCount = 0;
+    if (assetDropzoneTitle) assetDropzoneTitle.textContent = `正在导入 ${files.length} 个素材…`;
+    assetDropzone?.classList.add('is-uploading');
+
     try {
-      await api('/api/channels/assets', 'POST', {
-        path: assetPath,
-        name: assetInputName?.value.trim() || '',
-        category: assetInputCategory?.value || 'other',
-        scope: isChannel ? scopeVal : 'shared',
-        channel: isChannel ? scopeVal.slice('channel:'.length) : '',
-        roleKey: assetInputRole?.value.trim() || '',
-        tags: assetInputTags?.value.trim() || '',
-        notes: assetInputNotes?.value.trim() || '',
-        copy: Boolean(assetInputCopy?.checked),
-      });
-      if (assetInputPath) assetInputPath.value = '';
-      if (assetInputName) assetInputName.value = '';
+      for (const file of files) {
+        const res = await fetch('/api/channels/assets/upload', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/octet-stream',
+            'X-File-Name': encodeURIComponent(file.name || 'asset.bin'),
+            'X-Category': 'auto',
+            'X-Scope': encodeURIComponent(isChannel ? scopeVal : 'shared'),
+            'X-Channel': encodeURIComponent(isChannel ? scopeVal.slice('channel:'.length) : ''),
+            'X-Role-Key': encodeURIComponent(roleKey),
+            'X-Notes': encodeURIComponent(notes),
+          },
+          body: file,
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || `导入 ${file.name} 失败`);
+        if (data?.classification?.needs_review) reviewCount += 1;
+        else autoCount += 1;
+      }
       if (assetInputRole) assetInputRole.value = '';
-      if (assetInputTags) assetInputTags.value = '';
       if (assetInputNotes) assetInputNotes.value = '';
-      toast('IP 素材已添加');
+      if (reviewCount > 0) {
+        toast(`已导入 ${files.length} 个素材（自动归类 ${autoCount} 个，待手动归类 ${reviewCount} 个）`);
+      } else {
+        toast(`已自动归类并托管 ${autoCount} 个素材`);
+      }
       await refreshAssets();
     } catch (error) {
       toast(error);
     } finally {
-      assetAddBtn.disabled = false;
+      assetDropzone?.classList.remove('is-uploading');
+      if (assetDropzoneTitle) assetDropzoneTitle.textContent = '拖入素材文件到这里，或点击选择文件';
+      if (assetFileInput) assetFileInput.value = '';
+    }
+  }
+
+  assetFilterScope?.addEventListener('change', () => void refreshAssets());
+  assetFilterCategory?.addEventListener('change', () => void refreshAssets());
+  assetRefreshBtn?.addEventListener('click', () => void refreshAssets());
+
+  assetDropzone?.addEventListener('click', () => assetFileInput?.click());
+  assetDropzone?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      assetFileInput?.click();
+    }
+  });
+  assetDropzone?.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    assetDropzone.classList.add('is-dragover');
+  });
+  assetDropzone?.addEventListener('dragleave', () => {
+    assetDropzone.classList.remove('is-dragover');
+  });
+  assetDropzone?.addEventListener('drop', (e) => {
+    e.preventDefault();
+    assetDropzone.classList.remove('is-dragover');
+    if (e.dataTransfer?.files?.length) {
+      void uploadAssetFiles(e.dataTransfer.files);
+    }
+  });
+  assetFileInput?.addEventListener('change', () => {
+    if (assetFileInput.files?.length) {
+      void uploadAssetFiles(assetFileInput.files);
     }
   });
 
-  assetsListEl?.addEventListener('click', async (e) => {
-    const btn = e.target.closest('button[data-asset-delete]');
-    if (!btn) return;
-    const aid = btn.dataset.assetDelete;
-    const isManaged = btn.dataset.managed === '1';
+  async function handleAssetClick(e) {
+    const classifyBtn = e.target.closest('button[data-asset-classify]');
+    if (classifyBtn) {
+      const aid = classifyBtn.dataset.assetClassify;
+      const cat = classifyBtn.dataset.cat;
+      classifyBtn.disabled = true;
+      try {
+        await api(`/api/channels/assets/${encodeURIComponent(aid)}`, 'PATCH', { category: cat });
+        toast(`已归类为：${ASSET_CATEGORY_LABELS[cat] || cat}`);
+        await refreshAssets();
+      } catch (error) {
+        toast(error);
+      } finally {
+        classifyBtn.disabled = false;
+      }
+      return;
+    }
+
+    const delBtn = e.target.closest('button[data-asset-delete]');
+    if (!delBtn) return;
+    const aid = delBtn.dataset.assetDelete;
+    const isManaged = delBtn.dataset.managed === '1';
     if (!confirm('确定要删除这条素材记录吗？')) return;
-    btn.disabled = true;
+    delBtn.disabled = true;
     try {
-      await api(`/api/channels/assets/${encodeURIComponent(aid)}${isManaged ? '?deleteFile=1' : ''}`, 'DELETE');
+      await api(`/api/channels/assets/${encodeURIComponent(aid)}${isManaged ? '?deleteFile=1' : '?deleteFile=0'}`, 'DELETE');
       toast('素材已删除');
       await refreshAssets();
     } catch (error) {
       toast(error);
     } finally {
-      btn.disabled = false;
+      delBtn.disabled = false;
     }
-  });
+  }
+
+  assetsReviewEl?.addEventListener('click', (e) => void handleAssetClick(e));
+  assetsListEl?.addEventListener('click', (e) => void handleAssetClick(e));
 
   openBtn.addEventListener('click', () => {
     modal.classList.remove('hidden');

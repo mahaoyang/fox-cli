@@ -141,3 +141,22 @@
 .session-tool-add-bar input[data-role="name"] {
   width: 130px;
 }
+
+.session-tools-hint-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.session-tools-hint-row .text-button {
+  flex-shrink: 0;
+}
+
+#global-tools-section .session-tools-list {
+  margin-top: 8px;
+}
+
+#global-tools-section .session-tool-add-bar {
+  margin-top: 10px;
+}

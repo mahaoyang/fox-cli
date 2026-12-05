@@ -13,10 +13,14 @@ export function createSessionTools({ $, toast, selected }) {
   const chipsEl = $('#session-tools-chips');
   const modal = $('#session-tools-modal');
   const closeBtn = $('#session-tools-close');
+  const manageBtn = $('#session-tools-manage');
   const listEl = $('#session-tools-list');
-  const pathInput = $('#session-tool-path');
-  const nameInput = $('#session-tool-name');
-  const addBtn = $('#session-tool-add');
+  const globalSection = $('#global-tools-section');
+  const globalListEl = $('#global-tools-list');
+  const pathInput = $('#global-tool-path');
+  const nameInput = $('#global-tool-name');
+  const addBtn = $('#global-tool-add');
+  const runtimeOpenBtn = $('#runtime-open');
 
   let catalog = [];
   let loaded = false;
@@ -60,6 +64,7 @@ export function createSessionTools({ $, toast, selected }) {
     }
     renderButtonAndChips();
     renderModalList();
+    renderGlobalList();
     return catalog;
   }
 
@@ -92,7 +97,7 @@ export function createSessionTools({ $, toast, selected }) {
   function renderModalList() {
     if (!listEl) return;
     if (!catalog.length) {
-      listEl.innerHTML = '<p class="settings-note">还没有注册本地工具。请在下方输入工具目录路径添加。</p>';
+      listEl.innerHTML = '<p class="settings-note">还没有可用的本地工具。请点击右上角「全局管理」或到设置 → 本地工具库中添加。</p>';
       return;
     }
     const key = currentKey();
@@ -114,11 +119,34 @@ export function createSessionTools({ $, toast, selected }) {
             <label class="checkbox-label channel-switch-label" title="挂载到当前会话">
               <input type="checkbox" role="switch" data-toggle-tool="${escapeHtml(t.id)}" ${checked ? 'checked' : ''} ${!t.exists ? 'disabled' : ''} />
             </label>
-            ${t.builtin ? '' : `<button type="button" class="channel-btn danger" data-delete-tool="${escapeHtml(t.id)}" title="从工具库移除">删除</button>`}
           </div>
         </div>
       `;
     }).join('');
+  }
+
+  function renderGlobalList() {
+    if (!globalListEl) return;
+    if (!catalog.length) {
+      globalListEl.innerHTML = '<p class="settings-note">还没有注册本地工具。请在下方输入工具目录路径添加。</p>';
+      return;
+    }
+    globalListEl.innerHTML = catalog.map(t => `
+      <div class="session-tool-row" data-tool-id="${escapeHtml(t.id)}">
+        <div class="session-tool-info">
+          <div class="session-tool-title">
+            <b>${escapeHtml(t.name)}</b>
+            ${t.builtin ? '<span class="channel-badge ok">内置</span>' : ''}
+            ${!t.exists ? `<span class="channel-badge warn">${t.builtin ? '未初始化' : '目录不存在'}</span>` : ''}
+          </div>
+          <div class="session-tool-path" title="${escapeHtml(t.path)}">${escapeHtml(t.path)}</div>
+          ${t.description ? `<div class="session-tool-desc">${escapeHtml(t.description)}</div>` : ''}
+        </div>
+        <div class="session-tool-controls">
+          ${t.builtin ? '' : `<button type="button" class="channel-btn danger" data-delete-tool="${escapeHtml(t.id)}" title="从全局工具库移除">删除</button>`}
+        </div>
+      </div>
+    `).join('');
   }
 
   function toggleTool(toolId, enabled) {
@@ -172,6 +200,19 @@ export function createSessionTools({ $, toast, selected }) {
   closeBtn?.addEventListener('click', () => modal?.classList.add('hidden'));
   modal?.querySelector('.modal-backdrop')?.addEventListener('click', () => modal.classList.add('hidden'));
 
+  manageBtn?.addEventListener('click', () => {
+    modal?.classList.add('hidden');
+    runtimeOpenBtn?.click();
+    void loadCatalog(true);
+    requestAnimationFrame(() => {
+      globalSection?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  });
+
+  runtimeOpenBtn?.addEventListener('click', () => {
+    void loadCatalog(true);
+  });
+
   chipsEl?.addEventListener('click', (e) => {
     const btn = e.target.closest('button[data-remove-tool]');
     if (!btn) return;
@@ -185,7 +226,7 @@ export function createSessionTools({ $, toast, selected }) {
     toggleTool(input.dataset.toggleTool, input.checked);
   });
 
-  listEl?.addEventListener('click', async (e) => {
+  globalListEl?.addEventListener('click', async (e) => {
     const btn = e.target.closest('button[data-delete-tool]');
     if (!btn) return;
     const id = btn.dataset.deleteTool;
@@ -196,6 +237,7 @@ export function createSessionTools({ $, toast, selected }) {
       for (const set of selectedBySession.values()) set.delete(id);
       renderButtonAndChips();
       renderModalList();
+      renderGlobalList();
     } catch (err) {
       toast(err);
     } finally {
@@ -216,10 +258,10 @@ export function createSessionTools({ $, toast, selected }) {
       catalog = Array.isArray(res?.tools) ? res.tools : catalog;
       if (pathInput) pathInput.value = '';
       if (nameInput) nameInput.value = '';
-      if (res?.tool?.id) toggleTool(res.tool.id, true);
       renderButtonAndChips();
       renderModalList();
-      toast(`已添加工具：${res?.tool?.name || toolPath}`);
+      renderGlobalList();
+      toast(`已添加到全局工具库：${res?.tool?.name || toolPath}`);
     } catch (err) {
       toast(err);
     } finally {
