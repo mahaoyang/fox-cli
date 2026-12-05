@@ -50,6 +50,10 @@ export function createChannelsRoutes({ channelBridge }) {
       }
     }
 
+    if (url.pathname === '/api/channels/assets/open-dir' && req.method === 'POST') {
+      return sendJson(res, 200, await channelBridge.openAssetsDir());
+    }
+
     if (url.pathname === '/api/channels/assets/upload' && req.method === 'POST') {
       const chunks = [];
       let total = 0;

@@ -10,6 +10,8 @@ function escapeHtml(value) {
 
 export function createSessionTools({ $, toast, selected }) {
   const openBtn = $('#session-tools-btn');
+  const channelSelect = $('#session-channel-select');
+  const playlistSelect = $('#session-playlist-select');
   const chipsEl = $('#session-tools-chips');
   const modal = $('#session-tools-modal');
   const closeBtn = $('#session-tools-close');
@@ -23,9 +25,14 @@ export function createSessionTools({ $, toast, selected }) {
   const runtimeOpenBtn = $('#runtime-open');
 
   let catalog = [];
+  let channelBridgeInfo = null;
+  let channelsCatalog = [];
+  const playlistsCache = new Map(); // channelId -> playlists[]
   let loaded = false;
   const selectedBySession = new Map(); // key -> Set<toolId>
   const injectedBySession = new Map(); // key -> Set<toolId>
+  const channelCtxBySession = new Map(); // key -> { channelId, channelName, playlistId, playlistTitle }
+  const injectedChannelCtxBySession = new Map(); // key -> signature string
 
   const currentKey = () => {
     const item = selected?.();
@@ -58,6 +65,7 @@ export function createSessionTools({ $, toast, selected }) {
     try {
       const res = await api('/api/tools');
       catalog = Array.isArray(res?.tools) ? res.tools : [];
+      if (res?.channelBridge) channelBridgeInfo = res.channelBridge;
       loaded = true;
     } catch (err) {
       if (force) toast(err);
@@ -66,6 +74,60 @@ export function createSessionTools({ $, toast, selected }) {
     renderModalList();
     renderGlobalList();
     return catalog;
+  }
+
+  async function loadChannelsCatalog() {
+    if (!channelSelect) return;
+    try {
+      const res = await api('/api/channels/status');
+      channelsCatalog = Array.isArray(res?.channels) ? res.channels : [];
+      renderChannelSelectors();
+    } catch {
+      // ignore if channel-bridge not initialized yet
+    }
+  }
+
+  async function loadPlaylistsForChannel(channelId, force = false) {
+    if (!channelId) return [];
+    if (!force && playlistsCache.has(channelId)) return playlistsCache.get(channelId);
+    try {
+      const res = await api(`/api/channels/${encodeURIComponent(channelId)}/playlists`);
+      const list = Array.isArray(res?.playlists) ? res.playlists : [];
+      playlistsCache.set(channelId, list);
+      return list;
+    } catch {
+      return [];
+    }
+  }
+
+  function renderChannelSelectors() {
+    if (!channelSelect || !playlistSelect) return;
+    const key = currentKey();
+    const ctx = (key && channelCtxBySession.get(key)) || { channelId: '', playlistId: '' };
+
+    channelSelect.innerHTML = '<option value="">频道：无</option>' + channelsCatalog.map(ch => {
+      const id = ch.id || ch.channel_id || '';
+      const name = ch.name || id;
+      return `<option value="${escapeHtml(id)}">频道：${escapeHtml(name)}</option>`;
+    }).join('');
+    channelSelect.value = ctx.channelId || '';
+    channelSelect.classList.toggle('is-active', Boolean(ctx.channelId));
+
+    if (!ctx.channelId) {
+      playlistSelect.innerHTML = '<option value="">播放列表：无</option>';
+      playlistSelect.value = '';
+      playlistSelect.disabled = true;
+      playlistSelect.classList.remove('is-active');
+      return;
+    }
+
+    const pls = playlistsCache.get(ctx.channelId) || [];
+    playlistSelect.disabled = false;
+    playlistSelect.innerHTML = '<option value="">播放列表：无</option>' + pls.map(pl =>
+      `<option value="${escapeHtml(pl.id)}">列表：${escapeHtml(pl.title)}</option>`
+    ).join('');
+    playlistSelect.value = ctx.playlistId || '';
+    playlistSelect.classList.toggle('is-active', Boolean(ctx.playlistId));
   }
 
   function renderButtonAndChips() {
@@ -170,25 +232,54 @@ export function createSessionTools({ $, toast, selected }) {
       selectedBySession.set(toKey, new Set(pending));
       selectedBySession.delete(fromKey);
     }
+    const pendingCtx = channelCtxBySession.get(fromKey);
+    if (pendingCtx?.channelId) {
+      channelCtxBySession.set(toKey, { ...pendingCtx });
+      channelCtxBySession.delete(fromKey);
+    }
     renderButtonAndChips();
+    renderChannelSelectors();
   }
 
   function buildPromptPrefix(profileId, sessionId) {
     if (!profileId || !sessionId) return '';
     const key = `${profileId}:${sessionId}`;
-    const selectedSet = getSelectedSet(key);
-    if (!selectedSet || !selectedSet.size) return '';
-    const injectedSet = getInjectedSet(key, true);
-    const toInject = catalog.filter(t => selectedSet.has(t.id) && !injectedSet.has(t.id) && t.exists);
-    if (!toInject.length) return '';
+    const blocks = [];
 
-    for (const t of toInject) injectedSet.add(t.id);
-    const lines = toInject.map(t => {
-      const contract = t.contractPath ? `（先阅读契约：${t.contractPath}）` : '';
-      const desc = t.description ? ` — ${t.description}` : '';
-      return `- ${t.name}: ${t.path}${contract}${desc}`;
-    });
-    return `[本会话按需挂载的本地工具]\n${lines.join('\n')}\n\n`;
+    const selectedSet = getSelectedSet(key);
+    if (selectedSet && selectedSet.size) {
+      const injectedSet = getInjectedSet(key, true);
+      const toInject = catalog.filter(t => selectedSet.has(t.id) && !injectedSet.has(t.id) && t.exists);
+      if (toInject.length) {
+        for (const t of toInject) injectedSet.add(t.id);
+        const lines = toInject.map(t => {
+          const contract = t.contractPath ? `（先阅读契约：${t.contractPath}）` : '';
+          const desc = t.description ? ` — ${t.description}` : '';
+          return `- ${t.name}: ${t.path}${contract}${desc}`;
+        });
+        blocks.push(`[本会话按需挂载的本地工具]\n${lines.join('\n')}`);
+      }
+    }
+
+    const chCtx = channelCtxBySession.get(key);
+    if (chCtx?.channelId) {
+      const sig = `${chCtx.channelId}|${chCtx.playlistId || ''}`;
+      if (injectedChannelCtxBySession.get(key) !== sig) {
+        injectedChannelCtxBySession.set(key, sig);
+        const lines = [];
+        if (channelBridgeInfo?.exists) {
+          const contract = channelBridgeInfo.contractPath ? `（先阅读契约：${channelBridgeInfo.contractPath}）` : '';
+          lines.push(`- channel-bridge: ${channelBridgeInfo.path}${contract}`);
+        }
+        lines.push(`- 当前频道: ${chCtx.channelName || chCtx.channelId} (channel_id: ${chCtx.channelId})`);
+        if (chCtx.playlistId) {
+          lines.push(`- 默认播放列表: ${chCtx.playlistTitle || chCtx.playlistId} (playlist_id: ${chCtx.playlistId})`);
+        }
+        blocks.push(`[本会话关联频道上下文（已自动加载 channel-bridge）]\n${lines.join('\n')}`);
+      }
+    }
+
+    return blocks.length ? `${blocks.join('\n\n')}\n\n` : '';
   }
 
   openBtn?.addEventListener('click', async () => {
@@ -269,12 +360,53 @@ export function createSessionTools({ $, toast, selected }) {
     }
   });
 
+  channelSelect?.addEventListener('focus', () => { void loadChannelsCatalog(); });
+  channelSelect?.addEventListener('change', async () => {
+    const key = currentKey();
+    if (!key) {
+      toast('请先选择或新建一个会话');
+      channelSelect.value = '';
+      return;
+    }
+    const cid = channelSelect.value || '';
+    if (!cid) {
+      channelCtxBySession.delete(key);
+      renderChannelSelectors();
+      return;
+    }
+    const ch = channelsCatalog.find(c => (c.id || c.channel_id) === cid);
+    channelCtxBySession.set(key, {
+      channelId: cid,
+      channelName: ch?.name || cid,
+      playlistId: '',
+      playlistTitle: '',
+    });
+    renderChannelSelectors();
+    await loadPlaylistsForChannel(cid);
+    renderChannelSelectors();
+  });
+
+  playlistSelect?.addEventListener('change', () => {
+    const key = currentKey();
+    if (!key) return;
+    const ctx = channelCtxBySession.get(key);
+    if (!ctx?.channelId) return;
+    const pid = playlistSelect.value || '';
+    const pls = playlistsCache.get(ctx.channelId) || [];
+    const pl = pls.find(p => p.id === pid);
+    ctx.playlistId = pid;
+    ctx.playlistTitle = pl?.title || '';
+    renderChannelSelectors();
+  });
+
   // Initial background load so chips/button work immediately
   void loadCatalog(false);
+  void loadChannelsCatalog();
 
   return {
     syncSession: () => {
       renderButtonAndChips();
+      renderChannelSelectors();
       if (modal && !modal.classList.contains('hidden')) renderModalList();
     },
     migrateNewSession,

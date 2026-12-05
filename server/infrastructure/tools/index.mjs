@@ -187,7 +187,8 @@ export function createToolsService({ DATA }) {
     }
   };
 
-  const list = () => [getBuiltinChannelBridgeTool(DATA), ...loadRaw().map(hydrateTool)];
+  const list = () => loadRaw().map(hydrateTool);
+  const getChannelBridge = () => getBuiltinChannelBridgeTool(DATA);
 
   const add = ({ path: inputPath, name, description } = {}) => {
     const rawPath = String(inputPath || '').trim();
@@ -226,5 +227,5 @@ export function createToolsService({ DATA }) {
     return { ok: true, tools: list() };
   };
 
-  return { list, add, remove };
+  return { list, getChannelBridge, add, remove };
 }

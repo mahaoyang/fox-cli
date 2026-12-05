@@ -160,3 +160,33 @@
 #global-tools-section .session-tool-add-bar {
   margin-top: 10px;
 }
+
+.session-context-select {
+  max-width: 132px;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+  outline: none;
+}
+
+.session-context-select:hover:not(:disabled),
+.session-context-select:focus {
+  border-color: var(--border);
+  background: var(--surface, rgba(255, 255, 255, 0.04));
+  color: var(--text);
+}
+
+.session-context-select.is-active {
+  color: var(--accent, #f97316);
+  font-weight: 500;
+}
+
+.session-context-select:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}

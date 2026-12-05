@@ -1,7 +1,9 @@
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
+import { openInFileManager } from '../files/file-manager.mjs';
 
 const execFileAsync = promisify(execFile);
 const IS_WIN = process.platform === 'win32';
@@ -946,6 +948,13 @@ export function createChannelBridgeService({ ROOT, DATA }) {
     return await runBridge(args, { timeout: 30000 });
   }
 
+  async function openAssetsDir() {
+    const assetsDir = path.join(bridgeHome, 'assets');
+    await fs.mkdir(assetsDir, { recursive: true });
+    await openInFileManager(assetsDir, { cwd: bridgeHome });
+    return { ok: true, path: assetsDir };
+  }
+
   return {
     getStatus,
     saveCredentials,
@@ -972,5 +981,6 @@ export function createChannelBridgeService({ ROOT, DATA }) {
     importUploadedAsset,
     updateAsset,
     deleteAsset,
+    openAssetsDir,
   };
 }

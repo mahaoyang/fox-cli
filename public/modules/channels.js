@@ -51,13 +51,18 @@ export function setupChannels({ $, toast }) {
   // Assets controls
   const assetFilterScope = $('#asset-filter-scope');
   const assetFilterCategory = $('#asset-filter-category');
+  const assetOpenDirBtn = $('#asset-open-dir-btn');
   const assetRefreshBtn = $('#asset-refresh-btn');
+  const assetOpenAddBtn = $('#asset-open-add-btn');
+  const assetAddModal = $('#asset-add-modal');
+  const assetAddCloseBtn = $('#asset-add-close');
   const assetInputScope = $('#asset-input-scope');
   const assetInputRole = $('#asset-input-role');
   const assetInputNotes = $('#asset-input-notes');
   const assetDropzone = $('#channel-asset-dropzone');
   const assetFileInput = $('#asset-file-input');
   const assetDropzoneTitle = $('#asset-dropzone-title');
+  const assetsSummaryEl = $('#channel-assets-summary');
   const assetsReviewEl = $('#channel-assets-review');
   const assetsListEl = $('#channel-assets-list');
 
@@ -403,9 +408,34 @@ export function setupChannels({ $, toast }) {
           ${authJob?.status === 'error' && authJob.error ? `<div class="form-error">${escapeHtml(authJob.error)}</div>` : ''}
           ${episodes ? `
             <div class="channel-episodes">
+              <div class="channel-episodes-summary">
+                <span>已同步 <b>${episodes.length}</b> 条往期视频</span>
+                ${ch.youtube_channel_id ? `<span>频道 ID: <code>${escapeHtml(ch.youtube_channel_id)}</code></span>` : ''}
+                ${ch.language ? `<span>语言: ${escapeHtml(ch.language)}</span>` : ''}
+                ${ch.updated_at ? `<span>更新: ${escapeHtml(String(ch.updated_at).slice(0, 16).replace('T', ' '))}</span>` : ''}
+              </div>
               ${episodes.length
-                ? episodes.map(ep => `<div class="channel-episode-item"><span>${escapeHtml(ep.title || ep.youtube_video_id || '(无标题)')}</span><span>${escapeHtml((ep.published_at || '').slice(0, 10))}</span></div>`).join('')
-                : '<span class="settings-note">暂无已同步的往期视频记录，请点击“同步往期视频”。</span>'}
+                ? episodes.map(ep => {
+                  const metaParts = [];
+                  if (ep.published_at) metaParts.push(String(ep.published_at).slice(0, 10));
+                  if (ep.status) metaParts.push(ep.status);
+                  if (ep.views != null) metaParts.push(`${ep.views} 播放`);
+                  if (ep.likes != null) metaParts.push(`${ep.likes} 赞`);
+                  if (ep.comments != null) metaParts.push(`${ep.comments} 评`);
+                  if (ep.youtube_video_id) metaParts.push(ep.youtube_video_id);
+                  const tags = Array.isArray(ep.tags) ? ep.tags : [];
+                  return `
+                    <div class="channel-episode-item is-detailed">
+                      <div class="channel-episode-main">
+                        <b>${escapeHtml(ep.title || ep.youtube_video_id || '(无标题)')}</b>
+                        ${ep.summary || ep.description ? `<div class="channel-episode-desc">${escapeHtml(String(ep.summary || ep.description).slice(0, 140))}</div>` : ''}
+                        ${tags.length ? `<div class="channel-episode-tags">${tags.slice(0, 6).map(t => `<span class="channel-badge">${escapeHtml(t)}</span>`).join('')}</div>` : ''}
+                      </div>
+                      <span class="channel-episode-meta">${escapeHtml(metaParts.join(' · '))}</span>
+                    </div>
+                  `;
+                }).join('')
+                : '<span class="settings-note">暂无已同步的往期视频记录，请点击「同步」拉取。</span>'}
             </div>
           ` : ''}
         </div>
@@ -867,6 +897,22 @@ export function setupChannels({ $, toast }) {
     const reviewItems = items.filter(a => Array.isArray(a.tags) && a.tags.includes('needs_review'));
     const normalItems = items.filter(a => !Array.isArray(a.tags) || !a.tags.includes('needs_review'));
 
+    if (assetsSummaryEl) {
+      const counts = {};
+      for (const a of normalItems) {
+        counts[a.category] = (counts[a.category] || 0) + 1;
+      }
+      const catSummary = ASSET_QUICK_CATS
+        .filter(([k]) => counts[k])
+        .map(([k, label]) => `<span class="channel-badge">${label} ${counts[k]}</span>`)
+        .join('');
+      assetsSummaryEl.innerHTML = `
+        <span class="settings-note">共 <b>${items.length}</b> 个素材</span>
+        ${reviewItems.length ? `<span class="channel-badge warn">待归类 ${reviewItems.length}</span>` : ''}
+        ${catSummary}
+      `;
+    }
+
     if (assetsReviewEl) {
       if (!reviewItems.length) {
         assetsReviewEl.classList.add('hidden');
@@ -977,6 +1023,7 @@ export function setupChannels({ $, toast }) {
       } else {
         toast(`已自动归类并托管 ${autoCount} 个素材`);
       }
+      assetAddModal?.classList.add('hidden');
       await refreshAssets();
     } catch (error) {
       toast(error);
@@ -990,6 +1037,23 @@ export function setupChannels({ $, toast }) {
   assetFilterScope?.addEventListener('change', () => void refreshAssets());
   assetFilterCategory?.addEventListener('change', () => void refreshAssets());
   assetRefreshBtn?.addEventListener('click', () => void refreshAssets());
+
+  assetOpenDirBtn?.addEventListener('click', async () => {
+    assetOpenDirBtn.disabled = true;
+    try {
+      await api('/api/channels/assets/open-dir', 'POST');
+    } catch (error) {
+      toast(error);
+    } finally {
+      assetOpenDirBtn.disabled = false;
+    }
+  });
+
+  assetOpenAddBtn?.addEventListener('click', () => {
+    assetAddModal?.classList.remove('hidden');
+  });
+  assetAddCloseBtn?.addEventListener('click', () => assetAddModal?.classList.add('hidden'));
+  assetAddModal?.querySelector('.modal-backdrop')?.addEventListener('click', () => assetAddModal.classList.add('hidden'));
 
   assetDropzone?.addEventListener('click', () => assetFileInput?.click());
   assetDropzone?.addEventListener('keydown', (e) => {

@@ -5,7 +5,10 @@ export function createToolsRoutes({ toolsService }) {
     if (!toolsService || !url.pathname.startsWith('/api/tools')) return;
 
     if (req.method === 'GET' && url.pathname === '/api/tools') {
-      return sendJson(res, 200, { tools: toolsService.list() });
+      return sendJson(res, 200, {
+        tools: toolsService.list(),
+        channelBridge: toolsService.getChannelBridge(),
+      });
     }
 
     if (req.method === 'POST' && url.pathname === '/api/tools') {
