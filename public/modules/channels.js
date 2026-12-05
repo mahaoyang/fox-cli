@@ -1,4 +1,5 @@
 import { api } from './api.js';
+import { extractChannelProxyNodes, parseChannelProxy } from '../../shared/policies/proxy-config.js';
 
 function escapeHtml(value) {
   return String(value ?? '')
@@ -347,7 +348,7 @@ export function setupChannels({ $, toast }) {
                 <b>${escapeHtml(ch.name || id)}</b>
                 <span class="channel-badge">${escapeHtml(PLATFORM_LABELS[ch.platform] || ch.platform || 'YouTube')}</span>
                 <span class="channel-badge ${ch.authorized ? 'ok' : 'warn'}">${ch.authorized ? '已授权' : '未授权'}</span>
-                ${proxy?.uri ? `<span class="channel-badge ${proxy.enabled ? 'ok' : ''}">代理${proxy.enabled ? '已开' : '已停'}</span>` : ''}
+                ${proxy?.configured ? `<span class="channel-badge ${proxy.enabled ? 'ok' : 'warn'}" title="${escapeHtml(proxy.label || '')}">代理${proxy.enabled ? '已开' : '已停'}</span>` : ''}
               </div>
               <div class="channel-card-meta" title="${escapeHtml(id)}">
                 <code>${escapeHtml(id)}</code>${ch.youtube_channel_id && ch.youtube_channel_id !== id ? ` · <code>${escapeHtml(ch.youtube_channel_id)}</code>` : ''}${ch.language ? ` · ${escapeHtml(ch.language)}` : ''}
@@ -387,12 +388,16 @@ export function setupChannels({ $, toast }) {
             </div>
           ` : ''}
           ${proxyOpen ? `
-            <div class="channel-proxy-box">
-              <div class="channel-proxy-row">
-                <input type="text" data-proxy-uri="${escapeHtml(id)}" value="${escapeHtml(proxy?.uri || '')}" placeholder="例如 http://127.0.0.1:7890 或 socks5://127.0.0.1:1080" />
+            <div class="channel-proxy-box" data-proxy-drop="${escapeHtml(id)}">
+              ${proxy?.configured ? `<div class="settings-note" style="margin:0 0 6px">当前：<code>${escapeHtml(proxy.label || '已配置')}</code>（通过 sing-box 运行，失败或暂停均阻止直连）</div>` : ''}
+              <textarea rows="2" data-proxy-uri="${escapeHtml(id)}" placeholder="${proxy?.configured ? '留空保留当前代理；粘贴 hy2://、ss:// 或拖入 sing-box JSON 替换（自动优先 hy2 > ss > 其他）' : '粘贴 hy2://、ss://、http(s)://、socks5:// 或拖入 sing-box JSON（自动优先 hy2 > ss > 其他）'}"></textarea>
+              <input type="file" accept=".json,application/json" data-proxy-file="${escapeHtml(id)}" hidden />
+              <select data-proxy-nodes="${escapeHtml(id)}" class="channel-inline-select hidden" style="margin-top:6px;width:100%" aria-label="选择代理节点"></select>
+              <div class="channel-proxy-row" style="margin-top:6px">
+                <button type="button" class="outline-button small" data-action="proxy-import-file" data-id="${escapeHtml(id)}">导入 JSON</button>
                 <label class="checkbox-label channel-switch-label"><input type="checkbox" role="switch" data-proxy-enabled="${escapeHtml(id)}" ${proxy?.enabled !== false ? 'checked' : ''} /> 启用</label>
                 <button class="primary-button small" data-action="proxy-save" data-id="${escapeHtml(id)}">保存代理</button>
-                ${proxy?.uri ? `<button class="outline-button small" data-action="proxy-clear" data-id="${escapeHtml(id)}">清除</button>` : ''}
+                ${proxy?.configured ? `<button class="outline-button small" data-action="proxy-clear" data-id="${escapeHtml(id)}">清除</button>` : ''}
               </div>
             </div>
           ` : ''}
@@ -647,19 +652,32 @@ export function setupChannels({ $, toast }) {
       return;
     }
 
+    if (action === 'proxy-import-file') {
+      const card = btn.closest('.channel-card');
+      card?.querySelector(`input[data-proxy-file="${CSS.escape(id)}"]`)?.click();
+      return;
+    }
+
     if (action === 'proxy-save') {
       const card = btn.closest('.channel-card');
-      const uri = card?.querySelector(`input[data-proxy-uri="${CSS.escape(id)}"]`)?.value?.trim() || '';
+      const rawInput = card?.querySelector(`textarea[data-proxy-uri="${CSS.escape(id)}"]`)?.value?.trim() || '';
       const enabled = Boolean(card?.querySelector(`input[data-proxy-enabled="${CSS.escape(id)}"]`)?.checked);
+      const prevText = btn.textContent;
       btn.disabled = true;
+      btn.textContent = '校验中…';
       try {
-        await api(`/api/channels/${encodeURIComponent(id)}/proxy`, 'PUT', { uri, enabled });
-        toast(uri ? '频道代理已保存' : '频道代理已清除');
+        const payload = { enabled };
+        if (rawInput) {
+          payload.uri = JSON.stringify(parseChannelProxy(rawInput));
+        }
+        await api(`/api/channels/${encodeURIComponent(id)}/proxy`, 'PUT', payload);
+        toast(rawInput ? '频道代理已通过 sing-box 校验并保存' : '频道代理状态已更新');
         await refreshStatus();
       } catch (error) {
         toast(error);
       } finally {
         btn.disabled = false;
+        btn.textContent = prevText;
       }
       return;
     }
@@ -667,7 +685,7 @@ export function setupChannels({ $, toast }) {
     if (action === 'proxy-clear') {
       btn.disabled = true;
       try {
-        await api(`/api/channels/${encodeURIComponent(id)}/proxy`, 'PUT', { uri: '', enabled: false });
+        await api(`/api/channels/${encodeURIComponent(id)}/proxy`, 'PUT', { clear: true });
         toast('频道代理已清除');
         await refreshStatus();
       } catch (error) {
@@ -1154,6 +1172,81 @@ export function setupChannels({ $, toast }) {
       delBtn.disabled = false;
     }
   }
+
+  function applyChannelProxyJson(box, content) {
+    const id = box?.dataset?.proxyDrop;
+    if (!id) return;
+    const nodes = extractChannelProxyNodes(content);
+    const select = box.querySelector(`select[data-proxy-nodes="${CSS.escape(id)}"]`);
+    const textarea = box.querySelector(`textarea[data-proxy-uri="${CSS.escape(id)}"]`);
+    if (select) {
+      select.innerHTML = nodes.map((n, i) => `<option value="${escapeHtml(n.value)}"${i === 0 ? ' selected' : ''}>${escapeHtml(n.name)}</option>`).join('');
+      select.classList.toggle('hidden', nodes.length < 2);
+    }
+    if (textarea) textarea.value = nodes[0].value;
+    toast(`已自动选中：${nodes[0].name}`);
+  }
+
+  channelsListEl?.addEventListener('dragover', (e) => {
+    const box = e.target.closest?.('[data-proxy-drop]');
+    if (!box) return;
+    e.preventDefault();
+    box.classList.add('is-dragging');
+  });
+  channelsListEl?.addEventListener('dragleave', (e) => {
+    const box = e.target.closest?.('[data-proxy-drop]');
+    if (!box || box.contains(e.relatedTarget)) return;
+    box.classList.remove('is-dragging');
+  });
+  channelsListEl?.addEventListener('drop', async (e) => {
+    const box = e.target.closest?.('[data-proxy-drop]');
+    if (!box) return;
+    e.preventDefault();
+    box.classList.remove('is-dragging');
+    const file = e.dataTransfer?.files?.[0];
+    if (!file) return;
+    try {
+      if (file.size > 900000) throw new Error('JSON 文件过大');
+      applyChannelProxyJson(box, await file.text());
+    } catch (error) {
+      toast(error);
+    }
+  });
+  channelsListEl?.addEventListener('paste', (e) => {
+    const textarea = e.target.closest?.('textarea[data-proxy-uri]');
+    if (!textarea) return;
+    const content = e.clipboardData?.getData('text')?.trim() || '';
+    if (content.startsWith('{') || content.startsWith('[')) {
+      e.preventDefault();
+      try {
+        applyChannelProxyJson(textarea.closest('[data-proxy-drop]'), content);
+      } catch (error) {
+        toast(error);
+      }
+    }
+  });
+  channelsListEl?.addEventListener('change', async (e) => {
+    const fileInput = e.target.closest?.('input[data-proxy-file]');
+    if (fileInput) {
+      const file = fileInput.files?.[0];
+      fileInput.value = '';
+      if (!file) return;
+      try {
+        if (file.size > 900000) throw new Error('JSON 文件过大');
+        applyChannelProxyJson(fileInput.closest('[data-proxy-drop]'), await file.text());
+      } catch (error) {
+        toast(error);
+      }
+      return;
+    }
+    const nodeSelect = e.target.closest?.('select[data-proxy-nodes]');
+    if (nodeSelect) {
+      const box = nodeSelect.closest('[data-proxy-drop]');
+      const id = box?.dataset?.proxyDrop;
+      const textarea = id ? box.querySelector(`textarea[data-proxy-uri="${CSS.escape(id)}"]`) : null;
+      if (textarea) textarea.value = nodeSelect.value;
+    }
+  });
 
   assetsReviewEl?.addEventListener('click', (e) => void handleAssetClick(e));
   assetsListEl?.addEventListener('click', (e) => void handleAssetClick(e));

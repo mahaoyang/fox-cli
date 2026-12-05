@@ -1,9 +1,12 @@
 import fs from 'node:fs/promises';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { openInFileManager } from '../files/file-manager.mjs';
+import { waitForPort } from '../network/proxy.mjs';
+import { parseChannelProxy } from '../../../shared/policies/proxy-config.js';
 
 const execFileAsync = promisify(execFile);
 const IS_WIN = process.platform === 'win32';
@@ -35,16 +38,145 @@ async function findCommand(candidates) {
   return null;
 }
 
-export function createChannelBridgeService({ ROOT, DATA }) {
+export function createChannelBridgeService({ ROOT, DATA, runtimes = null }) {
   const homeDir = path.join(DATA, 'channel-bridge');
   const keysDir = path.join(homeDir, 'keys');
   const tokensDir = path.join(keysDir, 'tokens');
+  const proxiesDir = path.join(homeDir, 'proxies');
   const venvDir = path.join(homeDir, 'venv');
   const wheelDir = path.join(ROOT, 'vendor', 'channel-bridge');
   const stampPath = path.join(venvDir, '.installed-wheel');
 
   let installPromise = null;
   const authJobs = new Map(); // channelId -> { status, authUrl, error, child, startedAt, finishedAt }
+  const channelProxyProcs = new Map(); // channelId -> { child, url, sig }
+  const channelProxyStarts = new Map(); // channelId -> Promise<string>
+
+  function stopChannelProxy(channelId) {
+    const entry = channelProxyProcs.get(channelId);
+    if (!entry) return;
+    channelProxyProcs.delete(channelId);
+    try { entry.child.kill('SIGKILL'); } catch {}
+  }
+
+  process.once('exit', () => {
+    for (const id of Array.from(channelProxyProcs.keys())) stopChannelProxy(id);
+  });
+
+  async function resolveSingboxBinary() {
+    if (runtimes?.resolve) {
+      return runtimes.resolve('sing-box');
+    }
+    const found = await findCommand(IS_WIN ? ['sing-box.exe', 'sing-box'] : ['sing-box']);
+    if (!found) throw Object.assign(new Error('未找到 sing-box，无法启用频道代理（已阻止直连）'), { status: 500 });
+    return found;
+  }
+
+  async function checkChannelOutbound(outbound) {
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'fox-ch-proxy-'));
+    const cfgFile = path.join(tmpDir, 'config.json');
+    try {
+      await fs.writeFile(cfgFile, JSON.stringify({ outbounds: [outbound], route: { final: 'proxy-out' } }), { mode: 0o600 });
+      const binary = await resolveSingboxBinary();
+      await new Promise((resolve, reject) => {
+        const child = spawn(binary, ['check', '-c', cfgFile], { stdio: ['ignore', 'ignore', 'pipe'] });
+        let errOut = '';
+        const timer = setTimeout(() => { child.kill('SIGKILL'); reject(new Error('频道代理配置校验超时')); }, 15000);
+        child.stderr.on('data', d => { errOut = (errOut + d).slice(-2000); });
+        child.once('error', e => { clearTimeout(timer); reject(new Error('无法校验频道代理：' + e.message)); });
+        child.once('exit', code => {
+          clearTimeout(timer);
+          if (code === 0) return resolve();
+          const sanitized = outbound.password ? errOut.replaceAll(outbound.password, '***') : errOut;
+          reject(new Error('sing-box 配置校验失败：' + sanitized.trim()));
+        });
+      });
+    } finally {
+      await fs.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+    }
+  }
+
+  async function getFreePort() {
+    return new Promise((resolve, reject) => {
+      const srv = net.createServer();
+      srv.once('error', reject);
+      srv.listen(0, '127.0.0.1', () => {
+        const port = srv.address().port;
+        srv.close(err => (err ? reject(err) : resolve(port)));
+      });
+    });
+  }
+
+  async function ensureChannelProxyUrl(channelId, proxy) {
+    if (!proxy || (!proxy.outbound && !proxy.uri)) return null;
+    if (proxy.enabled === false) {
+      throw Object.assign(new Error('该频道代理已暂停，已阻止直连；如需直连请先清除代理，或启用代理后重试'), { status: 400 });
+    }
+    const outbound = proxy.outbound || parseChannelProxy(proxy.uri);
+    const sig = JSON.stringify(outbound);
+    const existing = channelProxyProcs.get(channelId);
+    if (existing && existing.sig === sig && existing.child.exitCode == null && existing.child.signalCode == null) {
+      return existing.url;
+    }
+    if (existing) stopChannelProxy(channelId);
+    if (channelProxyStarts.has(channelId)) return channelProxyStarts.get(channelId);
+
+    const task = (async () => {
+      const binary = await resolveSingboxBinary();
+      const listenPort = await getFreePort();
+      await fs.mkdir(proxiesDir, { recursive: true, mode: 0o700 });
+      const safeId = String(channelId).replace(/[^a-zA-Z0-9._-]/g, '_');
+      const cfgPath = path.join(proxiesDir, `${safeId}.sing-box.json`);
+      const cfg = {
+        log: { level: 'warn', disabled: false, timestamp: false },
+        inbounds: [{ type: 'mixed', tag: 'local-in', listen: '127.0.0.1', listen_port: listenPort }],
+        outbounds: [outbound],
+        route: { final: 'proxy-out' },
+      };
+      await fs.writeFile(cfgPath, JSON.stringify(cfg), { mode: 0o600 });
+      const child = spawn(binary, ['run', '-c', cfgPath], { stdio: ['ignore', 'ignore', 'pipe'] });
+      let lastErr = '';
+      child.stderr.on('data', d => { lastErr = (lastErr + d).slice(-1000); });
+      const url = `http://127.0.0.1:${listenPort}`;
+      const entry = { child, url, sig };
+      channelProxyProcs.set(channelId, entry);
+      child.once('exit', () => {
+        if (channelProxyProcs.get(channelId) === entry) channelProxyProcs.delete(channelId);
+      });
+      child.once('error', () => {
+        if (channelProxyProcs.get(channelId) === entry) channelProxyProcs.delete(channelId);
+      });
+      try {
+        await waitForPort(listenPort, 5000);
+        if (channelProxyProcs.get(channelId) !== entry || child.exitCode != null || child.signalCode != null) {
+          throw new Error('频道代理进程异常退出，已阻止直连');
+        }
+        return url;
+      } catch (err) {
+        stopChannelProxy(channelId);
+        const detail = outbound.password ? lastErr.replaceAll(outbound.password, '***') : lastErr;
+        throw Object.assign(
+          new Error(`频道代理启动失败，已阻止直连：${err.message}${detail.trim() ? ` (${detail.trim()})` : ''}`),
+          { status: 500 }
+        );
+      }
+    })().finally(() => {
+      if (channelProxyStarts.get(channelId) === task) channelProxyStarts.delete(channelId);
+    });
+    channelProxyStarts.set(channelId, task);
+    return task;
+  }
+
+  function sanitizeProxyForUi(proxy) {
+    if (!proxy || (!proxy.outbound && !proxy.uri)) return null;
+    const ob = proxy.outbound || null;
+    return {
+      configured: true,
+      enabled: proxy.enabled !== false,
+      type: proxy.type || ob?.type || '',
+      label: proxy.label || (ob ? `${ob.type}${ob.server ? ` · ${ob.server}:${ob.server_port || ''}` : ''}` : '已配置代理'),
+    };
+  }
 
   async function findBundledWheel() {
     if (!(await exists(wheelDir))) return null;
@@ -108,20 +240,17 @@ export function createChannelBridgeService({ ROOT, DATA }) {
     return installPromise;
   }
 
-  function bridgeEnv(proxy = null) {
+  function bridgeEnv(localProxyUrl = null) {
     const env = {
       ...process.env,
       CHANNEL_BRIDGE_HOME: homeDir,
       CHANNEL_BRIDGE_ENVELOPE: '1',
       PYTHONIOENCODING: 'utf-8',
     };
-    if (proxy?.enabled && proxy?.uri) {
-      env.HTTP_PROXY = proxy.uri;
-      env.HTTPS_PROXY = proxy.uri;
-      env.ALL_PROXY = proxy.uri;
-      env.http_proxy = proxy.uri;
-      env.https_proxy = proxy.uri;
-      env.all_proxy = proxy.uri;
+    if (localProxyUrl) {
+      env.NO_PROXY = env.no_proxy = 'localhost,127.0.0.1,::1,[::1]';
+      env.HTTP_PROXY = env.HTTPS_PROXY = env.ALL_PROXY = localProxyUrl;
+      env.http_proxy = env.https_proxy = env.all_proxy = localProxyUrl;
     }
     return env;
   }
@@ -129,8 +258,9 @@ export function createChannelBridgeService({ ROOT, DATA }) {
   async function runBridge(args, { timeout = 60000, channelId = '' } = {}) {
     const bin = await ensureInstalled();
     const proxy = channelId ? await getChannelProxy(channelId) : null;
+    const localProxyUrl = channelId ? await ensureChannelProxyUrl(channelId, proxy) : null;
     return new Promise((resolve, reject) => {
-      execFile(bin, ['--envelope', ...args], { env: bridgeEnv(proxy), timeout, maxBuffer: 10 * 1024 * 1024 }, (err, stdout, stderr) => {
+      execFile(bin, ['--envelope', ...args], { env: bridgeEnv(localProxyUrl), timeout, maxBuffer: 10 * 1024 * 1024 }, (err, stdout, stderr) => {
         const raw = (stdout || '').trim();
         if (raw) {
           try {
@@ -211,18 +341,46 @@ export function createChannelBridgeService({ ROOT, DATA }) {
     return meta[channelId]?.proxy || null;
   }
 
-  async function saveChannelProxy(channelId, { uri = '', enabled = true } = {}) {
+  async function saveChannelProxy(channelId, { uri, enabled = true, clear = false } = {}) {
     const id = String(channelId || '').trim();
     if (!id) throw Object.assign(new Error('缺少频道标识'), { status: 400 });
     const meta = await readChannelMeta();
-    const trimmed = String(uri || '').trim();
-    if (!trimmed) {
+    const trimmed = uri === undefined ? '' : String(uri || '').trim();
+    if (clear || (uri !== undefined && !trimmed && !meta[id]?.proxy)) {
+      stopChannelProxy(id);
       if (meta[id]) delete meta[id].proxy;
-    } else {
-      meta[id] = { ...(meta[id] || {}), proxy: { uri: trimmed, enabled: Boolean(enabled) } };
+    } else if (trimmed) {
+      let outbound;
+      try {
+        outbound = parseChannelProxy(trimmed);
+      } catch (err) {
+        throw Object.assign(new Error(err.message || '代理配置解析失败'), { status: 400 });
+      }
+      await checkChannelOutbound(outbound);
+      stopChannelProxy(id);
+      const label = `${outbound.type}${outbound.server ? ` · ${outbound.server}:${outbound.server_port || ''}` : ''}`;
+      meta[id] = {
+        ...(meta[id] || {}),
+        proxy: {
+          outbound,
+          type: outbound.type,
+          label,
+          enabled: Boolean(enabled),
+        },
+      };
+    } else if (meta[id]?.proxy) {
+      // Only toggling enabled/disabled without replacing config
+      if (!enabled) stopChannelProxy(id);
+      meta[id] = {
+        ...meta[id],
+        proxy: {
+          ...meta[id].proxy,
+          enabled: Boolean(enabled),
+        },
+      };
     }
     await writeChannelMeta(meta);
-    return { channelId: id, proxy: meta[id]?.proxy || null };
+    return { channelId: id, proxy: sanitizeProxyForUi(meta[id]?.proxy) };
   }
 
   async function readAllPlatformKeys() {
@@ -543,7 +701,7 @@ export function createChannelBridgeService({ ROOT, DATA }) {
           channel_id: id,
           platform: 'youtube',
           authorized: id ? await hasChannelToken(id) : false,
-          proxy: id ? (channelMeta[id]?.proxy || null) : null,
+          proxy: id ? sanitizeProxyForUi(channelMeta[id]?.proxy) : null,
           playlists: id && Array.isArray(channelMeta[id]?.playlists) ? channelMeta[id].playlists : [],
           playlistsUpdatedAt: id ? (channelMeta[id]?.playlistsUpdatedAt || null) : null,
           authJob: id ? serializeAuthJob(authJobs.get(id)) : null,
@@ -620,8 +778,9 @@ export function createChannelBridgeService({ ROOT, DATA }) {
 
     const bin = await ensureInstalled();
     const proxy = await getChannelProxy(id);
+    const localProxyUrl = await ensureChannelProxyUrl(id, proxy);
     const child = spawn(bin, ['--envelope', '--stream-events', 'auth', id, '--no-browser'], {
-      env: bridgeEnv(proxy),
+      env: bridgeEnv(localProxyUrl),
       stdio: ['ignore', 'pipe', 'pipe'],
     });
 

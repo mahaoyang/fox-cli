@@ -100,3 +100,97 @@ export function parseProxy(input) {
   if (url.searchParams.has('pinSHA256')) n.tls.certificate_public_key_sha256=[url.searchParams.get('pinSHA256')];
   return validateOutbound(n);
 }
+
+const CHANNEL_UTILITY_TYPES = new Set(['direct', 'block', 'dns', 'selector', 'urltest']);
+function channelProxyPriority(type) {
+  if (type === 'hysteria2') return 0;
+  if (type === 'shadowsocks') return 1;
+  return 2;
+}
+function normalizeChannelOutbound(n) {
+  if (!n || typeof n !== 'object' || typeof n.type !== 'string' || CHANNEL_UTILITY_TYPES.has(n.type)) {
+    fail('不支持的代理节点类型');
+  }
+  if (n.type === 'hysteria2' || n.type === 'shadowsocks') return validateOutbound(n);
+  if (n.detour) fail('暂不支持依赖其他出站的链式节点');
+  return { ...n, tag: 'proxy-out' };
+}
+export function extractChannelProxyNodes(input) {
+  let data;
+  try { data = JSON.parse(normalizeProxyInput(input)); } catch (e) { fail(e instanceof SyntaxError ? 'JSON 格式不完整或有语法错误' : e.message); }
+  const nodes = Array.isArray(data) ? data : data?.outbounds || [data];
+  if (!Array.isArray(nodes)) fail('outbounds 必须是数组');
+  const byTag = new Map(nodes.filter(n => typeof n?.tag === 'string').map(n => [n.tag, n]));
+  const isCandidate = n => n && typeof n.type === 'string' && !CHANNEL_UTILITY_TYPES.has(n.type);
+  const selectors = nodes.filter(n => n && ['selector', 'urltest'].includes(n.type) && Array.isArray(n.outbounds));
+
+  const expand = (tag, seen = new Set()) => {
+    if (seen.has(tag)) return [];
+    const node = byTag.get(tag);
+    if (!node) return [];
+    if (isCandidate(node)) return [{ node, path: [node.tag || tag] }];
+    if (!['selector', 'urltest'].includes(node.type) || !Array.isArray(node.outbounds)) return [];
+    const nextSeen = new Set(seen); nextSeen.add(tag);
+    return node.outbounds.flatMap(child => expand(child, nextSeen).map(entry => ({ ...entry, path: [node.tag || tag, ...entry.path] })));
+  };
+
+  let candidates;
+  if (selectors.length) {
+    candidates = selectors.flatMap(group =>
+      group.outbounds.flatMap(tag => expand(tag).map(entry => ({ ...entry, group })))
+    );
+  } else {
+    candidates = nodes.filter(isCandidate).map(node => ({ node, path: [node.tag || `${node.server || node.type}:${node.server_port || ''}`] }));
+  }
+
+  // Deduplicate by tag+type+server+port, then sort by priority: hysteria2 > shadowsocks > others.
+  const seenKey = new Set();
+  const deduped = [];
+  for (const entry of candidates) {
+    const n = entry.node;
+    const key = `${n.type}|${n.server || ''}|${n.server_port || ''}|${n.tag || ''}`;
+    if (seenKey.has(key)) continue;
+    seenKey.add(key);
+    deduped.push(entry);
+  }
+  deduped.sort((a, b) => channelProxyPriority(a.node.type) - channelProxyPriority(b.node.type));
+  if (!deduped.length) fail('JSON 中没有可用的代理节点');
+
+  return deduped.map(({ node: n, group }, index) => {
+    const outbound = normalizeChannelOutbound(n);
+    const leafName = String(n.tag || (n.server ? `${n.server}:${n.server_port || ''}` : n.type));
+    const name = group ? `${leafName} (${n.type})` : `${leafName} (${n.type})`;
+    return {
+      name,
+      type: n.type,
+      value: JSON.stringify(outbound),
+      default: index === 0,
+    };
+  });
+}
+export function parseChannelProxy(input) {
+  const uri = normalizeProxyInput(input);
+  if (uri.startsWith('{') || uri.startsWith('[')) {
+    const nodes = extractChannelProxyNodes(uri);
+    return JSON.parse(nodes[0].value);
+  }
+  if (/^(ss|hy2|hysteria2):\/\//i.test(uri)) return parseProxy(uri);
+  if (/^(https?|socks5h?|socks):\/\//i.test(uri)) {
+    let url;
+    try { url = new URL(uri); } catch { fail('代理链接地址或端口无效'); }
+    const isSocks = url.protocol.startsWith('socks');
+    const port = Number(url.port || (url.protocol === 'https:' ? 443 : isSocks ? 1080 : 80));
+    if (!url.hostname || !Number.isInteger(port) || port < 1 || port > 65535) fail('代理地址或端口无效');
+    const outbound = {
+      type: isSocks ? 'socks' : 'http',
+      tag: 'proxy-out',
+      server: url.hostname.replace(/^\[|\]$/g, ''),
+      server_port: port,
+    };
+    if (url.username) outbound.username = decodeURIComponent(url.username);
+    if (url.password) outbound.password = decodeURIComponent(url.password);
+    if (url.protocol === 'https:') outbound.tls = { enabled: true, server_name: outbound.server };
+    return outbound;
+  }
+  fail('请粘贴 hy2://、ss://、http(s)://、socks5:// 链接，或拖入 sing-box JSON 配置');
+}
