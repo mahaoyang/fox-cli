@@ -149,20 +149,20 @@ export function createSessionTools({ $, toast, selected }) {
     const key = currentKey();
     const ctx = (key && channelCtxBySession.get(key)) || { channelId: '', channelName: '', playlistId: '', playlistTitle: '' };
 
-    const chLabel = ctx.channelId ? (ctx.channelName || ctx.channelId) : '无';
-    channelBtn.textContent = `频道：${chLabel}`;
+    const chLabel = ctx.channelId ? (ctx.channelName || ctx.channelId) : '频道';
+    channelBtn.textContent = chLabel;
     channelBtn.classList.toggle('is-active', Boolean(ctx.channelId));
 
     if (!ctx.channelId) {
-      playlistBtn.textContent = '播放列表：无';
+      playlistBtn.textContent = '列表';
       playlistBtn.disabled = true;
       playlistBtn.classList.remove('is-active');
       return;
     }
 
     playlistBtn.disabled = false;
-    const plLabel = ctx.playlistId ? (ctx.playlistTitle || ctx.playlistId) : '无';
-    playlistBtn.textContent = `列表：${plLabel}`;
+    const plLabel = ctx.playlistId ? (ctx.playlistTitle || ctx.playlistId) : '列表';
+    playlistBtn.textContent = plLabel;
     playlistBtn.classList.toggle('is-active', Boolean(ctx.playlistId));
   }
 
@@ -194,9 +194,11 @@ export function createSessionTools({ $, toast, selected }) {
       const pls = playlistsCache.get(ctx.channelId) || [];
       const items = [
         `<button type="button" class="command-option effort-option" aria-pressed="${!ctx.playlistId}" data-pick-playlist=""><span>无</span></button>`,
-        ...pls.map(pl =>
-          `<button type="button" class="command-option effort-option" aria-pressed="${ctx.playlistId === pl.id}" data-pick-playlist="${escapeHtml(pl.id)}"><span>${escapeHtml(pl.title)}</span></button>`
-        ),
+        ...pls.map(pl => {
+          const isPodcast = Boolean(pl.is_podcast || pl.podcast_status === 'enabled');
+          const badge = isPodcast ? '<span class="playlist-kind-badge">播客</span>' : '';
+          return `<button type="button" class="command-option effort-option" aria-pressed="${ctx.playlistId === pl.id}" data-pick-playlist="${escapeHtml(pl.id)}"><span>${escapeHtml(pl.title)}</span>${badge}</button>`;
+        }),
       ];
       channelMenu.innerHTML = items.join('');
     }

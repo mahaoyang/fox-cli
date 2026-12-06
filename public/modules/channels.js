@@ -388,7 +388,7 @@ export function setupChannels({ $, toast }) {
               </div>
               ${playlists.length ? playlists.map(pl => `
                 <div class="channel-episode-item">
-                  <span><b>${escapeHtml(pl.title)}</b> · <code>${escapeHtml(pl.id)}</code> · ${pl.item_count ?? 0} 个视频</span>
+                  <span><b>${escapeHtml(pl.title)}</b>${(pl.is_podcast || pl.podcast_status === 'enabled') ? ' <span class="playlist-kind-badge">播客</span>' : ''} · <code>${escapeHtml(pl.id)}</code> · ${pl.item_count ?? 0} 个视频</span>
                   <span style="display:inline-flex;gap:6px;flex-shrink:0">
                     <button class="channel-btn" data-action="playlist-copy" data-id="${escapeHtml(id)}" data-playlist-id="${escapeHtml(pl.id)}">复制ID</button>
                     <button class="channel-btn danger" data-action="playlist-delete" data-id="${escapeHtml(id)}" data-playlist-id="${escapeHtml(pl.id)}">删除</button>
