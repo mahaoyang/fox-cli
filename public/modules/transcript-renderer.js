@@ -41,12 +41,15 @@ export function createTranscriptRenderer() {
       const runKey = keyOf(messages[index], index), open = expanded.has(runKey);
       const live = busy && end === messages.length - 1, finished = quiet && !live, folded = quiet && live && end > index;
       if (finished && nodes.every(node => node?.parentNode === box)) {
+        const nextAssistant = end + 1 < messages.length && messages[end + 1]?.role === 'assistant' ? nodeAt(end + 1) : null;
+        if (nextAssistant) place(nextAssistant);
         const summary = document.createElement('button');
         summary.type = 'button'; summary.className = 'quiet-more quiet-summary'; summary.dataset.run = runKey;
         labelMore(summary, `${nodes.length} 个步骤`, open, true);
         summary.setAttribute('aria-label', `${open ? '收起' : '展开'} ${nodes.length} 个步骤`);
         place(summary);
         nodes.forEach(place);
+        if (nextAssistant) end++;
       } else nodes.forEach(place);
       nodes.forEach((node, i) => {
         if (!node) return;
