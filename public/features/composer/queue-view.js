@@ -6,7 +6,7 @@ import { $, icon, toast } from '../../modules/ui.js';
 import { browserPreference, rememberBrowserPreference } from '../../modules/preferences.js';
 import { bindSortable } from '../../modules/sortable.js';
 
-export function createQueueView({ state, selected, activeQueue, saveDraft, persistChatWork, beginEdit, activityFor, ensureSession, imageResizeEnabled }) {
+export function createQueueView({ state, selected, activeQueue, pendingQueue = () => [], saveDraft, persistChatWork, beginEdit, activityFor, ensureSession, imageResizeEnabled }) {
   let queueCollapsed = false;
   try { queueCollapsed = browserPreference('queue-collapsed') === 'true'; } catch {}
   let activeQueueEditor = null;
@@ -97,7 +97,7 @@ export function createQueueView({ state, selected, activeQueue, saveDraft, persi
   function renderQueue() {
     saveDraft();
     const panel = $('#prompt-queue');
-    const entries = activeQueue();
+    const entries = [...activeQueue(), ...pendingQueue()];
     const message = activityFor(`${selected()?.id}:${selected()?.sessionId || '@new'}`).queueAttention || '';
     const notice = $('#queue-attention');
     notice.textContent = message; notice.classList.toggle('hidden', !message || !entries.length);
@@ -149,8 +149,12 @@ export function createQueueView({ state, selected, activeQueue, saveDraft, persi
           button.innerHTML = renderUserText(entry.text);
           button.dataset.sourceText = entry.text;
         }
-        button.title = entry.text;
-        button.disabled = entry.kind === 'compact';
+        button.title = entry.pendingUpload ? '附件上传中，完成后自动入队' : entry.text;
+        button.disabled = entry.kind === 'compact' || !!entry.pendingUpload;
+        const cancelBtn = row.querySelector('.queue-cancel');
+        const gripEl = row.querySelector('.queue-grip');
+        if (cancelBtn) cancelBtn.style.visibility = entry.pendingUpload ? 'hidden' : '';
+        if (gripEl) gripEl.style.visibility = entry.pendingUpload ? 'hidden' : '';
       }
       if (nextRow !== row) panel.insertBefore(row, nextRow || null);
       nextRow = row.nextElementSibling;
