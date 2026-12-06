@@ -21,14 +21,27 @@ export function createStartup({ acceptInit, activityFor, connectEvents, ensureCo
     if (state.selected && !state.instances.some(x => x.id === state.selected)) state.selected = state.instances[0]?.id || null;
     if (state.focus && !state.instances.some(x => x.id === state.focus)) { state.focus = null; syncFocusEvents(); }
     rememberActiveTab(); render();
-    // History restoration and CLI downloads must not hold up other providers.
+    // Staged startup (P0 -> P1 -> P3):
+    // P0 renders the active session history first without competing with SSE or background warmups;
+    // P1 opens the active account's SSE stream and connects its CLI once history is painted;
+    // P3 warms other providers serially after the active session is interactive.
+    const scheduleWarmup = () => {
+      if (warmed) return;
+      setTimeout(() => { void warmProcesses().catch(error => toast(error)); }, 800);
+    };
     if (state.selected && !state.source) {
-      connectEvents(selected());
-      void loadSession(selected().sessionId).catch(error => toast(error));
+      const targetId = state.selected;
+      const target = selected();
+      void loadSession(target.sessionId, {
+        onHistoryReady: () => {
+          if (state.selected === targetId && !state.source) connectEvents(selected());
+        },
+      }).catch(error => toast(error)).finally(scheduleWarmup);
+    } else {
+      scheduleWarmup();
     }
-    void warmProcesses().catch(error => toast(error));
   }
-  // Warm other providers independently; Kiro connects on demand through session actions.
+  // Warm other providers serially (concurrency 1) after the active session is ready; Kiro connects on demand.
   let warmed = false;
   async function warmProcesses() {
     if (warmed) return; warmed = true;
@@ -40,8 +53,8 @@ export function createStartup({ acceptInit, activityFor, connectEvents, ensureCo
       if (!groups.has(kind)) groups.set(kind, []);
       if (!groups.get(kind).includes(item)) groups.get(kind).push(item);
     }
-    await Promise.allSettled([...groups.values()].map(async items => {
-      if (items.some(item => item.status === 'running')) return;
+    for (const items of groups.values()) {
+      if (items.some(item => item.status === 'running')) continue;
       for (const item of items) {
         if (item !== first && (!usable(item) || exhausted(item, usageFor(item.id)))) continue;
         try {
@@ -53,10 +66,10 @@ export function createStartup({ acceptInit, activityFor, connectEvents, ensureCo
             if (state.selected === item.id && data.init) acceptInit(data.init);
           }
           renderAccount();
-          return;
+          break;
         } catch { /* Try the next account without affecting another provider. */ }
       }
-    }));
+    }
     renderList();
   }
   return { refresh };

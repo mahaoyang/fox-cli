@@ -176,7 +176,7 @@ export function initSettings({ onProfilesImported = () => {} } = {}) {
     catch (e) { settingsNotice(e); }
     finally { button.disabled = false; button.textContent = '检查更新'; }
   };
-  $('#runtime-open').onclick = () => { $('#runtime-modal').classList.remove('hidden'); desktopRuntime(); refreshRuntimes(); void renderTemplates(); };
+  $('#runtime-open').onclick = () => { $('#runtime-modal').classList.remove('hidden'); desktopRuntime(); refreshRuntimes(); void ensureSettingsLoaded(true); };
   function closeRuntimes() { $('#runtime-modal').classList.add('hidden'); clearTimeout(runtimeTimer); }
   $('#runtime-close').onclick = closeRuntimes;
   $('#runtime-modal .modal-backdrop').onclick = closeRuntimes;
@@ -213,9 +213,9 @@ export function initSettings({ onProfilesImported = () => {} } = {}) {
     applyVideoTools(on);
   });
 
-  async function renderTemplates() {
+  async function renderTemplates(preloadedSettings) {
     try {
-      const { settings } = await api('/api/settings');
+      const settings = preloadedSettings || (await api('/api/settings')).settings;
       const providerList = ['claude', 'codex', 'antigravity', 'kiro', 'ccr', 'deepseek'];
       const catalogs = Object.fromEntries(await Promise.all(providerList.map(async provider => [provider, await templateModels(provider, settings.tools[provider].model)])));
       $('#cli-templates').innerHTML = providerList.map(provider => {
@@ -232,19 +232,35 @@ export function initSettings({ onProfilesImported = () => {} } = {}) {
       });
     } catch (error) { settingsNotice(error); }
   }
-  void renderTemplates();
   let retention = { enabled: false, days: 30 };
-  const retentionReady = api('/api/settings').then(({ settings }) => {
-    retention = { ...retention, ...settings.historyRetention };
-    renderRetention();
-  }).catch(error => settingsNotice(error));
+  let settingsLoadPromise = null;
+  function ensureSettingsLoaded(forceRefresh = false) {
+    if (settingsLoadPromise && !forceRefresh) return settingsLoadPromise;
+    const task = api('/api/settings').then(({ settings }) => {
+      retention = { ...retention, ...settings.historyRetention };
+      renderRetention();
+      for (const item of cleanupItems) {
+        if (typeof settings.cleanup?.[item.kind] === 'boolean') item.enabled = settings.cleanup[item.kind];
+      }
+      $('#attachment-cleanup-hours').value = settings.cleanup?.attachmentHours ?? 72;
+      renderCleanup();
+      void renderTemplates(settings);
+      return settings;
+    }).catch(error => {
+      if (settingsLoadPromise === task) settingsLoadPromise = null;
+      settingsNotice(error, { prefix: '设置读取失败：', suffix: '' });
+      throw error;
+    });
+    settingsLoadPromise = task;
+    return task;
+  }
   function renderRetention() {
     $('#history-retention-enabled').checked = retention.enabled;
     $('#history-retention-days').value = retention.days;
     $('#history-cleanup-run').disabled = !retention.enabled;
   }
   async function saveRetention() {
-    await retentionReady;
+    await ensureSettingsLoaded();
     const days = Number($('#history-retention-days').value), enabled = $('#history-retention-enabled').checked;
     if (!Number.isInteger(days) || days < 1 || days > 36500) { settingsNotice('保留天数须为 1–36500 的整数'); renderRetention(); return; }
     const controls = ['#history-retention-enabled', '#history-retention-days'];
@@ -295,25 +311,16 @@ export function initSettings({ onProfilesImported = () => {} } = {}) {
     $('#cleanup-run').disabled = !selected.length;
   }
   let cleanupWrites = Promise.resolve();
-  const cleanupReady = api('/api/settings').then(({ settings }) => {
-    for (const item of cleanupItems) {
-      if (typeof settings.cleanup?.[item.kind] === 'boolean') item.enabled = settings.cleanup[item.kind];
-    }
-    $('#attachment-cleanup-hours').value = settings.cleanup?.attachmentHours ?? 72;
-    renderCleanup();
-  }).catch(error => { settingsNotice(error, { prefix: '清理设置读取失败：', suffix: '' }); throw error; });
   $('#attachment-cleanup-hours').onchange = async event => {
     const input = event.target;
     if (!input.reportValidity()) return;
     const hours = Number(input.value);
     try {
-      await cleanupReady;
+      await ensureSettingsLoaded();
       const { settings } = await api('/api/settings', 'PATCH', { cleanup: { attachmentHours: hours } });
       input.value = settings.cleanup.attachmentHours;
     } catch (error) { settingsNotice(error); }
   };
-  // A failed load must not enable cleanup with potentially incorrect defaults.
-  cleanupReady.catch(() => {});
   $('#cleanup-run').disabled = true;
   document.addEventListener('change', event => {
     const input = event.target.closest('[data-cleanup-kind]');
@@ -327,7 +334,7 @@ export function initSettings({ onProfilesImported = () => {} } = {}) {
       .catch(error => settingsNotice(error, { prefix: '清理设置保存失败：', suffix: '' }));
   });
   $('#cleanup-settings').onclick = async () => {
-    try { await cleanupReady; } catch { return; }
+    try { await ensureSettingsLoaded(); } catch { return; }
     await confirmAction({
       title: '清理内容', confirmLabel: '完成', cancelLabel: '关闭',
       body: cleanupItems.map(item => `<div><label class="checkbox-label"><input type="checkbox" role="switch" data-cleanup-kind="${item.kind}" ${item.enabled ? 'checked' : ''}>${item.name}</label><p class="settings-note">${item.detail}</p></div>`).join('') + '<p class="settings-note">开关即时保存。保留现有配置、会话及外部目录。</p>',

@@ -14,7 +14,7 @@ import { readJson, writeJson } from '../../infrastructure/persistence/json.mjs';
 // Local records remain authoritative even if a CLI cannot list/load its history.
 export function createSessionLifecycle(deps) {
   const { DATA, instances, conversations, sessions, busy,
-    startAcp, reconnectSession, listSavedSessions, saveConversations, publish,
+    startAcp, reconnectSession, listSavedSessions, saveConversations, checkpointConversations = saveConversations, publish,
     acpProcesses, initializations, rpc, deleteAntigravitySession,
     managedWorkspace, cleanupWorkspace, sessionRegistry, saveSessionRegistry, retention } = deps;
   const conversationState = deps.conversationState || createConversationState({ conversations, sessions });
@@ -46,20 +46,22 @@ export function createSessionLifecycle(deps) {
     if (e.archivedAt) throw new Error('请先从历史恢复会话');
     // Selection is metadata, not an account-wide CLI operation.
     conversationState.select(id, sid);
-    const saved = save(id);
+    // Selection is a frequent read-path metadata update; schedule persistence asynchronously
+    // so opening/switching a session never blocks on a full SQLite COMMIT.
+    void Promise.resolve(checkpointConversations()).catch(() => {});
+    publish(id);
     if (connect) {
       const key = `${id}:${sid}`;
       if (!connecting.has(key)) {
         const task = locked(id, async () => {
-          await saved;
           if (e.archivedAt || !conversations.get(id)?.has(sid)) throw new Error('会话已关闭或删除');
           await startAcp(instances.get(id)); await reconnectSession(id, e);
         }, { allowBusy: true, sessionId: sid });
         connecting.set(key, task);
         void task.finally(() => { if (connecting.get(key) === task) connecting.delete(key); }).catch(() => {});
       }
-      await Promise.all([saved, connecting.get(key)]);
-    } else await saved;
+      await connecting.get(key);
+    }
     return e;
   }
   // Explicit imports never acquire ownership through restore or subsequent use.

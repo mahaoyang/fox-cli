@@ -166,7 +166,7 @@ const lifecycle = createSessionLifecycle({
   conversationState, DATA, instances, conversations, sessions, acpProcesses, initializations,
   sessionBusy: (id, sid) => runner.busy(id, sid) || queueService?.busy(id, sid) || compactWaiters.has(`${id}:${sid}`),
   busy: id => runner.busy(id) || queueService?.busy(id) || [...compactWaiters.keys()].some(key => key.startsWith(`${id}:`)),
-  startAcp, reconnectSession, rpc, deleteAntigravitySession, listSavedSessions, saveConversations,
+  startAcp, reconnectSession, rpc, deleteAntigravitySession, listSavedSessions, saveConversations, checkpointConversations,
   publish: id => publish(id, 'conversations', sanitize(instances.get(id))),
   managedWorkspace, cleanupWorkspace, sessionRegistry, saveSessionRegistry,
   retention: () => appSettings.historyRetention,
@@ -212,8 +212,10 @@ const promptHistory = createPromptHistoryActions({ store: promptHistoryStore, in
 const channelBridge = createChannelBridgeService({ ROOT, DATA, runtimes });
 const server = http.createServer(createHttpHandler({ codexPrices: createCodexPriceCache(DATA), channelBridge, toolsService, live, ROOT, accessToken, promptHistory, actions, queries, eventStreams, orderProfiles: ids => { profileState.reorder(ids); save(); } }));
 const HOST = process.env.HOST || '127.0.0.1';
-await conversationPersistence.save();
-server.listen(PORT, HOST, () => console.log(`FOX_READY:${server.address().port}${accessToken ? `:${accessToken}` : ''}`));
+server.listen(PORT, HOST, () => {
+  console.log(`FOX_READY:${server.address().port}${accessToken ? `:${accessToken}` : ''}`);
+  checkpointConversations();
+});
 if (process.env.FOX_DESKTOP === '1') {
   process.stdin.resume();
   process.stdin.on('end', () => process.emit('SIGTERM'));

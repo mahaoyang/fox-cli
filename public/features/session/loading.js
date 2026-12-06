@@ -24,13 +24,13 @@ export function createSessionLoading({ acceptInit, acceptSession, applyPendingMo
   }
   function invalidateSession(profileId, sessionId) { messageCache.delete(cacheKey(profileId, sessionId)); }
   function hasSessionLoad(profileId) { return [...sessionLoads.keys()].some(key => key.startsWith(`${profileId}:`)); }
-  function loadSession(sessionId, { connect = true } = {}) {
+  function loadSession(sessionId, { connect = true, onHistoryReady } = {}) {
     const profileId = state.selected;
     const finishConnection = connect ? beginConnection(profileId) : () => {};
     if (connect) setStatus(selected()?.status);
     const key = `${profileId}:${sessionId}`;
     // Re-selecting an in-flight session must activate it again (A → B → A).
-    const task = restoreSession(sessionId, connect).catch(error => {
+    const task = restoreSession(sessionId, connect, onHistoryReady).catch(error => {
       if (state.selected === profileId && selected()?.sessionId === sessionId && selected()?.status !== 'stopped') {
         $('#connection-error').textContent = error.message;
         $('#connection-error').classList.remove('hidden');
@@ -45,11 +45,12 @@ export function createSessionLoading({ acceptInit, acceptSession, applyPendingMo
     sessionLoads.set(key, task);
     return task;
   }
-  async function restoreSession(sessionId, connect) {
+  async function restoreSession(sessionId, connect, onHistoryReady) {
     persistChatWork();
     conversationScope.invalidate();
     if (!sessionId) {
       state.messages = []; renderMessages();
+      onHistoryReady?.();
       if (connect) await ensureConnected(selected());
       return;
     }
@@ -71,10 +72,10 @@ export function createSessionLoading({ acceptInit, acceptSession, applyPendingMo
     if (!isCurrent()) return;
     resources.accept(`${profileId}:${sessionId}`, entry.workState || {});
     selected().sessionId = sessionId; rememberActiveTab(); if (entry.init) acceptInit(entry.init); acceptSession(entry.session);
-    void refreshProfileModels(selected());
     restoreTranscript(entry, item, sessionId, cached);
     renderSessions(); renderMessages(); finishHistoryLoading();
-    if (!connect) return;
+    onHistoryReady?.();
+    if (!connect) { void refreshProfileModels(selected()); return; }
     if (!await ensureConnected(item) || !isCurrent()) return;
     const currentTranscript = { messages: state.messages };
     const currentVersion = item.conversations?.find(row => row.sessionId === sessionId)?.historyVersion;
@@ -83,6 +84,8 @@ export function createSessionLoading({ acceptInit, acceptSession, applyPendingMo
     if (connected.init) acceptInit(connected.init);
     acceptSession(connected.session); restoreTranscript(connected, item, sessionId, currentTranscript); renderMessages();
     await applyPendingModelOptions();
+    // P2: secondary profile metadata (models/credits) refreshes after the session is interactive.
+    void refreshProfileModels(selected());
     // Context is restored from cached/live updates; missing usage does not trigger a CLI query.
     if (!state.busy) void drainQueue();
     } finally { finishHistoryLoading(); }
@@ -99,7 +102,7 @@ export function createSessionLoading({ acceptInit, acceptSession, applyPendingMo
     if (previousId && previousId !== id) void api('/api/release', 'POST', { id: previousId }).catch(() => {});
     state.selected = id; state.messages = []; state.commands = []; state.modes = []; state.advertisedCommands = []; closeSlashSearch(); state.initialized = null; setConfigOptions([]); setContextUsage(null);
     renderCreditPlaceholder(); renderUsage();
-    rememberActiveTab(); if (!state.focus) { resetLogin(); restoreLogin(); } if (state.focus === id) state.focus = null; syncFocusEvents(); const item = selected(); if (item) { connectEvents(item); refreshCredits(); loadSession(item.sessionId).catch(e => toast(e)); } render();
+    rememberActiveTab(); if (!state.focus) { resetLogin(); restoreLogin(); } if (state.focus === id) state.focus = null; syncFocusEvents(); const item = selected(); if (item) { loadSession(item.sessionId, { onHistoryReady: () => { if (state.selected === id && !state.source) connectEvents(selected()); } }).then(() => { if (state.selected === id) void refreshCredits(); }).catch(e => toast(e)); } render();
   }
   return { sessionLoads, hasSessionLoad, loadSession, selectInstance, invalidateSession, messageCache };
 }
