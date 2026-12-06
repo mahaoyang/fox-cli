@@ -90,9 +90,9 @@
 .markdown-output .flow-history { max-width: 100%; padding: 0; border: 0; border-radius: 0; background: transparent; font: inherit; line-height: inherit; text-align: left; vertical-align: baseline; white-space: normal; overflow-wrap: anywhere; color: var(--muted); }
 .markdown-output .flow-history:hover { background: transparent; color: var(--green); text-decoration: underline; text-underline-offset: 3px; }
 .markdown-output hr { border-right: 0px; border-bottom: 0px; border-left: 0px; border-image: initial; border-top: 1px solid var(--line); margin: 1em 0px; }
-.output-detail > summary { cursor: pointer; display: flex; align-items: center; gap: var(--transcript-gap, 8px); list-style: none; min-height: 22px; }
+.output-detail > summary { cursor: pointer; display: flex; align-items: center; gap: var(--transcript-gap, 8px); list-style: none; min-height: 22px; text-box: trim-both cap alphabetic; }
 .output-detail > summary::-webkit-details-marker { display: none; }
-.output-detail > summary > .lucide { position: relative; top: 1px; width: var(--transcript-rail, 16px); height: var(--icon-size-sm); flex: 0 0 var(--transcript-rail, 16px); }
+.output-detail > summary > .lucide { width: var(--transcript-rail, 16px); height: var(--icon-size-sm); flex: 0 0 var(--transcript-rail, 16px); }
 .output-detail > summary > .lucide { color: var(--muted); transition: transform 0.14s ease, color 0.14s ease; }
 .output-detail[open] > summary > .lucide { transform: rotate(90deg); color: var(--green); }
 .messages .thought-card { margin: 0px 0px 4px 0px; color: var(--muted); font-size: var(--font-size-12); line-height: 1.7; }
@@ -102,8 +102,8 @@
 .output-fold { margin: 0.65em 0px; }
 .output-fold > summary { cursor: pointer; list-style: none; font-weight: 600; color: var(--text); }
 .output-fold > summary::-webkit-details-marker { display: none; }
-.output-fold-title { display: inline-flex; align-items: center; gap: 5px; min-height: 22px; }
-.output-fold-arrow { position: relative; top: 1px; width: 12px; height: 12px; flex: 0 0 12px; color: var(--muted); transform-origin: center center; transition: transform 0.14s ease, color 0.14s ease; }
+.output-fold-title { display: inline-flex; align-items: center; gap: 5px; min-height: 22px; text-box: trim-both cap alphabetic; }
+.output-fold-arrow { width: 12px; height: 12px; flex: 0 0 12px; color: var(--muted); transform-origin: center center; transition: transform 0.14s ease, color 0.14s ease; }
 .output-fold[open] > summary > .output-fold-title > .output-fold-arrow { transform: rotate(90deg); color: var(--green); }
 .output-expand-hint { margin-left: 4px; padding: 1px 6px; border-radius: 4px; background: color-mix(in srgb, var(--text) 7%, transparent); color: var(--muted); font-size: var(--font-size-11); font-weight: 500; line-height: 1.4; }
 .output-detail > summary:hover > .lucide { color: var(--green); }
@@ -159,7 +159,7 @@
   .messages .quiet-hidden { display: none; }
   .quiet-rep > summary { position: relative; }
   .quiet-more { margin: 0px; padding: 0px 7px; border: 0px; border-radius: 4px; background: transparent; color: var(--muted); font: inherit; font-size: var(--font-size-11); line-height: 1; min-height: 20px; cursor: pointer; flex: 0 0 auto; display: inline-flex; align-items: center; gap: var(--transcript-gap, 8px); }
-  .quiet-more > .lucide { position: relative; top: 1px; width: var(--transcript-rail, 16px); height: var(--icon-size-sm); flex: 0 0 var(--transcript-rail, 16px); color: currentcolor; stroke-width: 2; display: block; transition: transform 0.14s ease; }
+  .quiet-more > .lucide { width: var(--transcript-rail, 16px); height: var(--icon-size-sm); flex: 0 0 var(--transcript-rail, 16px); color: currentcolor; stroke-width: 2; display: block; transition: transform 0.14s ease; }
   .quiet-more[aria-expanded="true"] > .lucide { transform: rotate(90deg); }
   .quiet-more:hover { color: var(--green); }
   .tool-card.quiet-rep > summary .tool-status { margin-left: 8px; }
@@ -167,7 +167,7 @@
   .quiet-rep > summary .quiet-more:hover, .quiet-rep > summary .quiet-more[aria-expanded="true"] { background: color-mix(in srgb, var(--green) 16%, transparent); color: var(--green); }
   .quiet-rep > summary .tool-status { order: 2; }
   .messages > .message:has(+ .quiet-summary) { margin-bottom: 6px; }
-  .messages > .quiet-summary { display: flex; width: fit-content; align-items: center; min-height: 22px; margin: 0px 0px 16px 0px; padding: 0px 8px 0px 0px; font-size: var(--font-size-12); line-height: 1.2; font-weight: 500; }
+  .messages > .quiet-summary { display: flex; width: fit-content; align-items: center; min-height: 22px; margin: 0px 0px 16px 0px; padding: 0px 8px 0px 0px; font-size: var(--font-size-12); line-height: 1.2; font-weight: 500; text-box: trim-both cap alphabetic; }
   .messages > .quiet-summary[aria-expanded="true"] { margin-bottom: 6px; color: var(--text); }
   .messages > .quiet-step-open { margin-left: 7px; padding-left: 15px; border-left: 2px solid color-mix(in srgb, var(--line) 70%, transparent); }
   .messages > .quiet-step-open + .message { margin-top: 14px; }
