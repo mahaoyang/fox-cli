@@ -111,8 +111,28 @@
 #proxy-nodes { width: 100%; margin-top: var(--space-8); }
 #proxy-drop textarea { min-height: 84px; }
 .account-methods { display: flex; align-items: center; gap: var(--space-8); flex-wrap: wrap; }
-#runtime-modal .modal-card { width: min(540px, 100%); max-height: calc(-40px + 100dvh); display: flex; flex-direction: column; }
+#runtime-modal .modal-card { width: min(760px, 100%); height: min(600px, calc(-40px + 100dvh)); max-height: calc(-40px + 100dvh); display: flex; flex-direction: column; }
 .settings-content { overflow: auto; gap: var(--space-20); }
+.settings-layout { flex: 1 1 auto; min-height: 0px; overflow: hidden; display: grid; grid-template-columns: 156px minmax(0px, 1fr); gap: var(--space-16); padding-top: var(--space-8); }
+.settings-nav { display: flex; flex-direction: column; gap: 4px; padding-right: var(--space-12); border-right: 1px solid var(--line); overflow-y: auto; }
+.settings-nav-btn { appearance: none; border: 0px; background: transparent; color: var(--muted); font-size: var(--font-size-12); font-weight: 500; text-align: left; padding: 8px 12px; border-radius: var(--radius-6, 7px); cursor: pointer; transition: background var(--motion-fast), color var(--motion-fast); }
+.settings-nav-btn:hover { background: color-mix(in srgb, var(--text) 6%, transparent); color: var(--text); }
+.settings-nav-btn.is-active { background: color-mix(in srgb, var(--text) 10%, transparent); color: var(--text); font-weight: 600; }
+.settings-panels { min-width: 0px; min-height: 0px; overflow-y: auto; padding-right: 4px; scrollbar-width: thin; }
+.settings-pane { display: flex; flex-direction: column; gap: 12px; padding-bottom: var(--space-8); }
+.settings-pane.hidden { display: none; }
+@media (max-width: 640px) {
+  #runtime-modal .modal-card { height: calc(-24px + 100dvh); }
+  .settings-layout { grid-template-columns: minmax(0px, 1fr); grid-template-rows: auto minmax(0px, 1fr); gap: var(--space-12); }
+  .settings-nav { flex-direction: row; flex-wrap: nowrap; overflow-x: auto; padding-right: 0px; padding-bottom: var(--space-8); border-right: 0px; border-bottom: 1px solid var(--line); }
+  .settings-nav-btn { flex: 0 0 auto; white-space: nowrap; }
+}
+/* Video tools suite: hidden by default until explicitly enabled in Settings. */
+:root:not([data-video-tools="on"]) #channels-open,
+:root:not([data-video-tools="on"]) #session-tools-btn,
+:root:not([data-video-tools="on"]) #session-tools-chips,
+:root:not([data-video-tools="on"]) .session-channel-controls,
+:root:not([data-video-tools="on"]) #global-tools-section { display: none !important; }
 .settings-section { min-width: 0px; }
 .settings-section + .settings-section { border-top: 1px solid var(--line); padding-top: 18px; }
 .settings-section h3 { margin: 0px 0px var(--space-8); font-size: var(--font-size-13); font-weight: 600; }

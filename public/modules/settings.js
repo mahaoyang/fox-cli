@@ -7,6 +7,7 @@ import { loadingRegion, reconcileRows } from './loading.js';
 import { $, esc, confirmAction, toast } from './ui.js';
 import { api } from './api.js';
 import { cleanupItems, runCleanup } from './cleanup.js';
+import { browserPreference, rememberBrowserPreference } from './preferences.js';
 
 function versionAction(current, target) {
   const order = target.localeCompare(current || '', undefined, { numeric: true });
@@ -180,6 +181,37 @@ export function initSettings({ onProfilesImported = () => {} } = {}) {
   $('#runtime-close').onclick = closeRuntimes;
   $('#runtime-modal .modal-backdrop').onclick = closeRuntimes;
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !document.querySelector('.modal:not(.hidden):not(#runtime-modal)')) closeRuntimes(); });
+
+  const settingsNavBtns = [...document.querySelectorAll('#runtime-modal .settings-nav-btn')];
+  const settingsPanes = [...document.querySelectorAll('#runtime-modal .settings-pane')];
+  function selectSettingsTab(tab) {
+    for (const btn of settingsNavBtns) {
+      const active = btn.dataset.settingsTab === tab;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-selected', String(active));
+    }
+    for (const pane of settingsPanes) pane.classList.toggle('hidden', pane.dataset.settingsPane !== tab);
+    const panels = $('#runtime-modal .settings-panels');
+    if (panels) panels.scrollTop = 0;
+  }
+  for (const btn of settingsNavBtns) btn.addEventListener('click', () => selectSettingsTab(btn.dataset.settingsTab));
+
+  const videoToolsToggle = $('#video-tools-toggle');
+  function applyVideoTools(enabled) {
+    const on = Boolean(enabled);
+    document.documentElement.dataset.videoTools = on ? 'on' : 'off';
+    if (videoToolsToggle) videoToolsToggle.checked = on;
+    if (!on) {
+      $('#channels-modal')?.classList.add('hidden');
+      $('#session-tools-modal')?.classList.add('hidden');
+    }
+  }
+  applyVideoTools(browserPreference('video-tools', '0') === '1');
+  videoToolsToggle?.addEventListener('change', () => {
+    const on = Boolean(videoToolsToggle.checked);
+    rememberBrowserPreference('video-tools', on ? '1' : '0');
+    applyVideoTools(on);
+  });
 
   async function renderTemplates() {
     try {
