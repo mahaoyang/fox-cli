@@ -110,7 +110,7 @@ export function createSessionTools({ $, toast, selected }) {
       channelsCatalog = Array.isArray(res?.channels) ? res.channels : [];
       for (const ch of channelsCatalog) {
         const cid = ch.id || ch.channel_id || '';
-        if (cid && Array.isArray(ch.playlists)) {
+        if (cid && Array.isArray(ch.playlists) && ch.playlists.length > 0) {
           playlistsCache.set(cid, ch.playlists);
         }
       }
@@ -445,12 +445,20 @@ export function createSessionTools({ $, toast, selected }) {
     openChannelMenu('channel');
   });
 
-  playlistBtn?.addEventListener('click', (e) => {
+  playlistBtn?.addEventListener('click', async (e) => {
     e.stopPropagation();
     if (channelsUnavailable) return;
     const key = currentKey();
     const ctx = key && channelCtxBySession.get(key);
     if (!ctx?.channelId) return;
+    if (activeMenuKind === 'playlist' && !channelMenu?.classList.contains('hidden')) {
+      closeChannelMenu();
+      return;
+    }
+    const cached = playlistsCache.get(ctx.channelId);
+    if (!cached || cached.length === 0) {
+      await loadPlaylistsForChannel(ctx.channelId, true);
+    }
     openChannelMenu('playlist');
   });
 

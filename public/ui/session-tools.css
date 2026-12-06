@@ -178,11 +178,17 @@
   cursor: not-allowed;
 }
 
+#session-channel-menu:not(.hidden) {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
 #session-channel-menu {
   max-height: 200px;
   overflow-y: auto;
   min-width: 120px;
-  padding: 4px;
+  padding: 5px;
 }
 
 #session-channel-menu .effort-option {
