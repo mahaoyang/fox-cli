@@ -95,8 +95,11 @@ try {
   four.records.codex = { current: '6.0.0', validatedVersions: ['3.0.0', '2.0.0'], userVersions: ['6.0.0', '5.0.0'], versions: ['1.0.0', '2.0.0', '3.0.0', '4.0.0', '5.0.0', '6.0.0'].map(version => ({ version })) };
   four.prune('codex');
   assert.deepEqual(four.records.codex.versions.map(v => v.version), ['6.0.0']); checks++;
-  let updateQueries = 0; four.release = async () => { updateQueries++; return { version: '7.0.0' }; };
-  await four.checkUpdates(); check(updateQueries === 4); check(four.status().every(r => r.latest.version === '7.0.0'));
+  const updateQueries = [];
+  four.release = async name => { updateQueries.push(name); return { version: '7.0.0' }; };
+  await four.checkUpdates();
+  assert.deepEqual(updateQueries.sort(), ['agy', 'claude', 'codex', 'kiro-cli', 'sing-box']); checks++;
+  check(four.status().every(r => r.latest.version === '7.0.0'));
   check(four.records.codex.current === '6.0.0');
   manager.inUse = name => name === 'kiro-cli';
   version = '1.5.0'; await manager.start('kiro-cli');

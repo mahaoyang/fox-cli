@@ -1,3 +1,4 @@
+import { UnconfirmedResultError } from '../../../shared/contracts/errors.js';
 import { contextSnapshot } from '../../../shared/policies/context-usage/common.js';
 import { EventEmitter } from 'node:events';
 import { randomUUID, createHash } from 'node:crypto';
@@ -151,7 +152,7 @@ export function createDeepseekAdapter({ apiKey, directory, proxy, emit, permissi
     } catch (error) {
       // Only a definite rejection before any assistant result can roll back this input.
       if (!compact && appended && error.rpcRejected && s.messages.length === before + 1) { s.messages.length = before; delete s.pendingInput; save(id); }
-      if (signal.aborted) return compact ? { compacted: false, error: '已停止' } : { stopReason: 'cancelled' };
+      if (signal.aborted && !(error instanceof UnconfirmedResultError)) return compact ? { compacted: false, stopReason: 'cancelled' } : { stopReason: 'cancelled' };
       throw error;
     } finally { active.delete(id); }
   }

@@ -6,6 +6,7 @@ export function createSessionsRoutes({ execute }) {
     let operation;
     if (req.method === 'POST' && action === 'transfer') operation = 'transfer';
     if (action === 'files' && ['GET','POST'].includes(req.method)) operation = req.method === 'POST' ? 'add-file' : url.searchParams.has('preview') ? 'preview-file' : 'search-files';
+    if (req.method === 'GET' && action === 'session-transcript') operation = 'session-transcript';
     if (req.method === 'GET' && action === 'session-preview') operation = 'session-preview';
     if (req.method === 'GET' && action === 'export-sessions') operation = 'export-sessions';
     if (req.method === 'GET' && action === 'history-search') operation = 'history-search';

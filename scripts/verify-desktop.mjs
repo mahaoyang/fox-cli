@@ -46,9 +46,9 @@ for (const file of ['backend', 'node_modules', 'test', '.git']) {
 const files = listPackage(path.join(root, 'app.asar')).map(file => file.replaceAll('\\', '/'));
 assert.ok(files.includes('/electron/main.cjs'));
 assert.ok(files.includes('/electron/runtime.cjs'));
-for (const file of ['app-info.cjs', 'app-update.cjs']) {
-  assert.ok(files.includes(`/shared/${file}`), `应用归档缺少 ${file}`);
-  await fs.access(path.join(backend, 'shared', file));
+for (const file of ['shared/app-info.cjs', 'server/infrastructure/system/app-update.cjs']) {
+  assert.ok(files.includes(`/${file}`), `应用归档缺少 ${file}`);
+  await fs.access(path.join(backend, file));
 }
 const backendPackage = JSON.parse(await fs.readFile(path.join(backend, 'package.json'), 'utf8'));
 assert.equal(backendPackage.version, project.version, '后端版本与安装包必须一致');

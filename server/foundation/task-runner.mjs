@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { ApplicationError } from '../../shared/contracts/errors.js';
+import { ApplicationError, RESULT_UNCONFIRMED } from '../../shared/contracts/errors.js';
 
 // One execution owner per conversation, independent of browser selection or lifetime.
-export function createSessionRunner({ onChange = () => {}, now = Date.now, retentionMs = 600000, maxResults = 1000 } = {}) {
+export function createSessionRunner({ onChange = () => {}, acquire = () => () => {}, now = Date.now, retentionMs = 600000, maxResults = 1000 } = {}) {
   const active = new Map(), results = new Map(), profiles = new Map();
   const keyFor = (profileId, sessionId) => `${profileId}:${sessionId}`;
   function prune() {
@@ -41,6 +41,7 @@ export function createSessionRunner({ onChange = () => {}, now = Date.now, reten
     }
     if (current) throw new ApplicationError('当前已有任务正在进行');
     const task = { taskId, profileId, sessionId, kind, status: 'running', startedAt: now() };
+    const release = acquire(profileId, sessionId, kind);
     active.set(key, task);
     if (!profiles.has(profileId)) profiles.set(profileId, new Map());
     profiles.get(profileId).set(sessionId, task);
@@ -51,7 +52,7 @@ export function createSessionRunner({ onChange = () => {}, now = Date.now, reten
         : result?.status === 'failed' ? 'failed' : 'succeeded';
       return result;
     }, error => {
-      task.status = 'failed';
+      task.status = error.code === RESULT_UNCONFIRMED ? 'unconfirmed' : 'failed';
       task.error = error.message || String(error);
       throw error;
     }).finally(() => {
@@ -62,6 +63,7 @@ export function createSessionRunner({ onChange = () => {}, now = Date.now, reten
         profile.delete(sessionId);
         if (!profile.size) profiles.delete(profileId);
       }
+      release();
       results.set(resultKey, task);
       prune();
       onChange(snapshot(task));

@@ -28,7 +28,7 @@ async function wslLaunch(root, runtime, executable) {
   const args = ['--distribution',runtime.distro,'--exec','bash','-lic'];
   // Start an interactive login shell so the backend and its CLI children inherit
   // tool paths configured in the user's WSL profile (for example nvm or cargo).
-  const script = `export HOST=127.0.0.1 PORT=41877 FOX_DESKTOP=1; root=$(wslpath -u ${quote(root)}) || exit 1; for directory in "$root" "$root/backend"; do if [ -x "$directory/node-linux" ] && [ -f "$directory/server.mjs" ]; then exec "$directory/node-linux" "$directory/server.mjs"; fi; done; echo '未找到安装包内可运行的 WSL 后端 Node' >&2; exit 1`;
+  const script = `export HOST=127.0.0.1 PORT=41877 FOX_DESKTOP=1; root=$(wslpath -u ${quote(root)}) || exit 1; for directory in "$root" "$root/backend"; do if [ -f "$directory/node-linux" ] && [ -f "$directory/server.mjs" ]; then if [ ! -x "$directory/node-linux" ]; then chmod u+x "$directory/node-linux" || exit 1; fi; exec "$directory/node-linux" "$directory/server.mjs"; fi; done; echo '未找到安装包内可运行的 WSL 后端 Node' >&2; exit 1`;
   return { command: executable, args: [...args,script] };
 }
 module.exports = { decode, discoverWsl, chooseRuntime, wslLaunch };

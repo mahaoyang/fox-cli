@@ -1,4 +1,5 @@
 import { readLines } from './read-lines.mjs';
+import { pendingResultError } from './pending-result.mjs';
 
 // App-server owns its own wire format. No ACP envelopes or headers on this transport.
 export function createJsonLines(child, onMessage, { jsonrpc = false } = {}) {
@@ -10,7 +11,7 @@ export function createJsonLines(child, onMessage, { jsonrpc = false } = {}) {
   const close = error => {
     if (closed) return;
     closed = error;
-    for (const p of pending.values()) { clearTimeout(p.timer); p.reject(error); }
+    for (const p of pending.values()) { clearTimeout(p.timer); p.reject(pendingResultError(p.method, error)); }
     pending.clear();
   };
   readLines(child.stdout, line => {
@@ -30,8 +31,8 @@ export function createJsonLines(child, onMessage, { jsonrpc = false } = {}) {
       if (closed) return Promise.reject(closed);
       const id = String(++sequence);
       return new Promise((resolve, reject) => {
-        const timer = setTimeout(() => { pending.delete(id); reject(new Error(`Codex ${method} 超时`)); }, timeout);
-        pending.set(id, { resolve, reject, timer });
+        const timer = setTimeout(() => { pending.delete(id); reject(pendingResultError(method, new Error(`Codex ${method} 超时`))); }, timeout);
+        pending.set(id, { resolve, reject, timer, method });
         try { write({ id, method, params }); } catch (error) { pending.delete(id); clearTimeout(timer); reject(error); }
       });
     },

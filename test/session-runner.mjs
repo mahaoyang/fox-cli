@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createRpcChannel } from '../server/infrastructure/rpc/channel.mjs';
 import { createSessionRunner } from '../server/foundation/task-runner.mjs';
 let time = 0, release;
 const transitions = [], runner = createSessionRunner({ now: () => time, retentionMs: 100, maxResults: 2, onChange: task => transitions.push(task) });
@@ -44,3 +45,26 @@ assert.equal(multi.list().length, 199);
 for (const gate of gates) gate.finish();
 await Promise.all(gates.map(gate => gate.task.promise));
 assert.equal(multi.list().length, 0);
+
+// Transport loss after dispatch differs from a rejection before dispatch.
+const transportRunner = createSessionRunner();
+const packets = [];
+const acpProcesses = new Map([['p', { stdin: { write: raw => packets.push(JSON.parse(raw)) } }]]);
+const channel = createRpcChannel({ acpProcesses });
+const start = requestId => transportRunner.start('p', 's', 'prompt', () => channel.rpc('p', 'session/prompt', { sessionId: 's' }), { taskId: requestId });
+const sent = start('uncertain');
+await Promise.resolve();
+channel.rejectPending('p', new Error('pipe closed'));
+await assert.rejects(sent.promise, { code: 'result_unconfirmed' });
+assert.equal(transportRunner.get('p', 's', 'uncertain').status, 'unconfirmed');
+assert.equal(start('uncertain'), sent);
+assert.equal(packets.length, 1, 'duplicate request ID cannot dispatch uncertain work again');
+const rejected = start('rejected');
+await Promise.resolve();
+channel.receive('p', { id: packets.at(-1).id, error: { message: 'provider rejected' } });
+await assert.rejects(rejected.promise, /provider rejected/);
+assert.equal(transportRunner.get('p', 's', 'rejected').status, 'failed');
+acpProcesses.clear();
+const undispatched = start('undispatched');
+await assert.rejects(undispatched.promise, /未连接/);
+assert.equal(transportRunner.get('p', 's', 'undispatched').status, 'failed');

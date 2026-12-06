@@ -120,6 +120,6 @@ try {
   await assert.rejects(proxied.request('/chat/completions', {}), /代理连接失败/);
   assert.equal(tunnels, 1, 'proxy failure does not fall back to direct access'); proxied.close();
   const broken = deepseekEvents(Readable.from(['data: {"choices":[{"delta":{"content":"partial"}}]}\n']));
-  await assert.rejects(async () => { for await (const _ of broken) {} }, /中断/);
+  await assert.rejects(async () => { for await (const _ of broken) {} }, { code: 'result_unconfirmed', message: /中断/ });
   console.log('PASS: DeepSeek streaming, reasoning history, local tools/approval, account-isolated persistence, cancel, compact, balance, secrets and no retries');
 } finally { adapter?.kill(); if (server) await new Promise(resolve => server.close(resolve)); fs.rmSync(root, { recursive: true, force: true }); }

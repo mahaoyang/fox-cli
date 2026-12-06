@@ -1,3 +1,4 @@
+import { createProviderSessionProtocol } from '../server/infrastructure/providers/session-protocol.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -9,10 +10,13 @@ let release;
 const catalog = new Promise(resolve => { release = resolve; });
 let calls = 0;
 const service = createSessionService({
+  normalizeDirectory: value => value,
   lifecycle: { exclusive: (_id, fn) => fn() }, startAcp: async () => {},
-  kiroModelRefreshes: new Map([['p', catalog]]), kiroModels: new Map(),
-  conversations: new Map(), sessions: new Map(), instanceHome: () => cwd,
-  rpc: async (_id, method) => { assert.equal(method, 'session/new'); calls++; return { sessionId: `s${calls}`, configOptions: [] }; },
+  providerSessions: createProviderSessionProtocol({
+    kiroModelRefreshes: new Map([['p', catalog]]), kiroModels: new Map(),
+    rpc: async (_id, method) => { assert.equal(method, 'session/new'); calls++; return { sessionId: `s${calls}`, configOptions: [] }; },
+  }),
+  conversations: new Map(), sessions: new Map(),
   sessionRegistry: () => ({}), saveSessionRegistry() {}, rememberSession: () => ({}), saveConversations() {}, publish() {},
 });
 try {

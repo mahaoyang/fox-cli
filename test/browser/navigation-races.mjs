@@ -20,7 +20,7 @@ try {
   const a = await api(route + '/sessions', {});
   await api(route + '/prompt', { sessionId: a.sessionId, text: 'session A history' });
   const b = await api(route + '/sessions', {});
-  browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
+  browser = await chromium.launch({ ...(process.env.FOX_CHROMIUM_PATH ? { executablePath: process.env.FOX_CHROMIUM_PATH } : {}), headless: true, args: ['--no-sandbox'] });
   const page = await browser.newPage(), errors = [];
   page.on('pageerror', e => errors.push(e.message));
   await page.goto(base);
@@ -39,11 +39,11 @@ try {
       await intercepted.fulfill({ response, json: data });
     } else await intercepted.continue();
   });
-  await page.locator(`[data-session="${a.sessionId}"]`).click();
+  await page.locator(`[data-tab-session="${a.sessionId}"]`).click();
   await pending;
-  await page.locator(`[data-session="${b.sessionId}"]`).click();
+  await page.locator(`[data-tab-session="${b.sessionId}"]`).click();
   await page.locator('.empty-chat').waitFor();
-  await page.locator(`[data-session="${a.sessionId}"]`).click();
+  await page.locator(`[data-tab-session="${a.sessionId}"]`).click();
   await page.waitForFunction(() => document.querySelector('#messages').textContent.includes('session A history'));
   assert.equal(offlineRequests, 2, 'returning to A starts a new restore despite an old pending request');
   await page.locator('.history-loading').waitFor({ state: 'hidden' });
@@ -61,19 +61,18 @@ try {
     createStarted(); await createHold;
     await intercepted.fulfill({ response });
   });
-  await page.locator('#new-chat').click();
+  await page.locator('#session-tab-new').click();
   await page.locator('#session-create').click();
   await creating;
-  await page.locator('#session-close').click();
-  await page.locator('#new-chat').click();
+  await page.locator('#session-tab-new').click();
   release();
   await page.waitForFunction(() => !document.querySelector('#session-create').disabled);
   assert.equal(await page.locator('#session-modal').isVisible(), true);
-  assert.equal(await page.locator('.session-item.active').getAttribute('data-session'), a.sessionId);
+  assert.equal(await page.locator('.session-tab.active').getAttribute('data-tab-session'), a.sessionId);
   await page.locator('#session-cancel').click();
 
-  await page.locator('#delete-chat').click();
-  await page.locator(`[data-session="${a.sessionId}"]`).waitFor({ state: 'detached' });
+  await page.locator(`[data-close-session="${a.sessionId}"]`).click();
+  await page.locator(`[data-tab-session="${a.sessionId}"]`).waitFor({ state: 'detached' });
   let resumeStarted;
   const resuming = new Promise(resolve => { resumeStarted = resolve; });
   const resumeHold = new Promise(resolve => { release = resolve; });
@@ -82,15 +81,15 @@ try {
     resumeStarted(); await resumeHold;
     await intercepted.fulfill({ response });
   });
-  await page.locator('#history-open').click();
-  await page.locator(`[data-resume="${a.sessionId}"]`).click();
+  await page.locator('#delete-chat').click();
+  await page.locator(`[data-resume="${instance.id}:${a.sessionId}"]`).click();
   await resuming;
   await page.locator('#history-close').click();
-  await page.locator(`[data-session="${b.sessionId}"]`).click();
+  await page.locator(`[data-tab-session="${b.sessionId}"]`).click();
   await page.locator('.empty-chat').waitFor();
   release();
   await page.waitForTimeout(300);
-  assert.equal(await page.locator('.session-item.active').getAttribute('data-session'), b.sessionId, 'late archive restore cannot steal selection');
+  assert.equal(await page.locator('.session-tab.active').getAttribute('data-tab-session'), b.sessionId, 'late archive restore cannot steal selection');
   assert.deepEqual(errors, []);
   console.log('PASS browser: A → B → A stale responses, reopened creation dialog and archive restore selection isolation');
 } finally {

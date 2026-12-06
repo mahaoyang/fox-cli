@@ -1,9 +1,11 @@
+import { promptBlocks } from '../server/infrastructure/files/attachments.mjs';
 import assert from 'node:assert/strict';
 import { createPromptService } from '../server/application/tasks/prompt.mjs';
 
 let enabled = false;
 const calls = [];
 const service = createPromptService({
+  promptBlocks,
   live: {
     enabled: () => enabled,
     directory: () => { throw new Error('unexpected automatic mailbox access'); },

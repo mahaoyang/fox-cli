@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { UnconfirmedResultError } from '../shared/contracts/errors.js';
 import { setImmediate } from 'node:timers/promises';
 import { createSessionRunner } from '../server/foundation/task-runner.mjs';
 import { createQueueService } from '../server/application/queues/controller.mjs';
@@ -14,7 +15,7 @@ queue = createQueueService({
   initializations: new Map([['p', { agentCapabilities: { _meta: { fox: { extensionMethods: ['compact'] } } } }]]), operation: () => 'compact', saveConversations() {}, publish: (...args) => events.push(args),
   modelService: { change: async () => {} },
   compactService: { run: () => runner.start('p', 's', 'compact', async () => { operations.push('compact'); if (compactError) throw new Error('RPC timeout'); entry.workState.compactionBlocked = true; return { status: compactStatus }; }).promise },
-  promptService: { start: (_item, sid, data) => runner.start('p', sid, 'prompt', async () => { data.onAccepted?.(); operations.push(data.text); return { stopReason: cancelled ? 'cancelled' : 'end_turn' }; }) },
+  promptService: { start: (_item, sid, data) => runner.start('p', sid, 'prompt', async () => { operations.push(data.text); if (data.text === 'lost reply') throw new UnconfirmedResultError(new Error('pipe closed')); data.onAccepted?.(); return { stopReason: cancelled ? 'cancelled' : 'end_turn' }; }) },
 });
 const active = runner.start('p', 's', 'prompt', () => new Promise(resolve => { release = resolve; }));
 await setImmediate();
@@ -61,6 +62,15 @@ for (const outcome of ['failed', 'unconfirmed', 'throw', 'cancelled']) {
 }
 assert.ok(entry.events.some(packet => packet.update?.sessionUpdate === 'fox_compaction' && packet.update.error === 'RPC timeout'), 'failed compaction remains visible in history without blocking the queue');
 console.log('PASS: failed, unconfirmed and rejected compaction release queue; terminal handoffs');
+
+entry.workState = { queue: [{ id: 'lost', text: 'lost reply' }] };
+queue.resume('p', 's');
+for (let n = 0; n < 30; n++) await setImmediate();
+assert.equal(entry.workState.lastQueueResult.status, 'unconfirmed');
+assert.deepEqual(entry.workState.queue, []);
+assert.deepEqual(mergeQueue([], [{ id: 'lost', text: 'lost reply' }], [], entry.workState.queueConsumed), []);
+assert.equal(operations.filter(text => text === 'lost reply').length, 1);
+assert.ok(entry.events.some(packet => packet.update?.content?.text?.includes('请求结果待核实')));
 
 // Idle is not a pause. A real pause is retained even without queued work and
 // survives a reconnect snapshot; an explicit resume clears it.
@@ -337,3 +347,17 @@ console.log('PASS: missing and invalidated usage wait for a fresh snapshot and r
   assert.equal(service.snapshot(profile.id,'s').enabled,true);
 }
 console.log('PASS: continuous run across empty queues and terminal results; explicit stop survives edits, saves, wakeups and recreation');
+
+{
+  const interrupted = { id: 'interrupted', text: 'do not replay after restart' };
+  const restored = { workState: { queueRunning: interrupted, queue: [interrupted], queueEnabled: false } };
+  const service = createQueueService({
+    runner, instances: new Map([['p', item]]), conversations: new Map([['p', new Map([['s', restored]])]]),
+    lifecycle: { isLocked: () => false },
+  });
+  assert.equal(service.getTask('p', 's', interrupted.id).status, 'unconfirmed');
+  assert.equal(service.getTask('p', 'another', interrupted.id), null);
+  assert.deepEqual(restored.workState.queue, []);
+  assert.deepEqual(restored.workState.queueConsumed, [interrupted.id]);
+  assert.equal(service.list('p')[0].result.status, 'unconfirmed');
+}

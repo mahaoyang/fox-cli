@@ -44,7 +44,7 @@ export function createCompactService({ runner, conversations, lifecycle, reconne
         publish(id, 'acp-update', packet);
         return outcome;
       } finally { compaction.clearCancel?.(id, sessionId); }
-    });
+    }, { taskId: data.async ? data.jobId : data.requestId });
     if (data.async) return compaction.start(id, sessionId, data.jobId, () => task.promise);
     return task.promise;
   }

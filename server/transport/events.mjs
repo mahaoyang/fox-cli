@@ -1,9 +1,13 @@
+import { createEventPackets } from './event-packet.mjs';
+
 // Own the HTTP subscription lifetime. Business code sees only close(id).
-export function createEventStreams({ streams, runtimeResources, exists }) {
-  function attach(req, res, id, ready) {
+export function createEventStreams({ streams, runtimeResources, eventPackets = createEventPackets(), exists }) {
+  function attach(req, res, id, ready, { envelope = false } = {}) {
     req.socket.setNoDelay(true);
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache, no-transform', 'x-accel-buffering': 'no', connection: 'keep-alive' });
-    res.flushHeaders(); res.write(`event: ready\ndata: ${JSON.stringify(ready)}\n\n`);
+    if (envelope) eventPackets.enable(res);
+    res.flushHeaders();
+    res.write(eventPackets.format(res, eventPackets.packet(id, 'ready', ready)));
     if (!streams.has(id)) streams.set(id, new Set());
     streams.get(id).add(res); runtimeResources.attached(id);
     res.on('close', () => {

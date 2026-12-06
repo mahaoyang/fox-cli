@@ -2,6 +2,7 @@ import appInfo from '../../../shared/app-info.cjs';
 import { codexContext } from '../../../shared/policies/context-usage/codex.js';
 import { EventEmitter } from 'node:events';
 import { createJsonLines } from '../rpc/json-lines.mjs';
+import { UnconfirmedResultError } from '../../../shared/contracts/errors.js';
 
 const textContent = text => ({ type: 'text', text: String(text || '') });
 export const codexInput = blocks => blocks.map(b => b.type === 'image' ? {type:'image',url:`data:${b.mimeType};base64,${b.data}`} : {type:'text',text:b.type === 'resource' ? b.resource.text : b.text, text_elements:[]});
@@ -132,7 +133,7 @@ export function createCodexAdapter(child, { emit, permission, trustSession = () 
   function disconnect(error) {
     if (dead) return;
     dead = error;
-    for (const task of turns.values()) { task.reject(error); }
+    for (const task of turns.values()) { task.reject(new UnconfirmedResultError(error)); }
     turns.clear(); adapter.emit('exit');
   }
   adapter.kill = (signal = 'SIGTERM') => {
@@ -144,7 +145,8 @@ export function createCodexAdapter(child, { emit, permission, trustSession = () 
   adapter.settleCancelledPrompt = sessionId => {
     const task = turns.get(sessionId);
     if (!task) return false;
-    finish(sessionId, { id: task.turnId, status: 'interrupted' });
+    task.unconfirmed = true;
+    task.reject(new UnconfirmedResultError('提供商未确认停止'));
     return true;
   };
   adapter.answerPermission = (requestId, outcome) => {
@@ -276,8 +278,8 @@ export function createCodexAdapter(child, { emit, permission, trustSession = () 
           if (task.cancelled && task.turnId) await wire.request('turn/interrupt', { threadId: physical(id), turnId: task.turnId });
         }
         const result = await completion;
-        return task.compact ? { compacted: result.status === 'completed' && task.compactionSeen === true } : result;
-      } catch (error) { if (turns.get(id) === task) turns.delete(id); throw error; }
+        return task.compact ? { compacted: result.status === 'completed' && task.compactionSeen === true, stopReason: result.stopReason } : result;
+      } catch (error) { if (turns.get(id) === task && !task.unconfirmed && !(error instanceof UnconfirmedResultError)) turns.delete(id); throw error; }
     }
     throw new Error(`Codex 不支持操作 ${method}`);
   };

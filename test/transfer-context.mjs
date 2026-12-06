@@ -1,3 +1,4 @@
+import { promptBlocks } from '../server/infrastructure/files/attachments.mjs';
 import assert from 'node:assert/strict';
 import { buildTransferContext } from '../server/application/sessions/transfer-context.mjs';
 const event = (role, text) => ({ update: { sessionUpdate: role === 'user' ? 'user_message_chunk' : 'agent_message_chunk', content: { type: 'text', text }, replace: true } });
@@ -42,6 +43,7 @@ const historical=Array.from({length:30},(_,i)=>`⟦old-image-${i}.png⟧`).join(
 const promptEntry={sessionId:'s',cwd:'/work',events:[],continuation:historical,continuationVersion:3,transferSeed:{messages:[{role:'user',text:historical}],eventIndex:0},files:Object.fromEntries(Array.from({length:30},(_,i)=>[`⟦old-image-${i}.png⟧`,{path:'/missing/image.png',name:`old-image-${i}.png`}]))};
 let outgoing;
 const service=createPromptService({
+  promptBlocks,
  runner:{start:(id,sid,kind,run)=>({promise:run()})}, conversations:new Map([['p',new Map([['s',promptEntry]])]]),
  lifecycle:{isLocked:()=>false},initializations:new Map(),reconnectSession:async()=>{},saveConversations:()=>{},cancellingPrompts:new Set(),publish:()=>{},
  rpc:async(id,method,params)=>{outgoing=params.prompt;return {stopReason:'end_turn'};},

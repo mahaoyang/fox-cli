@@ -45,7 +45,12 @@ import { createCodexAdapter } from '../server/infrastructure/providers/codex.mjs
   const running = adapter.call('session/prompt', { sessionId: session.sessionId, prompt: [{ type: 'text', text: 'hang' }] });
   await new Promise(r => setTimeout(r, 30));
   assert.equal(adapter.settleCancelledPrompt(session.sessionId), true);
-  assert.equal((await running).stopReason, 'cancelled');
+  await assert.rejects(running, { code: 'result_unconfirmed' });
+  await assert.rejects(adapter.call('session/prompt', { sessionId: session.sessionId, prompt: [] }), /已有运行任务/);
+  child.stdout.write(JSON.stringify({ method: 'turn/completed', params: { threadId: session.sessionId, turn: { id: 'turn-1', status: 'interrupted' } } }) + '\n');
+  const confirmed = adapter.call('session/prompt', { sessionId: session.sessionId, prompt: [] });
+  child.stdout.write(JSON.stringify({ method: 'turn/completed', params: { threadId: session.sessionId, turn: { id: 'turn-1', status: 'interrupted' } } }) + '\n');
+  assert.equal((await confirmed).stopReason, 'cancelled');
   child.stdin.end();
   child.stdout.end();
 }
@@ -128,15 +133,23 @@ try {
   const created = await api(route + '/sessions', {});
   assert.ok(created.ok);
   const sid = created.data.sessionId;
-  const hungPrompt = api(route + '/prompt', { text: 'stuck on broken proxy', sessionId: sid });
+  const hungPrompt = api(route + '/prompt', { text: 'stuck on broken proxy', sessionId: sid, requestId: 'cancel-stalled-prompt' });
   await until(async () => (await api('state')).data.instances[0].activeSessionIds.includes(sid));
   // First cancel + immediate second/force cancel settles promptly.
   assert.ok((await api(route + '/cancel', { sessionId: sid })).ok);
   assert.ok((await api(route + '/cancel', { sessionId: sid, force: true })).ok);
   const cancelled = await hungPrompt;
-  assert.equal(cancelled.ok, true);
-  assert.equal(cancelled.data.result.stopReason, 'cancelled');
+  assert.equal(cancelled.status, 502);
+  assert.equal(cancelled.data.code, 'result_unconfirmed');
   await until(async () => (await api('state')).data.instances[0].activeSessionIds.length === 0);
+
+  const overlap = await api(route + '/prompt', { text: 'must not overlap the unresolved task', sessionId: sid });
+  assert.equal(overlap.ok, false);
+  assert.match(overlap.data.error, /原任务尚未结束/);
+  assert.ok((await api(route + '/stop', {})).ok);
+  assert.ok((await api(route + '/select-session', { sessionId: sid, connect: true })).ok);
+  const recoveredTask = await api(`${route}/tasks?sessionId=${sid}&taskId=cancel-stalled-prompt`);
+  assert.equal(recoveredTask.data.status, 'unconfirmed');
 
   // Start another hung prompt, then manually disconnect (stop).
   const hungPrompt2 = api(route + '/prompt', { text: 'disconnect me', sessionId: sid });
@@ -147,6 +160,7 @@ try {
   assert.ok(Date.now() - stopPromptStarted < 4000, 'manual stop finishes promptly');
   const prompt2Outcome = await hungPrompt2;
   assert.equal(prompt2Outcome.ok, false);
+  assert.equal(prompt2Outcome.data.code, 'result_unconfirmed');
   await until(async () => {
     const current = (await api('state')).data.instances[0];
     return current.status === 'stopped' && current.activeSessionIds.length === 0;

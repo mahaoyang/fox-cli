@@ -2,10 +2,11 @@ import { kiroModelOptions } from '../../../shared/policies/kiro-model-options.js
 import { extensions } from '../../../shared/policies/providers.js';
 import { actionResult } from '../result.mjs';
 
-export function createTaskQueryActions({ runner, acpProcesses, conversations, sessions, kiroModelRefreshes, kiroModels, rpc, initializations, reconnectSession, operation, refreshKiroModels, queryAntigravityUsage }) {
+export function createTaskQueryActions({ runner, queueService, acpProcesses, conversations, sessions, kiroModelRefreshes, kiroModels, rpc, initializations, reconnectSession, operation, refreshKiroModels, queryAntigravityUsage }) {
   return async ({ operation: command, input = {}, query = new URLSearchParams(), id, variant, item }) => {
       if (command === 'get-task') {
-        const task = runner.get(id, query.get('sessionId'), query.get('taskId'));
+        const sessionId = query.get('sessionId'), taskId = query.get('taskId');
+        const task = runner.get(id, sessionId, taskId) || queueService?.getTask?.(id, sessionId, taskId);
         return actionResult( task ? 200 : 404, task || { error: '任务不存在或已过期' });
       }
       if (command === 'model-options') {

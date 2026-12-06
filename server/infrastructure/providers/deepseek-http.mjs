@@ -1,6 +1,7 @@
 import http from 'node:http';
 import https from 'node:https';
 import tls from 'node:tls';
+import { UnconfirmedResultError } from '../../../shared/contracts/errors.js';
 
 // Keep transport profile-local: never change global proxy settings or retry a billable request.
 export function deepseekTransport({ apiKey, proxy, baseUrl = 'https://api.deepseek.com', label = 'DeepSeek', headers = {} }) {
@@ -42,7 +43,9 @@ export function deepseekTransport({ apiKey, proxy, baseUrl = 'https://api.deepse
         const code = response.statusCode;
         reject(Object.assign(new Error(`${label} ${code}: ${message || response.statusMessage}`), { rpcRejected: true, status: code }));
       });
-      req.once('error', reject);
+      req.once('error', error => {
+        reject(encoded && req.writableFinished && !signal?.aborted ? new UnconfirmedResultError(error) : error);
+      });
       req.setTimeout(180000, () => req.destroy(new Error(`${label} 请求等待超时；不会自动重发`)));
       req.end(encoded);
     });
@@ -53,17 +56,21 @@ export function deepseekTransport({ apiKey, proxy, baseUrl = 'https://api.deepse
 export async function* deepseekEvents(response, label = 'DeepSeek') {
   let buffer = '';
   response.setEncoding('utf8');
-  for await (const chunk of response) {
-    buffer += chunk;
-    let boundary;
-    while ((boundary = buffer.indexOf('\n')) >= 0) {
-      const line = buffer.slice(0, boundary).trim(); buffer = buffer.slice(boundary + 1);
-      if (!line.startsWith('data:')) continue;
-      const payload = line.slice(5).trim();
-      if (payload === '[DONE]') return;
-      if (payload) yield JSON.parse(payload);
+  try {
+    for await (const chunk of response) {
+      buffer += chunk;
+      let boundary;
+      while ((boundary = buffer.indexOf('\n')) >= 0) {
+        const line = buffer.slice(0, boundary).trim(); buffer = buffer.slice(boundary + 1);
+        if (!line.startsWith('data:')) continue;
+        const payload = line.slice(5).trim();
+        if (payload === '[DONE]') return;
+        if (payload) yield JSON.parse(payload);
+      }
+      if (buffer.length > 4 * 1024 * 1024) throw new Error(`${label} 流式数据异常`);
     }
-    if (buffer.length > 4 * 1024 * 1024) throw new Error(`${label} 流式数据异常`);
+  } catch (error) {
+    throw new UnconfirmedResultError(error);
   }
-  throw new Error(`${label} 响应中断，接收结果未确认；不会自动重发`);
+  throw new UnconfirmedResultError(new Error(`${label} 响应中断`));
 }

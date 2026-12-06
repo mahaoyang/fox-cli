@@ -1,21 +1,26 @@
-import { promptBlocks } from '../../infrastructure/files/attachments.mjs';
 import { extensions } from '../../../shared/policies/providers.js';
 import { actionResult } from '../result.mjs';
 import { randomUUID } from 'node:crypto';
 const CANCEL_FALLBACK_MS = 5000;
 
-export function createTaskControlActions({ runner, queueService, compaction, acpProcesses, conversations, sessions, rpc, initializations, hasActivePrompt, promptKey, cancellingPrompts, notify, settleCancelledPrompt, permissionRequests, answerPermission }) {
+export function createTaskControlActions({ runner, promptBlocks, modeService, compaction, acpProcesses, conversations, rpc, initializations, hasActivePrompt, promptKey, cancellingPrompts, notify, settleCancelledPrompt, permissionRequests, answerPermission }) {
   return async ({ operation: command, input = {}, query = new URLSearchParams(), id, variant, item }) => {
       if (command === 'cancel') {
-        const data = input, sessionId = data.sessionId || sessions.get(id);
-        if (!sessionId || (data.sessionId && data.sessionId !== sessionId)) return actionResult( 409, { error: '当前会话已切换' });
+        const data = input, sessionId = data.sessionId;
+        if (!sessionId) return actionResult( 409, { error: '当前会话已切换' });
         const key = promptKey(id, sessionId);
-        const task = runner?.list(id).find(active => active.sessionId === sessionId);
+        const currentTask = () => runner?.list(id).find(active => active.sessionId === sessionId);
+        const task = currentTask();
+        if (data.taskId !== undefined && (!task || task.taskId !== data.taskId)) {
+          return actionResult(409, { code: 'task_changed', error: '原任务已结束或已切换' });
+        }
+        const isCurrent = () => !task?.taskId || currentTask()?.taskId === task.taskId;
         if (task?.kind === 'compact') {
           const force = data.force === true || compaction.isCancelling?.(id, sessionId);
           compaction.requestCancel(id, sessionId);
           for (const request of permissionRequests.values()) if (request.instanceId === id && request.sessionId === sessionId) answerPermission(id, request.requestId, { outcome: 'cancelled' });
           const fallback = () => {
+            if (!isCurrent()) return;
             compaction.forceCancel?.(id, sessionId);
             settleCancelledPrompt?.(id, sessionId);
           };
@@ -47,11 +52,12 @@ export function createTaskControlActions({ runner, queueService, compaction, acp
           if (item.provider === 'codex') await rpc(id, 'session/cancel', { sessionId }, CANCEL_FALLBACK_MS);
           else notify(id, 'session/cancel', { sessionId });
         } catch (error) {
+          if (!isCurrent()) return actionResult(409, { code: 'task_changed', error: '原任务已结束或已切换' });
           if (settleCancelledPrompt?.(id, sessionId)) return actionResult( 200, { requested: true, forced: true });
           cancellingPrompts.delete(key); throw error;
         }
-        // Fallback: finalize the turn if the CLI never returns stopReason "cancelled" (e.g. proxy stall).
-        if (settleCancelledPrompt) setTimeout(() => { if (cancellingPrompts.has(key)) settleCancelledPrompt(id, sessionId); }, CANCEL_FALLBACK_MS).unref?.();
+        // Release the caller with an unconfirmed result if the provider never responds.
+        if (settleCancelledPrompt) setTimeout(() => { if (isCurrent() && cancellingPrompts.has(key)) settleCancelledPrompt(id, sessionId); }, CANCEL_FALLBACK_MS).unref?.();
         return actionResult( 200, { requested: true });
       }
 
@@ -62,8 +68,8 @@ export function createTaskControlActions({ runner, queueService, compaction, acp
         const data = input;
         const methods = extensions(initializations.get(id));
         if (!methods.includes('_session/steer')) return rejected('当前 CLI 未声明支持中途插话');
-        const sessionId = data.sessionId || sessions.get(id), key = promptKey(id, sessionId), message = String(data.text || '').trim();
-        if (!hasActivePrompt(id, sessionId) || cancellingPrompts.has(key) || (data.sessionId && data.sessionId !== sessionId)) return rejected('当前没有可插话的运行任务');
+        const sessionId = data.sessionId, key = promptKey(id, sessionId), message = String(data.text || '').trim();
+        if (!hasActivePrompt(id, sessionId) || cancellingPrompts.has(key)) return rejected('当前没有可插话的运行任务');
         if (!message || message.startsWith('/')) return rejected('插话仅支持普通消息');
         const taskId = runner?.list(id).find(task => task.sessionId === sessionId)?.taskId;
         const prompt = await promptBlocks(message, conversations.get(id)?.get(sessionId), { ...(initializations.get(id)?.agentCapabilities?.promptCapabilities || {image:false}), provider:item.provider });
@@ -78,7 +84,7 @@ export function createTaskControlActions({ runner, queueService, compaction, acp
         return actionResult( 200, { result });
       }
 
-      if (command === 'mode') { const data = input; const sessionId = data.sessionId || sessions.get(id); if (!sessionId) return actionResult( 409, { error: '请先创建会话' }); const result = await rpc(id, 'session/set_mode', { sessionId, modeId: data.modeId }); return actionResult( 200, { result }); }
+      if (command === 'mode') { const data = input; const sessionId = data.sessionId; if (!sessionId) return actionResult( 409, { error: '请先创建会话' }); const result = await modeService.change(item, sessionId, data); return actionResult( 200, { result }); }
 
       if (command === 'permission') { const data = input; const proc = acpProcesses.get(id); if (!proc) return actionResult( 409, { error: 'ACP 已停止' }); if (permissionRequests.has(`${id}:${data.requestId}`)) answerPermission(id, data.requestId, { outcome: 'selected', optionId: data.optionId, answers: data.answers }); return actionResult( 200, { ok: true }); }
 

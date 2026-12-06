@@ -23,8 +23,8 @@ try {
   const pending = api('/api/test-feedback');
   assert.equal(api('/api/test-feedback'), pending, 'same-view reads coalesce');
   view = 'b:two'; syncNotificationScope();
-  release(Response.json({ error: 'old failure' }, { status: 500 }));
-  await assert.rejects(pending, error => error.message === 'old failure' && !notificationIsCurrent(error.notificationScope));
+  release(Response.json({ error: 'old failure', code: 'result_unconfirmed' }, { status: 502 }));
+  await assert.rejects(pending, error => error.message === 'old failure' && error.code === 'result_unconfirmed' && error.status === 502 && !notificationIsCurrent(error.notificationScope));
 } finally { globalThis.fetch = originalFetch; }
 assert.ok(dismissed >= 3);
 console.log('PASS: concurrent connection intents, navigation generations, stale transport errors and current-view read coalescing');

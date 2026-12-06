@@ -1,6 +1,8 @@
 /* Semantic color roles. Theme changes are owned here, never in feature modules. */
 :root {
   --mask-opaque: #000;
+  --overlay-white: #fff;
+  --session-tool-accent: #c7d49c;
   --bg: var(--palette-amber-13);
   --panel: var(--palette-amber-16);
   --panel2: var(--palette-amber-12);
@@ -105,3 +107,28 @@
 
 /* Codex logo is black in light tone. Invert it to white in dark tone (black -> white, oklch(0 0 0) -> oklch(1 0 0)). */
 :root[data-tone="dark"] img[src$="codex.svg"] { filter: invert(1); }
+
+/* Channel status and overlay colors. */
+:root {
+  --channel-accent-ink: #14170f;
+  --channel-connected-text: #7ee787;
+  --channel-accent-fill: #b5c98a;
+  --channel-accent: #c7d49c;
+  --channel-warning-text: #e3b341;
+  --channel-error-text: #f87171;
+  --channel-upload-accent: #f97316;
+  --channel-overlay-text: var(--overlay-white);
+  --channel-connected-border: rgba(126, 231, 135, 0.3);
+  --channel-connected-background: rgba(46, 160, 67, 0.12);
+  --channel-warning-border: rgba(227, 179, 65, 0.3);
+  --channel-warning-background: rgba(210, 153, 34, 0.12);
+  --channel-error-border: rgba(248, 113, 113, 0.35);
+  --channel-error-background: rgba(248, 113, 113, 0.1);
+  --channel-selection-background: rgba(199, 212, 156, 0.08);
+  --channel-selection-ring: rgba(199, 212, 156, 0.12);
+  --channel-upload-background: rgba(249, 115, 22, 0.06);
+  --channel-notice-border: rgba(245, 158, 11, 0.4);
+  --channel-notice-background: rgba(245, 158, 11, 0.06);
+  --channel-drop-overlay: rgba(18, 20, 16, 0.82);
+  --channel-remove-overlay: rgba(220, 53, 69, 0.9);
+}

@@ -1,5 +1,5 @@
 // All mutations share one hierarchical queue. Only structural operations block tasks.
-export function createSessionOperations({ validate }) {
+export function createSessionOperations({ validate, acquire = () => () => {} }) {
   const pending = new Map();
   const barriers = new Set();
 
@@ -17,9 +17,10 @@ export function createSessionOperations({ validate }) {
     const previous = sessionId
       ? [pending.get(profileId), pending.get(key)]
       : [...pending].filter(([key]) => key === profileId || key.startsWith(`${profileId}:`)).map(([, task]) => task);
-    const task = Promise.all(previous.map(task => Promise.resolve(task).catch(() => {}))).then(() => {
+    const task = Promise.all(previous.map(task => Promise.resolve(task).catch(() => {}))).then(async () => {
       validate(profileId, sessionId, allowBusy);
-      return fn();
+      const release = acquire(profileId, sessionId);
+      try { return await fn(); } finally { release(); }
     });
     // Register barriers while waiting too; later storage writes must not hide them.
     const operation = { profileId, sessionId };

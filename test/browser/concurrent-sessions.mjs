@@ -21,6 +21,26 @@ try {
   const first = await api(route + '/sessions', {});
   browser = await chromium.launch({ ...(process.env.FOX_CHROMIUM_PATH ? { executablePath: process.env.FOX_CHROMIUM_PATH } : {}), headless: true, args: ['--no-sandbox'] });
   const page = await browser.newPage();
+  await page.addInitScript(() => {
+    const NativeEventSource = window.EventSource;
+    window.EventSource = class {
+      constructor(url) {
+        this.url = url;
+        this.handlers = [];
+        this.resume();
+        window.activeTestEventSource = this;
+      }
+      addEventListener(type, handler) {
+        this.handlers.push([type, handler]);
+        this.connection.addEventListener(type, handler);
+      }
+      resume() {
+        this.connection = new NativeEventSource(this.url);
+        for (const [type, handler] of this.handlers) this.connection.addEventListener(type, handler);
+      }
+      close() { this.connection.close(); }
+    };
+  });
   const errors = []; page.on('pageerror', e => errors.push(e.message));
   // Keep both simulated turns alive long enough to exercise navigation reliably.
   await page.route('**/prompt', async intercepted => {
@@ -28,13 +48,13 @@ try {
     await intercepted.continue({ postData: JSON.stringify({ ...request.postDataJSON(), queued: true }) });
   });
   await page.goto(base);
-  await page.locator(`[data-session="${first.sessionId}"]`).waitFor();
+  await page.locator(`[data-tab-session="${first.sessionId}"]`).waitFor();
   await page.locator('#prompt-input').fill('第一个会话独立执行');
   await page.locator('#prompt-input').press('Enter');
   await page.locator('#cancel-reply').waitFor({ state: 'visible' });
-  await page.locator('#new-chat').click();
+  await page.locator('#session-tab-new').click();
   await page.locator('#session-create').click();
-  await page.locator('#session-modal').waitFor({ state: 'hidden' });
+  await page.locator('.session-creating-overlay').waitFor({ state: 'hidden' });
   let profile = (await api('state')).instances[0];
   const second = profile.sessionId;
   assert.notEqual(second, first.sessionId);
@@ -60,15 +80,16 @@ try {
   });
   await started;
   assert.equal(selectionRequests, beforeSelectionRequests, 'attachments do not reconnect or select an existing session');
-  await page.locator(`[data-session="${first.sessionId}"]`).click();
+  await page.locator(`[data-tab-session="${first.sessionId}"]`).click();
+  await page.locator(`[data-tab-session="${first.sessionId}"].active`).waitFor();
   releaseUpload();
   await waitForAsync(page, async ({ id, sid }) => {
     const { instances } = await (await fetch('/api/state')).json();
-    return instances.find(i => i.id === id).conversations.find(s => s.sessionId === sid).workState?.draft?.includes('⟦concurrent.txt⟧');
+    return instances.find(i => i.id === id).conversations.find(s => s.sessionId === sid).workState?.draft?.includes('concurrent.txt');
   }, { id: instance.id, sid: second });
-  assert.ok(!(await page.locator('#prompt-input').evaluate(input => input.value)).includes('⟦concurrent.txt⟧'));
-  await page.locator(`[data-session="${second}"]`).click();
-  await page.waitForFunction(() => document.querySelector('#prompt-input').value.includes('⟦concurrent.txt⟧'));
+  assert.ok(!(await page.locator('#prompt-input').evaluate(input => input.value)).includes('concurrent.txt'));
+  await page.locator(`[data-tab-session="${second}"]`).click();
+  await page.waitForFunction(() => document.querySelector('#prompt-input').value.includes('concurrent.txt'));
   assert.ok((await api('state')).instances[0].activeSessionIds.includes(first.sessionId), 'background reply survives attachment completion');
   await page.unroute('**/files?*');
   await page.locator('#prompt-input').fill('第二个会话独立执行');
@@ -82,7 +103,7 @@ try {
     const { instances } = await (await fetch('/api/state')).json();
     return instances[0].activeSessionIds.length === 1 && instances[0].activeSessionIds[0] === id;
   }, first.sessionId);
-  await page.locator(`[data-session="${first.sessionId}"]`).click();
+  await page.locator(`[data-tab-session="${first.sessionId}"]`).click();
   await page.locator('#cancel-reply').waitFor({ state: 'visible' });
   await page.waitForFunction(() => document.querySelector('#messages').textContent.includes('第一个会话独立执行'));
   assert.ok(!(await page.locator('#messages').innerText()).includes('第二个会话独立执行'));
@@ -91,6 +112,25 @@ try {
   await page.locator('#cancel-reply').click();
   await page.locator('#cancel-reply').waitFor({ state: 'hidden' });
   assert.deepEqual((await api('state')).instances[0].activeSessionIds, []);
+  await page.unroute('**/prompt');
+  await page.route('**/prompt', route => route.fulfill({
+    status: 502, json: { code: 'result_unconfirmed', error: '请求结果待核实：连接已断开' },
+  }));
+  await page.locator('#prompt-input').fill('结果未知的提交');
+  await page.locator('#prompt-input').press('Enter');
+  await page.waitForFunction(() => document.querySelector('#messages').textContent.includes('请求结果待核实'));
+  assert.equal(await page.locator('#prompt-input').evaluate(input => input.value), '');
+  await page.unroute('**/prompt');
+  const transcript = page.waitForResponse(response => response.url().includes('/session-transcript?') && response.ok());
+  await page.evaluate(() => window.activeTestEventSource.close());
+  try {
+    await api(route + '/prompt', { sessionId: first.sessionId, text: '断线期间的回复' });
+  } finally {
+    await page.evaluate(() => window.activeTestEventSource.resume());
+  }
+  await transcript;
+  await page.waitForFunction(() => document.querySelector('#messages').textContent.includes('断线期间的回复'));
+  assert.equal(await page.locator('#messages .message.user').filter({ hasText: '断线期间的回复' }).count(), 1, 'reconnect recovers history without duplicating the user message');
   assert.deepEqual(errors, []);
   // Detached pages do not keep idle processes alive forever.
   await page.close();

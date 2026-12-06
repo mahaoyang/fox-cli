@@ -17,7 +17,7 @@ try {
   await once(server.stdout,'data');
   const {instance} = await api('instances',{provider:'codex',name:'Context',codexPath:path.resolve('test/fixtures/codex.mjs')});
   const route = `instances/${instance.id}`;
-  await api(route+'/sessions',{}); await api(route+'/prompt',{text:'context counters'});
+  const { sessionId } = await api(route+'/sessions',{}); await api(route+'/prompt',{sessionId,text:'context counters'});
   browser=await chromium.launch({headless:true,...(process.env.FOX_CHROMIUM_PATH?{executablePath:process.env.FOX_CHROMIUM_PATH}:{}),args:['--no-sandbox']});
   const page=await browser.newPage({viewport:{width:1200,height:900}});
   const errors=[];page.on('pageerror',e=>errors.push(e.message));

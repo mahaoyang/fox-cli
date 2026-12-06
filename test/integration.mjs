@@ -50,12 +50,13 @@ await call('settings','PATCH',{tools:{kiro:{autoCompact:false,threshold:80,trust
 await call(route+'/start','POST',{});check((await call('state')).instances[0].conversations.length===0);
 let options; for (let i=0;i<30;i++){options=await call(route+'/model-options');if(options.configOptions.length)break;await new Promise(resolve=>setTimeout(resolve,50));}
 check(options.configOptions[0].currentValue==='auto' && options.configOptions[0].options[1]._meta.kiro.rateMultiplier===0.25);
-await assert.rejects(call(route+'/model','POST',{value:'invalid'}),/可用列表/);checks++;
-check((await call(route+'/model','POST',{value:'test-model'})).session.configOptions[0].currentValue==='test-model');
+await assert.rejects(call(route+'/model','POST',{sessionId:null,value:'invalid'}),/可用列表/);checks++;
+check((await call(route+'/model','POST',{sessionId:null,value:'test-model'})).session.configOptions[0].currentValue==='test-model');
 const s1=await call(route+'/sessions','POST',{}),s2=await call(route+'/sessions','POST',{});check(s1.sessionId!==s2.sessionId);
 // Durable UI work is owned by each profile/session, and survives backend restarts.
 await call('defaults','PATCH',{'simulation':false,'trust-tools':false,'cleanup-workspace':true});
 await call(route+'/work-state','PATCH',{sessionId:'@new',value:{draft:'profile draft'}});
+await call(route+'/queue','POST',{sessionId:s1.sessionId,action:'pause'});
 await call(route+'/work-state','PATCH',{sessionId:s1.sessionId,value:{draft:'session draft',queue:[{id:'q',text:'next',editing:true}],autoCompact:true,threshold:85,compactionBlocked:true}});
 await call(route+'/work-state','PATCH',{sessionId:s2.sessionId,value:{draft:'other',autoCompact:false}});
 await assert.rejects(call(route+'/work-state','PATCH',{sessionId:'missing',value:{draft:'orphan'}}),/不存在/);checks++;
@@ -70,14 +71,14 @@ check(work1.draft==='session draft' && work1.autoCompact && work1.threshold===85
 check(work1.queue[0].text==='next' && !('editing' in work1.queue[0]));
 check(restoredWork.conversations.find(s=>s.sessionId===s2.sessionId).workState.autoCompact===false);
 await call(route+'/select-session','POST',{connect:true,sessionId:s2.sessionId});
-await assert.rejects(call(route+'/model','POST',{value:'invalid'}),/可用列表/);checks++;
-const model=await call(route+'/model','POST',{value:'test-model'}); check(model.session.configOptions[0].currentValue==='test-model');
+await assert.rejects(call(route+'/model','POST',{sessionId:s2.sessionId,value:'invalid'}),/可用列表/);checks++;
+const model=await call(route+'/model','POST',{sessionId:s2.sessionId,value:'test-model'}); check(model.session.configOptions[0].currentValue==='test-model');
 check((await call(route+'/usage','POST',{})).usage.usageBreakdowns[0].used===125.5);
-check((await call(route+'/compact','POST',{})).status==='completed');
+check((await call(route+'/compact','POST',{sessionId:s2.sessionId})).status==='completed');
 await fs.writeFile(path.join(a.home,'compact-mode'),'failure');
-check((await call(route+'/compact','POST',{})).status==='failed');
+check((await call(route+'/compact','POST',{sessionId:s2.sessionId})).status==='failed');
 await fs.writeFile(path.join(a.home,'compact-mode'),'event');
-check((await call(route+'/compact','POST',{})).status==='completed');
+check((await call(route+'/compact','POST',{sessionId:s2.sessionId})).status==='completed');
 const compactJob = { async: true, jobId: 'integration-compaction', sessionId: s2.sessionId };
 check((await call(route+'/compact','POST',compactJob)).status==='running');
 check((await call(route+'/compact','POST',compactJob)).jobId===compactJob.jobId);
@@ -105,19 +106,19 @@ await call(route+'/archive-session','POST',{});
 check((await fs.stat(customDir)).isDirectory());
 await call(route+'/resume-session','POST',{sessionId:s1.sessionId});
 await call(route+'/select-session','POST',{connect:true,sessionId:s1.sessionId});
-await call(route+'/prompt','POST',{text:'hello'});
+await call(route+'/prompt','POST',{sessionId:s1.sessionId,text:'hello'});
 const history=await call(route+'/select-session','POST',{connect:true,sessionId:s1.sessionId});check(history.events.length===2);
 check((await call('state')).instances.find(x=>x.id===b.id).conversations.length===0);
-const cancelling = call(route+'/prompt','POST',{text:'WAIT_CANCEL'});
+const cancelling = call(route+'/prompt','POST',{sessionId:s1.sessionId,text:'WAIT_CANCEL'});
 await new Promise(resolve=>setTimeout(resolve,100));
-check((await call(route+'/cancel','POST',{})).requested===true);
+check((await call(route+'/cancel','POST',{sessionId:s1.sessionId})).requested===true);
 check((await cancelling).result.stopReason==='cancelled');
-check((await call(route+'/prompt','POST',{text:'continue after cancel'})).result.stopReason==='end_turn');
+check((await call(route+'/prompt','POST',{sessionId:s1.sessionId,text:'continue after cancel'})).result.stopReason==='end_turn');
 
 const start=Date.now();await call(route+'/archive-session','POST',{});check(Date.now()-start<1000);
 check((await call('state')).instances[0].status==='running');
 await call(route+'/select-session','POST',{connect:true,sessionId:s2.sessionId});
-await assert.rejects(call(route+'/prompt','POST',{text:'CRASH'}),/已退出/);check(Date.now()-start<2000);
+await assert.rejects(call(route+'/prompt','POST',{sessionId:s2.sessionId,text:'CRASH'}),/已退出/);check(Date.now()-start<2000);
 for(const [uri,method,password] of [
  ['ss://'+Buffer.from('aes-256-gcm:secret').toString('base64')+'@example.com:443','aes-256-gcm','secret'],
  ['ss://'+Buffer.from('aes-128-gcm:pass@example.com:8080').toString('base64'),'aes-128-gcm','pass'],
@@ -148,7 +149,7 @@ await assert.rejects(call(route+'/proxy-exit'), /禁止直连/); checks++;
 await call(route,'PATCH',{proxyUri:''});
 await call(route+'/start','POST',{});
 const durable=await call(route+'/sessions','POST',{});
-await call(route+'/prompt','POST',{text:'persisted prompt'});
+await call(route+'/prompt','POST',{sessionId:durable.sessionId,text:'persisted prompt'});
 await call(route+'/archive-session','POST',{});
 check((await call(route+'/history')).sessions.some(s=>s.sessionId===durable.sessionId));
 server.kill();await once(server,'exit');await boot();await call(route+'/start','POST',{});
@@ -215,7 +216,7 @@ check((await call(route+'/history')).sessions.some(s=>s.sessionId===linked.sessi
 check(await fs.readFile(path.join(customDir,'keep.txt'),'utf8')==='keep');
 await call(route+'/resume-session','POST',{sessionId:linked.sessionId});
 await call(route+'/select-session','POST',{connect:true,sessionId:linked.sessionId});
-await call(route+'/model','POST',{value:'test-model'});
+await call(route+'/model','POST',{sessionId:linked.sessionId,value:'test-model'});
 const preservedSessionId = (await call('state')).instances.find(x=>x.id===a.id).sessionId;
 await call(route+'/work-state','PATCH',{sessionId:preservedSessionId,value:{autoCompact:true,threshold:73}});
 const beforeDisconnect = (await call('state')).instances.find(x=>x.id===a.id);
@@ -230,7 +231,7 @@ if (disconnected.sessionId) {
  check(!restored.disconnected);
  check(restored.session.configOptions.find(o=>o.id==='model').currentValue==='test-model');
  check(restored.workState.autoCompact===true && restored.workState.threshold===73);
- check((await call(route+'/prompt','POST',{text:'continue restored history'})).result.stopReason==='end_turn');
+ check((await call(route+'/prompt','POST',{sessionId:restored.sessionId,text:'continue restored history'})).result.stopReason==='end_turn');
 }
 await call(route+'/stop','POST',{});
 if(process.env.FOX_PLAYWRIGHT_PATH){

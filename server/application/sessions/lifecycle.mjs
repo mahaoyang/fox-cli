@@ -28,6 +28,7 @@ export function createSessionLifecycle(deps) {
     return entry;
   }
   const operations = createSessionOperations({
+    acquire: deps.acquire,
     validate(id, sessionId, allowBusy) {
       if (!instances.has(id)) throw new Error('配置已删除');
       if (!allowBusy && (sessionId && deps.sessionBusy ? deps.sessionBusy(id, sessionId) : busy(id))) throw new Error('请先停止当前任务');

@@ -33,6 +33,7 @@ const { decode, discoverWsl, chooseRuntime, wslLaunch } = require('../electron/r
   install(path.join(root,'backend'));
   assert.equal(execute(),`${root}/backend/server.mjs|41877`);
   install(root);
+  fs.chmodSync(path.join(root, 'node-linux'), 0o644);
   assert.equal(execute(),`${root}/server.mjs|41877`);
  } finally {fs.rmSync(root,{recursive:true,force:true});}
  console.log('PASS: WSL discovery without boot probes, quoted direct exec, legacy layout and missing runtime');

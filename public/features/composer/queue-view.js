@@ -98,10 +98,11 @@ export function createQueueView({ state, selected, activeQueue, pendingQueue = (
     saveDraft();
     const panel = $('#prompt-queue');
     const entries = [...activeQueue(), ...pendingQueue()];
-    const message = activityFor(`${selected()?.id}:${selected()?.sessionId || '@new'}`).queueAttention || '';
+    const { queueAttention, queuePauseReason } = activityFor(`${selected()?.id}:${selected()?.sessionId || '@new'}`);
+    const message = queueAttention || (entries.length && queuePauseReason === 'user' ? '队列已暂停' : '');
     const notice = $('#queue-attention');
-    notice.textContent = message; notice.classList.toggle('hidden', !message || !entries.length);
-    panel.classList.toggle('hidden', !entries.length);
+    notice.textContent = message; notice.classList.toggle('hidden', !message);
+    panel.classList.toggle('hidden', !entries.length && !message);
     panel.classList.toggle('is-collapsed', queueCollapsed);
     panel.classList.toggle('is-single', entries.length < 2);
     const collapse = $('#queue-collapse');

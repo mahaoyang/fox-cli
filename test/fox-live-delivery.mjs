@@ -19,7 +19,8 @@ const deliver = createLiveDelivery({
     return { queued };
   },
 });
-const send = () => deliver('p', 's', { seq: 1, type: 'user.annotation', payload: {} });
+const event = { seq: 1, type: 'user.annotation', payload: {} };
+const send = () => deliver('p', 's', event);
 assert.equal(await send(), 'pending');
 assert.equal(await send(), 'pending');
 task = { sessionId: 's', kind: 'prompt' };
@@ -27,9 +28,11 @@ assert.equal(await send(), 'delivered');
 queued = false;
 assert.equal(await send(), 'pending');
 queued = undefined;
-assert.equal(await send(), 'unconfirmed');
+event.delivery = await send();
+assert.equal(event.delivery, 'unconfirmed');
 assert.equal(await send(), 'unconfirmed', 'uncertain steer must not auto-start a duplicate prompt');
 capabilities.agentCapabilities._meta.fox.extensionMethods = [];
+delete event.delivery;
 assert.equal(await send(), 'pending');
 assert.equal(steers, 3);
 task = null;

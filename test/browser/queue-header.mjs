@@ -14,7 +14,9 @@ try {
   await page.evaluate(async()=>{
     const {createQueueView}=await import('/features/composer/queue-view.js');
     window.queueState={busy:true,queueDraining:true,queueMayContinue:true};
-    window.view=createQueueView({state:queueState,selected:()=>({id:'p',sessionId:'s',status:'running'}),activeQueue:()=>[{id:'a',text:'pending'}],saveDraft(){},persistChatWork(){},beginEdit:async()=>()=>{},activityFor:()=>({})});
+    window.queueEntries=[{id:'a',text:'pending'}];
+    window.queueActivity={};
+    window.view=createQueueView({state:queueState,selected:()=>({id:'p',sessionId:'s',status:'running'}),activeQueue:()=>queueEntries,saveDraft(){},persistChatWork(){},beginEdit:async()=>()=>{},activityFor:()=>queueActivity});
     view.renderQueue();
   });
   const button=page.locator('#queue-resume');
@@ -26,6 +28,18 @@ try {
   await page.evaluate(()=>{queueState.queueMayContinue=false;view.renderQueue();});
   assert.equal(await button.locator('use').getAttribute('href'),'/icons.svg#play');
   assert.equal(await button.getAttribute('aria-label'),'运行队列');
+  await page.evaluate(() => {
+    queueActivity.queuePauseReason = 'user';
+    view.renderQueue();
+  });
+  assert.equal(await page.locator('#queue-attention').textContent(), '队列已暂停');
+  await page.evaluate(() => {
+    queueEntries.length = 0;
+    queueActivity.queueAttention = '队列任务结果待核实';
+    view.renderQueue();
+  });
+  assert.ok(await page.locator('#prompt-queue').isVisible());
+  assert.equal(await page.locator('#queue-attention').textContent(), '队列任务结果待核实');
   assert.deepEqual(errors,[]);
   console.log('PASS: queue header Lucide run/stop reflects intent while busy and collapsed');
 } finally {await browser.close();}

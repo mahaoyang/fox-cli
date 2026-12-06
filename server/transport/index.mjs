@@ -39,7 +39,7 @@ return async (req, res) => {
   if (req.method === 'GET' && url.pathname.startsWith('/api/events/')) {
     const id = url.pathname.split('/').pop(), ready = queries.ready(id);
     if (!ready) return sendJson(res, 404, { error: '实例不存在' });
-    eventStreams.attach(req, res, id, ready); return;
+    eventStreams.attach(req, res, id, ready, { envelope: url.searchParams.get('format') === 'envelope' }); return;
   }
   await promptHistoryRoutes({ req, res, url });
   if (res.headersSent) return;

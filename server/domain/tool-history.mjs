@@ -4,15 +4,16 @@ import { contentText } from '../../shared/policies/content.js';
 // invocation; the live update is still published untouched to the renderer.
 export const TOOL_HISTORY_OUTPUT_BYTES = 16 * 1024;
 export const TOOL_HISTORY_INPUT_BYTES = 8 * 1024;
+const utf8 = new TextEncoder();
 const OUTPUT_MARKER = '\n… (Fox 历史预览已截断)';
 const INPUT_MARKER = '… (Fox 历史输入已截断)';
 
 function appendUtf8(current, value, limit) {
-  const remaining = limit - Buffer.byteLength(current, 'utf8');
+  const remaining = limit - utf8.encode(current).length;
   if (remaining <= 0) return { text: current, truncated: value.length > 0 };
   let text = '', used = 0;
   for (const char of value) {
-    const size = Buffer.byteLength(char, 'utf8');
+    const size = utf8.encode(char).length;
     if (used + size > remaining) return { text: current + text, truncated: true };
     text += char; used += size;
   }

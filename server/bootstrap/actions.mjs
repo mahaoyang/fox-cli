@@ -1,3 +1,4 @@
+import appUpdate from '../infrastructure/system/app-update.cjs';
 import { ApplicationError } from '../../shared/contracts/errors.js';
 import { createApplicationActions } from '../application/management/actions.mjs';
 import { createSessionActions } from '../application/sessions/actions.mjs';
@@ -6,6 +7,7 @@ import { createProfileActions } from '../application/profiles/actions.mjs';
 
 export function createBackendActions(deps) {
   const application = createApplicationActions({
+    checkUpdate: appUpdate.checkUpdate,
     profileState: deps.profileState,
     conversationState: deps.conversationState,
     DATA: deps.DATA,
@@ -64,6 +66,7 @@ export function createBackendActions(deps) {
     compaction: deps.compaction,
     queueService: deps.queueService,
     promptService: deps.promptService,
+    promptBlocks: deps.promptBlocks,
     modelService: deps.modelService,
     compactService: deps.compactService,
     acpProcesses: deps.acpProcesses,
@@ -80,6 +83,7 @@ export function createBackendActions(deps) {
     cancellingPrompts: deps.cancellingPrompts,
     notify: deps.notify,
     settleCancelledPrompt: deps.settleCancelledPrompt,
+    modeService: deps.modeService,
     permissionRequests: deps.permissionRequests,
     answerPermission: deps.answerPermission,
     refreshKiroModels: deps.refreshKiroModels,
@@ -140,7 +144,23 @@ export function createBackendActions(deps) {
         if (deps.lifecycle.isProfileLocked(id) && !['cancel', 'permission', 'stop'].includes(operation)) throw new ApplicationError('配置正在处理，请稍后重试');
         if (deps.importingProfiles.has(id) && operation !== 'stop') throw new ApplicationError('配置正在导入，请稍后重试');
       }
-      return execute({ ...request, item });
+      const resolvedRequest = { ...request, item };
+      const replacesCredentials = input?.importPath || input?.apiKey;
+      const updatesProxy = input?.proxyUri !== undefined || input?.proxyEnabled !== undefined;
+      if (group === 'profiles' && operation === 'update' && (replacesCredentials || updatesProxy)) {
+        const interruptConnection = proxyOnlyUpdate && input.proxyEnabled === false
+          && item.proxyEnabled !== false && deps.lifecycle.isLocked(id);
+        const update = deps.lifecycle.exclusive(id, () => execute(resolvedRequest), { allowBusy: Boolean(proxyOnlyUpdate) });
+        if (interruptConnection) {
+          // Release a stalled connection operation after fencing new work.
+          const error = new Error('代理配置已更新，已断开连接');
+          deps.abortStart?.(id, error.message);
+          deps.rejectPending?.(id, error);
+          deps.stopChild?.(deps.acpProcesses, id);
+        }
+        return update;
+      }
+      return execute(resolvedRequest);
     };
   }
   return { application, sessions: guarded(profiles[0], 'sessions'), tasks: guarded(profiles[1], 'tasks'), profiles: guarded(profiles[2], 'profiles') };

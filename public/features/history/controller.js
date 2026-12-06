@@ -8,7 +8,7 @@ import { api } from '../../modules/api.js';
 import { providerFor } from '../../../shared/policies/providers.js';
 import { enabledCleanupKinds, runCleanup } from '../../modules/cleanup.js';
 
-export function createHistoryController({ openSessionTab, state, selected, conversationScope, historyScope, resources, saveDraft, persistChatWork, renderSessions, renderMessages, loadSession, invalidateSession = () => {}, setConfigOptions, setContextUsage, rememberActiveTab, focusPromptInput, activityFor, clearChatWork }) {
+export function createHistoryController({ openSessionTab, state, selected, conversationScope, historyScope, resources, saveDraft, persistChatWork, renderSessions, renderMessages, loadSession, invalidateSession = () => {}, setConfigOptions, setContextUsage, rememberActiveTab, focusPromptInput, activityFor, releaseActivity, clearChatWork }) {
   async function archiveCurrentSession() {
     if (state.busy) return toast('请先停止当前任务');
     const item = selected(), sessionId = item?.sessionId;
@@ -20,6 +20,7 @@ export function createHistoryController({ openSessionTab, state, selected, conve
     try {
       state.queueMayContinue = false;
       const result = await api(`/api/instances/${item.id}/archive-session`, 'POST', { sessionId });
+      releaseActivity(`${item.id}:${sessionId}`);
       item.conversations = item.conversations.filter(e => e.sessionId !== sessionId);
       if (!isCurrent()) { renderSessions(); return; }
       conversationScope.invalidate();
@@ -27,6 +28,7 @@ export function createHistoryController({ openSessionTab, state, selected, conve
       state.messages = []; setConfigOptions([]); setContextUsage(null);
       rememberActiveTab(); renderSessions(); renderMessages();
       if (result.sessionId) await loadSession(result.sessionId);
+      toast('会话已关闭', { label: '撤销', run: () => restoreArchivedSession(item.id, sessionId) });
     } catch (e) { toast(e); }
   }
   async function archiveSessionTab(profileId, sessionId) {
@@ -36,6 +38,7 @@ export function createHistoryController({ openSessionTab, state, selected, conve
     if (activityFor(`${profileId}:${sessionId}`).busy || profile.activeSessionIds?.includes(sessionId)) return toast('该会话正在回复，请先停止');
     try {
       const result = await api(`/api/instances/${profileId}/archive-session`, 'POST', { sessionId });
+      releaseActivity(`${profileId}:${sessionId}`);
       profile.conversations = (profile.conversations || []).filter(e => e.sessionId !== sessionId);
       if (profile.sessionId === sessionId) profile.sessionId = result.sessionId;
       renderSessions();
@@ -47,11 +50,10 @@ export function createHistoryController({ openSessionTab, state, selected, conve
     resources.accept(`${profileId}:${entry.sessionId}`, entry.workState || {});
     const snapshot = await api('/api/state');
     state.instances = reconcileProfiles(state.instances, snapshot.instances);
+    if (!isCurrent()) { renderSessions(); return; }
     if (!activate && profileId !== state.selected) { renderSessions(); return; }
     if (profileId !== state.selected) { openSessionTab(profileId, entry.sessionId); return; }
-    if (!isCurrent()) { renderSessions(); return; }
-    await loadSession(entry.sessionId, { connect: false });
-    if (selected()?.sessionId === entry.sessionId) focusPromptInput();
+    await loadSession(entry.sessionId, { connect: false, onHistoryReady: focusPromptInput });
   }
   const openHistoryPreview = initHistoryPreview();
   let deleteTarget;
@@ -168,7 +170,7 @@ export function createHistoryController({ openSessionTab, state, selected, conve
     const isCurrent = historyScope.capture(); button.disabled = true;
     try {
       await restoreArchivedSession(entry.profileId, entry.sessionId);
-      historyScope.invalidate(); $('#history-modal').classList.add('hidden');
+      if (isCurrent()) { historyScope.invalidate(); $('#history-modal').classList.add('hidden'); }
     } catch (e) { if (!isCurrent()) return; $('#history-error').textContent = e.message; $('#history-error').classList.remove('hidden'); }
     finally { button.disabled = false; }
   });
@@ -267,6 +269,7 @@ export function createHistoryController({ openSessionTab, state, selected, conve
       const result = await api(`/api/instances/${target.profileId}/delete-session`, 'POST', { sessionId: target.sessionId, cleanWorkspace: !$('#cleanup-workspace').disabled && $('#cleanup-workspace').checked });
       invalidateSession(target.profileId, target.sessionId);
       clearChatWork(target.profileId, target.sessionId);
+      releaseActivity(`${target.profileId}:${target.sessionId}`);
       if (state.selected === target.profileId) {
         selected().conversations = (selected().conversations || []).filter(s => s.sessionId !== target.sessionId);
         if (selected().sessionId === target.sessionId || !selected().sessionId) { selected().sessionId = previousSessionId; state.messages = []; setContextUsage(null); selectNext = !!previousSessionId; }

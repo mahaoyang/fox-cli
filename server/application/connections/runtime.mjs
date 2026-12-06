@@ -21,7 +21,7 @@ import { antigravityEnv, deleteAntigravityConversation, readAntigravityUsage, re
 import fs from 'node:fs';
 import path from 'node:path';
 
-export function createProviderRuntime({ ensureProfile, runtimes, spawn, importingProfiles, acpProcesses, proxyProcesses, loginProcesses, sessions, conversations, initializations, diagnostics, kiroModels, kiroModelRefreshes, applyProxy, assertProxy, stopChild, markDisconnected, handleAcpLine, permissionRequests, compactWaiters, rpc, publish, rejectPending, rememberModelCatalog, requireSessionCapability, logRuntime = () => {} }) {
+export function createProviderRuntime({ ensureProfile, runtimes, spawn, importingProfiles, acpProcesses, proxyProcesses, loginProcesses, sessions, conversations, initializations, diagnostics, kiroModels, kiroModelRefreshes, applyProxy, assertProxy, stopChild, markDisconnected, handleAcpLine, permissionRequests, compactWaiters, rpc, providerSessions, publish, rejectPending, rememberModelCatalog, requireSessionCapability, logRuntime = () => {} }) {
 async function initializeKiroCredentials(item, home) {
   const env = agentEnv(home, ensureProfile(item.id));
   for (const dir of agentDirectories(env)) fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -137,7 +137,7 @@ async function startAcpOnce(item, { signal, checkAborted = () => {} } = {}) {
     retired: sid => {
       const entry = conversations.get(item.id)?.get(sid); if (entry) entry.disconnected = true;
       for (const [key, request] of permissionRequests) if (request.instanceId === item.id && request.sessionId === sid) permissionRequests.delete(key);
-      compactWaiters.get(`${item.id}:${sid}`)?.({ status: 'failed', error: '会话进程已断开' });
+      compactWaiters.get(`${item.id}:${sid}`)?.({ status: 'unconfirmed', error: '会话进程已断开' });
     },
     diagnose: details => logRuntime({ source: 'acp', profileId: item.id, provider: item.provider, ...details }),
     log: child => {
@@ -157,7 +157,7 @@ async function startAcpOnce(item, { signal, checkAborted = () => {} } = {}) {
     p.call = async (method, params = {}) => {
       if (method === 'session/compact') {
         const result = await rawCall('session/prompt', { sessionId: params.sessionId, prompt: [{ type: 'text', text: '/compact' }] });
-        if (result?.stopReason === 'cancelled') return { compacted: false };
+        if (result?.stopReason === 'cancelled') return { compacted: false, stopReason: 'cancelled' };
         return { compacted: true };
       }
       return rawCall(method, params);
@@ -425,7 +425,7 @@ async function startCodex(item, env, { checkAborted = () => {} } = {}) {
   } catch (error) { stopChild(acpProcesses, item.id); throw error; }
 }
 
-const { reconnectSession } = createSessionRecovery({ acpProcesses, requireSessionCapability, rpc });
+const { reconnectSession } = createSessionRecovery({ acpProcesses, requireSessionCapability, providerSessions });
 
 return { initializeKiroCredentials, prepareKiro, startAcp, abortStart, refreshKiroModels, queryAntigravityUsage, deleteAntigravitySession, reconnectSession, starts };
 }

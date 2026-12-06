@@ -54,3 +54,17 @@ assert.equal(restored.compactStartedAt, 1000);
 restored.compacting = false;
 acceptTaskActivity(restored, snapshot, 9000);
 assert.equal(restored.compactStartedAt, 1000, 'reconnection restores the server start time rather than restarting the clock');
+
+{
+  const view = {};
+  const { entries, activityFor, release } = createSessionActivity(view, () => 'selected', { maxIdleEntries: 2 });
+  activityFor('running').serverTask = { taskId: 'in-flight' };
+  activityFor('selected').saveError = 'current draft';
+  activityFor('closed').lastDialogueAt = 100;
+  for (const id of ['a', 'b', 'c', 'd']) activityFor(id);
+  assert.equal(entries.has('closed'), false);
+  assert.equal(entries.get('running').serverTask.taskId, 'in-flight');
+  assert.equal(entries.get('selected').saveError, 'current draft');
+  release('running');
+  assert.equal(entries.has('running'), false);
+}

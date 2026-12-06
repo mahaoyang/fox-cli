@@ -1,3 +1,4 @@
+import { UnconfirmedResultError } from '../../../shared/contracts/errors.js';
 import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -71,7 +72,7 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
     task.cancelled = true;
     active.delete(id);
     task.child.kill('SIGKILL');
-    task.settle?.(error);
+    task.settle?.(error && task.submitted ? new UnconfirmedResultError(error) : error);
     return true;
   }
 
@@ -103,7 +104,7 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
       let result, error, lastUsage, stdoutMessage, stderr = '', settled = false;
       let compacted = false, compactError;
       const done = (fn, value) => { if (settled) return; settled = true; active.delete(id); fn(value); };
-      task.settle = cause => done(cause ? reject : resolve, cause || (compact ? { compacted: false } : { stopReason: 'cancelled' }));
+      task.settle = cause => done(cause ? reject : resolve, cause || (compact ? { compacted: false, stopReason: 'cancelled' } : { stopReason: 'cancelled' }));
       const streamed = new Map();
       const update = value => emit({ sessionId: id, update: value });
       const fail = cause => { error ||= cause; child.kill(); };
@@ -172,9 +173,10 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
         if (result?.session_id === state.nativeId && !result.is_error) {
           try { writeFileSync(marker, '', { mode: 0o600 }); } catch (cause) { error ||= cause; }
         }
-        if (task.cancelled) return done(resolve, compact ? { compacted: false } : { stopReason: 'cancelled' });
+        if (task.cancelled && !result) return done(resolve, compact ? { compacted: false, stopReason: 'cancelled' } : { stopReason: 'cancelled' });
         if (error || code !== 0 || result?.subtype !== 'success' || result.is_error) {
-          return done(reject, new Error(redact(error?.message || result?.errors?.join('\n') || result?.result || stderr.trim() || `Claude Code 回复未完成 (${code})`)));
+          const failure = new Error(redact(error?.message || result?.errors?.join('\n') || result?.result || stderr.trim() || `Claude Code 回复未完成 (${code})`));
+          return done(reject, !result && task.submitted ? new UnconfirmedResultError(failure) : failure);
         }
         if (compact) {
           if (compactError || !compacted) {
@@ -199,8 +201,12 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
         done(resolve, { stopReason: 'end_turn' });
       });
       const payload = JSON.stringify({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null }) + '\n';
-      if (compact) child.stdin.end(payload);
-      else child.stdin.write(payload);
+      const written = cause => {
+        if (cause) error ||= cause;
+        else task.submitted = true;
+      };
+      if (compact) child.stdin.end(payload, written);
+      else child.stdin.write(payload, written);
     });
   }
 
@@ -213,7 +219,7 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
     sessions.clear();
     adapter.emit('exit');
   };
-  adapter.settleCancelledPrompt = sessionId => forceStop(sessionId);
+  adapter.settleCancelledPrompt = sessionId => forceStop(sessionId, new Error('提供商未确认停止'));
   const models = [
     { value: 'default', name: 'Claude Code 默认模型' },
     { value: 'sonnet', name: 'Claude Sonnet' },

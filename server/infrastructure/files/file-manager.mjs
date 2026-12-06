@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { normalizeDirectory } from '../../../shared/paths.mjs';
+import { normalizeDirectory } from './paths.mjs';
 import { localPath } from '../../../shared/policies/local-paths.js';
 
 // Always reveal a containing directory; never execute a file or pass a shell command.

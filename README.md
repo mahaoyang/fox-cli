@@ -155,7 +155,7 @@ Windows 原生数据保存于 Windows 用户目录 `.fox-cli-manager`；WSL 模�
 
 代码职责：`electron/` 负责 Windows 窗口、原生目录桥接和后端生命周期；
 `server/` 负责 ACP、配置沙箱、进程、登录、HTTP 及原子存储；
-`shared/paths.mjs` 统一目录规范化；`public/modules/` 负责前端交互；`resource-state.js` 统一配置/会话状态的保存，`preferences.js` 区分应用默认值与浏览器界面偏好。
+`server/infrastructure/files/paths.mjs` 统一目录规范化；`public/modules/` 负责前端交互；`resource-state.js` 统一配置/会话状态的保存，`preferences.js` 区分应用默认值与浏览器界面偏好。
 Kiro 品牌图标来源：https://kiro.dev/icon.svg 。
 
 对话历史首次仅渲染约三屏（估算 60–150 行），接近顶部时分批展开更早消息，显示呼吸加载提示并保持视口位置。

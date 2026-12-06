@@ -10,7 +10,7 @@ export function createConnectionActions({ loginProcesses, proxyProcesses, lifecy
         stopChild(proxyProcesses, id);
         if (item?.provider === 'codex') void codexLogin?.cancel(id).catch(() => {});
         stopChild(loginProcesses, id);
-        for (const [key, settle] of compactWaiters || []) if (key.startsWith(`${id}:`)) settle({ status: 'cancelled' });
+        for (const [key, settle] of compactWaiters || []) if (key.startsWith(`${id}:`)) settle({ status: 'unconfirmed', error: '连接已手动断开' });
         rejectPending?.(id, new Error('连接已手动断开'));
         await stopAcpAndWait(id);
         markDisconnected(id);

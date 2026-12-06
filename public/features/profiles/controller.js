@@ -1,3 +1,4 @@
+import { createViewScope } from '../../modules/view-scope.js';
 import { providerFor } from '../../../shared/policies/providers.js';
 import { previousAfterDeletion } from '../../modules/selection.js';
 import { defaultProfileName } from '../../../shared/policies/names.js';
@@ -6,7 +7,11 @@ import { api } from '../../modules/api.js';
 import { switchPreference, rememberSwitch, browserPreference, rememberBrowserPreference } from '../../modules/preferences.js';
 
 export function createProfilesController({ state, selected, focusAccount, resources, selectInstance, render, clearChatWork, refresh, copyCliCommand }) {
+  const modalScope = createViewScope(() => $('#modal-save').dataset.id);
   function openCreate(item, importOnly = false) {
+    modalScope.invalidate();
+    $('#modal-save').disabled = false;
+    $('#modal-delete').disabled = false;
     $('#modal-delete').classList.toggle('hidden', !item || importOnly);
     const rememberedProvider = browserPreference('creation-provider', 'claude');
     const providerId = item ? providerFor(item).id : (['claude', 'codex', 'antigravity', 'kiro', 'ccr', 'deepseek'].includes(rememberedProvider) ? rememberedProvider : 'claude');
@@ -79,10 +84,11 @@ export function createProfilesController({ state, selected, focusAccount, resour
   };
   // Session creation options belong to the new session, not global form preferences.
 
-  function closeCreate() { $('#field-api-key').value = ''; $('#modal').classList.add('hidden'); }
+  function closeCreate() { modalScope.invalidate(); $('#field-api-key').value = ''; $('#modal').classList.add('hidden'); }
   async function saveInstance() {
     if ($('#modal-save').disabled) return;
     $('#modal-save').disabled = true;
+    const isCurrent = modalScope.capture();
     const id = $('#modal-save').dataset.id; const systemMode = $('#field-system-mode').checked; const data = { provider: $('#field-provider').value, simulation: systemMode ? false : $('#field-simulation').checked, systemMode, importPath: systemMode ? '' : $('#field-import').value.trim().replace(/^["']|["']$/g, '').trim().replaceAll('\\', '/'), name: $('#field-name').value.trim() || defaultProfileName($('#field-provider').value, state.instances) };
 
     if (['deepseek', 'ccr'].includes(data.provider)) { data.apiKey = $('#field-api-key').value.trim(); data.importPath = ''; }
@@ -92,24 +98,33 @@ export function createProfilesController({ state, selected, focusAccount, resour
     try {
       const result = id ? await api(`/api/instances/${id}`, 'PATCH', data) : await api('/api/instances', 'POST', data);
       const index = state.instances.findIndex(item => item.id === result.instance.id);
-      if (index < 0) state.instances.push(result.instance); else Object.assign(state.instances[index], result.instance);
+      if (index < 0) state.instances.push(result.instance);
+      else {
+        const { sessionId, ...metadata } = result.instance;
+        Object.assign(state.instances[index], metadata);
+      }
       resources.hydrate();
+      if (!isCurrent()) { render(); return; }
       if (!id) { if (state.selected) focusAccount(result.instance.id); else selectInstance(result.instance.id); }
       closeCreate(); render();
       if (data.importPath && result.loginImported === false && providerFor(result.instance).id === 'kiro') toast('设置已导入，但未找到 Kiro CLI 登录凭据；请用此配置的代理登录');
 
-    } catch (e) { $('#modal-error').textContent = e.message; $('#modal-error').classList.remove('hidden'); }
-    finally { button.disabled = false; button.innerHTML = label; }
+    } catch (e) {
+      if (isCurrent()) { $('#modal-error').textContent = e.message; $('#modal-error').classList.remove('hidden'); }
+    } finally {
+      if (isCurrent()) { button.disabled = false; button.innerHTML = label; }
+    }
 
   }
   $('#modal-delete').onclick = async () => {
-    const id = selected()?.id;
+    const id = $('#modal-save').dataset.id, isCurrent = modalScope.capture();
     if (!id || $('#modal-delete').disabled || $('#modal-save').disabled) return;
     const item = state.instances.find(item => item.id === id);
     const deleteBody = item?.systemMode
       ? `<p class="confirm-name">${esc(item?.name || 'Kiro')}</p><section class="delete-scope"><b>将删除</b><ul><li>此配置在 Fox CLI 中的会话记录、输入草稿和任务队列</li><li>此配置在 Fox CLI 下的元数据目录</li></ul></section><section class="delete-scope keep"><b>保留</b><ul><li>本机 CLI 登录信息与系统配置目录（不受影响）</li><li>用户指定的外部目录及文件</li><li>其他配置与会话</li></ul></section><p class="delete-warning">永久删除，无法恢复。</p>`
       : `<p class="confirm-name">${esc(item?.name || 'Kiro')}</p><section class="delete-scope"><b>将删除</b><ul><li>此配置的登录信息与设置</li><li>全部会话、聊天记录、输入草稿和任务队列</li><li>此配置专属管理目录及其中全部文件</li></ul></section><section class="delete-scope keep"><b>保留</b><ul><li>用户指定的外部目录及文件</li><li>其他配置与会话</li></ul></section><p class="delete-warning">永久删除，无法恢复。</p>`;
     if (!await confirmAction({ title: '删除配置', danger: true, confirmLabel: '永久删除', body: deleteBody })) return;
+    if (!isCurrent()) return;
     $('#modal-delete').disabled = true; $('#modal-save').disabled = true;
     try {
       const nextId = previousAfterDeletion(state.instances, id);
@@ -121,9 +136,10 @@ export function createProfilesController({ state, selected, focusAccount, resour
         state.messages = []; state.commands = []; state.initialized = null; state.busy = false;
         $('#connection-error').classList.add('hidden');
       }
-      closeCreate(); await refresh();
+      if (isCurrent()) closeCreate();
+      await refresh();
     } catch (e) { toast(e); }
-    finally { $('#modal-delete').disabled = false; $('#modal-save').disabled = false; }
+    finally { if (isCurrent()) { $('#modal-delete').disabled = false; $('#modal-save').disabled = false; } }
   };
   $('#add-instance').onclick = () => openCreate(); $('#modal-close').onclick = closeCreate; $('#modal-cancel').onclick = closeCreate; $('#modal-save').onclick = saveInstance; $('#edit-instance').onclick = () => openCreate(selected());
   $('#login-provider').onchange = () => $('#login-org-fields').classList.toggle('hidden', $('#login-provider').value !== 'organization');

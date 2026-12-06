@@ -31,7 +31,7 @@ export function createModelsController({ state, selected, resources, queueKey, a
     if (!pending || !item || item.status !== 'running') return !pending;
     if (state.queueDraining) return true;
     if (state.busy || state.applyingModelOptions) return false;
-    const sessionId = item.sessionId, activity = activityFor(key);
+    const sessionId = item.sessionId ?? null, activity = activityFor(key);
     let options = state.configOptions;
     activity.applyingModelOptions = true; activity.busy = true; renderUsage();
     try {

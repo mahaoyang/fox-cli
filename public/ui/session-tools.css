@@ -1,6 +1,6 @@
 /* Per-session on-demand tools picker */
 #session-tools-btn.is-active {
-  color: var(--accent, #c7d49c);
+  color: var(--accent, var(--session-tool-accent));
   font-weight: 600;
 }
 
@@ -23,9 +23,9 @@
   height: 22px;
   padding: 0 8px;
   border-radius: 6px;
-  border: 1px solid rgba(199, 212, 156, 0.28);
-  background: rgba(199, 212, 156, 0.1);
-  color: var(--accent, #c7d49c);
+  border: 1px solid color-mix(in srgb, var(--session-tool-accent) 28%, transparent);
+  background: color-mix(in srgb, var(--session-tool-accent) 10%, transparent);
+  color: var(--accent, var(--session-tool-accent));
   font-size: 11.5px;
   font-weight: 500;
 }
@@ -73,7 +73,7 @@
   padding: 10px 12px;
   border-radius: 10px;
   border: 1px solid var(--border);
-  background: var(--surface, rgba(255, 255, 255, 0.025));
+  background: var(--surface, color-mix(in srgb, var(--overlay-white) 2.5%, transparent));
 }
 
 .session-tool-info {
@@ -128,7 +128,7 @@
   padding: 0 10px;
   border-radius: 8px;
   border: 1px solid var(--border);
-  background: var(--surface, rgba(255, 255, 255, 0.03));
+  background: var(--surface, color-mix(in srgb, var(--overlay-white) 3%, transparent));
   color: var(--text);
   font-size: 12.5px;
 }
@@ -169,7 +169,7 @@
 
 #session-channel-btn.is-active,
 #session-playlist-btn.is-active {
-  color: var(--accent, #c7d49c);
+  color: var(--accent, var(--session-tool-accent));
   font-weight: 500;
 }
 
@@ -207,8 +207,8 @@
   font-size: 10px;
   line-height: 1.3;
   font-weight: 500;
-  background: rgba(199, 212, 156, 0.16);
-  color: var(--accent, #c7d49c);
+  background: color-mix(in srgb, var(--session-tool-accent) 16%, transparent);
+  color: var(--accent, var(--session-tool-accent));
   flex-shrink: 0;
 }
 

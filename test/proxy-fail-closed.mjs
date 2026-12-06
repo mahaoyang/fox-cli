@@ -60,12 +60,13 @@ try {
     await assert.rejects(run('curl', ['--silent', '--show-error', '--fail', '--max-time', '2', 'http://fox-proxy-test.invalid/'], { env }));
     assert.ok((await connections()).length > before.length, 'external requests still enter the proxy and cannot fall back');
   } finally { local.close(); }
-  const prompt = api(route + '/prompt', { text: 'keep running' });
+  const prompt = api(route + '/prompt', { sessionId: (await api('state')).data.instances[0].sessionId, text: 'keep running' });
   await until(async () => (await api('state')).data.instances[0].activeSessionIds.length === 1);
   const pid = Number(await fs.readFile(path.join(instance.home, 'proxy-pid')));
   process.kill(pid, 'SIGKILL');
   const failed = await prompt;
   assert.equal(failed.ok, false, 'proxy loss rejects active work');
+  assert.equal(failed.data.code, 'result_unconfirmed', 'an active reply loses its acknowledgement on proxy exit');
   await until(async () => (await api('state')).data.instances[0].status === 'stopped');
   assert.deepEqual((await api('state')).data.instances[0].activeSessionIds, []);
   assert.ok((await api(route + '/start', {})).ok, 'explicit reconnect can restart proxy');

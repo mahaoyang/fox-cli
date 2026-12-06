@@ -1,3 +1,5 @@
+import { RESULT_UNCONFIRMED } from '../../../shared/contracts/errors.js';
+
 // Completed jobs remain queryable when a submission response is lost.
 export function createCompactionManager({ waiters, rpc, operation }) {
   const jobs = new Map(), cancelling = new Set();
@@ -8,7 +10,7 @@ export function createCompactionManager({ waiters, rpc, operation }) {
   function forceCancel(id, sessionId) {
     const key = keyFor(id, sessionId);
     cancelling.add(key);
-    waiters.get(key)?.({ status: 'cancelled' });
+    waiters.get(key)?.({ status: 'unconfirmed', error: '提供商未确认停止' });
   }
   function clearCancel(id, sessionId) { cancelling.delete(keyFor(id, sessionId)); }
   function prepare(id, sessionId) {
@@ -26,13 +28,14 @@ export function createCompactionManager({ waiters, rpc, operation }) {
         ]);
         if (first.outcome) return first.outcome;
         if (first.error) {
-          if (cancelling.has(key)) { settle({ status: 'cancelled' }); return await terminal; }
+          if (first.error.code === RESULT_UNCONFIRMED) return { status: 'unconfirmed', error: first.error.message };
           throw first.error;
         }
         const result = first.result;
         if (result?.compacted === true) settle({ status: 'completed' });
+        else if (result?.stopReason === 'cancelled') settle({ status: 'cancelled' });
         else if (result?.compacted === false || result?.success === false || result?.error) {
-          settle(cancelling.has(key) ? { status: 'cancelled' } : { status: 'failed', error: result.error || result.message });
+          settle({ status: 'failed', error: result.error || result.message });
         }
         timer = setTimeout(() => settle({ status: 'unconfirmed' }), 30000);
         return { result, ...await terminal };

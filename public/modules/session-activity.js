@@ -1,15 +1,29 @@
 // Runtime flags belong to conversations. Visible state is only a projection.
-export function createSessionActivity(state, currentKey) {
+export function createSessionActivity(state, currentKey, { maxIdleEntries = 64 } = {}) {
   const entries = new Map();
   const defaults = { busy: false, replyPending: false, cancelRequested: false, cancelForceReady: false, applyingModelOptions: false, compacting: false, compactStartedAt: 0, queueMayContinue: true, queuePauseReason: null, queueDraining: false };
+  function release(key) {
+    clearTimeout(entries.get(key)?.cancelForceTimer);
+    entries.delete(key);
+  }
   function activityFor(key = currentKey()) {
-    if (!entries.has(key)) entries.set(key, { ...defaults });
-    return entries.get(key);
+    const activity = entries.get(key) || { ...defaults };
+    // Map order tracks recent use. Keep live operations and the current view
+    // pinned, since their outstanding callbacks still own this record.
+    entries.delete(key);
+    entries.set(key, activity);
+    let idle = 0;
+    for (const [candidate, record] of [...entries].reverse()) {
+      if (candidate === key || candidate === currentKey() || record.busy || record.localRequest
+        || record.applyingModelOptions || record.serverTask || record.queueDraining) continue;
+      if (++idle > maxIdleEntries) release(candidate);
+    }
+    return activity;
   }
   for (const field of Object.keys(defaults)) Object.defineProperty(state, field, {
     get: () => activityFor()[field], set: value => { activityFor()[field] = value; },
   });
-  return { entries, activityFor };
+  return { entries, activityFor, release };
 }
 
 // A delayed local HTTP completion must not clear a newer server-owned task.

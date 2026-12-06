@@ -1,3 +1,7 @@
+import { promptBlocks } from '../infrastructure/files/attachments.mjs';
+import { createProviderSessionProtocol } from '../infrastructure/providers/session-protocol.mjs';
+import { normalizeDirectory } from '../infrastructure/files/paths.mjs';
+import { createEventPackets } from '../transport/event-packet.mjs';
 import { createCodexPriceCache } from '../infrastructure/codex-pricing.mjs';
 import { createLiveService } from '../application/live/service.mjs';
 import { createLiveDelivery } from '../application/live/delivery.mjs';
@@ -21,6 +25,7 @@ import { createProviderRuntime } from '../application/connections/runtime.mjs';
 import { createRuntimeResources } from '../infrastructure/processes/resources.mjs';
 import { createQueueService } from '../application/queues/controller.mjs';
 import { createSessionService } from '../application/sessions/create.mjs';
+import { createModeService } from '../application/tasks/mode.mjs';
 import { createModelService } from '../application/tasks/model.mjs';
 import { createCompactService } from '../application/tasks/compact.mjs';
 import { createSessionRunner } from '../foundation/task-runner.mjs';
@@ -80,7 +85,7 @@ const promptKey = (id, sid) => `${id}:${sid}`;
 const activeSessionIds = id => runner.list(id).filter(task => task.kind === 'prompt').map(task => task.sessionId);
 const hasActivePrompt = (id, sid) => activeSessionIds(id).some(sessionId => sid === undefined || sessionId === sid);
 let queueService;
-const runner = createSessionRunner({ onChange(task) {
+const runner = createSessionRunner({ acquire: id => runtimeResources.acquire(id), onChange(task) {
   if (task.kind === 'prompt') {
     publish(task.profileId, 'activity', { sessionId: task.sessionId, running: task.status === 'running' });
   }
@@ -104,6 +109,7 @@ const { rememberSession, markDisconnected } = createConversationCatalog({ conver
 const { rpc, notify, answerPermission, handleAcpLine, rejectPending, settleCancelledPrompt } = createAcpTransport({ acpProcesses, permissionRequests, cancellingPrompts, compactWaiters, conversations, publish, logRuntime, contextChanged: (id, sid) => queueService?.contextChanged(id, sid) });
 const { stopChild, stopAndWait: stopAcpAndWait } = createProcessControl({ defaultGroup: acpProcesses, onStop: (group, id) => { if (group === acpProcesses) rejectPending(id, new Error('Kiro ACP 已断开')); } });
 const { operation, requireSessionCapability, listSavedSessions } = createSessionDiscovery({ instances, initializations, rpc });
+const providerSessions = createProviderSessionProtocol({ rpc, acpProcesses, kiroModels, kiroModelRefreshes });
 const compaction = createCompactionManager({ waiters: compactWaiters, rpc, operation });
 
 const { checkProxyConfig, startProxy, applyProxy, assertProxy, proxyDiagnostics, forgetProxyDiagnostics } = createProxyManager({ dataDirectory: DATA, runtimes, spawn, ensureProfile, proxyProcesses, proxyDefaults, publish, logRuntime,
@@ -128,7 +134,7 @@ runtimes.beforeActivate = async (name, binaryPath, version) => {
   }
 };
 
-const { initializeKiroCredentials, prepareKiro, startAcp, abortStart, refreshKiroModels, queryAntigravityUsage, deleteAntigravitySession, reconnectSession, starts } = createProviderRuntime({ ensureProfile, runtimes, spawn, importingProfiles, acpProcesses, proxyProcesses, loginProcesses, sessions, conversations, initializations, diagnostics, kiroModels, kiroModelRefreshes, applyProxy, assertProxy, stopChild, markDisconnected, handleAcpLine, permissionRequests, compactWaiters, rpc, publish, rejectPending, rememberModelCatalog: (provider, data) => rememberModelCatalog(provider, data), requireSessionCapability, logRuntime });
+const { initializeKiroCredentials, prepareKiro, startAcp, abortStart, refreshKiroModels, queryAntigravityUsage, deleteAntigravitySession, reconnectSession, starts } = createProviderRuntime({ ensureProfile, runtimes, spawn, importingProfiles, acpProcesses, proxyProcesses, loginProcesses, sessions, conversations, initializations, diagnostics, kiroModels, kiroModelRefreshes, applyProxy, assertProxy, stopChild, markDisconnected, handleAcpLine, permissionRequests, compactWaiters, rpc, providerSessions, publish, rejectPending, rememberModelCatalog: (provider, data) => rememberModelCatalog(provider, data), requireSessionCapability, logRuntime });
 
 const { startLogin: startKiroLogin } = createLoginManager({ loginProcesses, acpProcesses, sessions, instanceHome, prepareKiro, applyProxy, assertProxy, runtimes, publish, spawn });
 
@@ -150,7 +156,8 @@ const formDefaults = appSettings.creationDefaults;
 writeJson(SETTINGS_STORE, appSettings); save();
 
 function save() { writeJson(STORE, [...instances.values()]); }
-const publishEvent = createEventPublisher({ streams });
+const eventPackets = createEventPackets();
+const publishEvent = createEventPublisher({ streams, eventPackets });
 function publish(id, event, data) {
   // Attach the durable transcript revision at the composition boundary so all
   // ACP update producers participate in client cache validation consistently.
@@ -163,6 +170,7 @@ function publish(id, event, data) {
 const { profile: sanitize } = createProfileQueries({ runtimes, instanceHome, loginProcesses, acpProcesses, sessions, activeSessionIds, runner, queues: () => queueService, conversations, managedWorkspace });
 const promptHistoryStore = createPromptHistoryStore(path.join(DATA, 'prompt-history.json'));
 const lifecycle = createSessionLifecycle({
+  acquire: id => runtimeResources.acquire(id),
   conversationState, DATA, instances, conversations, sessions, acpProcesses, initializations,
   sessionBusy: (id, sid) => runner.busy(id, sid) || queueService?.busy(id, sid) || compactWaiters.has(`${id}:${sid}`),
   busy: id => runner.busy(id) || queueService?.busy(id) || [...compactWaiters.keys()].some(key => key.startsWith(`${id}:`)),
@@ -173,22 +181,23 @@ const lifecycle = createSessionLifecycle({
   onArchived: (id, sid) => queueService?.pause(id, sid),
   onRemoved: (id, sid) => { queueService?.forget(id, sid); promptHistoryStore.remove(id, undefined, sid); live.remove(id, sid); },
 });
-const sessionService = createSessionService({ newWorkspace, lifecycle, startAcp, kiroModelRefreshes, conversations, sessions, kiroModels, rpc, sessionRegistry, saveSessionRegistry, rememberSession, saveConversations, publish });
-const modelService = createModelService({ runner, conversations, acpProcesses, rpc, save, kiroModelRefreshes, kiroModels, publish, lifecycle, reconnectSession, saveConversations });
+const sessionService = createSessionService({ newWorkspace, normalizeDirectory, lifecycle, startAcp, providerSessions, conversations, sessions, sessionRegistry, saveSessionRegistry, rememberSession, saveConversations, publish });
+const modeService = createModeService({ runner, conversations, lifecycle, reconnectSession, rpc });
+const modelService = createModelService({ runner, conversations, providerSessions, save, publish, lifecycle, reconnectSession, saveConversations });
 const compactService = createCompactService({ runner, conversations, lifecycle, reconnectSession, initializations, operation, compaction, saveConversations, publish });
 const deliverLive = createLiveDelivery({
   conversations, cancellingPrompts, lifecycle, runner, initializations, rpc,
 });
 const live = createLiveService({ DATA, conversations, publish, deliver: deliverLive });
 const toolsService = createToolsService({ ROOT, DATA });
-const promptService = createPromptService({ runner, conversations, lifecycle, initializations, reconnectSession, rpc, saveConversations, checkpointConversations, cancellingPrompts, publish, toolsService });
-queueService = createQueueService({ runner, instances, conversations, lifecycle, modelService, compactService, promptService, sessionService, rpc, operation, initializations, saveConversations, publish, reconnectSession, startAcp });
+const promptService = createPromptService({ runner, promptBlocks, conversations, lifecycle, initializations, reconnectSession, rpc, saveConversations, checkpointConversations, cancellingPrompts, publish, toolsService });
+queueService = createQueueService({ runner, instances, conversations, lifecycle, modelService, compactService, promptService, sessionService, modeService, operation, initializations, saveConversations, publish, reconnectSession, startAcp });
 const maintenance = createMaintenance({ DATA, conversations, saveConversations, lifecycle, runtimes, appSettings });
 const cleanupAttachments = maintenance.cleanupAttachments;
 const runtimeResources = createRuntimeResources({
   processMaps: [acpProcesses, proxyProcesses, loginProcesses],
   subscribed: id => !!streams.get(id)?.size,
-  busy: id => lifecycle.isLocked(id) || runner.busy(id) || queueService.busy(id),
+  busy: id => lifecycle.isLocked(id) || queueService.busy(id) || [...permissionRequests.values()].some(request => request.instanceId === id),
   releaseProfile: id => lifecycle.exclusive(id, async () => {
     if (starts.has(id)) await starts.get(id).catch(() => {});
     if (streams.get(id)?.size || runner.busy(id) || queueService.busy(id)) return;
@@ -203,9 +212,9 @@ const runtimeResources = createRuntimeResources({
 const accessToken = process.env.FOX_DESKTOP === '1' ? randomBytes(32).toString('hex') : null;
 const backendDependencies = {
   accessToken, conversationState, profileState,
-  ROOT, DATA, sharedWorkspace, newWorkspace, instances, streams, loginProcesses, proxyProcesses, acpProcesses, activeSessionIds, formDefaults, importingProfiles, instanceHome, ensureProfile, initializeKiroCredentials, save, appSettings, SETTINGS_STORE, lifecycle, runtimeResources, runtimes, prepareKiro, applyProxy, cleanupAttachments, importProfile, conversations, sessions, saveConversations, sanitize, startAcp, abortStart, kiroModelRefreshes, kiroModels, rpc, rejectPending, hasActivePrompt, markDisconnected, publish, rememberSession, sessionRegistry, saveSessionRegistry, stopAcpAndWait, compactWaiters, starts, codexLogin, checkProxyConfig, startLogin, stopChild, initializations, reconnectSession, operation, promptKey, cancellingPrompts, notify, settleCancelledPrompt, permissionRequests, answerPermission, compaction, refreshKiroModels, queryAntigravityUsage, diagnostics, proxyDefaults, startProxy, managedWorkspace, cleanupWorkspace, runner, promptService, modelService, compactService, sessionService, queueService, proxyDiagnostics, forgetProxyDiagnostics
+  ROOT, DATA, sharedWorkspace, newWorkspace, instances, streams, loginProcesses, proxyProcesses, acpProcesses, activeSessionIds, formDefaults, importingProfiles, instanceHome, ensureProfile, initializeKiroCredentials, save, appSettings, SETTINGS_STORE, lifecycle, runtimeResources, runtimes, prepareKiro, applyProxy, cleanupAttachments, importProfile, conversations, sessions, saveConversations, sanitize, startAcp, abortStart, kiroModelRefreshes, kiroModels, rpc, rejectPending, hasActivePrompt, markDisconnected, publish, rememberSession, sessionRegistry, saveSessionRegistry, stopAcpAndWait, compactWaiters, starts, codexLogin, checkProxyConfig, startLogin, stopChild, initializations, reconnectSession, operation, promptKey, cancellingPrompts, notify, settleCancelledPrompt, permissionRequests, answerPermission, compaction, refreshKiroModels, queryAntigravityUsage, diagnostics, proxyDefaults, startProxy, managedWorkspace, cleanupWorkspace, runner, promptBlocks, promptService, modelService, modeService, compactService, sessionService, queueService, proxyDiagnostics, forgetProxyDiagnostics
 };
-const eventStreams = createEventStreams({ streams, runtimeResources, exists: id => instances.has(id) });
+const eventStreams = createEventStreams({ streams, runtimeResources, eventPackets, exists: id => instances.has(id) });
 const actions = createBackendActions({ ...backendDependencies, closeStreams: eventStreams.close });
 const queries = createBackendQueries({ ...backendDependencies, defaultImportPath: os.homedir(), machineId: machineSeed() });
 const promptHistory = createPromptHistoryActions({ store: promptHistoryStore, instances });
@@ -229,7 +238,7 @@ const shutdown = createShutdown({
     ['maintenance', () => maintenance.dispose()],
     ['children', async () => {
       for (const map of [acpProcesses, proxyProcesses, loginProcesses]) for (const id of map.keys()) stopChild(map, id);
-      for (const settle of compactWaiters.values()) settle({ status: 'cancelled' });
+      for (const settle of compactWaiters.values()) settle({ status: 'unconfirmed', error: '应用正在退出' });
       await processes.shutdown();
     }],
     ['tasks', () => runner.settle()],

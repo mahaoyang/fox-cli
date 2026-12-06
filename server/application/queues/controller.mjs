@@ -1,12 +1,13 @@
+import { createModeService } from '../tasks/mode.mjs';
 import { appendHistory } from '../../domain/history.mjs';
 import { randomUUID } from 'node:crypto';
-import { ApplicationError } from '../../../shared/contracts/errors.js';
+import { ApplicationError, RESULT_UNCONFIRMED } from '../../../shared/contracts/errors.js';
 import { extensions } from '../../../shared/policies/providers.js';
 import { readContextUpdate } from '../../../shared/policies/context-usage/index.js';
 import { cliCommands } from '../../../shared/policies/commands.js';
 
 // Queue execution has one owner on the server. No browser callback consumes entries.
-export function createQueueService({ runner, instances, conversations, lifecycle, modelService, compactService, promptService, sessionService, rpc, operation, initializations, saveConversations, publish, reconnectSession, startAcp }) {
+export function createQueueService({ runner, instances, conversations, lifecycle, modelService, compactService, promptService, sessionService, rpc, operation, initializations, saveConversations, publish, reconnectSession, startAcp, modeService = createModeService({ runner, conversations, lifecycle, reconnectSession, rpc }) }) {
   const controllers = new Map(), versions = new Map(), profiles = new Map();
   const generation = randomUUID();
   let revision = 0;
@@ -16,11 +17,14 @@ export function createQueueService({ runner, instances, conversations, lifecycle
     const key = keyFor(id, sid);
     if (!controllers.has(key)) {
       const entry = get(id, sid);
-      // A persisted reservation after a backend restart has no live owner.
+      // The persisted reservation predates the provider call. Losing the
+      // process leaves no reliable way to tell how far that call progressed.
       if (entry?.workState?.queueRunning) {
-        const command = entry.workState.queueRunning;
-        entry.workState.queue = [command, ...(entry.workState.queue || []).filter(value => value.id !== command.id)];
-        entry.workState.queueRunning = null;
+        const work = entry.workState, command = work.queueRunning;
+        work.queue = (work.queue || []).filter(value => value.id !== command.id);
+        work.queueConsumed = [...new Set([...(work.queueConsumed || []), command.id])].slice(-1000);
+        work.lastQueueResult = { ...command, status: 'unconfirmed', error: '应用重启，原任务结果待核实' };
+        work.queueRunning = null;
       }
       const control = { enabled: entry?.workState?.queueEnabled !== false, draining: false, pauseReason: entry?.workState?.queueEnabled === false ? 'user' : null, editing: false, editingId: null, editToken: null, wake: null, pendingAutoCompact: null };
       controllers.set(key, control);
@@ -190,6 +194,7 @@ export function createQueueService({ runner, instances, conversations, lifecycle
         return 'skipped';
       }
       if (result?.status === 'completed') { accepted(); return true; }
+      if (result?.status === 'unconfirmed') { accepted(); return 'unconfirmed'; }
       if (result?.status === 'cancelled') { accepted(); return 'skipped'; }
       // Never repeat a failed/uncertain compaction automatically.
       accepted();
@@ -226,9 +231,9 @@ export function createQueueService({ runner, instances, conversations, lifecycle
       return false;
     }
     const mode = command.text.match(/^\/mode\s+(\S+)(?:\s+([\s\S]+))?$/);
-    if (mode) await runner.start(item.id, sid, 'mode', () => rpc(item.id, 'session/set_mode', { sessionId: sid, modeId: mode[1] })).promise;
+    if (mode) await modeService.change(item, sid, { modeId: mode[1] });
     if (mode && !mode[2]) { accepted(); return true; }
-    const result = await promptService.start(item, sid, { text: mode ? mode[2] : command.text, queued: true, queueCommandId: command.id, onAccepted: accepted }).promise;
+    const result = await promptService.start(item, sid, { text: mode ? mode[2] : command.text, queued: true, queueCommandId: command.id, requestId: /^[a-zA-Z0-9-]{1,80}$/.test(command.id) ? command.id : undefined, onAccepted: accepted }).promise;
     return result?.stopReason === 'end_turn';
   }
   async function drain(id, sid) {
@@ -270,13 +275,14 @@ export function createQueueService({ runner, instances, conversations, lifecycle
           if (!control.enabled) break;
           const completed = await execute(item, sid, entry, command, accepted);
           accepted();
-          entry.workState.lastQueueResult = { ...command, status: completed === 'skipped' ? 'skipped' : completed ? 'succeeded' : 'stopped' };
+          entry.workState.lastQueueResult = { ...command, status: typeof completed === 'string' ? completed : completed ? 'succeeded' : 'stopped' };
         } catch (error) {
           // This item gets one attempt. Keep its failure visible, consume it,
           // and advance without resubmitting the failed request.
           accepted();
-          entry.workState.lastQueueResult = { ...command, status: 'failed', error: error.message };
-          const packet = { sessionId: sid, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: `请求失败：${error.message}` } } };
+          const unconfirmed = error.code === RESULT_UNCONFIRMED;
+          entry.workState.lastQueueResult = { ...command, status: unconfirmed ? 'unconfirmed' : 'failed', error: error.message };
+          const packet = { sessionId: sid, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: unconfirmed ? error.message : `请求失败：${error.message}` } } };
           appendHistory(entry, packet); publish(id, 'acp-update', packet);
         } finally {
           entry.workState.queueRunning = null;
@@ -320,9 +326,21 @@ export function createQueueService({ runner, instances, conversations, lifecycle
     if (sid) { versions.get(id)?.delete(sid); if (!versions.get(id)?.size) versions.delete(id); }
     else versions.delete(id);
   }
+  function getTask(profileId, sessionId, taskId) {
+    if (!taskId || !sessionId || !get(profileId, sessionId)) return null;
+    state(profileId, sessionId);
+    const work = get(profileId, sessionId).workState || {};
+    const result = work.lastQueueResult?.id === taskId ? work.lastQueueResult : null;
+    const running = work.queueRunning?.id === taskId ? work.queueRunning : null;
+    const command = result || running || work.queue?.find(command => command.id === taskId);
+    if (!command) return null;
+    const kind = command.kind === 'compact' || command.text === '/compact' ? 'compact'
+      : command.text.startsWith('/model ') ? 'model' : command.text.startsWith('/mode ') ? 'mode' : 'prompt';
+    return { taskId, profileId, sessionId, kind, status: result?.status || (running ? 'running' : 'queued'), error: result?.error };
+  }
   function list(id) {
     for (const [sid, entry] of conversations.get(id) || []) if (!entry.archivedAt) state(id, sid);
-    return [...(profiles.get(id)?.keys() || [])].map(sid => { const { workState, ...runtime } = snapshot(id, sid); return runtime; });
+    return [...(profiles.get(id)?.keys() || [])].map(sid => { const { workState, ...runtime } = snapshot(id, sid); return { ...runtime, result: workState.lastQueueResult }; });
   }
-  return { workChanged, saveControl: persist, resume, pause, pauseProfile, finishEditing, snapshot, taskChanged, contextChanged, busy, forget, list };
+  return { workChanged, saveControl: persist, resume, pause, pauseProfile, finishEditing, snapshot, taskChanged, contextChanged, busy, forget, list, getTask };
 }

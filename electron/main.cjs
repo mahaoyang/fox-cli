@@ -165,7 +165,7 @@ else {
     else if (action === 'maximize') window.isMaximized() ? window.unmaximize() : window.maximize();
     else if (action === 'close') window.close();
   });
-  const updates = require('../shared/app-update.cjs');
+  const updates = require('../server/infrastructure/system/app-update.cjs');
   const updateDir = path.join(app.getPath('temp'), 'fox-cli-updates');
   updates.cleanupInstallers(updateDir).catch(() => {});
   let updateBusy = false;

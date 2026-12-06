@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { normalizeDirectory } from '../shared/paths.mjs';
+import { normalizeDirectory } from '../server/infrastructure/files/paths.mjs';
 assert.equal(normalizeDirectory('"C:\\Users\\ha\\project"'), '/mnt/c/Users/ha/project');
 assert.equal(normalizeDirectory('/tmp/project'), '/tmp/project');
 const distribution = process.env.WSL_DISTRO_NAME || 'Ubuntu';

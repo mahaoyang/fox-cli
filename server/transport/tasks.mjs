@@ -16,7 +16,7 @@ export function createTasksRoutes({ execute }) {
     if (req.method === 'POST' && action === 'mode') operation = 'mode';
     if (req.method === 'POST' && action === 'permission') operation = 'permission';
     if (!operation) return;
-    const input = ['POST', 'PATCH', 'PUT'].includes(req.method) ? await body(req, 1_000_000) : {};
+    const input = req.method === 'POST' ? await body(req, 1_000_000) : {};
     const result = await execute({ operation, input, query: url.searchParams, id, variant: action, item });
     if (!result) throw new Error(`Unhandled operation: ${operation}`);
     return sendJson(res, result.status, result.value);

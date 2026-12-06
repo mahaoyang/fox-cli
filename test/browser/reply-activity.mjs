@@ -7,7 +7,7 @@ try {
  const page=await browser.newPage({viewport:{width:900,height:500}});
  await page.route('http://fox.test/**',async route=>{
   const pathname=new URL(route.request().url()).pathname;
-  if(pathname==='/') return route.fulfill({contentType:'text/html',body:'<link rel="stylesheet" href="/ui/index.css"><div class="chat-transcript"><div id="messages" class="messages"></div></div><span id="session-credits"></span><script src="/vendor/marked.js"></script><script src="/vendor/purify.js"></script>'});
+  if(pathname==='/') return route.fulfill({contentType:'text/html',body:'<link rel="stylesheet" href="/ui/index.css"><button id="flow-toggle"></button><button id="storybook-toggle"></button><textarea id="prompt-input"></textarea><div class="chat-body"><div class="chat-transcript"><div id="messages" class="messages"></div></div></div><span id="session-credits"></span><script src="/vendor/marked.js"></script><script src="/vendor/purify.js"></script>'});
   try {await route.fulfill({contentType:pathname.endsWith('.css')?'text/css':'text/javascript',body:await readPublicAsset(pathname)});} catch {await route.fulfill({status:404,body:''});}
  });
  await page.goto('http://fox.test/');

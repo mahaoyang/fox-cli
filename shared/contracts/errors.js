@@ -7,3 +7,12 @@ export class ApplicationError extends Error {
     this.status = status;
   }
 }
+
+export const RESULT_UNCONFIRMED = 'result_unconfirmed';
+
+export class UnconfirmedResultError extends ApplicationError {
+  constructor(cause) {
+    super(`请求结果待核实：${cause.message || cause}`, { status: 502, code: RESULT_UNCONFIRMED });
+    this.cause = cause;
+  }
+}

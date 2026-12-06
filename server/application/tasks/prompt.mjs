@@ -3,10 +3,9 @@ import { TRANSFER_PROTOCOL_VERSION, transferHistoryBlocks } from '../../../share
 import { transferReferences } from '../sessions/transfer-references.mjs';
 import { buildTransferContext, preparePendingTransfer } from '../sessions/transfer-context.mjs';
 import { ApplicationError } from '../../../shared/contracts/errors.js';
-import { promptBlocks } from '../../infrastructure/files/attachments.mjs';
 import { channelMountSig, normalizeMountsPatch } from '../../domain/session-mounts.mjs';
 
-export function createPromptService({ runner, conversations, lifecycle, initializations, reconnectSession, rpc, saveConversations, checkpointConversations = saveConversations, cancellingPrompts, publish, toolsService = null }) {
+export function createPromptService({ runner, promptBlocks, conversations, lifecycle, initializations, reconnectSession, rpc, saveConversations, checkpointConversations = saveConversations, cancellingPrompts, publish, toolsService = null }) {
   async function resolveMountsPrefix(entry) {
     const rawMounts = entry.workState?.mounts;
     if (!rawMounts || typeof rawMounts !== 'object') return { prefix: '', commit: () => {} };

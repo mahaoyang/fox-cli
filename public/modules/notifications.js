@@ -20,7 +20,8 @@ export function notificationIsCurrent(scope) {
   return scope === undefined || scope === syncNotificationScope();
 }
 export function scopedNotificationError(error, scope) {
-  const result = new Error(error.message, { cause: error });
+  const result = Object.assign(new Error(error.message, { cause: error }), error);
+  Object.setPrototypeOf(result, Object.getPrototypeOf(error));
   result.name = error.name;
   result.notificationScope = scope;
   return result;

@@ -10,6 +10,7 @@ export function createSessionLoading({ acceptInit, acceptSession, applyPendingMo
   const cacheKey = (profileId, sessionId) => `${profileId}:${sessionId}`;
   function saveTranscript(item, sessionId) {
     if (!item || !sessionId || !Array.isArray(state.messages)) return;
+    if (sessionLoads.has(cacheKey(item.id, sessionId))) return;
     const saved = item.conversations?.find(row => row.sessionId === sessionId);
     messageCache.set(cacheKey(item.id, sessionId), state.messages, saved?.historyVersion);
   }

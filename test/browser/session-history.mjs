@@ -16,15 +16,19 @@ try {
  const {instance}=await api('instances',{provider:'codex',name:'Browser Test',codexPath:path.resolve('test/fixtures/codex.mjs')});
  const route='instances/'+instance.id;
  const {sessionId}=await api(route+'/sessions',{});
- await api(route+'/model',{value:'model-b'});
- for (let i=0;i<45;i++) await api(route+'/prompt',{text:'earlier preview '+i});
- await api(route+'/prompt',{text:'saved conversation'});
+ await api(route+'/model',{sessionId,value:'model-b'});
+ for (let i=0;i<45;i++) await api(route+'/prompt',{sessionId,text:'earlier preview '+i});
+ await api(route+'/prompt',{sessionId,text:'saved conversation'});
+ await api(route+'/queue',{sessionId,action:'pause'});
  await api(route+'/work-state',{sessionId,value:{draft:'saved draft',autoCompact:true,threshold:73,queue:[{id:'queue1',text:'retained queued task'}]}},'PATCH');
  await api(route+'/archive-session',{sessionId});await api(route+'/stop',{});
  browser=await chromium.launch({...(process.env.FOX_CHROMIUM_PATH ? { executablePath: process.env.FOX_CHROMIUM_PATH } : {}),headless:true,args:['--no-sandbox']});
  const page=await browser.newPage({viewport:{width:1200,height:900}});const errors=[];page.on('pageerror',e=>errors.push(e.message));
- await page.goto('http://127.0.0.1:14206');await page.locator('.instance-item').click();
- await page.locator('#history-open').click();
+ const startup = page.waitForResponse(res => res.url().endsWith(route + '/start') && res.ok());
+ await page.goto('http://127.0.0.1:14206');
+ await startup;
+ await api(route+'/stop',{});
+ await page.locator('#delete-chat').click();
  await page.locator('[data-preview]').click();
  await page.waitForFunction(()=>document.querySelector('#history-preview-messages').textContent.includes('saved conversation'));
  assert.ok(!(await page.locator('#history-preview-messages').textContent()).includes('earlier preview 0'));
@@ -112,7 +116,7 @@ try {
  assert.ok(toolLayout.bodyHidden, 'closed tool body is hidden');
  assert.equal(toolLayout.input, 'pwd');
  assert.equal(toolLayout.output, '/workspace/example');
- assert.equal(toolLayout.iconWidth, 12);
+ assert.ok(Math.abs(toolLayout.iconWidth - 16) < 1);
  assert.ok(toolLayout.closed && toolLayout.opened, 'shared tool disclosure expands on click');
  assert.equal((await api('state')).instances[0].status,'stopped','preview never starts CLI');
  for(let i=0;i<12;i++) {
@@ -129,32 +133,40 @@ try {
  assert.equal(await page.locator('#auto-compact').isChecked(),true);
  assert.equal(await page.locator('#compact-threshold-display').textContent(),'73%');
  assert.match(await page.locator('#messages').textContent(),/saved conversation/);
- await page.locator('#active-session-title').dblclick();
+ await page.locator('.session-tab.active .tab-label').dblclick();
  await page.locator('.session-title-input').fill('renamed session');
  await page.locator('.session-title-input').press('Enter');
- await page.waitForFunction(()=>document.querySelector('#active-session-title').textContent==='renamed session');
+ await page.waitForFunction(()=>document.querySelector('.session-tab.active .tab-label').textContent==='renamed session');
  assert.equal((await api('state')).instances[0].conversations[0].title,'renamed session');
- await page.locator('#active-session-title').dblclick();
+ await page.locator('.session-tab.active .tab-label').dblclick();
  await page.locator('.session-title-input').fill('cancel rename');
  await page.locator('.session-title-input').press('Escape');
- assert.equal(await page.locator('#active-session-title').textContent(),'renamed session');
+ assert.equal(await page.locator('.session-tab.active .tab-label').textContent(),'renamed session');
  assert.equal((await api('state')).instances[0].status,'stopped','history restore itself stays offline');
+ await page.locator('.queue-cancel').click();
+ await page.waitForFunction(async sessionId => {
+   const { instances } = await (await fetch('/api/state')).json();
+   return !instances[0].conversations.find(entry => entry.sessionId === sessionId)?.workState?.queue?.length;
+ }, sessionId);
+ const replied = page.waitForResponse(res => res.url().endsWith(route + '/prompt') && res.ok());
  await page.locator('#prompt-input').fill('continue offline history');await page.locator('#prompt-input').press('Enter');
  await page.waitForFunction(()=>document.querySelector('#messages').textContent.includes('continue offline history'));
+ await replied;
  await page.waitForFunction(()=>document.querySelector('#cancel-reply').classList.contains('hidden'));
  assert.equal((await api('state')).instances[0].sessionId,sessionId);
- await page.locator('#delete-chat').click();await page.waitForFunction(()=>document.querySelectorAll('.session-item').length===0);
+ await page.locator('.session-tab.active .tab-close').click();await page.waitForFunction(()=>document.querySelectorAll('.session-tab').length===0);
  assert.match(await page.locator('#toast').textContent(),/已关闭|撤销/);
- await page.locator('#toast button').click();await page.waitForFunction(()=>document.querySelectorAll('.session-item').length===1);
- await page.locator('#delete-chat').click();await page.waitForFunction(()=>document.querySelectorAll('.session-item').length===0);
- await page.locator('#history-open').click();await page.locator('[data-keep]').check();
+ await page.locator('#toast button').click();await page.waitForFunction(()=>document.querySelectorAll('.session-tab').length===1);
+ await page.locator('.session-tab.active .tab-close').click();await page.waitForFunction(()=>document.querySelectorAll('.session-tab').length===0);
+ await page.locator('#delete-chat').click();await page.locator('[data-keep]').check();
  await page.waitForTimeout(150);assert.equal((await api(route+'/history')).sessions[0].keep,true);
+ await page.locator('[data-keep]').uncheck();
  await page.locator('[data-delete]').click();await page.locator('#cleanup-workspace').uncheck();await page.locator('#delete-session-confirm').click();
  await page.locator('#delete-session-modal').waitFor({state:'hidden'});assert.equal((await api(route+'/history')).sessions.length,0);
  await page.locator('#history-close').click();
  const beforeClear = await api(route+'/sessions',{});
- await api(route+'/prompt',{text:'conversation before clear'});
- await page.reload();await page.locator('.instance-item').click();
+ await api(route+'/prompt',{sessionId:beforeClear.sessionId,text:'conversation before clear'});
+ await page.reload()
  await page.waitForFunction(()=>document.querySelector('#messages').textContent.includes('conversation before clear'));
  await page.locator('#prompt-input').fill('/clear');await page.locator('#prompt-input').press('Escape');await page.locator('#prompt-input').press('Enter');
  await page.waitForFunction(()=>!document.querySelector('#messages').textContent.includes('conversation before clear') && document.activeElement===document.querySelector('#prompt-input'));
@@ -162,9 +174,10 @@ try {
  assert.notEqual(afterClear.sessionId,beforeClear.sessionId);
  assert.equal(afterClear.conversations.length,1);
  assert.equal(afterClear.conversations[0].cwd,beforeClear.session.cwd);
- assert.ok((await api(route+'/history')).sessions.some(entry=>entry.sessionId===beforeClear.sessionId));
+ assert.ok(!(await api(route+'/history')).sessions.some(entry=>entry.sessionId===beforeClear.sessionId));
  assert.equal(await page.locator('#prompt-input').evaluate(el => el.value),'');
  await page.locator('#runtime-open').click();
+ await page.locator('[data-settings-tab=storage]').click();
  await page.locator('#history-retention-enabled').check();await page.locator('.app-confirm [data-confirm]').click();
  await page.waitForFunction(()=>!document.querySelector('#history-retention-enabled').disabled);
  await page.locator('#history-retention-days').fill('7');await page.locator('#history-retention-days').press('Tab');await page.locator('.app-confirm [data-confirm]').click();
@@ -173,4 +186,4 @@ try {
  assert.deepEqual(errors,[]);
  if (process.env.FOX_UI_SCREENSHOT) await page.screenshot({path:process.env.FOX_UI_SCREENSHOT});
  console.log('PASS browser: paginated offline preview, rename/save/cancel, offline restore, original settings/draft/messages, auto-connect, archive undo, history keep/delete and retention');
-} finally { await browser?.close();server.kill();await once(server,'exit');await fs.rm(dir,{recursive:true,force:true}); }
+} finally { await browser?.close();server.kill();await once(server,'exit');await fs.rm(dir,{recursive:true,force:true,maxRetries:5}); }

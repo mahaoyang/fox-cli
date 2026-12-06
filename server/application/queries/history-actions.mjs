@@ -5,6 +5,13 @@ import { actionResult } from '../result.mjs';
 
 export function createHistoryQueryActions({ lifecycle, conversations, sessions }) {
   return async ({ operation: command, input = {}, query = new URLSearchParams(), id, variant, item }) => {
+      if (command === 'session-transcript') {
+        const entry = conversations.get(id)?.get(query.get('sessionId'));
+        if (!entry || entry.archivedAt) return actionResult(404, { error: '会话不存在' });
+        const historyVersion = entry.historyVersion;
+        const events = query.get('historyVersion') === historyVersion ? undefined : entry.events.slice();
+        return actionResult(200, { historyVersion, events });
+      }
       if (command === 'session-preview') {
         const entry = conversations.get(id)?.get(query.get('sessionId'));
         if (!entry) return actionResult( 404, { error: '会话不存在' });

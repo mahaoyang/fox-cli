@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events';
 import { readLines } from '../rpc/read-lines.mjs';
+import { pendingResultError } from '../rpc/pending-result.mjs';
 
 // One manager belongs to one profile. Sessions share its ACP process, while
 // RPC IDs, permissions and session state retain their own routing boundaries.
@@ -18,7 +19,7 @@ export function createSessionProcesses({ spawn, initialize, dispatch, retired, l
     const close = error => {
       if (w.closed) return;
       w.closed = true; all.delete(w);
-      for (const p of pending.values()) { clearTimeout(p.timer); p.reject(error); }
+      for (const p of pending.values()) { clearTimeout(p.timer); p.reject(pendingResultError(p.method, error)); }
       pending.clear();
       for (const [key, request] of permissions) if (request.worker === w) permissions.delete(key);
       for (const sid of w.sessions.keys()) if (workers.get(sid) === w) { workers.delete(sid); retired(sid); }
@@ -30,7 +31,7 @@ export function createSessionProcesses({ spawn, initialize, dispatch, retired, l
       const timer = method === 'session/prompt' ? null : setTimeout(() => {
         pending.delete(id);
         diagnose({ event: 'rpc-timeout', method, timeoutMs: 120000 });
-        reject(new Error(`${method} 超时`));
+        reject(pendingResultError(method, new Error(`${method} 超时`)));
       }, 120000);
       pending.set(id, { resolve, reject, timer, method, sessionId: params.sessionId }); w.touched = Date.now();
       try { write({ id, method, params }); }
@@ -75,6 +76,9 @@ export function createSessionProcesses({ spawn, initialize, dispatch, retired, l
     if (method === 'initialize') return w.ready;
     await w.ready;
     if (method === 'session/cancel') { w.write({ method, params }); return {}; }
+    if ([...w.pending.values()].some(request => request.sessionId === params.sessionId && request.unconfirmed)) {
+      throw new Error('原任务尚未结束，请等待回执或重新连接');
+    }
     // ACP request IDs and session IDs route simultaneous prompts independently.
     // Keep session lifecycle transitions ordered within the shared ACP process.
     const lifecycleMethod = ['session/new', 'session/load', 'session/close', 'session/delete'].includes(method);
@@ -113,15 +117,11 @@ export function createSessionProcesses({ spawn, initialize, dispatch, retired, l
     for (const w of candidates) {
       for (const [id, request] of w.pending) {
         if (request.sessionId !== sessionId) continue;
-        if (request.method === 'session/prompt') {
-          w.pending.delete(id); clearTimeout(request.timer);
-          request.resolve({ stopReason: 'cancelled' }); settled = true;
-        } else if (request.method === 'session/compact' || request.method === '_kiro/session/compact') {
-          w.pending.delete(id); clearTimeout(request.timer);
-          request.resolve({ compacted: false }); settled = true;
-        } else if (request.method === 'session/load') {
-          w.pending.delete(id); clearTimeout(request.timer);
-          request.reject(new Error('会话连接已取消')); settled = true;
+        const error = pendingResultError(request.method, new Error('提供商未确认停止'));
+        if (error.cause && !request.unconfirmed) {
+          request.unconfirmed = true;
+          request.reject(error);
+          settled = true;
         }
       }
     }

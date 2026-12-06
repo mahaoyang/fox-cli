@@ -60,7 +60,12 @@ export function createResourceState({ instances, report, settled = () => {} }) {
             accept(key, result.workState);
           }
         }
-      } catch (error) { if (records.has(key)) pending.set(key, { ...value, ...pending.get(key) }); report(error.message, key); } finally {
+      } catch (error) {
+        if (records.has(key)) {
+          pending.set(key, { ...value, ...pending.get(key) });
+          report(error.message, key);
+        }
+      } finally {
         inFlight.delete(key);
         const value = incoming.get(key); incoming.delete(key);
         if (value && records.has(key)) accept(key, value);

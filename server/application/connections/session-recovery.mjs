@@ -1,4 +1,3 @@
-import { sessionTrustAllTools } from '../../../shared/policies/settings.js';
 import { effortOption } from '../../../shared/policies/reasoning.js';
 
 // Configuration/status events do not imply that the CLI persisted a conversation.
@@ -12,7 +11,7 @@ function canReplaceMissingThread(entry, events) {
 }
 
 // Own reconnect deduplication and rollback; provider adapters own native thread recovery.
-export function createSessionRecovery({ acpProcesses, requireSessionCapability, rpc }) {
+export function createSessionRecovery({ acpProcesses, requireSessionCapability, providerSessions }) {
   const reconnects = new Map();
   async function reconnectSession(id, entry) {
     const key = `${id}:${entry?.sessionId}`;
@@ -27,23 +26,9 @@ export function createSessionRecovery({ acpProcesses, requireSessionCapability, 
     entry.events = [];
     entry.restoring = true;
     try {
-      const savedModel = entry.session?.configOptions?.find(o => o.id === 'model')?.currentValue;
       const savedOptions = entry.session?.configOptions || [];
-      const ccrThreads = entry.session?.ccrThreads;
-      const switchedToCodex = Boolean(ccrThreads?.claude && ccrThreads.codex === entry.session.nativeSessionId);
-      entry.session = { ...await rpc(id, 'session/load', { sessionId: entry.sessionId, nativeSessionId: entry.session?.nativeSessionId, ccrThreads, reasoningEffort: effortOption(entry.session?.configOptions)?.currentValue || entry.settings?.reasoningEffort || undefined, model: entry.session?.configOptions?.find(o => o.id === 'model')?.currentValue, allowEmpty: canReplaceMissingThread(entry, previousEvents) || switchedToCodex, cwd: entry.cwd, mcpServers: [], ...(sessionTrustAllTools(entry) ? { _meta: { kiro: { policyPreset: ['allow-all'] } } } : {}) }), sessionId: entry.sessionId, cwd: entry.cwd };
-      const modelOption = entry.session.configOptions?.find(o => o.id === 'model');
-      if (savedModel && modelOption && (modelOption.options || []).flatMap(o => o.options || [o]).some(o => o.value === savedModel) && modelOption.currentValue !== savedModel) {
-        const result = await rpc(id, 'session/set_config_option', { sessionId: entry.sessionId, configId: 'model', value: savedModel });
-        if (result.configOptions) entry.session.configOptions = result.configOptions;
-      }
-      for (const saved of savedOptions.filter(o => o.id !== 'model')) {
-        const option = entry.session.configOptions?.find(o => o.id === saved.id);
-        if (option && option.currentValue !== saved.currentValue && (option.options || []).flatMap(o => o.options || [o]).some(o => o.value === saved.currentValue)) {
-          const result = await rpc(id, 'session/set_config_option', { sessionId: entry.sessionId, configId: saved.id, value: saved.currentValue });
-          if (result.configOptions) entry.session.configOptions = result.configOptions;
-        }
-      }
+      entry.session = await providerSessions.load(id, entry, { allowEmpty: canReplaceMissingThread(entry, previousEvents) });
+      await providerSessions.restoreSettings(id, entry.session, savedOptions);
       entry.settings.model = entry.session.configOptions?.find(o => o.id === 'model')?.currentValue || '';
       entry.settings.reasoningEffort = effortOption(entry.session.configOptions)?.currentValue || '';
       if (previousEvents.length) entry.events = previousEvents;

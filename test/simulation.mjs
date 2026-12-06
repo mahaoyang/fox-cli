@@ -21,7 +21,7 @@ try {
   const stream = await fetch(`http://127.0.0.1:14179/api/events/${instance.id}`, { signal: streamController.signal });
   const reader = stream.body.getReader();
   let promptFinished = false, chunks = 0, streamedText = '';
-  const prompt = call(route + '/prompt', { text: 'hello' }).then(result => { promptFinished = true; return result; });
+  const prompt = call(route + '/prompt', { sessionId, text: 'hello' }).then(result => { promptFinished = true; return result; });
   const decoder = new TextDecoder();
   let buffer = '';
   try {
@@ -49,12 +49,12 @@ try {
   await call(route + '/resume-session', { sessionId });
   await call(route + '/select-session', { sessionId });
   const compactStarted = Date.now();
-  const compactResult = await call(route + '/compact');
+  const compactResult = await call(route + '/compact', { sessionId });
   assert.equal(compactResult.status, 'completed');
   assert.ok(Date.now() - compactStarted >= 2900, 'simulation compression takes at least three seconds');
-  const interrupted = call(route + '/prompt', { text: '测试停止与插话', queued: true });
+  const interrupted = call(route + '/prompt', { sessionId, text: '测试停止与插话', queued: true });
   await new Promise(resolve => setTimeout(resolve, 200));
-  const steering = await call(route + '/steer', { text: '补充一个要求' });
+  const steering = await call(route + '/steer', { sessionId, text: '补充一个要求' });
   assert.equal(steering.result.queued, true);
   let steered;
   for (let attempt = 0; attempt < 50; attempt++) {
@@ -66,12 +66,12 @@ try {
   assert.ok(steered.events.some(event => event.update._meta?.kiro?.kind === 'steering_injected'));
   const steeringReply = steered.events.filter(event => event.update.sessionUpdate === 'agent_message_chunk').map(event => event.update.content.text).join('');
   assert.ok(steeringReply.length > 0);
-  const cancel = await call(route + '/cancel');
+  const cancel = await call(route + '/cancel', { sessionId });
   assert.equal(cancel.requested, true);
   assert.equal((await interrupted).result.stopReason, 'cancelled');
   const stopped = await call(route + '/select-session', { sessionId });
   assert.ok(stopped.events.some(event => event.update.content?.text === '补充一个要求'));
-  assert.equal((await call(route + '/prompt', { text: '停止后继续对话' })).result.stopReason, 'end_turn');
+  assert.equal((await call(route + '/prompt', { sessionId, text: '停止后继续对话' })).result.stopReason, 'end_turn');
 
   await call(route + '/stop');
   const offline = (await call('state', {}, 'GET')).instances.find(item => item.id === instance.id);

@@ -1,3 +1,5 @@
+import { bindSessionCreation } from './features/session/creation.js';
+import { connectProfileEvents } from './core/profile-events.js';
 import { initAttachmentLibrary } from './modules/attachment-library.js';
 import { createAnnotationDrafts } from './modules/annotation-drafts.js';
 import { createComposerFocus } from './features/composer/focus.js';
@@ -23,7 +25,7 @@ import { bindLocalPaths } from './modules/local-paths.js';
 import { bindTranscriptCopy } from './modules/prompt-clipboard.js';
 import { readContextUpdate, contextTooltip } from '../shared/policies/context-usage/index.js';
 import { initTooltips } from './modules/hover-cards.js';
-import { sessionImageResize, sessionCreationSettings } from '../shared/policies/settings.js';
+import { sessionImageResize } from '../shared/policies/settings.js';
 import { settingSwitches } from './modules/setting-schema.js';
 import { connectionStatus, clearConnection } from './modules/connection-state.js';
 import { configureNotifications, syncNotificationScope } from './modules/notifications.js';
@@ -64,7 +66,7 @@ for (const modal of document.querySelectorAll('.modal')) notificationObserver.ob
 notificationObserver.observe(document.body, { childList: true });
 document.addEventListener('visibilitychange', dismissToast);
 
-const { entries: sessionActivity, activityFor } = createSessionActivity(state, () => queueKey() || `${state.selected}:@new`);
+const { entries: sessionActivity, activityFor, release: releaseActivity } = createSessionActivity(state, () => queueKey() || `${state.selected}:@new`);
 const conversationScope = createViewScope(() => `${state.selected}:${selected()?.sessionId}`);
 const historyScope = createViewScope(() => state.selected);
 const sessionDialogScope = createViewScope(() => state.selected);
@@ -142,12 +144,12 @@ function syncFocusEvents() {
   state.focusSource?.close(); state.focusSource = null;
   const target = focused();
   if (!target || target.id === state.selected) return;
-  const src = new EventSource(`/api/events/${target.id}`); state.focusSource = src;
-  const on = (name, handler) => src.addEventListener(name, event => { if (state.focusSource === src && focused()?.id === target.id) handler(event); });
-  on('ready', e => { target.status = JSON.parse(e.data).status; renderAccountStatus(); renderList(); });
-  on('status', e => { const data = JSON.parse(e.data); target.status = data.status; if ('loginPending' in data) target.loginPending = data.loginPending; renderAccountStatus(); renderList(); });
-  on('login', e => { const d = JSON.parse(e.data); loginInfo.set(target.id, d); showLogin(d); });
-  on('login-exit', e => { const d = JSON.parse(e.data); target.loginPending = false; loginInfo.delete(target.id); resetLogin(d.cancelled ? '已取消' : d.code === 0 ? '登录完成' : (d.text || '登录已结束，保留旧登录')); });
+  const { source, on } = connectProfileEvents(target.id, source => state.focusSource === source && focused()?.id === target.id);
+  state.focusSource = source;
+  on('ready', e => { target.status = e.status; renderAccountStatus(); renderList(); });
+  on('status', e => { const data = e; target.status = data.status; if ('loginPending' in data) target.loginPending = data.loginPending; renderAccountStatus(); renderList(); });
+  on('login', e => { const d = e; loginInfo.set(target.id, d); showLogin(d); });
+  on('login-exit', e => { const d = e; target.loginPending = false; loginInfo.delete(target.id); resetLogin(d.cancelled ? '已取消' : d.code === 0 ? '登录完成' : (d.text || '登录已结束，保留旧登录')); });
 }
 bindLocalPaths({ selected, api, toast });
 bindTranscriptCopy();
@@ -196,10 +198,10 @@ function renderCancelReply() {
   const active = state.replyPending || state.compacting;
   const connectingBusy = state.busy && !active && status === 'connecting';
   const stopping = !!item && stoppingProfiles.has(item.id);
-  const forceReady = active && state.cancelRequested && state.cancelForceReady;
+  const forceReady = active && state.cancelRequested && state.cancelForceReady && Boolean(activityFor().serverTask?.taskId);
   const label = stopping ? '正在断开…'
     : connectingBusy ? '取消并断开连接'
-    : forceReady ? '停止无响应，点击强制断开连接'
+    : forceReady ? '停止无响应，点击强制停止当前任务'
     : state.cancelRequested ? (state.compacting ? '正在停止压缩…' : '正在停止…')
     : state.compacting ? '停止压缩' : '停止回复';
   const visible = (active && (status === 'running' || status === 'connecting')) || connectingBusy;
@@ -220,8 +222,12 @@ async function cancelReply() {
   }
   if (!active || !item.sessionId) return;
   const activity = activityFor(), key = queueKey();
+  const target = { sessionId: item.sessionId, taskId: activity.serverTask?.taskId };
   if (activity.cancelRequested) {
-    if (activity.cancelForceReady) await disconnectProfile(item);
+    if (activity.cancelForceReady && target.taskId) {
+      try { await api(`/api/instances/${item.id}/cancel`, 'POST', { ...target, force: true }); }
+      catch (error) { toast(error); }
+    }
     return;
   }
   state.cancelRequested = true;
@@ -237,8 +243,9 @@ async function cancelReply() {
   if (!compacting) for (const message of state.messages) if (message.role === 'tool' && !['completed', 'failed', 'cancelled'].includes(message.status)) message.status = 'cancelled';
   renderMessages(true); renderCancelReply();
   // Cancel this reply only; queue run/stop is controlled by its header button.
-  try { await api(`/api/instances/${item.id}/cancel`, 'POST', { sessionId: item.sessionId }); }
+  try { await api(`/api/instances/${item.id}/cancel`, 'POST', target); }
   catch (error) {
+    if (target.taskId && activity.serverTask?.taskId !== target.taskId) return;
     clearTimeout(activity.cancelForceTimer);
     activity.cancelForceTimer = null;
     if (activity.replyPending || activity.compacting) activity.cancelForceReady = true;
@@ -616,7 +623,7 @@ const sessionTools = createSessionTools({ $, toast, selected });
 const { pauseQueue, executePrompt, saveDraft, syncDraft, persistChatWork, clearChatWork, migrateNewDraft, carryNewDraft, insertAttachment, replaceAttachment, queueKey, renderQueue, ensureSession, acceptQueueSnapshot, drainQueue } = createPrompting({
   annotations, state, selected, activityFor, resources, composerDefaults, compression, acceptInit, acceptSession, cancelReply, changeModel, compressionKey, openModels, refreshCredits, replayHistory, sessionDialogScope, sessionLoads, renderMessages, renderUsage, renderSaveStatus, renderCancelReply, applyPendingModelOptions, ensureConnected, supports, focusPromptInput, applyCreatedSession, renderSessions, conversationScope, sessionTools,
 });
-const { connectEvents } = createSessionEvents({ acceptUsage, acceptInit, acceptQueueSnapshot, acceptSession, activityFor, applyCreatedSession, composerDefaults, focused, handleUpdate, hasSessionLoad, loginInfo, openModels, queueKey, rebuildCommands, refreshCredits, refreshProfileModels, rememberActiveTab, renderCancelReply, renderCreditPlaceholder, renderList, renderMessages, renderQueue, renderSessions, resetLogin, resources, sessionActivity, setConfigOptions, setContextUsage, setStatus, showExternalUrl, showLogin, showPermission, state });
+const { connectEvents } = createSessionEvents({ acceptUsage, acceptInit, acceptQueueSnapshot, acceptSession, activityFor, applyCreatedSession, composerDefaults, conversationScope, focused, handleUpdate, hasSessionLoad, loginInfo, openModels, queueKey, rebuildCommands, refreshCredits, refreshProfileModels, rememberActiveTab, renderCancelReply, renderCreditPlaceholder, renderList, renderMessages, renderQueue, renderSessions, replayHistory, resetLogin, resources, sessionActivity, setConfigOptions, setContextUsage, setStatus, showExternalUrl, showLogin, showPermission, state });
 function applyCreatedSession(item, data, activate = true) {
   const entry = data.entry || { sessionId: data.sessionId, title: `会话 ${1 + Math.max(0, ...state.instances.flatMap(profile => (profile.conversations || []).map(row => Number(/^会话 (\d+)$/.exec(row.title || '')?.[1]) || 0)))}`, cwd: data.session.cwd, createdAt: new Date().toISOString(), session: data.session };
   if (entry.workState) resources.accept(`${item.id}:${entry.sessionId}`, entry.workState);
@@ -644,47 +651,7 @@ function applyCreatedSession(item, data, activate = true) {
   if (state.selected !== item.id) return;
   state.messages = []; acceptSession(data.session); renderSessions(); renderMessages();
 }
-$('#session-create').onclick = async () => {
-  const button = $('#session-create');
-  if (button.disabled) return;
-  const item = selected(), isCurrent = conversationScope.capture(), dialogCurrent = sessionDialogScope.capture(), label = button.textContent;
-  button.disabled = true;
-  $('#session-modal').classList.add('hidden');
-  const panel = document.querySelector('.chat-panel');
-  const overlay = document.createElement('div');
-  overlay.className = 'session-creating-overlay';
-  overlay.setAttribute('role', 'status');
-  const creatingContent = document.createElement('div');
-  const creatingLabel = document.createElement('p'); creatingLabel.textContent = '创建中…';
-  const abortCreate = document.createElement('button'); abortCreate.className = 'text-button'; abortCreate.type = 'button'; abortCreate.textContent = '取消并断开';
-  let creationAborted = false;
-  abortCreate.onclick = () => { creationAborted = true; overlay.remove(); void disconnectProfile(item); };
-  creatingContent.append(creatingLabel, abortCreate);
-  overlay.append(creatingContent);
-  panel.append(overlay);
-  let creationFailed = false;
-  const releaseCreation = () => { if (!creationFailed) overlay.remove(); };
-  const failCreation = error => {
-    if (creationAborted) { overlay.remove(); return; }
-    creationFailed = true;
-    overlay.replaceChildren();
-    const content = document.createElement('div');
-    const reason = document.createElement('p'); reason.textContent = `创建失败：${error.message || error}`;
-    const close = document.createElement('button'); close.className = 'text-button'; close.textContent = '返回会话'; close.onclick = () => overlay.remove();
-    content.append(reason, close); overlay.append(content);
-  };
-  try { await composerDefaults.flush(item); } catch (error) { failCreation(error); button.disabled = false; return; }
-  if (!isCurrent() || !dialogCurrent()) { releaseCreation(); button.disabled = false; return; }
-  const request = { settings: sessionCreationSettings(item.settings, { autoResize: $('#session-resize').checked, autoCompact: $('#session-auto').checked, threshold: Number($('#session-threshold').value), trustAllTools: $('#session-trust-tools').checked }), cwd: $('#session-cwd').value.trim() };
-  button.disabled = true; button.textContent = '创建中…'; $('#session-error').classList.add('hidden');
-  try {
-    if (!await ensureConnected(item)) throw new Error($('#connection-error').textContent || '连接 CLI 失败');
-    const data = await api(`/api/instances/${item.id}/sessions`, 'POST', request);
-    applyCreatedSession(item, data, isCurrent() && dialogCurrent());
-    if (dialogCurrent()) { $('#session-modal').classList.add('hidden'); focusPromptInput(); }
-  } catch (e) { if (!dialogCurrent()) return; failCreation(e); }
-  finally { releaseCreation(); button.disabled = false; button.textContent = label; }
-};
+bindSessionCreation({ selected, conversationScope, sessionDialogScope, disconnectProfile, composerDefaults, ensureConnected, applyCreatedSession, focusPromptInput });
 // The account page opens on the chat's own account.
 const closeAccounts = () => $('#accounts-modal').classList.add('hidden');
 setupChannels({ $, toast });
@@ -720,7 +687,7 @@ async function copyCliCommand(login = false) {
 }
 $('#copy-cli').onclick = () => copyCliCommand();
 initSessionRename({ selected, renderSessions });
-({ archiveSessionTab } = createHistoryController({ openSessionTab: (...args) => openSessionTab(...args), state, selected, conversationScope, historyScope, resources, saveDraft, persistChatWork, renderSessions, renderMessages, loadSession, invalidateSession, setConfigOptions, setContextUsage, rememberActiveTab, focusPromptInput, activityFor, clearChatWork }));
+({ archiveSessionTab } = createHistoryController({ openSessionTab: (...args) => openSessionTab(...args), state, selected, conversationScope, historyScope, resources, saveDraft, persistChatWork, renderSessions, renderMessages, loadSession, invalidateSession, setConfigOptions, setContextUsage, rememberActiveTab, focusPromptInput, activityFor, releaseActivity, clearChatWork }));
 
 
 bindDirectoryDrop('#import-path-label', '#field-import', '#modal-error');

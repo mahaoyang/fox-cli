@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict');
-const { checkUpdate, newer, downloadInstaller, cleanupInstallers } = require('../shared/app-update.cjs');
+const { checkUpdate, newer, downloadInstaller, cleanupInstallers } = require('../server/infrastructure/system/app-update.cjs');
 const { createHash } = require('node:crypto');
 const fs = require('node:fs/promises');
 const os = require('node:os');

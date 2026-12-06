@@ -1,3 +1,4 @@
+import { RESULT_UNCONFIRMED } from '../../../shared/contracts/errors.js';
 import { createComposerHistory } from './history-controller.js';
 import { createQueueView } from '../composer/queue-view.js';
 import { createStagingQueue } from '../composer/staging-queue.js';
@@ -73,12 +74,20 @@ export function createPrompting({ annotations, state, selected, activityFor, res
       onFinally: () => annotations.end(sent),
     });
   }
-  async function promptRequest(item, text, queued, sessionId = item.sessionId) {
+  async function promptRequest(item, text, queued, sessionId = item.sessionId, requestId = crypto.randomUUID()) {
     const safeText = hasPendingAttachments(text) ? await resolvePendingAttachments(text) : text;
     const key = `${item.id}:${sessionId}`, activity = activityFor(key);
     activity.localRequest = true; activity.replyPending = true; activity.cancelRequested = false; renderCancelReply();
-    try { return await api(`/api/instances/${item.id}/prompt`, 'POST', { text: safeText, queued, sessionId }); }
-    finally { activity.localRequest = false; activity.replyPending = false; restoreRunningTask(activity); if (queueKey() === key) renderCancelReply(); }
+    try {
+      return await api(`/api/instances/${item.id}/prompt`, 'POST', { text: safeText, queued, sessionId, requestId });
+    } catch (error) {
+      if (!(error instanceof TypeError)) throw error;
+      const query = new URLSearchParams({ sessionId, taskId: requestId });
+      const task = await api(`/api/instances/${item.id}/tasks?${query}`, 'GET', undefined, { timeout: 3000, retry: false }).catch(() => null);
+      if (task?.status === 'succeeded' || task?.status === 'cancelled') return { result: task.result };
+      if (task?.status === 'failed') throw new Error(task.error);
+      throw Object.assign(new Error(task?.error || error.message), { code: RESULT_UNCONFIRMED });
+    } finally { activity.localRequest = false; activity.replyPending = false; restoreRunningTask(activity); if (queueKey() === key) renderCancelReply(); }
   }
   async function executePrompt(text, queued = false, sent = null, { alreadyDisplayed = false } = {}) {
     if (!text || (!alreadyDisplayed && state.busy)) return; const item = selected(); if (!item || item.status !== 'running') return toast('请先连接');
@@ -101,7 +110,7 @@ export function createPrompting({ annotations, state, selected, activityFor, res
         applyCreatedSession(item, { ...data, previousSessionId: previousId }, isCurrent());
         if (data.warning) toast(data.warning);
       } catch (e) { toast(e); }
-      finally { activity.busy = false; renderCancelReply(); renderQueue(); focusPromptInput(); }
+      finally { activity.busy = false; if (isCurrent()) { renderCancelReply(); renderQueue(); focusPromptInput(); } }
       return;
     }
     if (!alreadyDisplayed) {
@@ -116,7 +125,7 @@ export function createPrompting({ annotations, state, selected, activityFor, res
     try {
       if (mode) await api(`/api/instances/${item.id}/mode`, 'POST', { modeId: mode[1], sessionId });
       if (!mode || mode[2]) {
-        const response = await promptRequest(item, mode ? mode[2] : text, queued, sessionId);
+        const response = await promptRequest(item, mode ? mode[2] : text, queued, sessionId, sent?.id);
         outcome = response.result?.stopReason;
         if (sent && queued) consumeSnapshot(sent);
         if (outcome === 'cancelled') activity.cancelRequested = true;
@@ -126,12 +135,14 @@ export function createPrompting({ annotations, state, selected, activityFor, res
         if (queueKey() === key) state.messages.push({ role: 'assistant', text: `已切换模式：${mode[1]}` });
       }
     } catch (e) {
-      if (sent && !queued) {
+      const unconfirmed = e.code === RESULT_UNCONFIRMED;
+      if (sent && !queued && unconfirmed) consumeSnapshot(sent);
+      if (sent && !queued && !unconfirmed) {
         annotations.restoreSubmission(sent);
         restoreDraft(sent.key, sent.body);
       }
-      if (!activity.cancelRequested && queueKey() === key) {
-        state.messages.push({ role: 'assistant', text: `请求失败：${e.message}`, error: true });
+      if ((unconfirmed || !activity.cancelRequested) && queueKey() === key) {
+        state.messages.push({ role: 'assistant', text: unconfirmed ? e.message : `请求失败：${e.message}`, error: !unconfirmed });
         if (!sent && /rate.?limit|too many requests|throttl|sending requests faster/i.test(String(e.message || '')) && !$('#prompt-input').value.trim()) {
           // A provider throttle is an explicit rejection. Keep the text available
           // for retry instead of making the user reconstruct a cleared draft.
@@ -209,7 +220,11 @@ export function createPrompting({ annotations, state, selected, activityFor, res
     persistChatWork(); renderQueue();
     if (sent) {
       try {
-        if (!await resources.flush()) { toast('队列尚未保存，草稿已保留；请等待保存完成'); return; }
+        if (!await resources.flush()) {
+          activity.queueAttention = '队列尚未保存，草稿已保留；请等待保存完成';
+          if (queueKey() === key) renderQueue();
+          return;
+        }
         consumeSnapshot(sent);
       } finally { annotations.end(sent); }
     }
@@ -278,7 +293,9 @@ export function createPrompting({ annotations, state, selected, activityFor, res
       const entry = item.conversations?.find(entry => entry.sessionId === data.sessionId);
       if (entry) entry.workState = data.workState;
     }
-    if (data.enabled) activity.queueAttention = '';
+    const result = data.workState?.lastQueueResult || data.result;
+    if (result?.status === 'unconfirmed') activity.queueAttention = result.error || '队列任务结果待核实';
+    else if (data.enabled) activity.queueAttention = '';
     activity.queueMayContinue = data.enabled;
     activity.queuePauseReason = data.pauseReason || null;
     activity.queueDraining = data.draining;

@@ -32,6 +32,7 @@
       "public/ui/colors.css",
       "package.json",
       "shared/*.cjs",
+      "server/infrastructure/system/app-update.cjs",
       "!**/*.map",
       "!**/*.md"
     ],

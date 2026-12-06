@@ -51,7 +51,7 @@ try {
  const sibling = transport.rpc('profile', 'session/prompt', {sessionId:second.sessionId});
  await new Promise(resolve => setTimeout(resolve, 20));
  assert.equal(transport.settleCancelledPrompt('profile', first.sessionId), true);
- assert.equal((await local).stopReason, 'cancelled');
+ await assert.rejects(local, { code: 'result_unconfirmed' });
  assert.equal(transport.settleCancelledPrompt('profile', first.sessionId), false);
  assert.equal((await sibling).stopReason, 'end_turn', 'local settlement preserves sibling prompt');
  assert.equal((await pool.call('ping',{sessionId:first.sessionId})).pid,first.pid,'late prompt reply preserves process');

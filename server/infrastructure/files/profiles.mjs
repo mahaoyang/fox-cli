@@ -4,7 +4,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { DatabaseSync } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
-import { normalizeDirectory } from '../../../shared/paths.mjs';
+import { normalizeDirectory } from './paths.mjs';
 import { readJson, writeJson } from '../persistence/json.mjs';
 import { agentEnv, agentDirectories } from '../processes/agent-env.mjs';
 

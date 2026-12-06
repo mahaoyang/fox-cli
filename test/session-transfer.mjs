@@ -72,9 +72,10 @@ try {
   const b = (await api('/api/instances', { name: 'B', provider: 'codex', simulation: true })).instance;
   const session = await api(`/api/instances/${a.id}/sessions`, {});
   await fs.writeFile(path.join(session.entry.cwd, 'project.txt'), 'project data');
+  await api(`/api/instances/${a.id}/queue`, { sessionId: session.sessionId, action: 'pause' });
   await api(`/api/instances/${a.id}/work-state`, { sessionId: session.sessionId, value: { draft: 'draft', queue: [{ id: 'q', text: 'next' }] } }, 'PATCH');
   const historyFile=await api(`/api/instances/${a.id}/files?sessionId=${encodeURIComponent(session.sessionId)}`,{name:'history.txt',data:Buffer.from('OLD ATTACHMENT BODY').toString('base64')});
-  await api(`/api/instances/${a.id}/prompt`, { text: '迁移测试，请记住项目文件 '+historyFile.token });
+  await api(`/api/instances/${a.id}/prompt`, { sessionId: session.sessionId, text: '迁移测试，请记住项目文件 '+historyFile.token });
   const transferred = await api(`/api/instances/${a.id}/transfer`, { sessionId: session.sessionId, targetId: b.id });
   const state = await api('/api/state', null, 'GET');
   assert.equal(state.instances.find(i => i.id === a.id).conversations.length, 0);
@@ -93,7 +94,8 @@ try {
   const readStored = () => { const db = new DatabaseSync(path.join(data, 'sessions.sqlite')); try { return db.prepare('SELECT metadata FROM conversations').all(); } finally { db.close(); } };
   const stored = readStored();
   assert.match(JSON.stringify(stored), /continuation/);
-  await api(`/api/instances/${b.id}/prompt`, { text: '继续' });
+  await api(`/api/instances/${b.id}/queue`, { sessionId: transferred.sessionId, action: "pause" });
+  await api(`/api/instances/${b.id}/prompt`, { sessionId: transferred.sessionId, text: '继续' });
   const bad = await fetch(`http://127.0.0.1:${port}/api/instances/${b.id}/transfer`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sessionId: transferred.sessionId, targetId: 'missing' }) });
   assert.equal(bad.ok, false);
   assert.equal((await api('/api/state', null, 'GET')).instances.find(i => i.id === b.id).conversations.length, 1);

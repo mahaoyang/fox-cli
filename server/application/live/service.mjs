@@ -1,3 +1,4 @@
+import { isAbsolute } from 'node:path';
 import { LIVE_PROTOCOL as protocol, liveError as fail } from '../../../shared/contracts/live.js';
 import { applyLiveOperation } from '../../domain/live.mjs';
 import { createLiveStore, liveRequestDigest } from '../../infrastructure/persistence/live.mjs';
@@ -54,7 +55,7 @@ export function createLiveService({
     binding.state = structuredClone(original);
     let response;
     try {
-      applyLiveOperation(binding.state, req);
+      applyLiveOperation(binding.state, req, { isAbsolutePath: isAbsolute, at: new Date().toISOString() });
       const s = binding.state;
       response = { protocol, requestId: req.requestId, ok: true, revision: s.revision };
     } catch (error) {

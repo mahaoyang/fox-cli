@@ -1,10 +1,9 @@
-import path from 'node:path';
 import { normalizeStorybook } from '../../shared/contracts/storybook.js';
 import { normalizeFlow } from '../../shared/contracts/flow.js';
 import { liveError as fail } from '../../shared/contracts/live.js';
 
 // Mutates only the candidate state; the application commits it after validation.
-export function applyLiveOperation(state, request) {
+export function applyLiveOperation(state, request, { isAbsolutePath, at }) {
   const payload = request.payload || {},
     type = request.type;
   const requireNode = () => {
@@ -54,7 +53,7 @@ export function applyLiveOperation(state, request) {
     if (
       !/^[\w-]{1,100}$/.test(payload.watchId || '') ||
       !['json-file', 'file-exists'].includes(payload.source?.kind) ||
-      !path.isAbsolute(payload.source?.path || '')
+      !isAbsolutePath(payload.source?.path || '')
     )
       throw fail('监控需要 watchId、支持的类型和绝对路径');
     if (
@@ -87,7 +86,7 @@ export function applyLiveOperation(state, request) {
     revision: state.revision,
     type,
     reason: String(payload.reason || '').slice(0, 2000),
-    at: new Date().toISOString()
+    at
   });
   state.changes = state.changes.slice(-200);
 }

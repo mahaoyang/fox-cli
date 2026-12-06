@@ -14,3 +14,15 @@ assert.equal(slow.destroyed, true);
 assert.deepEqual([...listeners], [healthy]);
 publish('missing', 'status', {});
 console.log('PASS: event fanout, slow subscriber isolation, disconnected cleanup');
+
+{
+  const { createEventPackets } = await import('../server/transport/event-packet.mjs');
+  const packets = createEventPackets();
+  const decode = frame => JSON.parse(frame.split('\n').find(line => line.startsWith('data: ')).slice(6));
+  assert.equal(decode(packets.packet('p', 'ready', {}).envelope).eventId, 0);
+  const task = { sessionId: 's', taskId: 't', status: 'running' };
+  const update = decode(packets.packet('p', 'task', task).envelope);
+  assert.deepEqual(update, { eventId: 1, profileId: 'p', sessionId: 's', taskId: 't', type: 'task', payload: task });
+  assert.equal(decode(packets.packet('p', 'ready', { tasks: [task] }).envelope).eventId, update.eventId);
+  assert.ok(decode(packets.packet('p', 'status', {}).envelope).eventId > update.eventId);
+}
