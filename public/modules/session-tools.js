@@ -49,9 +49,7 @@ export function createSessionTools({ $, toast, selected }) {
   const playlistsCache = new Map(); // channelId -> playlists[]
   let loaded = false;
   const selectedBySession = new Map(); // key -> Set<toolId>
-  const injectedBySession = new Map(); // key -> Set<toolId>
   const channelCtxBySession = new Map(); // key -> { channelId, channelName, playlistId, playlistTitle }
-  const injectedChannelCtxBySession = new Map(); // key -> signature string
 
   const currentKey = () => {
     const item = selected?.();
@@ -59,22 +57,76 @@ export function createSessionTools({ $, toast, selected }) {
     return `${item.id}:${item.sessionId || '__new__'}`;
   };
 
+  function currentTarget() {
+    const item = selected?.();
+    if (!item?.id) return null;
+    if (item.sessionId) {
+      const conv = (item.conversations || []).find(c => c.sessionId === item.sessionId);
+      return { item, sessionId: item.sessionId, target: conv || null, key: `${item.id}:${item.sessionId}` };
+    }
+    return { item, sessionId: '@new', target: item, key: `${item.id}:__new__` };
+  }
+
+  function hydrateCurrentSession() {
+    const cur = currentTarget();
+    if (!cur) return;
+    const mounts = cur.target?.workState?.mounts;
+    if (mounts && typeof mounts === 'object') {
+      selectedBySession.set(cur.key, new Set(Array.isArray(mounts.selectedTools) ? mounts.selectedTools : []));
+      if (mounts.channel?.channelId) {
+        channelCtxBySession.set(cur.key, {
+          channelId: mounts.channel.channelId,
+          channelName: mounts.channel.channelName || mounts.channel.channelId,
+          playlistId: mounts.channel.playlistId || '',
+          playlistTitle: mounts.channel.playlistTitle || '',
+        });
+      } else {
+        channelCtxBySession.delete(cur.key);
+      }
+    } else if (cur.target) {
+      selectedBySession.delete(cur.key);
+      channelCtxBySession.delete(cur.key);
+    }
+  }
+
+  async function persistCurrentMounts() {
+    const cur = currentTarget();
+    if (!cur) return;
+    const selectedTools = [...(selectedBySession.get(cur.key) || [])];
+    const ch = channelCtxBySession.get(cur.key);
+    const channel = ch?.channelId ? {
+      channelId: ch.channelId,
+      channelName: ch.channelName || ch.channelId,
+      playlistId: ch.playlistId || '',
+      playlistTitle: ch.playlistTitle || '',
+    } : null;
+    const mountsPayload = { selectedTools, channel };
+    if (cur.target) {
+      cur.target.workState = {
+        ...(cur.target.workState || {}),
+        mounts: {
+          ...(cur.target.workState?.mounts || {}),
+          ...mountsPayload,
+        },
+      };
+    }
+    try {
+      const res = await api(`/api/instances/${encodeURIComponent(cur.item.id)}/work-state`, 'PATCH', {
+        sessionId: cur.sessionId,
+        value: { mounts: mountsPayload },
+      });
+      if (res?.workState && cur.target) cur.target.workState = res.workState;
+    } catch (err) {
+      toast(err);
+    }
+  }
+
   const getSelectedSet = (key = currentKey(), create = false) => {
     if (!key) return null;
     let set = selectedBySession.get(key);
     if (!set && create) {
       set = new Set();
       selectedBySession.set(key, set);
-    }
-    return set || null;
-  };
-
-  const getInjectedSet = (key, create = false) => {
-    if (!key) return null;
-    let set = injectedBySession.get(key);
-    if (!set && create) {
-      set = new Set();
-      injectedBySession.set(key, set);
     }
     return set || null;
   };
@@ -303,6 +355,7 @@ export function createSessionTools({ $, toast, selected }) {
     if (enabled) set.add(toolId);
     else set.delete(toolId);
     renderButtonAndChips();
+    void persistCurrentMounts();
   }
 
   function migrateNewSession(profileId, newSessionId) {
@@ -319,49 +372,14 @@ export function createSessionTools({ $, toast, selected }) {
       channelCtxBySession.set(toKey, { ...pendingCtx });
       channelCtxBySession.delete(fromKey);
     }
+    hydrateCurrentSession();
     renderButtonAndChips();
     renderChannelSelectors();
   }
 
-  function buildPromptPrefix(profileId, sessionId) {
-    if (!profileId || !sessionId) return '';
-    const key = `${profileId}:${sessionId}`;
-    const blocks = [];
-
-    const selectedSet = getSelectedSet(key);
-    if (selectedSet && selectedSet.size) {
-      const injectedSet = getInjectedSet(key, true);
-      const toInject = catalog.filter(t => selectedSet.has(t.id) && !injectedSet.has(t.id) && t.exists);
-      if (toInject.length) {
-        for (const t of toInject) injectedSet.add(t.id);
-        const lines = toInject.map(t => {
-          const contract = t.contractPath ? `（先阅读契约：${t.contractPath}）` : '';
-          const desc = t.description ? ` — ${t.description}` : '';
-          return `- ${t.name}: ${t.path}${contract}${desc}`;
-        });
-        blocks.push(`[本会话按需挂载的本地工具]\n${lines.join('\n')}`);
-      }
-    }
-
-    const chCtx = channelCtxBySession.get(key);
-    if (chCtx?.channelId) {
-      const sig = `${chCtx.channelId}|${chCtx.playlistId || ''}`;
-      if (injectedChannelCtxBySession.get(key) !== sig) {
-        injectedChannelCtxBySession.set(key, sig);
-        const lines = [];
-        if (channelBridgeInfo?.exists) {
-          const contract = channelBridgeInfo.contractPath ? `（先阅读契约：${channelBridgeInfo.contractPath}）` : '';
-          lines.push(`- channel-bridge: ${channelBridgeInfo.path}${contract}`);
-        }
-        lines.push(`- 当前频道: ${chCtx.channelName || chCtx.channelId} (channel_id: ${chCtx.channelId})`);
-        if (chCtx.playlistId) {
-          lines.push(`- 默认播放列表: ${chCtx.playlistTitle || chCtx.playlistId} (playlist_id: ${chCtx.playlistId})`);
-        }
-        blocks.push(`[本会话关联频道上下文（已自动加载 channel-bridge）]\n${lines.join('\n')}`);
-      }
-    }
-
-    return blocks.length ? `${blocks.join('\n\n')}\n\n` : '';
+  function buildPromptPrefix() {
+    // Injection is now handled authoritatively on the backend in promptService.
+    return '';
   }
 
   openBtn?.addEventListener('click', async () => {
@@ -483,6 +501,7 @@ export function createSessionTools({ $, toast, selected }) {
       if (!cid) {
         channelCtxBySession.delete(key);
         renderChannelSelectors();
+        void persistCurrentMounts();
         return;
       }
       const ch = channelsCatalog.find(c => (c.id || c.channel_id) === cid);
@@ -493,6 +512,7 @@ export function createSessionTools({ $, toast, selected }) {
         playlistTitle: '',
       });
       renderChannelSelectors();
+      void persistCurrentMounts();
       await loadPlaylistsForChannel(cid);
       renderChannelSelectors();
       return;
@@ -510,6 +530,7 @@ export function createSessionTools({ $, toast, selected }) {
       ctx.playlistId = pid;
       ctx.playlistTitle = pl?.title || '';
       renderChannelSelectors();
+      void persistCurrentMounts();
     }
   });
 
@@ -531,6 +552,7 @@ export function createSessionTools({ $, toast, selected }) {
 
   return {
     syncSession: () => {
+      hydrateCurrentSession();
       renderButtonAndChips();
       renderChannelSelectors();
       if (modal && !modal.classList.contains('hidden')) renderModalList();

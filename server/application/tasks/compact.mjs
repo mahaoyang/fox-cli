@@ -3,6 +3,7 @@ import { ApplicationError } from '../../../shared/contracts/errors.js';
 import { extensions } from '../../../shared/policies/providers.js';
 import { buildTransferContext } from '../sessions/transfer-context.mjs';
 import { transferReferences } from '../sessions/transfer-references.mjs';
+import { resetInjectedMounts } from '../../domain/session-mounts.mjs';
 
 export function createCompactService({ runner, conversations, lifecycle, reconnectSession, initializations, operation, compaction, saveConversations, publish = () => {} }) {
   async function run(item, sessionId, data = {}) {
@@ -31,6 +32,11 @@ export function createCompactService({ runner, conversations, lifecycle, reconne
           entry.transferSeed = checkpoint.seed;
           entry.transferReferences = references;
           entry.transferContextInfo = checkpoint.info;
+          if (entry.workState?.mounts) {
+            const reset = resetInjectedMounts(entry.workState.mounts);
+            if (reset) entry.workState.mounts = reset;
+            else delete entry.workState.mounts;
+          }
         }
         const packet = { sessionId, update: { sessionUpdate: 'fox_compaction', status: outcome.status, error: outcome.error } };
         appendHistory(entry, packet);

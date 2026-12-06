@@ -180,7 +180,8 @@ const deliverLive = createLiveDelivery({
   conversations, cancellingPrompts, lifecycle, runner, initializations, rpc,
 });
 const live = createLiveService({ DATA, conversations, publish, deliver: deliverLive });
-const promptService = createPromptService({ runner, conversations, lifecycle, initializations, reconnectSession, rpc, saveConversations, checkpointConversations, cancellingPrompts, publish });
+const toolsService = createToolsService({ ROOT, DATA });
+const promptService = createPromptService({ runner, conversations, lifecycle, initializations, reconnectSession, rpc, saveConversations, checkpointConversations, cancellingPrompts, publish, toolsService });
 queueService = createQueueService({ runner, instances, conversations, lifecycle, modelService, compactService, promptService, sessionService, rpc, operation, initializations, saveConversations, publish, reconnectSession, startAcp });
 const maintenance = createMaintenance({ DATA, conversations, saveConversations, lifecycle, runtimes, appSettings });
 const cleanupAttachments = maintenance.cleanupAttachments;
@@ -209,7 +210,6 @@ const actions = createBackendActions({ ...backendDependencies, closeStreams: eve
 const queries = createBackendQueries({ ...backendDependencies, defaultImportPath: os.homedir(), machineId: machineSeed() });
 const promptHistory = createPromptHistoryActions({ store: promptHistoryStore, instances });
 const channelBridge = createChannelBridgeService({ ROOT, DATA, runtimes });
-const toolsService = createToolsService({ ROOT, DATA });
 const server = http.createServer(createHttpHandler({ codexPrices: createCodexPriceCache(DATA), channelBridge, toolsService, live, ROOT, accessToken, promptHistory, actions, queries, eventStreams, orderProfiles: ids => { profileState.reorder(ids); save(); } }));
 const HOST = process.env.HOST || '127.0.0.1';
 await conversationPersistence.save();

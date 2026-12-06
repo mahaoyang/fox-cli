@@ -3,6 +3,7 @@ import { liveSettingPatch, sessionWorkSettings } from '../../../shared/policies/
 import { effortOption, effortChoices } from '../../../shared/policies/reasoning.js';
 import { normalizeDirectory } from '../../../shared/paths.mjs';
 import { copySettings } from '../../domain/creation-settings.mjs';
+import { resetInjectedMounts } from '../../domain/session-mounts.mjs';
 import fs from 'node:fs';
 import { randomUUID } from 'node:crypto';
 
@@ -53,7 +54,14 @@ export function createSessionService({ newWorkspace, lifecycle, startAcp, kiroMo
         // Clearing really clears: the old conversation is deleted (not archived) and the new one takes its title.
         let retirement = {};
         if (action === 'clear' && previous) { entry.title = previous.title || entry.title; retirement = await lifecycle.retireTransferred(id, previous, { keepCwd: true }); }
-         entry.settings = sessionSettings; entry.workState = sessionWorkSettings(sessionSettings); entry.trustAllTools = sessionSettings.trustAllTools; await saveConversations(); publish(id, 'status', { status: 'running', sessionId: created.sessionId, session: created }); return { sessionId: created.sessionId, session: created, entry, ...retirement }; }, { allowBusy: action === 'sessions', sessionId: previousId || `@create:${randomUUID()}` });
+        const inheritedMounts = action === 'clear' && previous
+          ? resetInjectedMounts(previous.workState?.mounts)
+          : resetInjectedMounts(item.workState?.mounts);
+        if (action !== 'clear' && item.workState?.mounts) delete item.workState.mounts;
+        entry.settings = sessionSettings;
+        entry.workState = { ...sessionWorkSettings(sessionSettings), ...(inheritedMounts ? { mounts: inheritedMounts } : {}) };
+        entry.trustAllTools = sessionSettings.trustAllTools;
+        await saveConversations(); publish(id, 'status', { status: 'running', sessionId: created.sessionId, session: created }); return { sessionId: created.sessionId, session: created, entry, ...retirement }; }, { allowBusy: action === 'sessions', sessionId: previousId || `@create:${randomUUID()}` });
   }
   return { create };
 }

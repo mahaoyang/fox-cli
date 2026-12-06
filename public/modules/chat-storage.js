@@ -91,6 +91,39 @@ export function createChatStorage({ selected, getQueueEditor, clearQueueEditor, 
       input.dispatchEvent(new Event('input', { bubbles: true }));
     } else persistChatWork();
   }
+  function replaceAttachment(placeholder, replacement) {
+    if (!placeholder) return false;
+    let replaced = false;
+    const input = $('#prompt-input');
+    const current = input?.value || '';
+    const idx = current.indexOf(placeholder);
+    if (idx >= 0) {
+      const focused = document.activeElement === input;
+      const selStart = input.selectionStart, selEnd = input.selectionEnd;
+      const delta = replacement.length - placeholder.length;
+      const adjust = pos => pos <= idx ? pos : pos >= idx + placeholder.length ? pos + delta : idx + replacement.length;
+      if (input.setRangeText) {
+        input.setRangeText(replacement, idx, idx + placeholder.length, 'end');
+        if (focused && input.setSelectionRange) input.setSelectionRange(adjust(selStart), adjust(selEnd));
+      } else {
+        input.value = current.slice(0, idx) + replacement + current.slice(idx + placeholder.length);
+      }
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      replaced = true;
+    }
+    let draftsChanged = false;
+    for (const [key, value] of drafts.entries()) {
+      if (typeof value === 'string' && value.includes(placeholder)) {
+        const next = value.replace(placeholder, replacement);
+        if (next) drafts.set(key, next);
+        else drafts.delete(key);
+        draftsChanged = true;
+        replaced = true;
+      }
+    }
+    if (draftsChanged) persistChatWork();
+    return replaced;
+  }
   function syncDraft() {
     const changed = hydrate();
     const key = currentDraftKey();
@@ -157,5 +190,5 @@ export function createChatStorage({ selected, getQueueEditor, clearQueueEditor, 
     persistChatWork();
   }
 
-  return { consumeDraft, restoreDraft, promptQueues, saveDraft, syncDraft, persistChatWork, clearChatWork, migrateNewDraft, carryNewDraft, insertAttachment };
+  return { consumeDraft, restoreDraft, promptQueues, saveDraft, syncDraft, persistChatWork, clearChatWork, migrateNewDraft, carryNewDraft, insertAttachment, replaceAttachment };
 }

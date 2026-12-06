@@ -1,5 +1,6 @@
 import { sessionImageResize } from '../../shared/policies/settings.js';
 import { resizeInlineImage } from './image-resize.js';
+import { registerPendingUpload } from './pending-attachments.js';
 import { toast } from './ui.js';
 import { api } from './api.js';
 import { attachmentMode, PATH_FALLBACK_UPLOAD_BYTES } from '../../shared/policies/attachment-adapters/index.js';
@@ -40,32 +41,72 @@ async function uploadFile(endpoint, { file, nativePath }, provider, resizeEnable
 }
 
 // Shared file transfer for text editors; callers own draft insertion and lifecycle.
-export function initEditorFiles({ input, wrap, selected, ensureSession, insertAttachment, imageResizeEnabled = sessionImageResize }) {
+export function initEditorFiles({ input, wrap, selected, ensureSession, insertAttachment, replaceAttachment, imageResizeEnabled = sessionImageResize }) {
   function insert(token, start = input.selectionStart, stop = input.selectionEnd) {
     input.setRangeText(token,start,stop,'end'); input.dispatchEvent(new Event('input',{bubbles:true})); input.focus();
   }
+  function replaceToken(placeholder, replacement) {
+    if (replaceAttachment) return replaceAttachment(placeholder, replacement);
+    const current = input.value || '';
+    const idx = current.indexOf(placeholder);
+    if (idx < 0) return false;
+    const focused = document.activeElement === input;
+    const selStart = input.selectionStart, selEnd = input.selectionEnd;
+    const delta = replacement.length - placeholder.length;
+    const adjust = pos => pos <= idx ? pos : pos >= idx + placeholder.length ? pos + delta : idx + replacement.length;
+    input.setRangeText(replacement, idx, idx + placeholder.length, 'end');
+    if (focused && input.setSelectionRange) input.setSelectionRange(adjust(selStart), adjust(selEnd));
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    return true;
+  }
   async function upload(files) {
-    const start = input.selectionStart, stop = input.selectionEnd, before = input.value, item = selected();
-    if (!item) return;
+    const start = input.selectionStart, stop = input.selectionEnd, item = selected();
+    if (!item || !files.length) return;
+    const capturedFiles = files.map(file => ({ file, nativePath: nativeFilePath(file) }));
+    const resizeEnabled = imageResizeEnabled(item);
+    const initialTokens = [];
+    const pendingJobs = [];
+    for (const captured of capturedFiles) {
+      const { file, nativePath } = captured;
+      const mode = attachmentMode(item.provider, { name: file.name, size: file.size, native: !!nativePath });
+      if (nativePath && mode === 'path') {
+        initialTokens.push(`⟦路径:${encodeURIComponent(nativePath)}⟧`);
+        continue;
+      }
+      let resolve, reject;
+      const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
+      const { token } = registerPendingUpload(file.name, promise);
+      initialTokens.push(token);
+      pendingJobs.push({ captured, placeholder: token, resolve, reject });
+    }
+    if (initialTokens.length) insert(initialTokens.join(' '), start, stop);
+    if (!pendingJobs.length) return;
+
     // Existing drafts need file storage only, never an ACP connection or selection.
     let sid = item.sessionId;
-    const capturedFiles = files.map(file => ({ file, nativePath: nativeFilePath(file) }));
     if (!sid) {
-      if (!await ensureSession(item)) return;
+      if (!await ensureSession(item)) {
+        const err = new Error('创建会话失败，附件未上传');
+        for (const job of pendingJobs) {
+          job.reject(err);
+          replaceToken(job.placeholder, '');
+        }
+        return;
+      }
       sid = item.sessionId;
     }
-    const target = { profileId: item.id, sessionId: sid, before, start, stop }, tokens = [];
-    const resizeEnabled = imageResizeEnabled(item);
-    try {
-      const endpoint = `/api/instances/${item.id}/files?sessionId=${encodeURIComponent(sid)}`;
-      for (const file of capturedFiles) {
-        tokens.push(await uploadFile(endpoint, file, item.provider, resizeEnabled));
+    const endpoint = `/api/instances/${item.id}/files?sessionId=${encodeURIComponent(sid)}`;
+    await Promise.all(pendingJobs.map(async job => {
+      try {
+        const token = await uploadFile(endpoint, job.captured, item.provider, resizeEnabled);
+        job.resolve(token);
+        replaceToken(job.placeholder, token);
+      } catch (error) {
+        job.reject(error);
+        replaceToken(job.placeholder, '');
+        toast(error);
       }
-    } catch (error) {
-      toast(error);
-    } finally {
-      if (tokens.length) insertAttachment(target, tokens.join(' '));
-    }
+    }));
   }
   input.addEventListener('paste',e => { const files=[...e.clipboardData.files]; if(files.length) {e.preventDefault(); void upload(files);} });
   wrap.addEventListener('dragover',e => {if(e.dataTransfer.types.includes('Files')) {e.preventDefault(); e.dataTransfer.dropEffect='copy';}});

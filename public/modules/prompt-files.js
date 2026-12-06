@@ -5,12 +5,12 @@ import { api } from './api.js';
 import { initEditorFiles } from './editor-files.js';
 
 // Atomic chips serialize to ordinary tokens for drafts, queues and session persistence.
-export function initPromptFiles({ selected, ensureSession, insertAttachment, imageResizeEnabled = sessionImageResize }) {
+export function initPromptFiles({ selected, ensureSession, insertAttachment, replaceAttachment, imageResizeEnabled = sessionImageResize }) {
   const input = $('#prompt-input'), wrap = $('.composer-input');
   initPromptFilePreview({ input, selected });
   const menu = document.createElement('div'); menu.className = 'file-search hidden'; menu.setAttribute('role','listbox'); wrap.append(menu);
   let anchor = 0, end = 0, candidates = [], active = 0, ticket = 0, timer, searchContext;
-  initEditorFiles({ input, wrap, selected, ensureSession, insertAttachment, imageResizeEnabled });
+  initEditorFiles({ input, wrap, selected, ensureSession, insertAttachment, replaceAttachment, imageResizeEnabled });
   function close() { ++ticket; menu.classList.add('hidden'); candidates=[]; }
   async function choose(index) {
     const file = candidates[index], item = selected();

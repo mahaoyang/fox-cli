@@ -58,11 +58,11 @@ export function foldOutput(container, outputIndex, openDetails = new Set()) {
     arrow.classList.add('lucide', 'output-fold-arrow'); arrow.setAttribute('aria-hidden', 'true');
     const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
     use.setAttribute('href', '/icons.svg#chevron-right'); arrow.append(use);
-    title.append(arrow, document.createTextNode(label));
-    const preview = document.createElement('span'); preview.className = 'output-preview';
-    preview.textContent = nodes.map(node => node.textContent).join('\n').trim();
+    const labelEl = document.createElement('span'); labelEl.className = 'output-fold-label';
+    labelEl.textContent = label;
     const hint = document.createElement('span'); hint.className = 'output-expand-hint'; hint.textContent = '展开';
-    summary.append(title, preview, hint);
+    title.append(arrow, labelEl, hint);
+    summary.append(title);
     nodes[0].before(details);
     const body = document.createElement('div'); body.className = 'output-fold-body';
     body.append(...nodes); details.append(summary, body);

@@ -17,23 +17,12 @@ export function createTranscriptRenderer() {
     use.setAttribute('href', '/icons.svg#chevron-right'); svg.append(use);
     button.replaceChildren(svg, document.createTextNode(text));
   }
-  // The assistant text right after a run hosts the finished-run bubble at its end. Expanding the run places its steps below that text.
-  // Without such text, the bubble stands alone after the run and its steps follow the bubble.
-  function trailHost(next) {
-    if (!next?.classList.contains('message') || !next.classList.contains('assistant')) return null;
-    const bubble = next.querySelector(':scope > .message-bubble');
-    if (!bubble) return null;
-    const tail = [...bubble.children].filter(el => !el.matches('.turn-credits')).at(-1);
-    return tail?.tagName === 'P' ? tail : bubble;
-  }
   function foldRuns(messages, start, quiet, busy) {
     const box = lastArgs[0];
     box.querySelectorAll('.quiet-summary').forEach(node => node.remove());
     const keyOf = transcriptKey;
     const nodeAt = index => index < messages.length ? records.get(keyOf(messages[index], index))?.node : undefined;
     // Re-establishes message order, so DOM moves made by earlier renders or clicks cannot leave steps out of place.
-    // Steps of an expanded finished run wait until the assistant text that hosts its bubble has been placed.
-    const deferred = new Map();
     let previous = null;
     const place = node => {
       if (!node) return;
@@ -43,7 +32,6 @@ export function createTranscriptRenderer() {
     for (let index = start; index < messages.length;) {
       if (!isProcess(messages[index])) {
         place(nodeAt(index));
-        deferred.get(index)?.forEach(place);
         index++; continue;
       }
       let end = index;
@@ -54,21 +42,18 @@ export function createTranscriptRenderer() {
       const live = busy && end === messages.length - 1, finished = quiet && !live, folded = quiet && live && end > index;
       if (finished && nodes.every(node => node?.parentNode === box)) {
         const summary = document.createElement('button');
-        summary.type = 'button'; summary.className = 'quiet-more quiet-summary quiet-count'; summary.dataset.run = runKey;
-        labelMore(summary, `+${nodes.length} 步`, open, false);
-        summary.setAttribute('aria-label', `展开 ${nodes.length} 步`);
-        const host = trailHost(nodeAt(end + 1));
-        if (host) {
-          host.append(summary);
-          if (open) deferred.set(end + 1, nodes); else nodes.forEach(place);
-        } else if (open) { place(summary); nodes.forEach(place); }
-        else { nodes.forEach(place); place(summary); }
+        summary.type = 'button'; summary.className = 'quiet-more quiet-summary'; summary.dataset.run = runKey;
+        labelMore(summary, `${nodes.length} 个步骤`, open, true);
+        summary.setAttribute('aria-label', `${open ? '收起' : '展开'} ${nodes.length} 个步骤`);
+        place(summary);
+        nodes.forEach(place);
       } else nodes.forEach(place);
       nodes.forEach((node, i) => {
         if (!node) return;
         const last = i === nodes.length - 1;
         node.classList.toggle('quiet-hidden', (finished || folded) && !open && (finished || !last));
         node.classList.toggle('quiet-rep', folded && last);
+        node.classList.toggle('quiet-step-open', finished && open);
         let more = node.querySelector(':scope > summary > .quiet-more');
         if (folded && last) {
           if (!more) {
@@ -77,7 +62,7 @@ export function createTranscriptRenderer() {
           }
           more.dataset.run = runKey;
           labelMore(more, `+${nodes.length - 1} 步`, open, false);
-          more.setAttribute('aria-label', `展开前 ${nodes.length - 1} 步`);
+          more.setAttribute('aria-label', `${open ? '收起' : '展开'}前 ${nodes.length - 1} 步`);
         } else more?.remove();
       });
       index = end + 1;

@@ -3,6 +3,7 @@ import { mergeQueue } from '../../../shared/policies/queue.js';
 import { liveSettingPatch } from '../../../shared/policies/settings.js';
 import { actionResult } from '../result.mjs';
 import { copySettings } from '../../domain/creation-settings.mjs';
+import { normalizeMountsPatch } from '../../domain/session-mounts.mjs';
 
 export function createSessionEditActions({ save, lifecycle, conversations, saveConversations, sanitize, publish, queueService }) {
   return async ({ operation: command, input = {}, query = new URLSearchParams(), id, variant, item }) => {
@@ -49,6 +50,9 @@ export function createSessionEditActions({ save, lifecycle, conversations, saveC
           if (typeof pending.effortId === 'string' && pending.effortId.length <= 256 && typeof pending.effort === 'string' && pending.effort.length <= 256) {
             clean.pendingModelOptions.effortId = pending.effortId; clean.pendingModelOptions.effort = pending.effort;
           }
+        }
+        if (value.mounts && typeof value.mounts === 'object' && !Array.isArray(value.mounts)) {
+          clean.mounts = normalizeMountsPatch(value.mounts, target.workState?.mounts);
         }
         target.workState = { ...target.workState, ...clean, revision: (target.workState?.revision || 0) + 1 };
         if (sessionId !== '@new') target.settings = copySettings(target.settings, {

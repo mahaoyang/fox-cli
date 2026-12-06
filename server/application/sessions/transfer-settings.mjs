@@ -2,6 +2,7 @@ import { copySettings } from '../../domain/creation-settings.mjs';
 import { sessionWorkSettings } from '../../../shared/policies/settings.js';
 import { effortOption } from '../../../shared/policies/reasoning.js';
 import { optionChoices } from '../../../shared/policies/config-options.js';
+import { resetInjectedMounts } from '../../domain/session-mounts.mjs';
 
 // Cross-CLI transfers carry portable preferences, never foreign model/effort IDs.
 // Target account defaults are read anew on every hop, including a return trip.
@@ -37,10 +38,12 @@ export async function applyTransferSettings(created, settings, fallback, setOpti
 }
 
 export function transferredWorkState(work, settings, formatText = text => text) {
+  const mounts = resetInjectedMounts(work?.mounts);
   return {
     ...(typeof work?.draft === 'string' ? { draft: formatText(work.draft) } : {}),
     ...(Array.isArray(work?.queue) ? { queue: structuredClone(work.queue).map(({ editing, ...entry }) => ({ ...entry, ...(typeof entry.text === 'string' ? { text: formatText(entry.text) } : {}) })) } : {}),
     ...(Array.isArray(work?.annotations) ? { annotations: structuredClone(work.annotations) } : {}),
+    ...(mounts ? { mounts } : {}),
     ...sessionWorkSettings(settings), compactionBlocked: false, pendingModelOptions: null,
   };
 }
