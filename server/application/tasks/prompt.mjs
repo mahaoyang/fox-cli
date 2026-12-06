@@ -23,7 +23,7 @@ export function createPromptService({ transferReferences, runner, promptBlocks, 
     const selectedSet = new Set(mounts.selectedTools);
     const injectedSet = new Set(mounts.injectedTools);
     const needCatalog = selectedSet.size > 0 || injectedSet.size > 0 || Boolean(mounts.channel?.channelId);
-    const catalog = needCatalog && toolsService?.list ? await toolsService.list().catch(() => []) : [];
+    const catalog = needCatalog && toolsService?.list ? await Promise.resolve().then(() => toolsService.list()).catch(() => []) : [];
     const byId = new Map(catalog.map(t => [t.id, t]));
     const blocks = [];
     const nextInjectedTools = new Set(injectedSet);
