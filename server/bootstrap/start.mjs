@@ -209,7 +209,7 @@ const actions = createBackendActions({ ...backendDependencies, closeStreams: eve
 const queries = createBackendQueries({ ...backendDependencies, defaultImportPath: os.homedir(), machineId: machineSeed() });
 const promptHistory = createPromptHistoryActions({ store: promptHistoryStore, instances });
 const channelBridge = createChannelBridgeService({ ROOT, DATA, runtimes });
-const toolsService = createToolsService({ DATA });
+const toolsService = createToolsService({ ROOT, DATA });
 const server = http.createServer(createHttpHandler({ codexPrices: createCodexPriceCache(DATA), channelBridge, toolsService, live, ROOT, accessToken, promptHistory, actions, queries, eventStreams, orderProfiles: ids => { profileState.reorder(ids); save(); } }));
 const HOST = process.env.HOST || '127.0.0.1';
 await conversationPersistence.save();

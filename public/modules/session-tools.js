@@ -12,6 +12,7 @@ const FRIENDLY_TOOL_NAMES = {
   'video-studio': '视频制作',
   'assets-downloader': '素材下载',
   'demo-recorder': '录屏演示',
+  'media-postprocess': '媒体后处理',
 };
 
 function displayToolName(tool) {
