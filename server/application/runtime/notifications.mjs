@@ -1,7 +1,7 @@
 import { sessionTrustAllTools } from '../../../shared/policies/settings.js';
 import { editHistory } from '../../domain/history.mjs';
 import { appendStoredAcpEvent } from '../../domain/tool-history.mjs';
-import { resetInjectedMounts } from '../../domain/session-mounts.mjs';
+import { resetEntryMounts } from '../../domain/session-mounts.mjs';
 
 const COMPACTION_STATUS = Object.freeze({
   summarization_completed: 'completed',
@@ -26,12 +26,7 @@ export function createNotificationHandler({ permissionRequests, cancellingPrompt
       }
       const entry = conversations.get(id)?.get(packet.sessionId);
       if (!entry || entry.archivedAt) return true;
-      if (compactionStatus === 'completed' && entry.workState?.mounts) {
-        const reset = resetInjectedMounts(entry.workState.mounts);
-        if (reset) entry.workState.mounts = reset;
-        else delete entry.workState.mounts;
-        entry._mountsResetEpoch = (entry._mountsResetEpoch || 0) + 1;
-      }
+      if (compactionStatus === 'completed') resetEntryMounts(entry);
       editHistory(entry, events => appendStoredAcpEvent(events, packet));
       if (!meta?.replay) contextChanged(id, packet.sessionId);
       if (!meta?.replay && meta?.kind === 'summarization_completed' && typeof meta.conversationSummary === 'string' && meta.conversationSummary.trim()) {

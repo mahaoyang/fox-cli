@@ -57,6 +57,15 @@ export function resetInjectedMounts(mounts) {
   };
 }
 
+// Reset injected state on an entry after compaction; bumps the epoch so in-flight prompt commits are discarded.
+export function resetEntryMounts(entry) {
+  if (!entry?.workState?.mounts) return;
+  const reset = resetInjectedMounts(entry.workState.mounts);
+  if (reset) entry.workState.mounts = reset;
+  else delete entry.workState.mounts;
+  entry._mountsResetEpoch = (entry._mountsResetEpoch || 0) + 1;
+}
+
 export function channelMountSig(channel) {
   if (!channel?.channelId) return '';
   return `${channel.channelId}|${channel.playlistId || ''}`;
