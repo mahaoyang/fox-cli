@@ -167,6 +167,25 @@
   gap: 6px;
 }
 
+#session-channel-btn,
+#session-playlist-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+#session-channel-btn .yt-icon {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  display: block;
+}
+
+.session-channel-label:empty,
+.session-playlist-label:empty {
+  display: none;
+}
+
 #session-channel-btn.is-active,
 #session-playlist-btn.is-active {
   color: var(--accent, var(--session-tool-accent));

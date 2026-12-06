@@ -1,9 +1,19 @@
+import path from 'node:path';
 import { hasPendingAttachments } from '../../../shared/contracts/pending-attachment.js';
 import { appendHistory } from '../../domain/history.mjs';
 import { TRANSFER_PROTOCOL_VERSION, transferHistoryBlocks } from '../../../shared/contracts/session-transfer.js';
 import { buildTransferContext, preparePendingTransfer } from '../sessions/transfer-context.mjs';
 import { ApplicationError } from '../../../shared/contracts/errors.js';
 import { channelMountSig, normalizeMountsPatch } from '../../domain/session-mounts.mjs';
+
+function formatToolLabel(tool) {
+  const display = String(tool?.displayName || '').trim();
+  const raw = String(tool?.name || '').trim();
+  const base = tool?.path ? path.basename(tool.path) : '';
+  const secondary = [raw, base].find(v => v && v.toLowerCase() !== display.toLowerCase()) || '';
+  if (display && secondary) return `${display} (${secondary})`;
+  return display || raw || base || 'tool';
+}
 
 export function createPromptService({ transferReferences, runner, promptBlocks, conversations, lifecycle, initializations, reconnectSession, rpc, saveConversations, checkpointConversations = saveConversations, cancellingPrompts, publish, toolsService = null }) {
   async function resolveMountsPrefix(entry) {
@@ -27,7 +37,7 @@ export function createPromptService({ transferReferences, runner, promptBlocks, 
       const lines = toInject.map(t => {
         const contract = t.contractPath ? `（先阅读契约：${t.contractPath}）` : '';
         const desc = t.description ? ` — ${t.description}` : '';
-        return `- ${t.name}: ${t.path}${contract}${desc}`;
+        return `- ${formatToolLabel(t)}: ${t.path}${contract}${desc}`;
       });
       blocks.push(`[本会话按需挂载的本地工具]\n${lines.join('\n')}`);
     }
@@ -35,7 +45,10 @@ export function createPromptService({ transferReferences, runner, promptBlocks, 
     const toRemove = mounts.injectedTools.filter(id => !selectedSet.has(id));
     if (toRemove.length) {
       for (const id of toRemove) nextInjectedTools.delete(id);
-      const names = toRemove.map(id => byId.get(id)?.name || id);
+      const names = toRemove.map(id => {
+        const found = byId.get(id);
+        return found ? formatToolLabel(found) : id;
+      });
       blocks.push(`[本会话已取消挂载的本地工具：${names.join('、')}（后续请勿再默认使用）]`);
     }
 
@@ -47,7 +60,7 @@ export function createPromptService({ transferReferences, runner, promptBlocks, 
       const bridge = catalog.find(t => t.name === 'channel-bridge' && t.exists);
       if (bridge) {
         const contract = bridge.contractPath ? `（先阅读契约：${bridge.contractPath}）` : '';
-        lines.push(`- channel-bridge: ${bridge.path}${contract}`);
+        lines.push(`- ${formatToolLabel(bridge)}: ${bridge.path}${contract}`);
       }
       lines.push(`- 当前频道: ${mounts.channel.channelName || mounts.channel.channelId} (channel_id: ${mounts.channel.channelId})`);
       if (mounts.channel.playlistId) {
@@ -60,13 +73,16 @@ export function createPromptService({ transferReferences, runner, promptBlocks, 
     }
 
     if (!blocks.length) return { prefix: '', commit: () => {} };
+    const mountsResetEpoch = entry._mountsResetEpoch || 0;
     return {
       prefix: `${blocks.join('\n\n')}\n\n`,
       commit: () => {
+        if ((entry._mountsResetEpoch || 0) !== mountsResetEpoch) return;
         entry.workState ||= {};
+        const latest = normalizeMountsPatch(entry.workState.mounts, entry.workState.mounts);
         entry.workState.mounts = {
-          selectedTools: mounts.selectedTools,
-          channel: mounts.channel,
+          selectedTools: latest.selectedTools,
+          channel: latest.channel,
           injectedTools: [...nextInjectedTools],
           injectedChannelSig: nextChannelSig,
         };

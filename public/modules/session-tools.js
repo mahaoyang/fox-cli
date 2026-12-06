@@ -202,20 +202,25 @@ export function createSessionTools({ $, toast, selected }) {
     const key = currentKey();
     const ctx = (key && channelCtxBySession.get(key)) || { channelId: '', channelName: '', playlistId: '', playlistTitle: '' };
 
-    const chLabel = ctx.channelId ? (ctx.channelName || ctx.channelId) : '频道';
-    channelBtn.textContent = chLabel;
+    const chLabelEl = channelBtn.querySelector('.session-channel-label');
+    const chLabel = ctx.channelId ? (ctx.channelName || ctx.channelId) : '';
+    if (chLabelEl) chLabelEl.textContent = chLabel;
+    else channelBtn.textContent = chLabel || '频道';
     channelBtn.classList.toggle('is-active', Boolean(ctx.channelId));
 
+    const plLabelEl = playlistBtn.querySelector('.session-playlist-label');
     if (!ctx.channelId) {
-      playlistBtn.textContent = '列表';
+      if (plLabelEl) plLabelEl.textContent = '';
+      else playlistBtn.textContent = '列表';
       playlistBtn.disabled = true;
       playlistBtn.classList.remove('is-active');
       return;
     }
 
     playlistBtn.disabled = false;
-    const plLabel = ctx.playlistId ? (ctx.playlistTitle || ctx.playlistId) : '列表';
-    playlistBtn.textContent = plLabel;
+    const plLabel = ctx.playlistId ? (ctx.playlistTitle || ctx.playlistId) : '';
+    if (plLabelEl) plLabelEl.textContent = plLabel;
+    else playlistBtn.textContent = plLabel || '列表';
     playlistBtn.classList.toggle('is-active', Boolean(ctx.playlistId));
   }
 

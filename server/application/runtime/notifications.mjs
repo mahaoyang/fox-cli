@@ -1,6 +1,7 @@
 import { sessionTrustAllTools } from '../../../shared/policies/settings.js';
 import { editHistory } from '../../domain/history.mjs';
 import { appendStoredAcpEvent } from '../../domain/tool-history.mjs';
+import { resetInjectedMounts } from '../../domain/session-mounts.mjs';
 
 const COMPACTION_STATUS = Object.freeze({
   summarization_completed: 'completed',
@@ -14,16 +15,23 @@ export function createNotificationHandler({ permissionRequests, cancellingPrompt
       const packet = msg.params || {};
       const update = packet.update;
       const meta = update?._meta?.fox || update?._meta?.kiro;
+      let compactionStatus = null;
       if (!meta?.replay) {
-        const status = update?.sessionUpdate === 'compaction_update'
+        compactionStatus = update?.sessionUpdate === 'compaction_update'
           ? COMPACTION_STATUS[`summarization_${update.status}`]
           : update?.sessionUpdate === 'session_info_update' ? COMPACTION_STATUS[meta?.kind] : null;
-        if (status) {
-          compactWaiters.get(`${id}:${packet.sessionId}`)?.({ status, error: update.error || meta?.error || meta?.message });
+        if (compactionStatus) {
+          compactWaiters.get(`${id}:${packet.sessionId}`)?.({ status: compactionStatus, error: update.error || meta?.error || meta?.message });
         }
       }
       const entry = conversations.get(id)?.get(packet.sessionId);
       if (!entry || entry.archivedAt) return true;
+      if (compactionStatus === 'completed' && entry.workState?.mounts) {
+        const reset = resetInjectedMounts(entry.workState.mounts);
+        if (reset) entry.workState.mounts = reset;
+        else delete entry.workState.mounts;
+        entry._mountsResetEpoch = (entry._mountsResetEpoch || 0) + 1;
+      }
       editHistory(entry, events => appendStoredAcpEvent(events, packet));
       if (!meta?.replay) contextChanged(id, packet.sessionId);
       if (!meta?.replay && meta?.kind === 'summarization_completed' && typeof meta.conversationSummary === 'string' && meta.conversationSummary.trim()) {

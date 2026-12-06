@@ -15,6 +15,14 @@ const DEFAULT_TOOL_DIRS = [
   '/home/ha/workspace/demo-recorder',
 ];
 
+const FRIENDLY_TOOL_NAMES = {
+  'video-studio': '视频制作',
+  'assets-downloader': '素材下载',
+  'demo-recorder': '录屏演示',
+  'media-postprocess': '媒体后处理',
+  'channel-bridge': '频道管理',
+};
+
 function buildChannelBridgeContract(homeDir, binPath) {
   return `# channel-bridge (Fox CLI 内置运行时)
 
@@ -108,6 +116,7 @@ function getBuiltinChannelBridgeTool(DATA) {
   return {
     id: BUILTIN_CHANNEL_BRIDGE_ID,
     name: 'channel-bridge',
+    displayName: FRIENDLY_TOOL_NAMES['channel-bridge'],
     path: homeDir,
     description: binExists
       ? 'Fox 内置频道往期记忆库 & YouTube 上传/定时发布/数据回流工具'
@@ -229,6 +238,7 @@ function getBuiltinMediaPostprocessTool(DATA) {
   return {
     id: BUILTIN_MEDIA_POSTPROCESS_ID,
     name: 'media-postprocess',
+    displayName: FRIENDLY_TOOL_NAMES['media-postprocess'],
     path: homeDir,
     description: binExists
       ? 'Fox 内置媒体后处理工具（图像/音频/视频去元数据、扰动与重编码）'
@@ -270,9 +280,13 @@ function hydrateTool(entry) {
   const exists = Boolean(dirPath && fs.existsSync(dirPath) && fs.statSync(dirPath).isDirectory());
   const contractPath = exists ? findContractFile(dirPath) : '';
   const description = entry.description || (contractPath ? readSummary(contractPath) : '');
+  const baseName = dirPath ? path.basename(dirPath) : '';
+  const name = entry.name || baseName || 'tool';
+  const displayName = FRIENDLY_TOOL_NAMES[name.toLowerCase()] || FRIENDLY_TOOL_NAMES[baseName.toLowerCase()] || name;
   return {
     id: entry.id,
-    name: entry.name || path.basename(dirPath) || 'tool',
+    name,
+    displayName,
     path: dirPath,
     description,
     contractPath,
