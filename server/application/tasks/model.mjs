@@ -37,7 +37,7 @@ export function createModelService({ runner, conversations, providerSessions, sa
       if (configId !== 'model' && effortOption(entry.session.configOptions)?.id === configId) entry.settings.reasoningEffort = data.value;
       await saveConversations();
       return { result, session: entry.session };
-    }).promise;
+    }, { taskId: data.requestId }).promise;
   }
   return { change };
 }

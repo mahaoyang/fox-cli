@@ -1,3 +1,5 @@
+import { readLiveObservation } from '../server/infrastructure/files/live-observation.mjs';
+import { createLiveStore, liveRequestDigest } from '../server/infrastructure/persistence/live.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -6,7 +8,7 @@ import { createLiveService } from '../server/application/live/service.mjs';
 
 const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'fox-live-snapshot-'));
 const conversations = new Map([['p', new Map([['s', {}]])]]);
-const start = () => createLiveService({ DATA, conversations, publish: () => {} });
+const start = () => createLiveService({ createLiveStore, liveRequestDigest, readLiveObservation, DATA, conversations, publish: () => {} });
 let service;
 try {
   service = start();

@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -27,3 +28,13 @@ export function systemAgentEnv(base = process.env) {
   return { ...base };
 }
 export const agentDirectories = env => [env.APPDATA, env.LOCALAPPDATA, env.KIRO_HOME, env.CODEX_HOME, env.XDG_CONFIG_HOME, env.XDG_DATA_HOME, env.XDG_STATE_HOME];
+
+export function initializeAgentDirectories(home, base) {
+  const env = agentEnv(home, base);
+  for (const directory of agentDirectories(env)) fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
+  return env;
+}
+
+export function executableSearchPath(binary) {
+  return path.dirname(binary) + path.delimiter + (process.env.PATH || '');
+}

@@ -3,10 +3,9 @@ import { liveSettingPatch, sessionWorkSettings } from '../../../shared/policies/
 import { effortOption } from '../../../shared/policies/reasoning.js';
 import { copySettings } from '../../domain/creation-settings.mjs';
 import { resetInjectedMounts } from '../../domain/session-mounts.mjs';
-import fs from 'node:fs';
 import { randomUUID } from 'node:crypto';
 
-export function createSessionService({ newWorkspace, normalizeDirectory, lifecycle, startAcp, providerSessions, conversations, sessions, sessionRegistry, saveSessionRegistry, rememberSession, saveConversations, publish }) {
+export function createSessionService({ newWorkspace, normalizeDirectory, ensureWorkspace, discardEmptyWorkspace, lifecycle, startAcp, providerSessions, conversations, sessions, sessionRegistry, saveSessionRegistry, rememberSession, saveConversations, publish }) {
   async function create(item, data, { clear = false, sessionId } = {}) {
     const id = item.id, action = clear ? 'clear' : 'sessions';
     const previousId = clear ? sessionId || sessions.get(id) : undefined;
@@ -29,12 +28,11 @@ export function createSessionService({ newWorkspace, normalizeDirectory, lifecyc
         const requestedCwd = action === 'clear' ? previous?.cwd || item.cwd : data.cwd;
         const automatic = !String(requestedCwd || '').trim();
         const cwd = automatic ? newWorkspace() : normalizeDirectory(requestedCwd);
-        if (automatic) fs.mkdirSync(cwd, { recursive: true, mode: 0o700 });
-        if (!fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) throw new ApplicationError('工作目录不存在', { status: 400, code: 'invalid_input' });
+        if (!ensureWorkspace(cwd, { create: automatic })) throw new ApplicationError('工作目录不存在', { status: 400, code: 'invalid_input' });
         if (action === 'clear' && previous) await lifecycle.closeRuntime(id, previous);
         let created;
         try { created = await providerSessions.create(item, cwd, sessionSettings); }
-        catch (error) { if (automatic) { try { fs.rmdirSync(cwd); } catch {} } throw error; }
+        catch (error) { if (automatic) discardEmptyWorkspace(cwd); throw error; }
         await providerSessions.applyCreationSettings(id, created, sessionSettings);
         sessionSettings.model = created.configOptions?.find(o => o.id === 'model')?.currentValue || '';
         sessionSettings.reasoningEffort = effortOption(created.configOptions)?.currentValue || '';

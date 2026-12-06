@@ -122,12 +122,12 @@ const sendSource = source.slice(source.indexOf('const submitting = new Set();'),
 const stagingSource = source.slice(source.indexOf('  function queueStagedPrompt('), source.indexOf('  async function promptRequest('));
 const key = 'a:one';
 const attachment = '⟦上传中:test:photo.png⟧';
-let finishUpload;
-const upload = new Promise(resolve => { finishUpload = resolve; });
-const delivered = [];
+let finishUpload, upload = new Promise(resolve => { finishUpload = resolve; });
+const delivered = [], queuedCommands = [];
 const sendState = { busy: false, messages: [] };
 const sendContext = vm.createContext({
   state: sendState, annotations, selected: () => ({ id: 'a', sessionId: 'one', provider: 'antigravity' }),
+  conversationScope: { capture: () => () => true },
   queueKey: () => key, activityFor: () => sendState, activeQueue: () => [], stagingQueue: staged,
   captureSnapshot: () => annotations.snapshot(key, input.value),
   prepareSnapshot: () => annotations.snapshot(key, input.value),
@@ -135,20 +135,25 @@ const sendContext = vm.createContext({
   ensureSession: async () => true, renderMessages() {}, renderCancelReply() {},
   promptHistory: { record() {} },
   executePrompt: async text => { delivered.push(text); sendState.busy = false; },
-  addPromptToQueue: async text => { delivered.push(text); },
+  addPromptToQueue: async text => { delivered.push(text); queuedCommands.push(text); },
   hasPendingAttachments: text => text.includes(attachment),
   resolvePendingAttachments: () => upload,
+  captureUserInput: text => ({ resolve: async () => text.includes(attachment) ? upload : text }),
+  restoreDraft: (_key, text) => { input.value = text; },
+  stripPendingTokens: text => text.replace(attachment, '').trim(),
+  toast: error => notices.push(error),
 });
 vm.runInContext(stagingSource + sendSource, sendContext);
 const send = () => vm.runInContext('sendPrompt()', sendContext);
 input.value = 'AGY 普通消息';
 await send();
 assert.deepEqual(delivered, ['AGY 普通消息']);
-sendState.busy = true;
 input.value = attachment;
 await send();
-assert.equal(staged.list(key)[0].text, attachment);
-sendState.busy = false;
+assert.equal(staged.list(key)[0].text, attachment, 'idle Enter must wait in the staging queue');
+assert.deepEqual(delivered, ['AGY 普通消息'], 'nothing is sent while the attachment is uploading');
+assert.equal(sendState.busy, false);
+assert.deepEqual(sendState.messages.map(message => message.text), ['AGY 普通消息']);
 input.value = '后一条';
 await send();
 assert.equal(staged.list(key).length, 2);
@@ -157,3 +162,20 @@ await new Promise(resolve => setImmediate(resolve));
 assert.deepEqual(delivered, ['AGY 普通消息', '已上传的附件', '后一条']);
 assert.equal(staged.list(key).length, 0);
 console.log('PASS: Enter sends immediately and stages pending attachments and subsequent messages in order');
+
+input.value = '/mode plan 后续指令';
+await send();
+assert.deepEqual(queuedCommands, ['已上传的附件', '后一条', '/mode plan 后续指令']);
+console.log('PASS: Enter submits a compound mode and prompt as one command to the server queue');
+
+let rejectUpload;
+upload = new Promise((_resolve, reject) => { rejectUpload = reject; });
+input.value = `请看这张图 ${attachment}`;
+await send();
+rejectUpload(new Error('附件上传失败'));
+await new Promise(resolve => setImmediate(resolve));
+assert.equal(staged.list(key).length, 0);
+assert.equal(input.value, '请看这张图');
+assert.equal(notices.at(-1).message, '附件上传失败');
+assert.deepEqual(delivered, ['AGY 普通消息', '已上传的附件', '后一条', '/mode plan 后续指令']);
+console.log('PASS: upload failure restores the draft without sending an incomplete prompt');

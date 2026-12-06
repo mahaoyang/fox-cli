@@ -6,7 +6,7 @@ import { effortNames, effortChoices, effortOption } from '../../../shared/polici
 import { codexModelRate, codexModelPrice, antigravityModelRate, antigravityModelPrice, formatDollarPrice, refreshMissingCodexPrices } from '../../modules/model-pricing.js';
 import { bindModelKeyboard } from './keyboard.js';
 
-export function createModelsController({ state, selected, resources, queueKey, activityFor, renderUsage, setConfigOptions, rebuildCommands, modelChoices, refreshProfileModels, refreshCredits, ensureSession, rememberDefaults }) {
+export function createModelsController({ state, selected, conversationScope, resources, queueKey, activityFor, renderUsage, setConfigOptions, rebuildCommands, modelChoices, refreshProfileModels, refreshCredits, ensureSession, rememberDefaults }) {
   bindModelKeyboard($('#model-modal'));
   function modelPrice(model) {
     if (!model?.value) return null;
@@ -32,6 +32,7 @@ export function createModelsController({ state, selected, resources, queueKey, a
     if (state.queueDraining) return true;
     if (state.busy || state.applyingModelOptions) return false;
     const sessionId = item.sessionId ?? null, activity = activityFor(key);
+    const current = conversationScope.capture();
     let options = state.configOptions;
     activity.applyingModelOptions = true; activity.busy = true; renderUsage();
     try {
@@ -44,21 +45,21 @@ export function createModelsController({ state, selected, resources, queueKey, a
         if (option?.currentValue === value) continue;
         const data = await api(`/api/instances/${item.id}/model`, 'POST', { value, configId, sessionId });
         options = data.session.configOptions || [];
-        if (queueKey() === key) setConfigOptions(options);
+        if (current()) setConfigOptions(options);
         const entry = item.conversations?.find(c => c.sessionId === sessionId);
         if (entry) entry.session = data.session;
       }
       resources.set(key, { pendingModelOptions: null });
       if (!await resources.flush()) { resources.set(key, { pendingModelOptions: pending }); throw new Error('无法保存切换结果'); }
-      if (queueKey() === key) rebuildCommands();
+      if (current()) rebuildCommands();
       // Missing context after a model change is filled by future CLI updates. Limit display work to cached state.
       return true;
     } catch (error) {
       activity.queueMayContinue = false;
-      if (queueKey() === key) state.queueMayContinue = false;
-      toast(error, { prefix: '切换失败：', suffix: '，请重新选择' });
+      if (current()) state.queueMayContinue = false;
+      if (current()) toast(error, { prefix: '切换失败：', suffix: '，请重新选择' });
       return false;
-    } finally { activity.applyingModelOptions = false; activity.busy = false; restoreRunningTask(activity); if (queueKey() === key) renderUsage(); }
+    } finally { activity.applyingModelOptions = false; activity.busy = false; restoreRunningTask(activity); if (current()) renderUsage(); }
   }
   function effortButtons(option, attribute) {
     const pending = pendingModelOptions();
@@ -127,19 +128,20 @@ export function createModelsController({ state, selected, resources, queueKey, a
   async function changeModel(value, configId = 'model') {
     if (state.busy && !state.replyPending && !state.compacting) return;
     const item = selected(), sessionId = item?.sessionId;
+    const current = conversationScope.latest('model-choice');
     let effortId;
     const patch = configId === 'model' ? { model: value } : { reasoningEffort: value };
     try {
       if (configId === 'model' && item && !item.simulation && (item.provider === 'codex' || !sessionId)) {
         const preview = await api(`/api/instances/${item.id}/model-options?model=${encodeURIComponent(value)}&reasoningEffort=`);
-        if (selected() !== item || item?.sessionId !== sessionId) return;
+        if (!current()) return;
         const depth = effortOption(preview.configOptions);
         patch.reasoningEffort = value ? depth?.currentValue || '' : '';
         effortId = depth?.id;
         if (!sessionId) setConfigOptions(preview.configOptions || []);
       }
       await rememberDefaults(patch);
-    } catch (error) { toast(error, { prefix: '默认值保存失败：', suffix: '' }); return; }
+    } catch (error) { if (current()) toast(error, { prefix: '默认值保存失败：', suffix: '' }); return; }
     function pendingSelection(previous = {}) {
       const pending = { ...previous };
       if (configId === 'model') {
@@ -148,8 +150,8 @@ export function createModelsController({ state, selected, resources, queueKey, a
       } else { pending.effortId = configId; pending.effort = value; }
       return pending;
     }
-    if (selected() !== item || item?.sessionId !== sessionId) return;
-    if (!sessionId) { $('#model-modal').classList.add('hidden'); await refreshProfileModels(item); renderUsage(); return; }
+    if (!current()) return;
+    if (!sessionId) { $('#model-modal').classList.add('hidden'); await refreshProfileModels(item); if (current()) renderUsage(); return; }
     if (state.busy && (state.replyPending || state.compacting) && !state.applyingModelOptions) {
       const key = queueKey(); if (!key) return;
       const pending = pendingSelection(pendingModelOptions());
@@ -166,7 +168,7 @@ export function createModelsController({ state, selected, resources, queueKey, a
       return;
     }
     const targetKey = queueKey();
-    if (!await ensureSession(selected()) || (targetKey && queueKey() !== targetKey)) return;
+    if (!await ensureSession(item) || !current() || (targetKey && queueKey() !== targetKey)) return;
     const pending = pendingSelection();
     resources.set(queueKey(), { pendingModelOptions: pending });
     $('#model-modal').classList.add('hidden');

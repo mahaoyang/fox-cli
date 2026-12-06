@@ -1,3 +1,6 @@
+import { referencePathExists } from '../server/infrastructure/files/paths.mjs';
+import { createTransferReferenceResolver } from '../server/application/sessions/transfer-references.mjs';
+const transferReferences = createTransferReferenceResolver(referencePathExists);
 import { promptBlocks } from '../server/infrastructure/files/attachments.mjs';
 import assert from 'node:assert/strict';
 import { buildTransferContext } from '../server/application/sessions/transfer-context.mjs';
@@ -42,7 +45,7 @@ const {createPromptService}=await import('../server/application/tasks/prompt.mjs
 const historical=Array.from({length:30},(_,i)=>`⟦old-image-${i}.png⟧`).join(' ');
 const promptEntry={sessionId:'s',cwd:'/work',events:[],continuation:historical,continuationVersion:3,transferSeed:{messages:[{role:'user',text:historical}],eventIndex:0},files:Object.fromEntries(Array.from({length:30},(_,i)=>[`⟦old-image-${i}.png⟧`,{path:'/missing/image.png',name:`old-image-${i}.png`}]))};
 let outgoing;
-const service=createPromptService({
+const service=createPromptService({ transferReferences,
   promptBlocks,
  runner:{start:(id,sid,kind,run)=>({promise:run()})}, conversations:new Map([['p',new Map([['s',promptEntry]])]]),
  lifecycle:{isLocked:()=>false},initializations:new Map(),reconnectSession:async()=>{},saveConversations:()=>{},cancellingPrompts:new Set(),publish:()=>{},

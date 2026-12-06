@@ -28,7 +28,7 @@ const paths = {
 };
 function attachmentLabel(token) {
   const pending = parsePendingToken(token);
-  if (pending) return { name: pending.name, kind: fileKind(pending.name), uploading: true };
+  if (pending) return { name: pending.name, kind: fileKind(pending.name), uploading: !pending.failed, failed: pending.failed };
   const attachment = readAttachmentToken(token);
   if (attachment) return { name: attachment.name, path: attachment.path, kind: fileKind(attachment.name) };
   const raw = token.slice(1, -1);
@@ -48,9 +48,10 @@ function attachmentLabel(token) {
 }
 // Shared by the draft editor, live transcript and saved conversation previews.
 export function renderAttachment(token) {
-  const {name,kind,path,uploading}=attachmentLabel(token);
+  const {name,kind,path,uploading,failed}=attachmentLabel(token);
+  const title = failed ? `${name}（上传失败，请移除后重新粘贴）` : uploading ? `${name}（上传中…）` : (path || name);
   const tail=name.length>24 ? name.slice(-10) : '';
-  return `<span class="prompt-file${uploading ? ' is-uploading' : ''}" contenteditable="false" data-token="${esc(token)}" data-kind="${kind}"${uploading ? ' data-uploading="true"' : ''}${path ? ` data-path="${esc(path)}"` : ''} title="${esc(uploading ? `${name}（上传中…）` : (path || name))}" aria-label="${kind==='instruction'?'框图指令':kind==='folder'?'目录':'附件'}：${esc(path || name)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[kind]}"/></svg><span class="prompt-file-name"><span class="prompt-file-stem">${esc(tail ? name.slice(0,-10) : name)}</span><span class="prompt-file-suffix">${esc(tail)}</span></span></span>`;
+  return `<span class="prompt-file${failed ? ' is-upload-failed' : uploading ? ' is-uploading' : ''}" contenteditable="false" data-token="${esc(token)}" data-kind="${kind}"${uploading ? ' data-uploading="true"' : ''}${path ? ` data-path="${esc(path)}"` : ''} title="${esc(title)}" aria-label="${kind==='instruction'?'框图指令':kind==='folder'?'目录':'附件'}：${esc(title)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[kind]}"/></svg><span class="prompt-file-name"><span class="prompt-file-stem">${esc(tail ? name.slice(0,-10) : name)}</span><span class="prompt-file-suffix">${esc(tail)}</span></span></span>`;
 }
 export function renderUserText(text) {
   text=String(text ?? '');

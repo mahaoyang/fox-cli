@@ -6,15 +6,12 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 const { chromium } = await import(process.env.FOX_PLAYWRIGHT_PATH || 'playwright');
 const data = await fs.mkdtemp(path.join(os.tmpdir(), 'fox-focus-'));
-const base = 'http://127.0.0.1:14238';
-const server = spawn(process.execPath, ['server.mjs'], { env: { ...process.env, FOX_DATA_DIR: data, FOX_DESKTOP: '0', FOX_HOME_MODE: 'isolated', PORT: '14238', HOST: '127.0.0.1' }, stdio: ['ignore', 'pipe', 'pipe'] });
+let base;
+const server = spawn(process.execPath, ['server.mjs'], { env: { ...process.env, FOX_DATA_DIR: data, FOX_DESKTOP: '0', FOX_HOME_MODE: 'isolated', PORT: '0', HOST: '127.0.0.1' }, stdio: ['ignore', 'pipe', 'pipe'] });
 let browser;
 try {
-  for (let attempt = 0; ; attempt++) {
-    try { if ((await fetch(base + '/api/state')).ok) break; } catch {}
-    if (attempt === 100) throw new Error('server did not start');
-    await new Promise(resolve => setTimeout(resolve, 100));
-  }
+  const [ready] = await once(server.stdout, 'data');
+  base = 'http://127.0.0.1:' + String(ready).match(/FOX_READY:(\d+)/)[1];
   const response = await fetch(base + '/api/instances', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Focus', simulation: true }) });
   assert.ok(response.ok);
   const { instance } = await response.json();

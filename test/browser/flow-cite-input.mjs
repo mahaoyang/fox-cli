@@ -37,7 +37,7 @@ try {
   const input = page.getByRole('textbox', { name: '批注修改要求' });
   assert.equal(await input.evaluate(el => !!el.closest('.flow-detail')), true, 'edit in place beside the annotation');
   await input.pressSequentially('first');
-  assert.equal(await input.inputValue(), 'first');
+  assert.equal(await input.evaluate(el => el.value ?? el.textContent), 'first');
   assert.equal(await input.evaluate(el => document.activeElement === el), true);
   await input.fill('');
   // Drive Chromium's IME composition, rather than inserting a final Chinese string only.
@@ -45,12 +45,12 @@ try {
   await cdp.send('Input.imeSetComposition', { text: 'w', selectionStart: 1, selectionEnd: 1 });
   assert.equal(await input.evaluate(el => document.activeElement === el), true);
   await cdp.send('Input.imeSetComposition', { text: 'wo', selectionStart: 2, selectionEnd: 2 });
-  assert.equal(await input.inputValue(), 'wo');
+  assert.equal(await input.evaluate(el => el.value ?? el.textContent), 'wo');
   await cdp.send('Input.imeSetComposition', { text: '我', selectionStart: 1, selectionEnd: 1 });
   await cdp.send('Input.insertText', { text: '我' });
   await page.evaluate(() => new Promise(requestAnimationFrame));
   await input.pressSequentially('a');
-  assert.equal(await input.inputValue(), '我a');
+  assert.equal(await input.evaluate(el => el.value ?? el.textContent), '我a');
   assert.equal(await input.evaluate(el => document.activeElement === el), true);
   const draft = await page.evaluate(() => ({ items: window.annotations.get('cite-input'), body: document.querySelector('#prompt-input').value }));
   assert.equal(draft.items[0].instruction, '我a');
@@ -63,12 +63,12 @@ try {
   await page.evaluate(() => {
     window.panel.sync('cite-input', [{ role: 'assistant', text: '```fox-flow\n' + JSON.stringify({ title: '另一张图', nodes: [{ id: 'other', title: '其他', status: 'done' }], edges: [] }) + '\n```' }]);
   });
-  assert.equal(await input.inputValue(), '我a');
+  assert.equal(await input.evaluate(el => el.value ?? el.textContent), '我a');
   assert.equal(await input.evaluate(el => document.activeElement === el), true);
   assert.equal(await input.evaluate(el => !!el.closest('.flow-detail')), true);
   await input.pressSequentially('1234567890');
   await input.press('Control+z');
-  assert.equal(await input.inputValue(), '我a123456789', 'native annotation undo remains independent');
+  assert.equal(await input.evaluate(el => el.value ?? el.textContent), '我a123456789', 'native annotation undo remains independent');
   await input.fill('我a123');
   await page.locator('#prompt-input').focus();
   assert.equal(await page.evaluate(() => window.annotations.get('cite-input')[0].instruction), '我a123');
@@ -80,17 +80,17 @@ try {
   await page.locator('[data-annotation-projection] .prompt-file-stem').click();
   await input.press('Control+a');
   await input.pressSequentially('first');
-  assert.equal(await input.inputValue(), 'first');
+  assert.equal(await input.evaluate(el => el.value ?? el.textContent), 'first');
   assert.equal(await input.evaluate(el => document.activeElement === el), true);
   // Deleting in the annotation editor must never transfer focus to the composer,
   // including when an empty instruction removes its projected card.
   await input.press('Control+a');
   await page.keyboard.press('Backspace');
-  assert.equal(await input.inputValue(), '');
+  assert.equal(await input.evaluate(el => el.value ?? el.textContent), '');
   assert.equal(await page.locator('[data-annotation-projection]').count(), 0);
   assert.equal(await input.evaluate(el => document.activeElement === el), true);
   await page.keyboard.type('first');
-  assert.equal(await input.inputValue(), 'first');
+  assert.equal(await input.evaluate(el => el.value ?? el.textContent), 'first');
   assert.equal(await input.evaluate(el => document.activeElement === el), true);
   await page.evaluate(() => {
     const item = window.annotations.get('cite-input')[0];
@@ -128,7 +128,7 @@ try {
   }, liveGraph);
   await input.fill('实时调整');
   assert.equal(await page.getByRole('button', { name: '发送调整', exact: true }).count(), 0);
-  assert.equal(await input.inputValue(), '实时调整');
+  assert.equal(await input.evaluate(el => el.value ?? el.textContent), '实时调整');
   assert.equal(await page.locator('[data-annotation-projection]').count(), 1);
   assert.equal(await page.locator('#prompt-input').evaluate(el => el.value), '正文保持不动');
   console.log('PASS browser: annotation editing, IME, undo, isolation, removal and live draft without extra send button');

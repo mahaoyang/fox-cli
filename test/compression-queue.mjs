@@ -328,6 +328,8 @@ console.log('PASS: missing and invalidated usage wait for a fresh snapshot and r
   service.workChanged(profile.id,'s');
   for(let n=0;n<20;n++) await setImmediate();
   assert.deepEqual(seen,['a','cancel','fail','after'],'terminal results do not stop subsequent work');
+  assert.equal(service.getTask(profile.id, 's', 'fail').status, 'failed');
+  assert.equal(service.getTask(profile.id, 's', 'a').status, 'stopped');
   service.pause(profile.id,'s');
   await service.saveControl(profile.id,'s');
   entry.workState.queue=[{id:'held',text:'held'}];

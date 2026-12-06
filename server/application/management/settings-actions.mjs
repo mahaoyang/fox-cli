@@ -2,10 +2,9 @@ import { providers } from '../../../shared/policies/providers.js';
 import { actionResult } from '../result.mjs';
 import { refreshSessionDefaults } from '../../domain/session-defaults.mjs';
 import { copySettings } from '../../domain/creation-settings.mjs';
-import { writeJson } from '../../infrastructure/persistence/json.mjs';
 import { validateRetention } from '../../domain/retention.mjs';
 
-export function createSettingsActions({ instances, formDefaults, save, appSettings, SETTINGS_STORE, publish }) {
+export function createSettingsActions({ writeJson, instances, formDefaults, save, appSettings, SETTINGS_STORE, publish }) {
   return async ({ operation: command, input = {}, query = new URLSearchParams(), id, variant, item }) => {
     if (['get-settings', 'update-settings'].includes(command)) {
       if (command === 'get-settings') return actionResult( 200, { settings: appSettings });

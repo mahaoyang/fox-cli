@@ -1,11 +1,11 @@
 import { TRANSFER_PROTOCOL_VERSION } from '../../../shared/contracts/session-transfer.js';
-import { transferReferences, referenceFormatter } from './transfer-references.mjs';
+import { referenceFormatter } from './transfer-references.mjs';
 import { contentText } from '../../../shared/policies/content.js';
 import { transferSettings, applyTransferSettings, transferredWorkState } from './transfer-settings.mjs';
-import { transferContextPlan, moveTransferFiles } from './transfer-files.mjs';
+import { moveTransferFiles } from './transfer-files.mjs';
 import { actionResult } from '../result.mjs';
 
-export function createSessionTransferActions({ conversationState, DATA, instances, instanceHome, lifecycle, conversations, sessions, saveConversations, sanitize, startAcp, kiroModelRefreshes, kiroModels, rpc, hasActivePrompt, publish, rememberSession, sessionRegistry, saveSessionRegistry }) {
+export function createSessionTransferActions({ transferReferences, transferContextPlan, conversationState, DATA, instances, instanceHome, lifecycle, conversations, sessions, saveConversations, sanitize, startAcp, kiroModelRefreshes, kiroModels, rpc, hasActivePrompt, publish, rememberSession, sessionRegistry, saveSessionRegistry }) {
   return async ({ operation: command, input = {}, query = new URLSearchParams(), id, variant, item }) => {
       if (command === 'transfer') {
         const data = input, target = instances.get(data.targetId);

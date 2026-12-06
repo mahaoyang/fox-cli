@@ -1,62 +1,33 @@
-import fs from 'node:fs/promises';
-import { createReadStream } from 'node:fs';
-import { createInterface } from 'node:readline';
-import path from 'node:path';
 import { updateMetadata } from '../../../shared/policies/providers.js';
-import { transferReferences } from './transfer-references.mjs';
 import { buildTransferContext, preparePendingTransfer } from './transfer-context.mjs';
 
 // Read only this profile's matching rollout. Never copy native/encrypted compaction
 // state into another provider, and never interpret developer instructions as a summary.
-export async function transferContextPlan(entry, home, provider, references) {
-  references ||= await transferReferences(entry);
-  entry = { ...entry };
-  preparePendingTransfer(entry, references);
-  if (provider !== 'codex') return buildTransferContext(entry, {references});
-  const sid = entry.session?.nativeSessionId || entry.sessionId;
-  let file;
-  async function find(dir) {
-    for (const row of await fs.readdir(dir, { withFileTypes: true })) {
-      if (file) return;
-      if (row.isDirectory()) await find(path.join(dir, row.name));
-      else if (row.isFile() && row.name.endsWith('-' + sid + '.jsonl')) file = path.join(dir, row.name);
+export function createTransferContextPlanner({ transferReferences, readCompactedRollout }) {
+  return async function transferContextPlan(entry, home, provider, references) {
+    references ||= await transferReferences(entry);
+    entry = { ...entry };
+    preparePendingTransfer(entry, references);
+    if (provider !== 'codex') return buildTransferContext(entry, {references});
+    const sid = entry.session?.nativeSessionId || entry.sessionId;
+    const rollout = await readCompactedRollout(home, sid);
+    if (!rollout) return buildTransferContext(entry, { references });
+    const { summary, events } = rollout;
+    let boundary;
+    for (const [index, packet] of (entry.events || []).entries()) {
+      if (!packet.historyOnly && updateMetadata(packet.update || packet).kind === 'summarization_completed') boundary = index + 1;
     }
-  }
-  try { await find(path.join(home, '.codex', 'sessions')); }
-  catch (error) { if (error.code !== 'ENOENT') throw error; }
-  if (!file) return buildTransferContext(entry, {references});
-  let summary = '', compacted = false, events = [], sequence = 0;
-  const stream = createReadStream(file, { encoding: 'utf8' });
-  const lines = createInterface({ input: stream, crlfDelay: Infinity });
-  try {
-    for await (const line of lines) {
-      let record; try { record = JSON.parse(line); } catch { continue; }
-      if (record.type === 'compacted') {
-        compacted = true; summary = typeof record.payload?.message === 'string' ? record.payload.message : ''; events = [];
-      } else if (record.type === 'response_item') {
-        const item = record.payload;
-        if (item?.type !== 'message' || !['user', 'assistant'].includes(item.role)) continue;
-        const text = (item.content || []).filter(c => ['input_text', 'output_text'].includes(c.type)).map(c => c.text || '').join('\n');
-        if (text) events.push({ sessionUpdate: item.role === 'user' ? 'user_message_chunk' : 'agent_message_chunk', messageId: item.id || String(sequence++), content: { type: 'text', text: text }, replace: true });
-        if (events.length > 16) events.shift();
-      }
-    }
-  } finally { lines.close(); stream.destroy(); }
-  if (!compacted) return buildTransferContext(entry, {references});
-  let boundary;
-  for (const [index, packet] of (entry.events || []).entries()) {
-    if (!packet.historyOnly && updateMetadata(packet.update || packet).kind === 'summarization_completed') boundary = index + 1;
-  }
-  // App messages retain original user wording and attachment tokens. Prefer
-  // them when a known compact boundary exists, rather than re-reading embedded
-  // file bodies from the native prompt representation.
-  const portable = boundary !== undefined
-    ? { ...entry, transferCheckpoint: undefined, transferSeed: { summary, messages: [], eventIndex: boundary, opaqueCompact: !summary } }
-    : { events, transferCheckpoint: summary ? { summary, eventIndex: 0 } : undefined };
-  const plan = buildTransferContext(portable, { opaqueCompact: !summary, references });
-  plan.info.historyEvents = entry.events?.length || 0;
-  plan.seed.eventIndex = entry.events?.length || 0;
-  return plan;
+    // App messages retain original user wording and attachment tokens. Prefer
+    // them when a known compact boundary exists, rather than re-reading embedded
+    // file bodies from the native prompt representation.
+    const portable = boundary !== undefined
+      ? { ...entry, transferCheckpoint: undefined, transferSeed: { summary, messages: [], eventIndex: boundary, opaqueCompact: !summary } }
+      : { events, transferCheckpoint: summary ? { summary, eventIndex: 0 } : undefined };
+    const plan = buildTransferContext(portable, { opaqueCompact: !summary, references });
+    plan.info.historyEvents = entry.events?.length || 0;
+    plan.seed.eventIndex = entry.events?.length || 0;
+    return plan;
+  };
 }
 // Account transfers share global attachments; original paths remain valid for saved copies.
 export async function moveTransferFiles(entry) {

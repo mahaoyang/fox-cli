@@ -1,3 +1,4 @@
+import { flowInstructionPattern, readFlowInstruction } from '../../shared/contracts/flow-instruction.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -11,18 +12,26 @@ let browser;
 try {
   const [ready] = await once(server.stdout, 'data');
   const base = 'http://127.0.0.1:' + String(ready).match(/FOX_READY:(\d+)/)[1];
+  const post = async (route, data) => {
+    const response = await fetch(base + route, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) });
+    assert.ok(response.ok);
+    return response.json();
+  };
+  const { instance } = await post('/api/instances', { simulation: true });
+  const { sessionId } = await post(`/api/instances/${instance.id}/sessions`, {});
   browser = await chromium.launch({ executablePath: process.env.FOX_CHROMIUM_PATH, args: ['--no-sandbox'] });
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } }), errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(base);
+  await page.locator(`[data-tab-session="${sessionId}"]`).waitFor();
   assert.equal(await page.locator('#flow-toggle + #session-directory-shortcut').count(), 1);
   assert.equal(await page.locator('#flow-toggle use').getAttribute('href'), '/icons.svg#network');
   await page.locator('#flow-toggle').click();
   assert.equal(await page.locator('.flow-card').count(), 0, 'opening does not load an example');
-  await page.locator('[data-example]').click();
+  await page.locator('[data-example]:visible').click();
   assert.equal(await page.locator('.flow-card').count(), 4);
-  assert.equal(await page.locator('[data-example]').textContent(), '当前');
-  await page.locator('[data-example]').click();
+  assert.equal(await page.locator('[data-example]:visible').textContent(), '当前');
+  await page.locator('[data-example]:visible').click();
   assert.equal(await page.locator('.flow-card').count(), 0, 'return restores the empty current graph');
   await page.evaluate(async () => {
     const { renderMarkdown } = await import('/output.js');
@@ -31,11 +40,11 @@ try {
   await page.locator('#initial-flow [data-flow-json]').click();
   await page.locator('#initial-flow').evaluate(el => el.remove());
   assert.equal(await page.locator('.flow-card').count(), 4);
-  await page.locator('[data-example]').click();
-  await page.locator('[data-example]').click();
+  await page.locator('[data-example]:visible').click();
+  await page.locator('[data-example]:visible').click();
   assert.equal(await page.locator('.flow-card strong').first().textContent(), '开始', 'sample leaves the current graph intact');
   await page.waitForFunction(() => document.querySelectorAll('.flow-canvas path').length === 4);
-  const bounds = await page.locator('.flow-panel').boundingBox();
+  const bounds = await page.locator('.flow-panel:not(.storybook-panel)').boundingBox();
   assert.ok(bounds.width >= 300 && bounds.height > 200);
   const messages = await page.locator('#messages').evaluate(el => parseFloat(getComputedStyle(el).paddingLeft));
   assert.ok(messages > bounds.width, 'diagram reserves the left region');
@@ -43,13 +52,19 @@ try {
   assert.equal(await page.locator('.flow-card').last().getAttribute('open'), '');
   await page.screenshot({ path: '/tmp/fox-flow-preview.png' });
   await page.locator('#flow-toggle').click();
-  assert.equal(await page.locator('.flow-panel').isVisible(), false);
+  assert.equal(await page.locator('.flow-panel:not(.storybook-panel)').isVisible(), false);
   await page.locator('#flow-toggle').click();
   assert.equal(await page.locator('.flow-card').count(), 4);
-  await page.locator('[data-instruction]').click();
-  assert.match(await page.locator('#prompt-input').evaluate(el => el.value), /fox-flow/);
-  assert.match(await page.locator('#prompt-input').evaluate(el => el.value), /artifacts/);
-  assert.match(await page.locator('#prompt-input').evaluate(el => el.value), /不猜测/);
+  await page.locator('.flow-panel:not(.storybook-panel) [data-realtime]').uncheck();
+  await page.locator('[data-instruction=plan]:visible').click();
+  await page.waitForFunction(() => document.querySelector('#prompt-input').value.includes('fox-flow'));
+  const token = [...(await page.locator('#prompt-input').evaluate(el => el.value)).matchAll(flowInstructionPattern)][0];
+  const instruction = readFlowInstruction(token[1]);
+  assert.equal(instruction.protocol, 'fox-flow');
+  assert.equal(instruction.mode, 'plan');
+  assert.equal(instruction.live, false);
+  assert.match(instruction.text, /artifacts/);
+  assert.match(instruction.text, /核实存在的绝对路径/);
   assert.deepEqual(errors, []);
   await page.route('**/flow-fixture', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><html><head><link rel="stylesheet" href="/ui/index.css"></head><body><script src="/vendor/marked.js"></script><script src="/vendor/purify.js"></script></body></html>' }));
   await page.goto(base + '/flow-fixture');
@@ -58,15 +73,22 @@ try {
     document.body.innerHTML = '<button id="flow-toggle"></button><div class="chat-body" style="--chat-indent:510px;height:850px;position:relative"><div class="composer-wrap"></div><textarea id="prompt-input"></textarea></div>';
     const { initPromptEditor } = await import('/modules/prompt-editor.js'); initPromptEditor().style.marginLeft = '520px';
     const { createFlowPanel } = await import('/modules/flow-panel.js');
-    window.testFlow = createFlowPanel({ selected: () => ({ id: 'fixture', sessionId: 'A' }) });
+    const { createAnnotationDrafts } = await import('/modules/annotation-drafts.js');
+    const drafts = new Map();
+    window.flowAnnotations = createAnnotationDrafts({
+      get: key => drafts.get(key) || {},
+      set: (key, patch) => drafts.set(key, { ...drafts.get(key), ...patch }),
+    });
+    window.testFlow = createFlowPanel({ selected: () => ({ id: 'fixture', sessionId: 'A' }), annotations: window.flowAnnotations });
     window.testGraph = { nodes: [{ id: 'a', title: '<script>safe</script>', detail: '[成片目录](/tmp/成片/)', artifacts: [{ label: '追加 take', path: '/tmp/成片/君に、おやすみ (1).mp4' }, ...['audio.wav', 'image.png', 'text.txt', 'unknown.bin'].map(name => ({ label: name, path: '/tmp/成片/' + name })), { label: '交付目录', path: '/tmp/成片/', kind: 'directory' }], status: 'running' }] };
     window.flowMessages = () => [{ role: 'assistant', text: '```fox-flow\n' + JSON.stringify(window.testGraph) + '\n```' }];
     testFlow.sync('A', flowMessages());
+    document.querySelector('#flow-toggle').click();
     const { bindLocalPaths } = await import('/modules/local-paths.js');
     window.openedPaths = [];
     bindLocalPaths({ selected: () => ({ id: 'fixture', sessionId: 'A' }), api: async (url, method, data) => openedPaths.push(data.path), toast: message => { throw new Error(String(message)); } });
   });
-  assert.equal(await page.locator('.flow-panel').isVisible(), true);
+  assert.equal(await page.locator('.flow-panel:not(.storybook-panel)').isVisible(), true);
   assert.equal(await page.locator('.flow-card strong').textContent(), '<script>safe</script>');
   const wav = Buffer.alloc(16044);
   wav.write('RIFF'); wav.writeUInt32LE(wav.length - 8, 4); wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22); wav.writeUInt32LE(8000, 24); wav.writeUInt32LE(16000, 28); wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34); wav.write('data', 36); wav.writeUInt32LE(16000, 40);
@@ -99,47 +121,44 @@ try {
   assert.equal(await artifacts.nth(5).getByText('预览', { exact: true }).isVisible(), false);
   await page.locator('#flow-toggle').click();
   await page.evaluate(() => { testGraph.nodes[0].status = 'done'; testFlow.sync('A', flowMessages()); });
-  assert.equal(await page.locator('.flow-panel').isVisible(), false, 'updates respect dismissal');
+  assert.equal(await page.locator('.flow-panel:not(.storybook-panel)').isVisible(), false, 'updates respect dismissal');
   await page.evaluate(() => testFlow.sync('B', []));
   await page.locator('#flow-toggle').click();
   assert.equal(await page.locator('.flow-card').count(), 0, 'sessions do not share diagrams');
   await page.evaluate(() => testFlow.sync('A', flowMessages()));
-  assert.equal(await page.locator('.flow-panel').isVisible(), false);
+  assert.equal(await page.locator('.flow-panel:not(.storybook-panel)').isVisible(), false);
   await page.locator('#flow-toggle').click();
   assert.equal(await page.locator('.flow-card summary small').textContent(), '完成');
   await page.setViewportSize({ width: 600, height: 800 });
-  assert.ok((await page.locator('.flow-panel').boundingBox()).width <= 560);
+  assert.ok((await page.locator('.flow-panel:not(.storybook-panel)').boundingBox()).width <= 560);
   await page.locator('.flow-card > summary').click();
   await artifacts.nth(0).getByText('批注', { exact: true }).click();
   await page.getByRole('textbox', { name: '批注修改要求' }).fill('字幕提前半秒');
-  await page.locator('.flow-panel header b').click();
+  await page.getByRole('textbox', { name: '批注修改要求' }).blur();
+  await page.locator('.flow-cite-editor').waitFor({ state: 'detached' });
   assert.equal(await page.locator('.flow-cite-editor').count(), 0);
-  assert.match(await page.locator('#prompt-input').evaluate(el => el.value), /框图修改:/);
-  await page.locator('.flow-detail > button').click();
-  await page.getByRole('textbox', { name: '批注修改要求' }).fill('拆成两步\n先混音，再核验');
-  await page.locator('.flow-panel header b').click();
-  assert.equal(await page.locator('#prompt-input .prompt-file').count(), 2, 'each note has its own attachment');
+  assert.equal(await page.evaluate(() => flowAnnotations.get('A')[0].instruction), '字幕提前半秒');
+  assert.equal(await page.locator('#prompt-input').evaluate(el => el.value), '');
+  await page.locator('.flow-actions button').click();
+  await page.getByRole('textbox', { name: '批注修改要求' }).evaluate(el => { el.value = '拆成两步\n先混音，再核验'; el.dispatchEvent(new Event('input', { bubbles: true })); });
+  await page.getByRole('textbox', { name: '批注修改要求' }).blur();
+  await page.locator('.flow-cite-editor').waitFor({ state: 'detached' });
+  assert.equal(await page.locator('[data-annotation-projection]').count(), 2, 'each note has its own attachment');
   assert.equal(await page.locator('.flow-saved-note').count(), 2, 'confirmed notes remain on cards');
   assert.equal(await page.locator('.flow-cite-tray').count(), 0);
-  await page.locator('#prompt-input .prompt-file').last().hover();
+  await page.locator('[data-annotation-projection]').last().hover();
   await page.waitForSelector('.flow-cite-hover:not(.hidden)');
   assert.equal(await page.locator('.flow-cite-hover textarea').count(), 0);
   await page.locator('.flow-cite-hover').getByText('编辑', { exact: true }).click();
-  assert.equal(await page.getByRole('textbox', { name: '批注修改要求' }).inputValue(), '拆成两步\n先混音，再核验');
-  await page.getByRole('textbox', { name: '批注修改要求' }).fill('改为三步\n保持其他不变');
-  await page.locator('.flow-panel header b').click();
-  assert.match(await page.locator('#prompt-input').evaluate(el => decodeURIComponent(el.value)), /改为三步/);
-  await page.evaluate(() => {
-    const input = document.querySelector('#prompt-input');
-    input.value = input.value.replace(/⟦框图修改:([^⟧\n]+)⟧/, '');
-    input.dispatchEvent(new Event('input', { bubbles: true }));
-  });
+  assert.equal(await page.getByRole('textbox', { name: '批注修改要求' }).evaluate(el => el.value ?? el.innerText), '拆成两步\n先混音，再核验');
+  await page.getByRole('textbox', { name: '批注修改要求' }).evaluate(el => { el.value = '改为三步\n保持其他不变'; el.dispatchEvent(new Event('input', { bubbles: true })); });
+  await page.getByRole('textbox', { name: '批注修改要求' }).blur();
+  await page.locator('.flow-cite-editor').waitFor({ state: 'detached' });
+  assert.match(await page.evaluate(() => flowAnnotations.get('A')[1].instruction), /改为三步/);
+  await page.evaluate(() => flowAnnotations.set('A', flowAnnotations.get('A').slice(1)));
   assert.equal(await page.locator('.flow-saved-note').count(), 1, 'deleting one attachment removes just its card note');
-  assert.equal(await page.locator('#prompt-input .prompt-file').count(), 1);
-  await page.evaluate(() => {
-    document.querySelector('#prompt-input').value = '';
-    document.dispatchEvent(new CustomEvent('composer-draft-change', { detail: { key: 'A', value: '' } }));
-  });
+  assert.equal(await page.locator('[data-annotation-projection]').count(), 1);
+  await page.evaluate(() => flowAnnotations.set('A', []));
   assert.equal(await page.locator('.flow-saved-note').count(), 0, 'sending/clearing draft clears card notes');
 
   await page.evaluate(async () => {
@@ -151,4 +170,4 @@ try {
   assert.equal(await page.locator('.flow-card strong').textContent(), '历史步骤');
   assert.deepEqual(errors, []);
   console.log('PASS browser: flow layout, edges, details, prompt, explicit trigger, dismissal, isolation and safe text');
-} finally { await browser?.close(); if (server.exitCode === null) { const exited = once(server, 'exit'); server.kill(); await exited; } await fs.rm(directory, { recursive: true, force: true }); }
+} finally { await browser?.close(); if (server.exitCode === null) { const exited = once(server, 'exit'); server.kill(); await exited; } await fs.rm(directory, { recursive: true, force: true, maxRetries: 5 }); }

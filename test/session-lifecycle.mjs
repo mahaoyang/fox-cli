@@ -1,3 +1,6 @@
+import { createProjectStorage } from '../server/infrastructure/files/projects.mjs';
+import { listAttachments } from '../server/infrastructure/files/attachment-library.mjs';
+import { readJson, writeJson } from '../server/infrastructure/persistence/json.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -17,7 +20,7 @@ function add(id, extra = {}) {
   const e = { sessionId: id, cwd: path.join(DATA, 'projects', id), createdAt: new Date().toISOString(), session: { sessionId: id, configOptions: [{ id: 'model', currentValue: 'saved-model' }] }, events: [{ saved: true }], workState: { autoCompact: true, threshold: 73, draft: 'draft', queue: [{ id: 'q', text: 'next' }] }, ...extra };
   conversations.get('p').set(id, e); registry[id] = e.cwd; native.push({ sessionId: id, cwd: e.cwd }); return e;
 }
-const deps = {
+const deps = { projectStorage: createProjectStorage(DATA), listAttachments, readJson, writeJson,
   DATA, instances, conversations, sessions, acpProcesses, initializations, busy: () => inProgress,
   startAcp: async () => { starts++; connect(); }, reconnectSession: async () => { if (reconnectGate) await reconnectGate; },
   rpc: async (id, method, params) => { calls.push({ method, params }); if (method === 'session/close' && failClose) throw new Error('close failed'); if (method === 'session/delete' && failDelete) throw new Error('delete failed'); return {}; },

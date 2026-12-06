@@ -1,11 +1,7 @@
 import { providerFor } from '../../../shared/policies/providers.js';
 import { actionResult } from '../result.mjs';
-import { antigravityEnv, resolveAntigravity } from '../../infrastructure/providers/antigravity.mjs';
-import { claudeEnv, claudeTerminalUnset, resolveClaude } from '../../infrastructure/providers/claude-runtime.mjs';
-import { agentEnv } from '../../infrastructure/processes/agent-env.mjs';
-import { resolveSystemBinary } from '../../infrastructure/processes/installed-binary.mjs';
 
-export function createRuntimeActions({ instances, instanceHome, ensureProfile, runtimes, prepareKiro, applyProxy, conversations, sessions }) {
+export function createRuntimeActions({ antigravityEnv, resolveAntigravity, claudeEnv, claudeTerminalUnset, resolveClaude, agentEnv, resolveSystemBinary, instances, instanceHome, ensureProfile, runtimes, prepareKiro, applyProxy, conversations, sessions }) {
   function resolveResume(providerId, item, data) {
     const mode = data?.resumeMode;
     const sid = data?.sessionId || sessions?.get?.(item.id);

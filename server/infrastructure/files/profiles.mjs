@@ -106,7 +106,43 @@ export function createProfileStore(DATA, importingProfiles) {
   }
 
 
-  return { instanceHome, sharedWorkspace, newWorkspace, ensureProfile, importProfile, sessionRegistry, saveSessionRegistry, managedWorkspace, cleanupWorkspace };
+  function discardProfile(id) {
+    fs.rmSync(instanceHome(id), { recursive: true, force: true });
+  }
+  function profileHomeExists(id) {
+    return fs.existsSync(instanceHome(id));
+  }
+  function safeDirectory(directory) {
+    return !fs.existsSync(directory) || (!fs.lstatSync(directory).isSymbolicLink() && fs.realpathSync(directory) === path.resolve(directory));
+  }
+  function hasSafeProfileHome(id) {
+    return safeDirectory(instanceHome(id));
+  }
+  function listProfileHomes() {
+    const root = path.join(DATA, 'profiles');
+    if (!safeDirectory(root)) throw new Error('配置目录路径已改变，未清理');
+    return fs.existsSync(root) ? fs.readdirSync(root) : [];
+  }
+  async function copyImportedCredentials(stagingId, id, provider) {
+    const entries = provider === 'codex' ? ['.codex'] : ['.kiro', '.config/kiro', '.local/share/kiro-cli', 'AppData/Local/kiro-cli', 'AppData/Roaming/kiro-cli'];
+    for (const entry of entries) {
+      const source = path.join(instanceHome(stagingId), entry);
+      if (!fs.existsSync(source)) continue;
+      const target = path.join(instanceHome(id), entry);
+      await fs.promises.mkdir(path.dirname(target), { recursive: true });
+      await fs.promises.cp(source, target, { recursive: true });
+    }
+  }
+  async function deleteProfileHome(id) {
+    if (!hasSafeProfileHome(id)) throw new Error('配置目录路径已改变，禁止删除');
+    await fs.promises.rm(instanceHome(id), { recursive: true, force: true });
+  }
+  async function deleteManagedProject(directory) {
+    if (!managedWorkspace(directory)) throw new Error('管理区域外的目录禁止删除');
+    await fs.promises.rm(directory, { recursive: true, force: true });
+  }
+  const profileFiles = { discardProfile, profileHomeExists, hasSafeProfileHome, listProfileHomes, copyImportedCredentials, deleteProfileHome, deleteManagedProject };
+  return { profileFiles, instanceHome, sharedWorkspace, newWorkspace, ensureProfile, importProfile, sessionRegistry, saveSessionRegistry, managedWorkspace, cleanupWorkspace };
 }
 
 // The Kiro IDE's ~/.kiro folder is not the Kiro CLI account database. Only

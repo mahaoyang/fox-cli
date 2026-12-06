@@ -65,6 +65,34 @@ try {
   }
   assert.ok(resumed.workState.queueConsumed?.includes('held'));
   assert.equal(resumed.enabled,true,'empty queue stays running');
+  const previousTask = await api(route + `/tasks?sessionId=${sid}&taskId=next`);
+  assert.equal(previousTask.status, 'succeeded');
+  const helpTask = await api(route + `/tasks?sessionId=${sid}&taskId=held`);
+  assert.equal(helpTask.kind, 'help');
+  assert.equal(helpTask.status, 'succeeded');
+  const pendingText = '旧任务 ⟦上传中:lost:photo.png⟧';
+  const rejected = await fetch(`${base}/api/${route}/prompt`, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ sessionId: sid, text: pendingText }),
+  });
+  assert.equal((await rejected.json()).code, 'attachment_not_ready');
+  await api(route + '/work-state', { sessionId: sid, value: { queue: [{ id: 'legacy-attachment', text: pendingText }] } }, 'PATCH');
+  let blocked;
+  for (let n = 0; n < 100; n++) {
+    blocked = await api(route + '/queue', { sessionId: sid, action: 'wake' });
+    if (blocked.pauseReason === 'attachment' && !blocked.draining) break;
+    await delay(20);
+  }
+  assert.equal(blocked.pauseReason, 'attachment');
+  assert.equal(blocked.workState.queue[0].text, pendingText, 'legacy work remains editable');
+  await api(route + '/work-state', { sessionId: sid, value: { queue: [{ id: 'legacy-attachment', text: '/help' }] } }, 'PATCH');
+  for (let n = 0; n < 100; n++) {
+    blocked = await api(route + '/queue', { sessionId: sid, action: 'wake' });
+    if (blocked.workState.queueConsumed?.includes('legacy-attachment') && !blocked.draining) break;
+    await delay(20);
+  }
+  assert.ok(blocked.workState.queueConsumed?.includes('legacy-attachment'));
+  assert.equal(blocked.pauseReason, null);
   console.log('PASS: detached server queue, independent creation, durable messages, request deduplication and stale queue saves');
 } finally {
   server.kill(); await once(server, 'exit'); await fs.rm(directory, { recursive: true, force: true });

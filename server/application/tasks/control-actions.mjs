@@ -1,3 +1,4 @@
+import { hasPendingAttachments } from '../../../shared/contracts/pending-attachment.js';
 import { extensions } from '../../../shared/policies/providers.js';
 import { actionResult } from '../result.mjs';
 import { randomUUID } from 'node:crypto';
@@ -70,6 +71,7 @@ export function createTaskControlActions({ runner, promptBlocks, modeService, co
         if (!methods.includes('_session/steer')) return rejected('当前 CLI 未声明支持中途插话');
         const sessionId = data.sessionId, key = promptKey(id, sessionId), message = String(data.text || '').trim();
         if (!hasActivePrompt(id, sessionId) || cancellingPrompts.has(key)) return rejected('当前没有可插话的运行任务');
+        if (hasPendingAttachments(message)) return actionResult(409, { error: '附件尚未就绪，请重新上传后发送', code: 'attachment_not_ready' });
         if (!message || message.startsWith('/')) return rejected('插话仅支持普通消息');
         const taskId = runner?.list(id).find(task => task.sessionId === sessionId)?.taskId;
         const prompt = await promptBlocks(message, conversations.get(id)?.get(sessionId), { ...(initializations.get(id)?.agentCapabilities?.promptCapabilities || {image:false}), provider:item.provider });

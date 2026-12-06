@@ -1,6 +1,35 @@
-import { promptBlocks } from '../infrastructure/files/attachments.mjs';
+import { createTransferReferenceResolver } from '../application/sessions/transfer-references.mjs';
+import { createTransferContextPlanner } from '../application/sessions/transfer-files.mjs';
+import { readCompactedRollout } from '../infrastructure/providers/codex-rollout-transfer.mjs';
+import { createProjectStorage } from '../infrastructure/files/projects.mjs';
+import { createProxyConfigStorage, findLoopbackPort } from '../infrastructure/network/proxy-config-storage.mjs';
+import { createCodexLoginStorage } from '../infrastructure/providers/codex-login-storage.mjs';
+import { createKiroLoginStorage } from '../infrastructure/providers/kiro-login-storage.mjs';
+import { readLiveObservation } from '../infrastructure/files/live-observation.mjs';
+import { createLiveStore, liveRequestDigest } from '../infrastructure/persistence/live.mjs';
+import { waitForPort } from '../infrastructure/network/proxy.mjs';
+import { createProxyDiagnostics } from '../infrastructure/network/proxy-diagnostics.mjs';
+import { antigravityEnv, deleteAntigravityConversation, readAntigravityUsage, resolveAntigravity } from '../infrastructure/providers/antigravity.mjs';
+import { resolveSystemBinary } from '../infrastructure/processes/installed-binary.mjs';
+import { realUserHome, systemAgentEnv } from '../infrastructure/processes/agent-env.mjs';
+import { restorePendingKiroCredentials } from '../infrastructure/providers/kiro-credentials.mjs';
+import { createSimulation } from '../infrastructure/providers/simulation.mjs';
+import { createCcrModelDiscovery } from '../infrastructure/providers/codex-ccr-models.mjs';
+import { readCliLogs } from '../infrastructure/logging/cli.mjs';
+import { createSessionProcesses } from '../infrastructure/processes/sessions.mjs';
+import { discoverKiroModelTemplate } from '../infrastructure/providers/kiro-model-template.mjs';
+import { ccrOrigin, deepseekCredentials } from '../infrastructure/providers/deepseek-credentials.mjs';
+import { createDeepseekAdapter } from '../infrastructure/providers/deepseek.mjs';
+import { createClaudeAdapter } from '../infrastructure/providers/claude.mjs';
+import { claudeEnv, claudeSystemEnv, resolveClaude } from '../infrastructure/providers/claude-runtime.mjs';
+import { cachedCcrModels } from '../infrastructure/providers/ccr-model-cache.mjs';
+import { createCcrClientAdapter, getCcrUsage } from '../infrastructure/providers/ccr.mjs';
+import { createCodexAdapter } from '../infrastructure/providers/codex.mjs';
+import { agentEnv, agentDirectories, initializeAgentDirectories, executableSearchPath } from '../infrastructure/processes/agent-env.mjs';
+import { listAttachments } from '../infrastructure/files/attachment-library.mjs';
+import { collectAttachments, promptBlocks } from '../infrastructure/files/attachments.mjs';
 import { createProviderSessionProtocol } from '../infrastructure/providers/session-protocol.mjs';
-import { normalizeDirectory } from '../infrastructure/files/paths.mjs';
+import { normalizeDirectory, ensureWorkspace, discardEmptyWorkspace, referencePathExists } from '../infrastructure/files/paths.mjs';
 import { createEventPackets } from '../transport/event-packet.mjs';
 import { createCodexPriceCache } from '../infrastructure/codex-pricing.mjs';
 import { createLiveService } from '../application/live/service.mjs';
@@ -104,7 +133,7 @@ const proxyDefaults = new Map();
 const kiroModels = new Map();
 const kiroModelRefreshes = new Map();
 const importingProfiles = new Set();
-const { instanceHome, sharedWorkspace, newWorkspace, ensureProfile, importProfile, sessionRegistry, saveSessionRegistry, managedWorkspace, cleanupWorkspace } = createProfileStore(DATA, importingProfiles);
+const { profileFiles, instanceHome, sharedWorkspace, newWorkspace, ensureProfile, importProfile, sessionRegistry, saveSessionRegistry, managedWorkspace, cleanupWorkspace } = createProfileStore(DATA, importingProfiles);
 const { rememberSession, markDisconnected } = createConversationCatalog({ conversationState, conversations, sessions, instances, changed: id => { checkpointConversations(); publish(id, 'conversations', sanitize(instances.get(id))); }, checkpoint: () => checkpointConversations() });
 const { rpc, notify, answerPermission, handleAcpLine, rejectPending, settleCancelledPrompt } = createAcpTransport({ acpProcesses, permissionRequests, cancellingPrompts, compactWaiters, conversations, publish, logRuntime, contextChanged: (id, sid) => queueService?.contextChanged(id, sid) });
 const { stopChild, stopAndWait: stopAcpAndWait } = createProcessControl({ defaultGroup: acpProcesses, onStop: (group, id) => { if (group === acpProcesses) rejectPending(id, new Error('Kiro ACP 已断开')); } });
@@ -112,7 +141,7 @@ const { operation, requireSessionCapability, listSavedSessions } = createSession
 const providerSessions = createProviderSessionProtocol({ rpc, acpProcesses, kiroModels, kiroModelRefreshes });
 const compaction = createCompactionManager({ waiters: compactWaiters, rpc, operation });
 
-const { checkProxyConfig, startProxy, applyProxy, assertProxy, proxyDiagnostics, forgetProxyDiagnostics } = createProxyManager({ dataDirectory: DATA, runtimes, spawn, ensureProfile, proxyProcesses, proxyDefaults, publish, logRuntime,
+const { checkProxyConfig, startProxy, applyProxy, assertProxy, proxyDiagnostics, forgetProxyDiagnostics } = createProxyManager({ createProxyDiagnostics, parseProxy, waitForPort, findLoopbackPort, configStorage: createProxyConfigStorage(DATA), runtimes, spawn, ensureProfile, proxyProcesses, proxyDefaults, publish, logRuntime,
   onFailure: (id, error) => {
     stopChild(acpProcesses, id, 'SIGKILL'); stopChild(loginProcesses, id, 'SIGKILL');
     markDisconnected(id);
@@ -134,11 +163,11 @@ runtimes.beforeActivate = async (name, binaryPath, version) => {
   }
 };
 
-const { initializeKiroCredentials, prepareKiro, startAcp, abortStart, refreshKiroModels, queryAntigravityUsage, deleteAntigravitySession, reconnectSession, starts } = createProviderRuntime({ ensureProfile, runtimes, spawn, importingProfiles, acpProcesses, proxyProcesses, loginProcesses, sessions, conversations, initializations, diagnostics, kiroModels, kiroModelRefreshes, applyProxy, assertProxy, stopChild, markDisconnected, handleAcpLine, permissionRequests, compactWaiters, rpc, providerSessions, publish, rejectPending, rememberModelCatalog: (provider, data) => rememberModelCatalog(provider, data), requireSessionCapability, logRuntime });
+const { initializeKiroCredentials, prepareKiro, startAcp, abortStart, refreshKiroModels, queryAntigravityUsage, deleteAntigravitySession, reconnectSession, starts } = createProviderRuntime({ createCcrClientAdapter, getCcrUsage, cachedCcrModels, claudeEnv, claudeSystemEnv, resolveClaude, createClaudeAdapter, createDeepseekAdapter, ccrOrigin, deepseekCredentials, discoverKiroModelTemplate, createSessionProcesses, readCliLogs, createCcrModelDiscovery, createCodexAdapter, createSimulation, restorePendingKiroCredentials, initializeAgentDirectories, executableSearchPath, realUserHome, systemAgentEnv, resolveSystemBinary, antigravityEnv, deleteAntigravityConversation, readAntigravityUsage, resolveAntigravity,  ensureProfile, runtimes, spawn, importingProfiles, acpProcesses, proxyProcesses, loginProcesses, sessions, conversations, initializations, diagnostics, kiroModels, kiroModelRefreshes, applyProxy, assertProxy, stopChild, markDisconnected, handleAcpLine, permissionRequests, compactWaiters, rpc, providerSessions, publish, rejectPending, rememberModelCatalog: (provider, data) => rememberModelCatalog(provider, data), requireSessionCapability, logRuntime });
 
-const { startLogin: startKiroLogin } = createLoginManager({ loginProcesses, acpProcesses, sessions, instanceHome, prepareKiro, applyProxy, assertProxy, runtimes, publish, spawn });
+const { startLogin: startKiroLogin } = createLoginManager({ stageKiroLogin: createKiroLoginStorage({ instanceHome, agentEnv, agentDirectories, initializeAgentDirectories, executableSearchPath }), loginProcesses, acpProcesses, sessions, prepareKiro, applyProxy, assertProxy, runtimes, publish, spawn });
 
-const codexLogin = createCodexLogin({ spawn, runtimes, ensureProfile, instanceHome, applyProxy, assertProxy, loginProcesses, importingProfiles, publish, stopAcpAndWait, connected: id => acpProcesses.has(id) });
+const codexLogin = createCodexLogin({ createCodexAdapter,  spawn, runtimes, stageCodexLogin: createCodexLoginStorage({ ensureProfile, instanceHome }), applyProxy, assertProxy, loginProcesses, importingProfiles, publish, stopAcpAndWait, connected: id => acpProcesses.has(id) });
 const startLogin = (item, options) => item.provider === 'codex' ? codexLogin.start(item) : startKiroLogin(item, options);
 
 fs.mkdirSync(DATA, { recursive: true, mode: 0o700 });
@@ -169,7 +198,7 @@ function publish(id, event, data) {
 }
 const { profile: sanitize } = createProfileQueries({ runtimes, instanceHome, loginProcesses, acpProcesses, sessions, activeSessionIds, runner, queues: () => queueService, conversations, managedWorkspace });
 const promptHistoryStore = createPromptHistoryStore(path.join(DATA, 'prompt-history.json'));
-const lifecycle = createSessionLifecycle({
+const lifecycle = createSessionLifecycle({ projectStorage: createProjectStorage(DATA), listAttachments, readJson, writeJson,
   acquire: id => runtimeResources.acquire(id),
   conversationState, DATA, instances, conversations, sessions, acpProcesses, initializations,
   sessionBusy: (id, sid) => runner.busy(id, sid) || queueService?.busy(id, sid) || compactWaiters.has(`${id}:${sid}`),
@@ -181,18 +210,20 @@ const lifecycle = createSessionLifecycle({
   onArchived: (id, sid) => queueService?.pause(id, sid),
   onRemoved: (id, sid) => { queueService?.forget(id, sid); promptHistoryStore.remove(id, undefined, sid); live.remove(id, sid); },
 });
-const sessionService = createSessionService({ newWorkspace, normalizeDirectory, lifecycle, startAcp, providerSessions, conversations, sessions, sessionRegistry, saveSessionRegistry, rememberSession, saveConversations, publish });
+const sessionService = createSessionService({ newWorkspace, normalizeDirectory, ensureWorkspace, discardEmptyWorkspace, lifecycle, startAcp, providerSessions, conversations, sessions, sessionRegistry, saveSessionRegistry, rememberSession, saveConversations, publish });
 const modeService = createModeService({ runner, conversations, lifecycle, reconnectSession, rpc });
 const modelService = createModelService({ runner, conversations, providerSessions, save, publish, lifecycle, reconnectSession, saveConversations });
-const compactService = createCompactService({ runner, conversations, lifecycle, reconnectSession, initializations, operation, compaction, saveConversations, publish });
+const transferReferences = createTransferReferenceResolver(referencePathExists);
+const transferContextPlan = createTransferContextPlanner({ transferReferences, readCompactedRollout });
+const compactService = createCompactService({ transferReferences, runner, conversations, lifecycle, reconnectSession, initializations, operation, compaction, saveConversations, publish });
 const deliverLive = createLiveDelivery({
   conversations, cancellingPrompts, lifecycle, runner, initializations, rpc,
 });
-const live = createLiveService({ DATA, conversations, publish, deliver: deliverLive });
+const live = createLiveService({ createLiveStore, liveRequestDigest, readLiveObservation, DATA, conversations, publish, deliver: deliverLive });
 const toolsService = createToolsService({ ROOT, DATA });
-const promptService = createPromptService({ runner, promptBlocks, conversations, lifecycle, initializations, reconnectSession, rpc, saveConversations, checkpointConversations, cancellingPrompts, publish, toolsService });
+const promptService = createPromptService({ transferReferences, runner, promptBlocks, conversations, lifecycle, initializations, reconnectSession, rpc, saveConversations, checkpointConversations, cancellingPrompts, publish, toolsService });
 queueService = createQueueService({ runner, instances, conversations, lifecycle, modelService, compactService, promptService, sessionService, modeService, operation, initializations, saveConversations, publish, reconnectSession, startAcp });
-const maintenance = createMaintenance({ DATA, conversations, saveConversations, lifecycle, runtimes, appSettings });
+const maintenance = createMaintenance({ collectAttachments, DATA, conversations, saveConversations, lifecycle, runtimes, appSettings });
 const cleanupAttachments = maintenance.cleanupAttachments;
 const runtimeResources = createRuntimeResources({
   processMaps: [acpProcesses, proxyProcesses, loginProcesses],
@@ -212,7 +243,7 @@ const runtimeResources = createRuntimeResources({
 const accessToken = process.env.FOX_DESKTOP === '1' ? randomBytes(32).toString('hex') : null;
 const backendDependencies = {
   accessToken, conversationState, profileState,
-  ROOT, DATA, sharedWorkspace, newWorkspace, instances, streams, loginProcesses, proxyProcesses, acpProcesses, activeSessionIds, formDefaults, importingProfiles, instanceHome, ensureProfile, initializeKiroCredentials, save, appSettings, SETTINGS_STORE, lifecycle, runtimeResources, runtimes, prepareKiro, applyProxy, cleanupAttachments, importProfile, conversations, sessions, saveConversations, sanitize, startAcp, abortStart, kiroModelRefreshes, kiroModels, rpc, rejectPending, hasActivePrompt, markDisconnected, publish, rememberSession, sessionRegistry, saveSessionRegistry, stopAcpAndWait, compactWaiters, starts, codexLogin, checkProxyConfig, startLogin, stopChild, initializations, reconnectSession, operation, promptKey, cancellingPrompts, notify, settleCancelledPrompt, permissionRequests, answerPermission, compaction, refreshKiroModels, queryAntigravityUsage, diagnostics, proxyDefaults, startProxy, managedWorkspace, cleanupWorkspace, runner, promptBlocks, promptService, modelService, modeService, compactService, sessionService, queueService, proxyDiagnostics, forgetProxyDiagnostics
+  ROOT, DATA, profileFiles, transferReferences, transferContextPlan, sharedWorkspace, newWorkspace, instances, streams, loginProcesses, proxyProcesses, acpProcesses, activeSessionIds, formDefaults, importingProfiles, instanceHome, ensureProfile, initializeKiroCredentials, save, appSettings, SETTINGS_STORE, lifecycle, runtimeResources, runtimes, prepareKiro, applyProxy, cleanupAttachments, importProfile, conversations, sessions, saveConversations, sanitize, startAcp, abortStart, kiroModelRefreshes, kiroModels, rpc, rejectPending, hasActivePrompt, markDisconnected, publish, rememberSession, sessionRegistry, saveSessionRegistry, stopAcpAndWait, compactWaiters, starts, codexLogin, checkProxyConfig, startLogin, stopChild, initializations, reconnectSession, operation, promptKey, cancellingPrompts, notify, settleCancelledPrompt, permissionRequests, answerPermission, compaction, refreshKiroModels, queryAntigravityUsage, diagnostics, proxyDefaults, startProxy, managedWorkspace, cleanupWorkspace, runner, promptBlocks, promptService, modelService, modeService, compactService, sessionService, queueService, proxyDiagnostics, forgetProxyDiagnostics
 };
 const eventStreams = createEventStreams({ streams, runtimeResources, eventPackets, exists: id => instances.has(id) });
 const actions = createBackendActions({ ...backendDependencies, closeStreams: eventStreams.close });

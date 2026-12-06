@@ -1,12 +1,8 @@
-import { listAttachments, deleteAttachments } from '../../infrastructure/files/attachment-library.mjs';
-import { previewFile } from '../../infrastructure/files/attachments.mjs';
-import { openInFileManager } from '../../infrastructure/files/file-manager.mjs';
 import { actionResult } from '../result.mjs';
-import fs from 'node:fs';
 import path from 'node:path';
 import { validateRetention } from '../../domain/retention.mjs';
 
-export function createMaintenanceActions({ profileState, DATA, instances, loginProcesses, proxyProcesses, acpProcesses, importingProfiles, instanceHome, save, lifecycle, cleanupAttachments, conversations }) {
+export function createMaintenanceActions({ profileFiles, profileState, DATA, instances, loginProcesses, proxyProcesses, acpProcesses, importingProfiles, save, lifecycle, cleanupAttachments, conversations, listAttachments, deleteAttachments, previewFile, openInFileManager }) {
   return async ({ operation: command, input = {}, query = new URLSearchParams(), id, variant, item }) => {
     const entries = () => [...(conversations?.values() || [])].flatMap(rows => [...rows.values()]);
     if (command === 'list-attachments') return actionResult(200, { files: listAttachments(DATA, entries()) });
@@ -31,21 +27,18 @@ export function createMaintenanceActions({ profileState, DATA, instances, loginP
     if (command === 'cleanup-projects') return actionResult( 200, lifecycle.cleanupOrphanProjects());
     if (command === 'cleanup-attachments') return actionResult( 200, await cleanupAttachments());
     if (command === 'cleanup-profiles') {
-      const root = path.join(DATA, 'profiles');
-      // Only manager-owned direct children; never follow a replaced profiles root.
-      if (fs.existsSync(root) && (fs.lstatSync(root).isSymbolicLink() || fs.realpathSync(root) !== path.resolve(root))) throw new Error('配置目录路径已改变，未清理');
       let cleaned = 0; const errors = [];
-      for (const entry of fs.existsSync(root) ? fs.readdirSync(root, { withFileTypes: true }) : []) {
-        const id = entry.name, item = instances.get(id);
+      for (const id of profileFiles.listProfileHomes()) {
+        const item = instances.get(id);
         if ((item && !item.archived) || importingProfiles.has(id) || acpProcesses.has(id) || loginProcesses.has(id) || proxyProcesses.has(id)) continue;
         // Synchronous removal keeps profile creation and cleanup from interleaving.
         try {
-          fs.rmSync(path.join(root, id), { recursive: true, force: true });
+          profileFiles.discardProfile(id);
           if (item?.archived) profileState.remove(id);
           cleaned++;
         } catch (error) { errors.push(`${id}：${error.message}`); }
       }
-      for (const [id, item] of instances) if (item.archived && !fs.existsSync(instanceHome(id)) && !acpProcesses.has(id) && !loginProcesses.has(id) && !proxyProcesses.has(id)) profileState.remove(id);
+      for (const [id, item] of instances) if (item.archived && !profileFiles.profileHomeExists(id) && !acpProcesses.has(id) && !loginProcesses.has(id) && !proxyProcesses.has(id)) profileState.remove(id);
       save();
       const deleted = await lifecycle.cleanupDeletedWorkspaces();
       return actionResult( 200, { cleaned: cleaned + deleted.cleaned, skipped: deleted.skipped, errors: [...errors, ...deleted.errors] });

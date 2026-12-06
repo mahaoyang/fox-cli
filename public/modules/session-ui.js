@@ -37,7 +37,7 @@ export function initHistoryPreview() {
   };
 }
 
-export function initSessionRename({ selected, renderSessions }) {
+export function initSessionRename({ selected, renderSessions, conversationScope }) {
   $('#session-tabs').ondblclick = event => {
     const title = event.target.closest('.session-tab.active .tab-label');
     if (!title) return;
@@ -46,6 +46,7 @@ export function initSessionRename({ selected, renderSessions }) {
     const input = document.createElement('input'); input.className = 'session-title-input tab-label-input';
     input.dataset.sessionId = entry.sessionId; input.value = entry.title; input.maxLength = 80; input.autocomplete = 'off'; input.setAttribute('aria-label', '会话名称');
     title.replaceChildren(input); input.focus(); input.select();
+    const current = conversationScope.capture();
     let finished = false;
     async function finish(cancel = false) {
       if (finished) return; finished = true;
@@ -55,7 +56,7 @@ export function initSessionRename({ selected, renderSessions }) {
       try {
         const data = await api(`/api/instances/${item.id}/session-title`, 'PATCH', { sessionId: entry.sessionId, title: value });
         entry.title = data.title; renderSessions();
-      } catch (e) { toast(e); }
+      } catch (e) { if (current()) toast(e); }
     }
     input.onblur = () => void finish();
     input.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); void finish(); } if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); void finish(true); } };

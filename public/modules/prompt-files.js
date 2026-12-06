@@ -2,7 +2,7 @@ import { initPromptFilePreview } from './prompt-file-preview.js';
 import { sessionImageResize } from '../../shared/policies/settings.js';
 import { $, toast } from './ui.js';
 import { api } from './api.js';
-import { initEditorFiles } from './editor-files.js';
+import { bindUserInputFiles } from './user-input.js';
 
 // Atomic chips serialize to ordinary tokens for drafts, queues and session persistence.
 export function initPromptFiles({ selected, ensureSession, insertAttachment, replaceAttachment, imageResizeEnabled = sessionImageResize }) {
@@ -10,7 +10,7 @@ export function initPromptFiles({ selected, ensureSession, insertAttachment, rep
   initPromptFilePreview({ input, selected });
   const menu = document.createElement('div'); menu.className = 'file-search hidden'; menu.setAttribute('role','listbox'); wrap.append(menu);
   let anchor = 0, end = 0, candidates = [], active = 0, ticket = 0, timer, searchContext;
-  initEditorFiles({ input, wrap, selected, ensureSession, insertAttachment, replaceAttachment, imageResizeEnabled });
+  bindUserInputFiles({ input, wrap, selected, ensureSession, replaceAttachment, imageResizeEnabled });
   function close() { ++ticket; menu.classList.add('hidden'); candidates=[]; }
   async function choose(index) {
     const file = candidates[index], item = selected();

@@ -2,10 +2,9 @@ import { appendHistory } from '../../domain/history.mjs';
 import { ApplicationError } from '../../../shared/contracts/errors.js';
 import { extensions } from '../../../shared/policies/providers.js';
 import { buildTransferContext } from '../sessions/transfer-context.mjs';
-import { transferReferences } from '../sessions/transfer-references.mjs';
 import { resetInjectedMounts } from '../../domain/session-mounts.mjs';
 
-export function createCompactService({ runner, conversations, lifecycle, reconnectSession, initializations, operation, compaction, saveConversations, publish = () => {} }) {
+export function createCompactService({ transferReferences, runner, conversations, lifecycle, reconnectSession, initializations, operation, compaction, saveConversations, publish = () => {} }) {
   async function run(item, sessionId, data = {}) {
     const id = item.id, entry = conversations.get(id)?.get(sessionId);
     if (!entry || entry.archivedAt) throw new ApplicationError('请先选择可用会话');

@@ -1,5 +1,9 @@
-const PENDING_PATTERN = /⟦上传中:([^:⟧\n]+):([^⟧\n]*)⟧/g;
-const PENDING_EXACT = /^⟦上传中:([^:⟧\n]+):([^⟧\n]*)⟧$/;
+import { hasPendingAttachments, PENDING_ATTACHMENT_SOURCE } from '../../shared/contracts/pending-attachment.js';
+
+export { hasPendingAttachments };
+const PENDING_PATTERN = new RegExp(PENDING_ATTACHMENT_SOURCE, 'g');
+const FAILED_CHECK = /⟦上传失败:[^:⟧\n]+:[^⟧\n]*⟧/;
+const PENDING_EXACT = new RegExp(`^${PENDING_ATTACHMENT_SOURCE}$`);
 const CLEANUP_TTL_MS = 5 * 60 * 1000;
 
 const uploads = new Map();
@@ -12,12 +16,11 @@ export function makePendingToken(id, name) {
 export function parsePendingToken(token) {
   const match = String(token || '').match(PENDING_EXACT);
   if (!match) return null;
-  return { id: match[1], name: match[2] || '附件' };
+  return { id: match[1], name: match[2] || '附件', failed: match[0].startsWith('⟦上传失败:') };
 }
 
-export function hasPendingAttachments(text) {
-  PENDING_PATTERN.lastIndex = 0;
-  return PENDING_PATTERN.test(String(text || ''));
+export function hasFailedAttachments(text) {
+  return FAILED_CHECK.test(text);
 }
 
 export function registerPendingUpload(name, promise) {
@@ -49,6 +52,7 @@ export async function resolvePendingAttachments(text) {
     const fullToken = match[0];
     if (resolvedByToken.has(fullToken)) return;
     const id = match[1], name = match[2] || '附件';
+    if (fullToken.startsWith('⟦上传失败:')) throw new Error(`附件「${name}」上传失败，请重新粘贴`);
     const entry = uploads.get(id);
     if (!entry) throw new Error(`附件「${name}」上传状态已失效，请重新粘贴`);
     const resolved = await entry.promise;

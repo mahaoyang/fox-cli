@@ -1,9 +1,7 @@
-import { openInFileManager } from '../../infrastructure/files/file-manager.mjs';
-import { addFile, searchFiles, previewFile } from '../../infrastructure/files/attachments.mjs';
 import { actionResult } from '../result.mjs';
 import path from 'node:path';
 
-export function createSessionFileActions({ DATA, lifecycle, conversations, saveConversations }) {
+export function createSessionFileActions({ openInFileManager, addFile, searchFiles, previewFile, DATA, lifecycle, conversations, saveConversations }) {
   return async ({ operation: command, input = {}, query = new URLSearchParams(), id, variant, item }) => {
       if (['search-files', 'preview-file', 'add-file'].includes(command)) {
         const entry = conversations.get(id)?.get(query.get('sessionId'));

@@ -1,8 +1,6 @@
 import { actionResult } from '../result.mjs';
-import { waitForPort } from '../../infrastructure/network/proxy.mjs';
-import { proxyNodes, exitInfo } from '../../infrastructure/network/proxy-tools.mjs';
 
-export function createProxyActions({ proxyDiagnostics, proxyProcesses, diagnostics, startProxy }) {
+export function createProxyActions({ waitForPort, proxyNodes, exitInfo, proxyDiagnostics, proxyProcesses, diagnostics, startProxy }) {
   return async ({ operation: command, input = {}, query = new URLSearchParams(), id, variant, item }) => {
       if (command === 'proxy-diagnostics') return actionResult( 200, proxyDiagnostics(id));
       if (command === 'proxy-import') { const data = input; return actionResult( 200, { nodes: proxyNodes(String(data.content || '')) }); }

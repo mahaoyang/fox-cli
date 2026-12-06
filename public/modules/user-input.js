@@ -1,6 +1,6 @@
 import { sessionImageResize } from '../../shared/policies/settings.js';
 import { resizeInlineImage } from './image-resize.js';
-import { registerPendingUpload } from './pending-attachments.js';
+import { hasPendingAttachments, hasFailedAttachments, registerPendingUpload, resolvePendingAttachments } from './pending-attachments.js';
 import { toast } from './ui.js';
 import { api } from './api.js';
 import { attachmentMode, PATH_FALLBACK_UPLOAD_BYTES } from '../../shared/policies/attachment-adapters/index.js';
@@ -40,8 +40,27 @@ async function uploadFile(endpoint, { file, nativePath }, provider, resizeEnable
   return result.token;
 }
 
+export function userInputStatus(text) {
+  if (!text.trim()) return 'empty';
+  if (hasFailedAttachments(text)) return 'failed';
+  return hasPendingAttachments(text) ? 'waiting' : 'ready';
+}
+
+export function captureUserInput(value) {
+  const text = String(value ?? '').trim();
+  return {
+    text,
+    status: userInputStatus(text),
+    async resolve() {
+      const resolved = await resolvePendingAttachments(text);
+      if (resolved.length > 200000) throw new Error('内容过长，请分批提交');
+      return resolved;
+    },
+  };
+}
+
 // Shared file transfer for text editors; callers own draft insertion and lifecycle.
-export function initEditorFiles({ input, wrap, selected, ensureSession, insertAttachment, replaceAttachment, imageResizeEnabled = sessionImageResize }) {
+export function bindUserInputFiles({ input, wrap, selected, ensureSession, replaceAttachment, imageResizeEnabled = sessionImageResize }) {
   function insert(token, start = input.selectionStart, stop = input.selectionEnd) {
     input.setRangeText(token,start,stop,'end'); input.dispatchEvent(new Event('input',{bubbles:true})); input.focus();
   }
@@ -89,7 +108,7 @@ export function initEditorFiles({ input, wrap, selected, ensureSession, insertAt
         const err = new Error('创建会话失败，附件未上传');
         for (const job of pendingJobs) {
           job.reject(err);
-          replaceToken(job.placeholder, '');
+          replaceToken(job.placeholder, job.placeholder.replace('⟦上传中:', '⟦上传失败:'));
         }
         return;
       }
@@ -99,11 +118,12 @@ export function initEditorFiles({ input, wrap, selected, ensureSession, insertAt
     await Promise.all(pendingJobs.map(async job => {
       try {
         const token = await uploadFile(endpoint, job.captured, item.provider, resizeEnabled);
+        if (!token) throw new Error('附件上传未返回文件引用');
         job.resolve(token);
         replaceToken(job.placeholder, token);
       } catch (error) {
         job.reject(error);
-        replaceToken(job.placeholder, '');
+        replaceToken(job.placeholder, job.placeholder.replace('⟦上传中:', '⟦上传失败:'));
         toast(error);
       }
     }));

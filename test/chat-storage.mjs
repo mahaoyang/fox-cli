@@ -39,7 +39,7 @@ store.syncDraft();
 store.saveDraft();
 assert.deepEqual(draftEvents.at(-1), { key: 'one:chat', value: 'unsent message' });
 assert.equal(input.value, 'unsent message', 'draft survives reload');
-assert.equal(store.promptQueues.get('one:chat')[0].text, 'edit before blur');
+assert.equal(store.promptQueues.get('one:chat')[0].text, 'original', 'an open editor cannot overwrite the runnable command');
 assert.equal(store.promptQueues.get('one:chat')[0].editing, false);
 profile = { id: 'two', sessionId: 'other' };
 store.syncDraft();

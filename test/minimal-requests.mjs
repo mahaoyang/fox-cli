@@ -1,3 +1,6 @@
+import { referencePathExists } from '../server/infrastructure/files/paths.mjs';
+import { createTransferReferenceResolver } from '../server/application/sessions/transfer-references.mjs';
+const transferReferences = createTransferReferenceResolver(referencePathExists);
 import { promptBlocks } from '../server/infrastructure/files/attachments.mjs';
 import assert from 'node:assert/strict';
 import { setImmediate } from 'node:timers/promises';
@@ -48,7 +51,7 @@ try {
 
 const entry = { sessionId: 's', cwd: process.cwd(), events: [] }, calls = [];
 const runner = createSessionRunner();
-const service = createPromptService({
+const service = createPromptService({ transferReferences,
   promptBlocks,
   runner, conversations: new Map([['p', new Map([['s', entry]])]]),
   lifecycle: { isLocked: () => false }, initializations: new Map(), cancellingPrompts: new Set(),

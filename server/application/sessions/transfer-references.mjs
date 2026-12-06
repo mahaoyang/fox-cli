@@ -1,4 +1,3 @@
-import fs from 'node:fs/promises';
 import path from 'node:path';
 import { contentText } from '../../../shared/policies/content.js';
 import { updateMetadata } from '../../../shared/policies/providers.js';
@@ -8,45 +7,47 @@ const nameOf = (name, token = '') => String(name || token.replace(/^⟦(?:路径
 const escaped = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 // Resolve metadata/existence only; history must never read or embed file bytes.
-export async function transferReferences(entry, files = entry.files || {}, cwd = entry.cwd) {
-  const refs = {}, checks = new Map();
-  const exists = file => {
-    if (!checks.has(file)) checks.set(file, fs.stat(file).then(() => true, () => false));
-    return checks.get(file);
+export function createTransferReferenceResolver(pathExists) {
+  return async function transferReferences(entry, files = entry.files || {}, cwd = entry.cwd) {
+    const refs = {}, checks = new Map();
+    const exists = file => {
+      if (!checks.has(file)) checks.set(file, pathExists(file));
+      return checks.get(file);
+    };
+    const relocate = file => {
+      if (!file || !entry.cwd || !cwd) return file;
+      const relative = path.relative(entry.cwd, file);
+      return relative === '' || (relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative)) ? path.join(cwd, relative) : file;
+    };
+    for (const [token, old] of Object.entries(entry.files || {})) {
+      const file = files[token];
+      const ref = { token, name: nameOf(file?.name || old.name, token), ...(file?.path && await exists(file.path) ? { path: file.path } : {}) };
+      refs[token] = ref;
+      if (old.path) { refs[old.path] = ref; refs[JSON.stringify(old.path)] = ref; }
+      if (file?.path) { refs[file.path] = ref; refs[JSON.stringify(file.path)] = ref; }
+    }
+    // Keep aliases needed by full summaries on subsequent hops; their paths always
+    // point to this hop's files rather than a retired workspace.
+    for (const [alias, old] of Object.entries(entry.transferReferences || {})) {
+      if (old.token && refs[old.token]) refs[alias] = refs[old.token];
+    }
+    const texts = [entry.transferSeed?.summary, entry.continuation, ...(entry.transferSeed?.messages || []).map(row => row.text)];
+    for (const packet of entry.events || []) {
+      const update = packet.update || packet;
+      if (['user_message_chunk', 'agent_message_chunk'].includes(update.sessionUpdate)) texts.push(contentText(update.content));
+      const summary = updateMetadata(update).conversationSummary;
+      if (typeof summary === 'string') texts.push(summary);
+    }
+    for (const text of texts) for (const match of String(text || '').matchAll(/⟦(?:路径:|目录:)([^⟧\n]+)⟧/g)) {
+      if (refs[match[0]]) continue;
+      let file;
+      try { file = relocate(decodeURIComponent(match[1])); } catch { /* Invalid references retain only their label. */ }
+      const ref = { token: match[0], name: nameOf(file ? file.split(/[\\/]/).at(-1) : '历史附件'), ...(file && await exists(file) ? { path: file } : {}) };
+      refs[match[0]] = ref;
+      if (file) { refs[file] = ref; refs[JSON.stringify(file)] = ref; }
+    }
+    return refs;
   };
-  const relocate = file => {
-    if (!file || !entry.cwd || !cwd) return file;
-    const relative = path.relative(entry.cwd, file);
-    return relative === '' || (relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative)) ? path.join(cwd, relative) : file;
-  };
-  for (const [token, old] of Object.entries(entry.files || {})) {
-    const file = files[token];
-    const ref = { token, name: nameOf(file?.name || old.name, token), ...(file?.path && await exists(file.path) ? { path: file.path } : {}) };
-    refs[token] = ref;
-    if (old.path) { refs[old.path] = ref; refs[JSON.stringify(old.path)] = ref; }
-    if (file?.path) { refs[file.path] = ref; refs[JSON.stringify(file.path)] = ref; }
-  }
-  // Keep aliases needed by full summaries on subsequent hops; their paths always
-  // point to this hop's files rather than a retired workspace.
-  for (const [alias, old] of Object.entries(entry.transferReferences || {})) {
-    if (old.token && refs[old.token]) refs[alias] = refs[old.token];
-  }
-  const texts = [entry.transferSeed?.summary, entry.continuation, ...(entry.transferSeed?.messages || []).map(row => row.text)];
-  for (const packet of entry.events || []) {
-    const update = packet.update || packet;
-    if (['user_message_chunk', 'agent_message_chunk'].includes(update.sessionUpdate)) texts.push(contentText(update.content));
-    const summary = updateMetadata(update).conversationSummary;
-    if (typeof summary === 'string') texts.push(summary);
-  }
-  for (const text of texts) for (const match of String(text || '').matchAll(/⟦(?:路径:|目录:)([^⟧\n]+)⟧/g)) {
-    if (refs[match[0]]) continue;
-    let file;
-    try { file = relocate(decodeURIComponent(match[1])); } catch { /* Invalid references retain only their label. */ }
-    const ref = { token: match[0], name: nameOf(file ? file.split(/[\\/]/).at(-1) : '历史附件'), ...(file && await exists(file) ? { path: file } : {}) };
-    refs[match[0]] = ref;
-    if (file) { refs[file] = ref; refs[JSON.stringify(file)] = ref; }
-  }
-  return refs;
 }
 
 export function referenceFormatter(references = {}) {

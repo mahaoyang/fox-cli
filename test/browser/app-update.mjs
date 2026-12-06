@@ -2,7 +2,7 @@ import { readPublicAsset } from './fixture-files.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 const { chromium } = await import(process.env.FOX_PLAYWRIGHT_PATH || 'playwright');
-const browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
+const browser = await chromium.launch({ executablePath: process.env.FOX_CHROMIUM_PATH, headless: true, args: ['--no-sandbox'] });
 try {
   const page = await browser.newPage();
   let mode = 'new';
@@ -19,7 +19,7 @@ try {
   });
   await page.goto('http://fox.test/');
   await page.evaluate(async () => { const { initAppUpdate } = await import('/modules/app-update.js'); initAppUpdate(); document.querySelector('#runtime-modal').classList.remove('hidden'); });
-  assert.equal(await page.locator('.settings-content > section').first().getAttribute('id'), 'app-update');
+  assert.equal(await page.locator('[data-settings-pane=general] #app-update').count(), 1);
   await page.waitForFunction(() => document.querySelector('#app-version').textContent === 'v0.2.0');
   await page.locator('#app-update-check').click();
   await page.waitForFunction(() => document.querySelector('#app-update-note').textContent.includes('发现新版本'));

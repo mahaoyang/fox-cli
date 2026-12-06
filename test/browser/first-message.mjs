@@ -6,14 +6,15 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 const { chromium } = await import(process.env.FOX_PLAYWRIGHT_PATH || 'playwright');
 const data = await fs.mkdtemp(path.join(os.tmpdir(), 'fox-first-message-'));
-const base = 'http://127.0.0.1:14231';
-const server = spawn(process.execPath, ['server.mjs'], { env: { ...process.env, FOX_DATA_DIR: data, PORT: '14231', HOST: '127.0.0.1' }, stdio: ['ignore', 'pipe', 'pipe'] });
+let base;
+const server = spawn(process.execPath, ['server.mjs'], { env: { ...process.env, FOX_DATA_DIR: data, PORT: '0', HOST: '127.0.0.1' }, stdio: ['ignore', 'pipe', 'pipe'] });
 let browser;
 try {
-  await once(server.stdout, 'data');
+  const [ready] = await once(server.stdout, 'data');
+  base = 'http://127.0.0.1:' + String(ready).match(/FOX_READY:(\d+)/)[1];
   const response = await fetch(`${base}/api/instances`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: '首条消息', simulation: true, settings: { model: 'simulation', reasoningEffort: 'high', autoResize: false, autoCompact: true, threshold: 67, trustAllTools: false } }) });
   assert.ok(response.ok);
-  browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
+  browser = await chromium.launch({ executablePath: process.env.FOX_CHROMIUM_PATH, headless: true, args: ['--no-sandbox'] });
   const page = await browser.newPage(), errors = [], prompts = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.route('**/prompt', async route => { prompts.push(route.request().postDataJSON()); await route.continue(); });
@@ -26,11 +27,13 @@ try {
   const otherResponse = await fetch(`${base}/api/instances`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: '切换配置', simulation: true }) });
   const other = (await otherResponse.json()).instance;
   await page.reload();
-  await page.locator(`#instance-list [data-id="${other.id}"]`).click();
+  await page.locator('#account-select').click();
+  await page.locator('#target-menu').getByRole('button', { name: other.name, exact: true }).click();
   await page.waitForFunction(() => document.querySelector('#top-instance').textContent === '切换配置' && document.querySelector('#status-chip').textContent.includes('已连接'));
   snapshot = await (await fetch(`${base}/api/state`)).json();
   assert.equal(snapshot.instances.find(item => item.id === other.id).conversations.length, 0);
-  await page.locator(`#instance-list [data-id="${snapshot.instances[0].id}"]`).click();
+  await page.locator('#account-select').click();
+  await page.locator('#target-menu').getByRole('button', { name: '首条消息', exact: true }).click();
   await page.waitForFunction(() => document.querySelector('#top-instance').textContent === '首条消息' && document.querySelector('#status-chip').textContent.includes('已连接'));
   await page.locator('#prompt-input').fill('自动创建后直接发送');
   await page.locator('#prompt-input').press('Enter');
@@ -68,7 +71,7 @@ try {
   // Dialog creation must submit the same full snapshot as automatic creation.
   const automaticRequest = creation;
   await page.route('**/sessions', async route => { creation = route.request().postDataJSON(); await route.continue(); });
-  await page.locator('#new-chat').click();
+  await page.locator('#session-tab-new').click();
   await page.locator('#session-create').click();
   await page.waitForFunction(() => document.querySelector('#session-modal').classList.contains('hidden'));
   assert.deepEqual(creation, automaticRequest);
@@ -77,7 +80,11 @@ try {
 
   // Empty template choices remain CLI defaults in both paths, rather than
   // automatic creation borrowing model/effort from the connected runtime.
-  await page.locator(`#instance-list [data-id="${other.id}"]`).click();
+  await page.evaluate(async instanceId => {
+    const { rememberBrowserPreference } = await import('/modules/preferences.js');
+    rememberBrowserPreference('active-tab', JSON.stringify({ instanceId, sessionId: null }));
+  }, other.id);
+  await page.reload();
   await page.waitForFunction(() => document.querySelector('#top-instance').textContent === '切换配置' && document.querySelector('#status-chip').textContent.includes('已连接'));
   await page.locator('#prompt-input').fill('默认参数一致性');
   const sent = page.waitForResponse(response => response.url().endsWith('/prompt'));
@@ -86,18 +93,24 @@ try {
   const defaultAutomatic = creation;
   assert.equal(defaultAutomatic.settings.model, '');
   assert.equal(defaultAutomatic.settings.reasoningEffort, '');
-  await page.locator('#new-chat').click();
+  await page.locator('#session-tab-new').click();
   await page.locator('#session-create').click();
   await page.waitForFunction(() => document.querySelector('#session-modal').classList.contains('hidden'));
   assert.deepEqual(creation, defaultAutomatic);
   current = await (await fetch(`${base}/api/state`)).json();
   const defaults = current.instances.find(item => item.id === other.id).conversations;
   assert.deepEqual(defaults[0].settings, defaults[1].settings);
+  await page.locator('#account-open').click();
   await page.locator('#add-instance').click();
   await page.locator('#field-name').fill('新建配置自动连接');
   await page.locator('#field-simulation').check();
   await page.locator('#modal-save').click();
-  await page.waitForFunction(() => document.querySelector('#top-instance').textContent === '新建配置自动连接' && document.querySelector('#status-chip').textContent.includes('已连接'));
+  await page.locator('#modal').waitFor({ state: 'hidden' });
+  assert.match(await page.locator('#instance-title').textContent(), /新建配置自动连接/);
+  assert.equal(await page.locator('#top-instance').textContent(), '切换配置');
+  await page.locator('#connect-button').click();
+  await page.waitForFunction(() => document.querySelector('#status-chip').textContent.includes('已连接'));
+  assert.equal(await page.locator('#top-instance').textContent(), '切换配置');
   const createdProfile = (await (await fetch(`${base}/api/state`)).json()).instances.find(item => item.name === '新建配置自动连接');
   assert.equal(createdProfile.conversations.length, 0);
   assert.deepEqual(errors, []);

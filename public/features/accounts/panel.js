@@ -5,10 +5,12 @@ import { usageFor, quotaValues } from '../../modules/profile-quota.js';
 import { $, esc, toast } from '../../modules/ui.js';
 import { api } from '../../modules/api.js';
 // Settings > Accounts: the account list, the selected account's header and summary, and in-place renaming.
-export function createAccountPanel({ state, focused, focusAccount, refreshProxyExit, renderAccountStatus, refreshCredits, render }) {
+export function createAccountPanel({ state, focused, focusAccount, accountScope, refreshProxyExit, renderAccountStatus, refreshCredits, render }) {
   function renderList() {
+    const list = $('#instance-list');
+    if (list.querySelector('.sortable-chosen')) return;
     let rank = 0; // paused-proxy and archived accounts are outside the pool
-    $('#instance-list').innerHTML = state.instances.map(item => profileRow(item, item.id === focused()?.id, { rank: usable(item) ? ++rank : 0, exhausted: exhausted(item, usageFor(item.id)) })).join('');
+    list.innerHTML = state.instances.map(item => profileRow(item, item.id === focused()?.id, { rank: usable(item) ? ++rank : 0, exhausted: exhausted(item, usageFor(item.id)) })).join('');
     document.querySelectorAll('#instance-list .profile-select').forEach(b => b.onclick = () => focusAccount(b.dataset.id));
     document.querySelectorAll('#instance-list .profile-refresh').forEach(button => button.onclick = async () => {
       const item = state.instances.find(row => row.id === button.dataset.id);
@@ -47,6 +49,7 @@ export function createAccountPanel({ state, focused, focusAccount, refreshProxyE
   function beginInstanceRename() {
     const item = focused(), heading = $('#instance-title');
     if (!item || heading.querySelector('input')) return;
+    const current = accountScope.capture();
     heading.classList.add('is-renaming');
     const input = document.createElement('input');
     input.className = 'instance-title-input'; input.type = 'text'; input.maxLength = 48;
@@ -59,13 +62,14 @@ export function createAccountPanel({ state, focused, focusAccount, refreshProxyE
       heading.classList.remove('is-renaming');
       const name = input.value.trim();
       if (!save || !name || name === item.name) { render(); return; }
-      input.disabled = true;
+      if (heading.contains(input)) heading.textContent = item.name;
       try {
         const result = await api(`/api/instances/${item.id}`, 'PATCH', { name });
-        const index = state.instances.findIndex(row => row.id === item.id);
-        if (index >= 0) state.instances[index] = result.instance;
-        render();
-      } catch (error) { render(); toast(error); }
+        const row = state.instances.find(profile => profile.id === item.id);
+        if (row) row.name = result.instance.name;
+        if (current()) render();
+        else renderList();
+      } catch (error) { if (current()) { render(); toast(error); } }
     };
     input.addEventListener('keydown', event => {
       if (event.key === 'Enter') { event.preventDefault(); void finish(true); }

@@ -34,7 +34,7 @@ try {
     assert.equal(await select.evaluate(el => getComputedStyle(el).minHeight), '44px');
     assert.equal(await input.evaluate(el => getComputedStyle(el).minHeight), '44px');
     assert.equal(await select.evaluate(el => getComputedStyle(el).fontSize), '15px');
-    assert.equal(await page.locator('.prompt-file').evaluate(el => getComputedStyle(el).fontSize), '15px');
+    assert.equal(await page.locator('.prompt-file').evaluate(el => getComputedStyle(el).fontSize), await page.locator('.prompt-file').evaluate(el => getComputedStyle(el.parentElement).fontSize));
     assert.equal(await page.locator('.ui-cluster').first().evaluate(el => getComputedStyle(el).gap), '14px');
     await page.evaluate(() => document.documentElement.removeAttribute('style'));
     await select.click();

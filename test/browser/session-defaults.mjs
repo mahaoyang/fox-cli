@@ -6,27 +6,30 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 const {chromium}=await import(process.env.FOX_PLAYWRIGHT_PATH || 'playwright');
 const data=await fs.mkdtemp(path.join(os.tmpdir(),'fox-defaults-browser-'));
-const base='http://127.0.0.1:14232';
-const server=spawn(process.execPath,['server.mjs'],{env:{...process.env,FOX_DATA_DIR:data,PORT:'14232',HOST:'127.0.0.1'},stdio:['ignore','pipe','pipe']});
+let base;
+const server=spawn(process.execPath,['server.mjs'],{env:{...process.env,FOX_DATA_DIR:data,PORT: '0',HOST:'127.0.0.1'},stdio:['ignore','pipe','pipe']});
 let browser;
 const api=async(url,body,method=body?'POST':'GET')=>{
  const response=await fetch(base+url,{method,headers:{'content-type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});
  const value=await response.json();assert.ok(response.ok,JSON.stringify(value));return value;
 };
 try{
- await once(server.stdout,'data');
+ const [ready] = await once(server.stdout,'data');
+ base = 'http://127.0.0.1:' + String(ready).match(/FOX_READY:(\d+)/)[1];
  const a=(await api('/api/instances',{name:'A',simulation:true})).instance;
  const b=(await api('/api/instances',{name:'B',provider:'codex',simulation:true})).instance;
  // Give the target an unrelated active session: migration must select the new one.
  const unrelated=await api(`/api/instances/${b.id}/sessions`,{});
- browser=await chromium.launch({headless:true,args:['--no-sandbox']});
+ browser=await chromium.launch({ executablePath: process.env.FOX_CHROMIUM_PATH,headless:true,args:['--no-sandbox']});
  const page=await browser.newPage(),errors=[];
  page.on('pageerror',error=>errors.push(error.message));
  await page.goto(base);
  await page.waitForFunction(()=>document.querySelector('#status-chip').textContent.includes('已连接'));
+ await page.locator('#account-open').click();
  await page.locator('#edit-instance').click();
  assert.equal(await page.locator('#profile-template').count(),0);
  await page.locator('#modal-cancel').click();
+ await page.locator('#accounts-close').click();
  assert.equal(await page.locator('#auto-resize').isEnabled(),true);
  const remember=page.waitForResponse(response=>response.url().endsWith('/session-defaults')&&response.request().method()==='PATCH');
  await page.locator('#auto-resize').uncheck();await remember;
@@ -48,13 +51,13 @@ try{
  assert.equal(await page.locator('#composer-defaults').getAttribute('aria-label'),'重置默认');
  assert.equal(await page.locator('#auto-compact').isChecked(),false,'reset does not change the active session');
  assert.equal(await page.locator('#compact-threshold').inputValue(),'80');
- await page.locator('#new-chat').click();await page.locator('#session-modal').waitFor({state:'visible'});
+ await page.locator('#session-tab-new').click();await page.locator('#session-modal').waitFor({state:'visible'});
  assert.equal(await page.locator('#session-auto').isChecked(),true);assert.equal(await page.locator('#session-threshold').inputValue(),'93');
  await page.locator('#session-cancel').click();
  // Migration uses target parameters, preserves history, and selects the transferred
  // session even when the target already has a locally selected unrelated session.
- await page.locator('#transfer-chat').click();
- await page.getByRole('button',{name:'迁移',exact:true}).last().click();
+ await page.locator('#cli-select').click();
+ await page.locator('#target-menu').getByRole('button',{name:'Codex',exact:true}).click();
  await page.waitForFunction(()=>document.querySelector('#top-instance').textContent==='B'&&document.querySelector('#messages').textContent.includes('remember current history'));
  const state=(await api('/api/state')).instances;
  const target=state.find(item=>item.id===b.id),moved=target.conversations.find(entry=>entry.sessionId!==unrelated.sessionId);
@@ -64,11 +67,15 @@ try{
  fixture=fixture.replace("displayName:'Model A',isDefault:true", "displayName:'Model A',isDefault:true,defaultReasoningEffort:'high',supportedReasoningEfforts:[{reasoningEffort:'low'},{reasoningEffort:'high'}]").replace("displayName:'Model B'", "displayName:'Model B',defaultReasoningEffort:'low',supportedReasoningEfforts:[{reasoningEffort:'low'}]");
  const binary=path.join(data,'codex-fixture.mjs');await fs.writeFile(binary,fixture,{mode:0o700});
  const c=(await api('/api/instances',{name:'C',provider:'codex',codexPath:binary})).instance;
- await page.reload();await page.locator(`#instance-list [data-id="${c.id}"]`).click();
+ await page.evaluate(async id => {
+   const { rememberBrowserPreference } = await import('/modules/preferences.js');
+   rememberBrowserPreference('active-tab', JSON.stringify({ instanceId: id, sessionId: null }));
+ }, c.id);
+ await page.reload();
  await page.waitForFunction(()=>document.querySelector('#top-instance').textContent==='C'&&!document.querySelector('#current-model').disabled);
  assert.ok((await page.locator('#current-model').textContent()).includes('Model A'));
  assert.ok((await page.locator('#current-effort').textContent()).includes('高'));
- assert.ok(await page.locator('#auto-resize').evaluate(el=>el.closest('label').nextElementSibling === document.querySelector('#composer-defaults')));
+ assert.equal(await page.locator('#composer-defaults').isEnabled(),true);
  await page.locator('#current-model').click();
  assert.equal(await page.locator('[data-model=""]').count(),0);
  assert.equal(await page.locator('[data-effort=""]').count(),0);
@@ -84,12 +91,12 @@ try{
  assert.equal(await page.locator('[data-effort="high"] .model-default-badge').getAttribute('aria-label'),'CLI 默认');
  assert.equal(await page.locator('[data-effort="high"] .effort-selected-badge').getAttribute('aria-label'),'已选中');
  assert.equal(await page.locator('[data-effort="low"] .model-default-badge').count(),0);
- assert.equal(await page.locator('[data-effort="high"]').evaluate(el=>getComputedStyle(el).borderTopWidth),'0px');
+ await page.waitForFunction(() => getComputedStyle(document.querySelector('[data-effort="high"]')).borderTopWidth === '0px');
  await page.locator('[data-model="model-b"]').click();
  await page.waitForFunction(()=>document.querySelector('#model-modal').classList.contains('hidden')&&document.querySelector('#current-effort').textContent.includes('低'));
  account=(await api('/api/state')).instances.find(item=>item.id===c.id);
  assert.equal(account.conversations.length,0);assert.equal(account.settings.model,'model-b');assert.equal(account.settings.reasoningEffort,'low');
- await page.locator('#new-chat').click();await page.locator('#session-create').click();
+ await page.locator('#session-tab-new').click();await page.locator('#session-create').click();
  await page.waitForFunction(()=>document.querySelector('#session-modal').classList.contains('hidden'));
  account=(await api('/api/state')).instances.find(item=>item.id===c.id);
  assert.equal(account.conversations[0].settings.model,'model-b');assert.equal(account.conversations[0].settings.reasoningEffort,'low');

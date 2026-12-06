@@ -1,3 +1,4 @@
+import { userInputStatus } from './user-input.js';
 import { createPromptUndo } from '../features/composer/prompt-undo.js';
 import { createPromptDocument } from '../features/composer/prompt-document.js';
 import { createAnnotationProjection } from '../features/composer/annotation-projection.js';
@@ -17,7 +18,9 @@ export function initPromptEditor(old = document.querySelector('#prompt-input')) 
   const { value, selection, setSelection } = createPromptDocument(input);
   const projection = createAnnotationProjection(input);
   function updateEmptyState() {
-    input.classList.toggle('is-empty', !value() && !projection.present);
+    const text = value();
+    input.classList.toggle('is-empty', !text && !projection.present);
+    input.dataset.inputStatus = userInputStatus(text);
   }
   let annotationItems = [], annotationScope, restoreAnnotations, retainAnnotations, restoring = false;
   input.setAnnotationCards = (nodes, binding) => {

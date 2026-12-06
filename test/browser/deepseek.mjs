@@ -11,7 +11,7 @@ let browser;
 try {
   let output = '';
   const port = await new Promise(resolve => server.stdout.on('data', chunk => { output += chunk; const match = output.match(/FOX_READY:(\d+)/); if (match) resolve(match[1]); }));
-  browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
+  browser = await chromium.launch({ executablePath: process.env.FOX_CHROMIUM_PATH, headless: true, args: ['--no-sandbox'] });
   const page = await browser.newPage(), errors = [];
   page.on('pageerror', error => errors.push(error.message));
   let queries = 0;
@@ -35,6 +35,7 @@ try {
   await page.locator('#modal-cancel').click();
   await page.locator('#accounts-close').click();
   await page.locator('#runtime-open').click();
+  await page.locator('[data-settings-tab=sessions]').click();
   await page.waitForSelector('.creation-template[data-provider="deepseek"]');
   await page.locator('#runtime-close').click();
   assert.equal(queries, 1, 'opening settings never refreshes quota');
@@ -42,6 +43,30 @@ try {
   await page.locator('.profile-refresh').click();
   await page.waitForFunction(() => document.querySelector('.profile-refresh')?.disabled === false);
   assert.equal(queries, 2, 'explicit account-list button queries once');
+  // A reopened proxy dialog must ignore import results from its old view.
+  let releaseImport, confirmImport;
+  const startedImport = new Promise(resolve => { confirmImport = resolve; });
+  const heldImport = new Promise(resolve => { releaseImport = resolve; });
+  await page.route('**/proxy-import', async route => {
+    confirmImport();
+    await heldImport;
+    await route.fulfill({ json: { nodes: [{ name: '旧导入', value: 'ss://old' }] } });
+  });
+  await page.locator('#proxy-settings').click();
+  await page.locator('#proxy-uri').evaluate(input => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text', '{}');
+    input.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+  });
+  await startedImport;
+  await page.locator('#proxy-close').click();
+  await page.locator('#proxy-settings').click();
+  await page.locator('#proxy-uri').fill('当前输入');
+  const importResponse = page.waitForResponse(response => response.url().endsWith('/proxy-import'));
+  releaseImport();
+  await importResponse;
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  assert.equal(await page.locator('#proxy-uri').inputValue(), '当前输入');
   assert.deepEqual(errors, []);
   console.log('PASS: DeepSeek account form, secret isolation, balance labels and minimal quota requests in browser');
 } finally { await browser?.close(); if (server.exitCode == null) { server.kill('SIGTERM'); await once(server, 'exit'); } await fs.rm(data, { recursive: true, force: true }); }

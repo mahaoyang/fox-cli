@@ -1,3 +1,6 @@
+import { createEventPackets } from '../../server/transport/event-packet.mjs';
+import { readLiveObservation } from '../../server/infrastructure/files/live-observation.mjs';
+import { createLiveStore, liveRequestDigest } from '../../server/infrastructure/persistence/live.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -9,9 +12,9 @@ import { createEventPublisher } from '../../server/infrastructure/events/hub.mjs
 import { createEventStreams } from '../../server/transport/events.mjs';
 const { chromium } = await import(process.env.FOX_PLAYWRIGHT_PATH || 'playwright');
 const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'fox-live-ui-'));
-const streams = new Map(),
-  publish = createEventPublisher({ streams });
-const live = createLiveService({
+const streams = new Map(), eventPackets = createEventPackets(),
+  publish = createEventPublisher({ streams, eventPackets });
+const live = createLiveService({ createLiveStore, liveRequestDigest, readLiveObservation,
   DATA,
   conversations: new Map([['p', new Map([['s', {}]])]]),
   publish,
@@ -24,7 +27,7 @@ const server = http.createServer(
     live,
     queries: { profile: () => ({ id: 'p' }), ready: () => ({}) },
     eventStreams: createEventStreams({
-      streams,
+      streams, eventPackets,
       runtimeResources: { attached() {}, detached() {} },
       exists: () => true
     })
@@ -49,10 +52,11 @@ try {
     const { createFlowPanel } = await import('/modules/flow-panel.js');
     window.panel = createFlowPanel({ selected: () => ({ id: 'p', sessionId: 's' }) });
     panel.sync('p:s', []);
-    window.events = new EventSource('/api/events/p');
-    events.addEventListener('fox-live', (e) =>
-      document.dispatchEvent(new CustomEvent('fox-live', { detail: { id: 'p', ...JSON.parse(e.data) } }))
-    );
+    const { connectProfileEvents } = await import('/core/profile-events.js');
+    const { on, source } = connectProfileEvents('p', () => true);
+    window.events = source;
+    on('ready', () => document.dispatchEvent(new Event('fox-live-reconnect')));
+    on('fox-live', payload => document.dispatchEvent(new CustomEvent('fox-live', { detail: { id: 'p', ...payload } })));
   });
   let count = 0;
   const send = (type, payload) =>
@@ -76,6 +80,7 @@ try {
   assert.equal(send('flow.replace', { graph }).ok, true);
   // Re-fetch also covers reconnect snapshots if the first SSE arrived before subscription.
   await page.evaluate(() => document.dispatchEvent(new Event('fox-live-reconnect')));
+  await page.locator('#flow-toggle').click();
   await page.locator('.flow-card summary').click();
   await page.getByText('完成标准：检查产物', { exact: true }).waitFor();
   assert.equal(await page.locator('[data-view]').count(), 0);
@@ -88,6 +93,8 @@ try {
   );
   await page.getByRole('button', { name: '批注', exact: true }).click();
   await page.getByLabel('批注修改要求').fill('改为生产构建');
+  await page.getByLabel('批注修改要求').blur();
+  await page.locator('.flow-cite-editor').waitFor({ state: 'detached' });
   assert.equal(await page.getByRole('button', { name: '发送调整', exact: true }).count(), 0);
   // Exercise live delivery independently of the composer submission UI.
   const response = await page.request.post(`${base}/api/instances/p/live?sessionId=s`, {

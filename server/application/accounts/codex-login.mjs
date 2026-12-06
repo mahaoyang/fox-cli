@@ -1,10 +1,5 @@
-import fs from 'node:fs';
-import path from 'node:path';
-import { randomUUID } from 'node:crypto';
-import { createCodexAdapter } from '../../infrastructure/providers/codex.mjs';
-
 // Credentials are committed only after a successful managed login. Cancel keeps the old account.
-export function createCodexLogin({ spawn, runtimes, ensureProfile, instanceHome, applyProxy, assertProxy = () => {}, loginProcesses, importingProfiles, publish, stopAcpAndWait, connected = () => false }) {
+export function createCodexLogin({ createCodexAdapter, spawn, runtimes, stageCodexLogin, applyProxy, assertProxy = () => {}, loginProcesses, importingProfiles, publish, stopAcpAndWait, connected = () => false }) {
   const attempts = new Map(), starting = new Set();
   async function cancel(id) {
     const attempt = attempts.get(id);
@@ -16,7 +11,10 @@ export function createCodexLogin({ spawn, runtimes, ensureProfile, instanceHome,
   async function start(item) {
     if (starting.has(item.id) || attempts.has(item.id)) throw new Error('已有登录正在进行');
     starting.add(item.id);
-    const stageId = 'login-' + randomUUID(), env = ensureProfile(stageId);
+    let stage;
+    try { stage = stageCodexLogin(); }
+    catch (error) { starting.delete(item.id); throw error; }
+    const { id: stageId, env } = stage;
     importingProfiles.add(stageId);
     const attempt = { cancelled: false }; attempts.set(item.id, attempt);
     let adapter, done = false;
@@ -24,19 +22,20 @@ export function createCodexLogin({ spawn, runtimes, ensureProfile, instanceHome,
       if (done) return; done = true;
       try {
         if (result.success && !attempts.get(item.id)?.cancelled) {
-          const auth = path.join(env.CODEX_HOME, 'auth.json');
-          if (!fs.existsSync(auth)) throw new Error('Codex 未写入登录凭据，保留旧登录');
-          JSON.parse(fs.readFileSync(auth, 'utf8'));
+          stage.validate();
           await stopAcpAndWait(item.id);
-          const target = path.join(ensureProfile(item.id).CODEX_HOME, 'auth.json'), temporary = target + '.new';
-          fs.copyFileSync(auth, temporary); fs.chmodSync(temporary, 0o600); fs.renameSync(temporary, target);
+          if (attempt.cancelled) {
+            publish(item.id, 'login-exit', { code: 1, cancelled: true, text: '登录未完成，保留旧登录' });
+            return;
+          }
+          stage.commit(item.id);
           publish(item.id, 'login-exit', { code: 0 });
         } else publish(item.id, 'login-exit', { code: 1, cancelled: !!attempts.get(item.id)?.cancelled, text: result.error || '登录未完成，保留旧登录' });
       } catch (error) { publish(item.id, 'login-exit', { code: 1, text: error.message }); }
       finally {
         if (adapter) await new Promise(resolve => { const timer = setTimeout(resolve, 3000); adapter.once('exit', () => { clearTimeout(timer); resolve(); }); adapter.kill('SIGTERM'); });
         loginProcesses.delete(item.id); attempts.delete(item.id);
-        importingProfiles.delete(stageId); fs.rmSync(instanceHome(stageId), { recursive: true, force: true });
+        importingProfiles.delete(stageId); stage.cleanup();
         publish(item.id, 'status', { status: connected(item.id) ? 'running' : 'stopped', loginPending: false });
       }
     };

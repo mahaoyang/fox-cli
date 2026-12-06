@@ -10,8 +10,8 @@ const data = await fs.mkdtemp(path.join(os.tmpdir(), 'fox-concurrent-ui-'));
 const base = 'http://127.0.0.1:14219';
 const server = spawn(process.execPath, ['server.mjs'], { env: { ...process.env, FOX_DATA_DIR: data, PORT: '14219', HOST: '127.0.0.1', FOX_IDLE_MS: '700', FOX_GRACE_MS: '700' }, stdio: ['ignore', 'pipe', 'pipe'] });
 let browser;
-async function api(route, body) {
-  const res = await fetch(base + '/api/' + route, { method: body ? 'POST' : 'GET', headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+async function api(route, body, method = body ? 'POST' : 'GET') {
+  const res = await fetch(base + '/api/' + route, { method, headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
   const value = await res.json(); assert.ok(res.ok, JSON.stringify(value)); return value;
 }
 try {
@@ -131,6 +131,112 @@ try {
   await transcript;
   await page.waitForFunction(() => document.querySelector('#messages').textContent.includes('断线期间的回复'));
   assert.equal(await page.locator('#messages .message.user').filter({ hasText: '断线期间的回复' }).count(), 1, 'reconnect recovers history without duplicating the user message');
+  let allowImage, imageStarted;
+  const imageGate = new Promise(resolve => { allowImage = resolve; });
+  const imageRequest = new Promise(resolve => { imageStarted = resolve; });
+  const isImageUpload = request => request.method() === 'POST' && request.postDataJSON()?.name === 'queued-image.png' && request.postDataJSON()?.data;
+  await page.route('**/files?*', async intercepted => {
+    if (isImageUpload(intercepted.request())) {
+      imageStarted();
+      await imageGate;
+    }
+    await intercepted.continue();
+  });
+  const directRequests = [];
+  page.on('request', request => {
+    if (/\/(prompt|steer)$/.test(new URL(request.url()).pathname)) directRequests.push(request.url());
+  });
+  const uploadedImage = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/files') && isImageUpload(response.request()));
+  void uploadedImage.catch(() => {});
+  const input = page.locator('#prompt-input');
+  await input.fill('慢速图片排队验证 ');
+  await input.evaluate(el => {
+    const bytes = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII='), value => value.charCodeAt(0));
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([bytes], 'queued-image.png', { type: 'image/png' }));
+    el.setSelectionRange(el.value.length, el.value.length);
+    el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true, cancelable: true }));
+  });
+  try {
+    await imageRequest;
+    assert.equal(await input.getAttribute('data-input-status'), 'waiting');
+    await input.press('Enter');
+    await page.locator('.queue-edit[title="附件上传中，完成后按序自动入队"]').waitFor({ timeout: 5000 });
+    assert.deepEqual(directRequests, []);
+  } finally {
+    allowImage();
+  }
+  const { token } = await (await uploadedImage).json();
+  assert.ok(token);
+  await page.waitForFunction(() => document.querySelector('#messages').textContent.includes('慢速图片排队验证'));
+  const savedTranscript = await api(route + '/session-transcript?sessionId=' + encodeURIComponent(first.sessionId));
+  assert.ok(JSON.stringify(savedTranscript).includes(token), 'the queued prompt uses the completed upload token');
+  assert.deepEqual(directRequests, [], 'the browser never used the direct prompt or steering route');
+  await page.locator('#cancel-reply').click();
+  await page.locator('#cancel-reply').waitFor({ state: 'hidden' });
+  console.log('PASS browser: a delayed image is staged and sent through the queue with its completed token');
+  await page.unroute('**/files?*');
+  await api(route + '/queue', { sessionId: first.sessionId, action: 'pause' });
+  await api(route + '/work-state', { sessionId: first.sessionId, value: { queue: [{ id: 'edit-upload', text: '队列原任务' }] } }, 'PATCH');
+  const row = page.locator('[data-queue-id="edit-upload"]');
+  await row.locator('.queue-edit').click();
+  const queueEditor = row.locator('.queue-editor');
+  await queueEditor.fill('队列编辑草稿 ');
+  let releaseEditUpload, startEditUpload;
+  const editUploadGate = new Promise(resolve => { releaseEditUpload = resolve; });
+  const editUploadStarted = new Promise(resolve => { startEditUpload = resolve; });
+  await page.route('**/files?*', async intercepted => {
+    if (intercepted.request().postDataJSON()?.name === 'queue-edit.txt' && intercepted.request().postDataJSON()?.data) {
+      startEditUpload();
+      await editUploadGate;
+    }
+    await intercepted.continue();
+  });
+  async function readQueuedText() {
+    const { instances } = await api('state');
+    return instances[0].conversations.find(session => session.sessionId === first.sessionId).workState.queue[0]?.text;
+  }
+  await queueEditor.evaluate(el => {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File(['queue edit upload'], 'queue-edit.txt', { type: 'text/plain' }));
+    el.setSelectionRange(el.value.length, el.value.length);
+    el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true, cancelable: true }));
+  });
+  try {
+    await editUploadStarted;
+    assert.equal(await queueEditor.getAttribute('data-input-status'), 'waiting');
+    assert.equal(await readQueuedText(), '队列原任务', 'typing and pasting leave the persisted command intact');
+    await queueEditor.press('Enter');
+    await row.locator('.queue-editor[aria-busy="true"]').waitFor();
+    assert.equal(await readQueuedText(), '队列原任务', 'saving waits without persisting the upload placeholder');
+  } finally {
+    releaseEditUpload();
+  }
+  await row.locator('.queue-edit').filter({ hasText: '队列编辑草稿' }).waitFor();
+  assert.match(await readQueuedText(), /队列编辑草稿.*queue-edit\.txt/);
+  assert.doesNotMatch(await readQueuedText(), /上传中/);
+  console.log('PASS browser: queue editor holds the prior command until its shared attachment upload completes');
+  const committedText = await readQueuedText();
+  await page.unroute('**/files?*');
+  await page.route('**/files?*', async intercepted => {
+    if (intercepted.request().postDataJSON()?.name === 'failed-edit.txt') {
+      await intercepted.fulfill({ status: 400, json: { error: '测试上传失败' } });
+    } else await intercepted.continue();
+  });
+  await row.locator('.queue-edit').click();
+  await queueEditor.fill('不能覆盖原任务');
+  await queueEditor.evaluate(el => {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File(['upload failure'], 'failed-edit.txt', { type: 'text/plain' }));
+    el.setSelectionRange(el.value.length, el.value.length);
+    el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true, cancelable: true }));
+  });
+  await row.locator('.queue-editor[data-input-status="failed"] .is-upload-failed').waitFor();
+  await queueEditor.press('Enter');
+  await row.locator('.queue-edit').filter({ hasText: '队列编辑草稿' }).waitFor();
+  assert.equal(await readQueuedText(), committedText, 'a failed edit leaves the prior command intact');
+  await page.locator('#queue-attention').filter({ hasText: '队列编辑未保存' }).waitFor();
+
   assert.deepEqual(errors, []);
   // Detached pages do not keep idle processes alive forever.
   await page.close();

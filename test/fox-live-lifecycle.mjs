@@ -1,3 +1,5 @@
+import { readLiveObservation } from '../server/infrastructure/files/live-observation.mjs';
+import { createLiveStore, liveRequestDigest } from '../server/infrastructure/persistence/live.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -10,7 +12,7 @@ const conversations = new Map([['p', new Map([['s', entry], ['other', {}]])]]);
 let finish;
 let service;
 try {
-  service = createLiveService({ DATA, conversations, publish: () => {},
+  service = createLiveService({ createLiveStore, liveRequestDigest, readLiveObservation, DATA, conversations, publish: () => {},
     deliver: () => new Promise(resolve => { finish = resolve; }) });
   const dir = service.directory('p', 's');
   const other = service.directory('p', 'other');
@@ -37,7 +39,7 @@ try {
   assert.ok(fs.existsSync(other));
   assert.ok(fs.existsSync(artifact));
   service.dispose();
-  service = createLiveService({ DATA, conversations, publish: () => {} });
+  service = createLiveService({ createLiveStore, liveRequestDigest, readLiveObservation, DATA, conversations, publish: () => {} });
   assert.equal(fs.existsSync(dir), false);
   assert.equal(service.snapshot('p', 'other').revision, 0);
   console.log('PASS: archive retention, restore, owned mailbox deletion, late delivery and external artifact preservation');

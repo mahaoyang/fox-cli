@@ -24,12 +24,14 @@ try {
  const file = path.join(folder, 'note.md'); await fs.writeFile(file, 'hello');
  browser = await chromium.launch({ ...(process.env.FOX_CHROMIUM_PATH ? { executablePath: process.env.FOX_CHROMIUM_PATH } : {}), headless: true, args: ['--no-sandbox'] });
  const page = await browser.newPage(); const errors = []; page.on('pageerror', e => errors.push(e.message));
- await page.goto(base); await page.locator(`[data-session="${session.sessionId}"]`).waitFor();
+ await page.goto(base); await page.locator(`[data-tab-session="${session.sessionId}"]`).waitFor();
  await page.waitForFunction(() => document.querySelector('#messages') && !document.querySelector('.history-loading:not(.hidden)'));
  // Use the shared renderer, including file:// links which the sanitizer normally removes.
  await page.evaluate(async ({ file, folder }) => {
   const { renderTranscriptMessage, enhanceTranscript } = await import('/modules/transcript.js');
-  const box = document.querySelector('#messages');
+  const box = document.createElement('section');
+  box.className = 'messages';
+  document.body.append(box);
   const text = `[文件](<${file}:12>) [相对文件](<my%20folder/note.md#L20>) [文件 URI](file://${encodeURI(file)})\n\n\`${folder}\`\n\n[网页](https://example.com) [危险](javascript:alert(1))`;
   box.innerHTML = renderTranscriptMessage({ role: 'assistant', text, final: true }, 0);
   enhanceTranscript(box);
@@ -37,7 +39,9 @@ try {
  assert.equal(await page.locator('[data-local-path]').count(), 4);
  assert.equal(await page.locator('a[href^="javascript:"]').count(), 0);
  assert.equal(await page.locator('a[href^="file:"]').count(), 0);
- assert.equal(await page.locator('a[href="https://example.com"]').getAttribute('target'), '_blank');
+ const externalLink = page.getByRole('link', { name: '网页' });
+ assert.equal(new URL(await externalLink.getAttribute('href')).origin, 'https://example.com');
+ assert.equal(await externalLink.getAttribute('target'), '_blank');
  let popups = 0; page.on('popup', () => popups++);
  const initial = page.url();
  for (const label of ['文件', '相对文件', '文件 URI']) {

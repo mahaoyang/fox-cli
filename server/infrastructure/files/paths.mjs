@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 
@@ -12,4 +13,18 @@ export function normalizeDirectory(value) {
   if (/^[a-z]:\//i.test(source)) source = '/mnt/' + source[0].toLowerCase() + source.slice(2);
   if (source.startsWith('//')) throw new Error('暂不支持网络共享目录');
   return path.resolve(source.replace(/^~(?=\/|$)/, os.homedir()));
+}
+
+export function ensureWorkspace(directory, { create = false } = {}) {
+  if (create) fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
+  return fs.statSync(directory, { throwIfNoEntry: false })?.isDirectory() === true;
+}
+
+export function discardEmptyWorkspace(directory) {
+  try { fs.rmdirSync(directory); } catch {}
+}
+
+export async function referencePathExists(file) {
+  try { await fs.promises.stat(file); return true; }
+  catch { return false; }
 }

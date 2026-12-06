@@ -1,8 +1,11 @@
+import { referencePathExists } from '../server/infrastructure/files/paths.mjs';
+import { createTransferReferenceResolver } from '../server/application/sessions/transfer-references.mjs';
+const transferReferences = createTransferReferenceResolver(referencePathExists);
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { transferReferences, referenceFormatter, MAX_TRANSFER_PATH_BYTES } from '../server/application/sessions/transfer-references.mjs';
+import { referenceFormatter, MAX_TRANSFER_PATH_BYTES } from '../server/application/sessions/transfer-references.mjs';
 import { transferredWorkState } from '../server/application/sessions/transfer-settings.mjs';
 import { buildTransferContext } from '../server/application/sessions/transfer-context.mjs';
 const root=await fs.mkdtemp(path.join(os.tmpdir(),'fox-transfer-refs-'));

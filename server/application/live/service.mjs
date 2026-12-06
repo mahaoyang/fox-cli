@@ -1,11 +1,10 @@
 import { isAbsolute } from 'node:path';
 import { LIVE_PROTOCOL as protocol, liveError as fail } from '../../../shared/contracts/live.js';
 import { applyLiveOperation } from '../../domain/live.mjs';
-import { createLiveStore, liveRequestDigest } from '../../infrastructure/persistence/live.mjs';
-import { readLiveObservation } from '../../infrastructure/files/live-observation.mjs';
 import { liveContext, storybookLiveContext } from './context.mjs';
 
 export function createLiveService({
+  createLiveStore, liveRequestDigest, readLiveObservation,
   DATA,
   conversations,
   publish,

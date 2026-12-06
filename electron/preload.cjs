@@ -50,7 +50,6 @@ const desktopChromeCss = `
     .session-layout { border: 0 !important; background: transparent !important; }
     .chat-panel { background: transparent !important; }
     .chat-toolbar { border: 0 !important; }
-    /* An unlayered .chat-panel{position:relative} in composer.css beats the layered fullscreen rule; restore it. */
     .directory-menu { display: none !important; }
 
     /* The window itself is full screen already. */

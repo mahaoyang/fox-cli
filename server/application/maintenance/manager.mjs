@@ -1,7 +1,6 @@
-import { collectAttachments } from '../../infrastructure/files/attachments.mjs';
 import { createPeriodicTask } from '../../foundation/periodic-task.mjs';
 
-export function createMaintenance({ DATA, conversations, saveConversations, lifecycle, runtimes, appSettings }) {
+export function createMaintenance({ DATA, conversations, saveConversations, lifecycle, runtimes, appSettings, collectAttachments }) {
 async function cleanupAttachments() {
   const result = { cleaned: 0, bytes: 0, errors: [] };
   try {

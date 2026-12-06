@@ -51,6 +51,29 @@ try {
   await page.waitForTimeout(300);
   assert.ok(!(await page.locator('#messages').innerText()).includes('OBSOLETE FIRST VISIT'));
   assert.ok((await page.locator('#messages').innerText()).includes('session A history'));
+  let renameStarted;
+  const renaming = new Promise(resolve => { renameStarted = resolve; });
+  const renameHold = new Promise(resolve => { release = resolve; });
+  await page.route('**/session-title', async intercepted => {
+    renameStarted();
+    await renameHold;
+    await intercepted.fulfill({ status: 409, json: { error: 'OBSOLETE RENAME ERROR' } });
+  });
+  const originalTab = page.locator(`[data-tab-session="${a.sessionId}"]`);
+  await originalTab.locator('.tab-label').dblclick();
+  const nameInput = originalTab.getByRole('textbox', { name: '会话名称' });
+  await nameInput.fill('旧页面的编辑');
+  await nameInput.press('Enter');
+  await renaming;
+  await page.locator(`[data-tab-session="${b.sessionId}"]`).click();
+  await page.locator('.empty-chat').waitFor();
+  await originalTab.click();
+  await page.waitForFunction(() => document.querySelector('#messages').textContent.includes('session A history'));
+  const rejectedRename = page.waitForResponse(response => response.url().endsWith('/session-title'));
+  release();
+  await rejectedRename;
+  await page.waitForTimeout(150);
+  assert.ok(!(await page.locator('#toast').textContent()).includes('OBSOLETE RENAME ERROR'));
   // Closing/reopening the creation dialog must not let the previous request
   // close the new dialog or activate a session the user left behind.
   let createStarted;
@@ -91,7 +114,7 @@ try {
   await page.waitForTimeout(300);
   assert.equal(await page.locator('.session-tab.active').getAttribute('data-tab-session'), b.sessionId, 'late archive restore cannot steal selection');
   assert.deepEqual(errors, []);
-  console.log('PASS browser: A → B → A stale responses, reopened creation dialog and archive restore selection isolation');
+  console.log('PASS browser: A → B → A stale responses and rename errors, reopened creation dialog and archive restore selection isolation');
 } finally {
   release?.(); await browser?.close(); server.kill(); await once(server, 'exit'); await fs.rm(dir, { recursive: true, force: true });
 }

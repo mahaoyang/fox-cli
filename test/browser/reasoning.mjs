@@ -20,7 +20,7 @@ try {
  await api(route,{settings:{reasoningEffort:'low'}},'PATCH');
  browser=await chromium.launch({...(process.env.FOX_CHROMIUM_PATH?{executablePath:process.env.FOX_CHROMIUM_PATH}:{}),headless:true,args:['--no-sandbox']});
  const page=await browser.newPage({viewport:{width:1200,height:900}}), errors=[];page.on('pageerror',e=>errors.push(e.message));
- await page.goto(base);await page.locator('.instance-item').click();
+ await page.goto(base);
  await page.locator('#current-effort').waitFor({state:'visible'});
  assert.match(await page.locator('#current-effort').innerText(),/高/);
  await page.locator('#current-effort').click();

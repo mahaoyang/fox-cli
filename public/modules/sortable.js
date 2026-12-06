@@ -1,6 +1,6 @@
 // Keep drag mechanics in the dedicated sortable library. The app only owns
 // persistence, while list markup and click behavior stay in app.js.
-export function bindSortable(listSelector, itemSelector, onCommit, { handle = '.sort-handle', idOf = item => item.dataset.id || item.dataset.session || item.dataset.key } = {}) {
+export function bindSortable(listSelector, itemSelector, onCommit, { handle = '.sort-handle', idOf = item => item.dataset.id || item.dataset.session || item.dataset.key, onSettled } = {}) {
   const list = document.querySelector(listSelector);
   const Sortable = window.Sortable;
   if (!list || !Sortable) return;
@@ -42,9 +42,15 @@ export function bindSortable(listSelector, itemSelector, onCommit, { handle = '.
     onEnd(event) {
       // Keep the release click from selecting the row, including no-op drops.
       releaseTimer = setTimeout(() => { dragging = false; }, 0);
-      if (event.oldIndex === event.newIndex) return;
+      if (event.oldIndex === event.newIndex) {
+        onSettled?.();
+        return;
+      }
       const ids = [...list.querySelectorAll(itemSelector)].map(idOf);
-      Promise.resolve().then(() => onCommit(ids)).catch(error => console.error('排序保存失败', error));
+      Promise.resolve()
+        .then(() => onCommit(ids))
+        .catch(error => console.error('排序保存失败', error))
+        .finally(() => onSettled?.());
     }
   });
 }

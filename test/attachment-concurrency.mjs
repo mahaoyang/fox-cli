@@ -1,3 +1,5 @@
+import { listAttachments } from '../server/infrastructure/files/attachment-library.mjs';
+import { readJson, writeJson } from '../server/infrastructure/persistence/json.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -9,7 +11,7 @@ const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'fox-attachment-races-
 const server = spawn(process.execPath, ['server.mjs'], { env: { ...process.env, FOX_DATA_DIR: directory, PORT: '0', HOST: '127.0.0.1' }, stdio: ['ignore', 'pipe', 'pipe'] });
 try {
   // Storage mutations remain ordered with destructive operations but are not task barriers.
-  const lifecycle = createSessionLifecycle({ DATA: directory, instances: new Map([['p', {}]]), busy: () => true });
+  const lifecycle = createSessionLifecycle({ listAttachments, readJson, writeJson, DATA: directory, instances: new Map([['p', {}]]), busy: () => true });
   let release;
   const gate = new Promise(resolve => { release = resolve; });
   let entered = false;

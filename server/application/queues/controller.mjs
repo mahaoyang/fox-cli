@@ -1,3 +1,4 @@
+import { hasPendingAttachments } from '../../../shared/contracts/pending-attachment.js';
 import { createModeService } from '../tasks/mode.mjs';
 import { appendHistory } from '../../domain/history.mjs';
 import { randomUUID } from 'node:crypto';
@@ -5,6 +6,19 @@ import { ApplicationError, RESULT_UNCONFIRMED } from '../../../shared/contracts/
 import { extensions } from '../../../shared/policies/providers.js';
 import { readContextUpdate } from '../../../shared/policies/context-usage/index.js';
 import { cliCommands } from '../../../shared/policies/commands.js';
+
+function commandKind(command) {
+  if (command.kind === 'compact' || command.text === '/compact') return 'compact';
+  return command.text.match(/^\/(model|mode|help|clear)(?:\s|$)/)?.[1] || 'prompt';
+}
+
+function recordResult(work, command, status, error, task) {
+  const result = { id: command.id, kind: commandKind(command), status, error, startedAt: task?.startedAt, finishedAt: task?.finishedAt ?? Date.now() };
+  const previous = work.lastQueueResult;
+  const history = work.queueResults || (previous ? [{ id: previous.id, kind: commandKind(previous), status: previous.status, error: previous.error }] : []);
+  work.queueResults = [...history.filter(value => value.id !== result.id), result].slice(-1000);
+  work.lastQueueResult = { ...command, status, error };
+}
 
 // Queue execution has one owner on the server. No browser callback consumes entries.
 export function createQueueService({ runner, instances, conversations, lifecycle, modelService, compactService, promptService, sessionService, rpc, operation, initializations, saveConversations, publish, reconnectSession, startAcp, modeService = createModeService({ runner, conversations, lifecycle, reconnectSession, rpc }) }) {
@@ -23,7 +37,7 @@ export function createQueueService({ runner, instances, conversations, lifecycle
         const work = entry.workState, command = work.queueRunning;
         work.queue = (work.queue || []).filter(value => value.id !== command.id);
         work.queueConsumed = [...new Set([...(work.queueConsumed || []), command.id])].slice(-1000);
-        work.lastQueueResult = { ...command, status: 'unconfirmed', error: '应用重启，原任务结果待核实' };
+        recordResult(work, command, 'unconfirmed', '应用重启，原任务结果待核实');
         work.queueRunning = null;
       }
       const control = { enabled: entry?.workState?.queueEnabled !== false, draining: false, pauseReason: entry?.workState?.queueEnabled === false ? 'user' : null, editing: false, editingId: null, editToken: null, wake: null, pendingAutoCompact: null };
@@ -184,9 +198,10 @@ export function createQueueService({ runner, instances, conversations, lifecycle
     await persist(item.id, sid);
   }
   async function execute(item, sid, entry, command, accepted) {
+    const requestId = /^[a-zA-Z0-9-]{1,80}$/.test(command.id) ? command.id : undefined;
     if (command.kind === 'compact' || command.text === '/compact') {
       let result;
-      try { result = await compactService.run(item, sid); }
+      try { result = await compactService.run(item, sid, { requestId }); }
       catch (error) {
         const packet = { sessionId: sid, update: { sessionUpdate: 'fox_compaction', status: 'failed', error: error.message || String(error) } };
         appendHistory(entry, packet); publish(item.id, 'acp-update', packet);
@@ -195,7 +210,7 @@ export function createQueueService({ runner, instances, conversations, lifecycle
       }
       if (result?.status === 'completed') { accepted(); return true; }
       if (result?.status === 'unconfirmed') { accepted(); return 'unconfirmed'; }
-      if (result?.status === 'cancelled') { accepted(); return 'skipped'; }
+      if (result?.status === 'cancelled') { accepted(); return 'cancelled'; }
       // Never repeat a failed/uncertain compaction automatically.
       accepted();
       return 'skipped';
@@ -207,7 +222,7 @@ export function createQueueService({ runner, instances, conversations, lifecycle
     }
     if (command.text.startsWith('/model ')) {
       accepted();
-      await modelService.change(item, sid, { value: command.text.slice(7).trim() }); return true;
+      await modelService.change(item, sid, { value: command.text.slice(7).trim(), requestId }); return true;
     }
     if (command.text === '/help') {
       accepted();
@@ -231,9 +246,10 @@ export function createQueueService({ runner, instances, conversations, lifecycle
       return false;
     }
     const mode = command.text.match(/^\/mode\s+(\S+)(?:\s+([\s\S]+))?$/);
-    if (mode) await modeService.change(item, sid, { modeId: mode[1] });
+    if (mode) await modeService.change(item, sid, { modeId: mode[1], requestId: mode[2] ? undefined : requestId });
     if (mode && !mode[2]) { accepted(); return true; }
-    const result = await promptService.start(item, sid, { text: mode ? mode[2] : command.text, queued: true, queueCommandId: command.id, requestId: /^[a-zA-Z0-9-]{1,80}$/.test(command.id) ? command.id : undefined, onAccepted: accepted }).promise;
+    const result = await promptService.start(item, sid, { text: mode ? mode[2] : command.text, queued: true, queueCommandId: command.id, requestId, onAccepted: accepted }).promise;
+    if (result?.stopReason === 'cancelled') return 'cancelled';
     return result?.stopReason === 'end_turn';
   }
   async function drain(id, sid) {
@@ -248,11 +264,19 @@ export function createQueueService({ runner, instances, conversations, lifecycle
           break;
         }
         const command = entry.workState?.queue?.[0];
-        if (!command) break;
+        if (!command) {
+          if (control.pauseReason === 'attachment') control.pauseReason = null;
+          break;
+        }
         if (editingNext(control, entry)) {
           if (!control.pauseReason) control.pauseReason = 'editing';
           break;
         }
+        if (hasPendingAttachments(command.text)) {
+          control.pauseReason = 'attachment';
+          break;
+        }
+        if (control.pauseReason === 'attachment') control.pauseReason = null;
         // Reserve before awaiting anything: queue contains pending work only.
         entry.workState.queue = entry.workState.queue.filter(value => value.id !== command.id);
         entry.workState.queueRunning = command;
@@ -275,13 +299,15 @@ export function createQueueService({ runner, instances, conversations, lifecycle
           if (!control.enabled) break;
           const completed = await execute(item, sid, entry, command, accepted);
           accepted();
-          entry.workState.lastQueueResult = { ...command, status: typeof completed === 'string' ? completed : completed ? 'succeeded' : 'stopped' };
+          const task = runner.get?.(id, sid, command.id);
+          const status = task?.status || (typeof completed === 'string' ? completed : completed ? 'succeeded' : 'stopped');
+          recordResult(entry.workState, command, status, task?.error, task);
         } catch (error) {
           // This item gets one attempt. Keep its failure visible, consume it,
           // and advance without resubmitting the failed request.
           accepted();
           const unconfirmed = error.code === RESULT_UNCONFIRMED;
-          entry.workState.lastQueueResult = { ...command, status: unconfirmed ? 'unconfirmed' : 'failed', error: error.message };
+          recordResult(entry.workState, command, unconfirmed ? 'unconfirmed' : 'failed', error.message, runner.get?.(id, sid, command.id));
           const packet = { sessionId: sid, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: unconfirmed ? error.message : `请求失败：${error.message}` } } };
           appendHistory(entry, packet); publish(id, 'acp-update', packet);
         } finally {
@@ -303,7 +329,9 @@ export function createQueueService({ runner, instances, conversations, lifecycle
       emit(id, sid);
       // Keep this controller through async persistence: a concurrent resume must
       // not be deleted by the previous drain's finalizer. Pauses survive empty queues.
-      if (control.enabled && entry && !entry.archivedAt && !editingNext(control, entry) && entry.workState?.queue?.length && !runner.busy(id, sid)) {
+      const next = entry?.workState?.queue?.[0];
+      const waitingForAttachment = control.pauseReason === 'attachment' && hasPendingAttachments(next?.text);
+      if (control.enabled && next && !entry.archivedAt && !editingNext(control, entry) && !waitingForAttachment && !runner.busy(id, sid)) {
         if (unavailable || lifecycle.isLocked(id, sid)) waitForLifecycle(id, sid, control);
         else queueMicrotask(() => { void drain(id, sid); });
       }
@@ -330,13 +358,13 @@ export function createQueueService({ runner, instances, conversations, lifecycle
     if (!taskId || !sessionId || !get(profileId, sessionId)) return null;
     state(profileId, sessionId);
     const work = get(profileId, sessionId).workState || {};
-    const result = work.lastQueueResult?.id === taskId ? work.lastQueueResult : null;
+    const retained = work.queueResults?.find(result => result.id === taskId);
+    const result = retained || (work.lastQueueResult?.id === taskId ? work.lastQueueResult : null);
     const running = work.queueRunning?.id === taskId ? work.queueRunning : null;
     const command = result || running || work.queue?.find(command => command.id === taskId);
     if (!command) return null;
-    const kind = command.kind === 'compact' || command.text === '/compact' ? 'compact'
-      : command.text.startsWith('/model ') ? 'model' : command.text.startsWith('/mode ') ? 'mode' : 'prompt';
-    return { taskId, profileId, sessionId, kind, status: result?.status || (running ? 'running' : 'queued'), error: result?.error };
+    const kind = retained?.kind || commandKind(command);
+    return { taskId, profileId, sessionId, kind, status: result?.status || (running ? 'running' : 'queued'), startedAt: result?.startedAt, finishedAt: result?.finishedAt, error: result?.error };
   }
   function list(id) {
     for (const [sid, entry] of conversations.get(id) || []) if (!entry.archivedAt) state(id, sid);

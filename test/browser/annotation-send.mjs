@@ -67,7 +67,7 @@ try {
   await input.fill(citeToken({ title: '旧图', items: [note] }));
   await page.locator('[data-annotation-projection]').waitFor();
   assert.equal(await input.evaluate(el => el.value), '', 'legacy inline token migrates out of the body');
-  await page.route('**/api/instances/*/queue', route => route.fulfill({ status: 409, json: { error: '测试中暂停队列消费' } }));
+  await request(`/api/instances/${instance.id}/queue`, { sessionId, action: 'pause' });
   await input.press('Tab');
   await page.waitForFunction(() => !document.querySelector('[data-annotation-projection]') && document.querySelectorAll('.queue-row').length === 1);
   await page.reload();
@@ -78,5 +78,5 @@ try {
 } finally {
   await browser?.close();
   if (server.exitCode === null) { const exited = once(server, 'exit'); server.kill(); await exited; }
-  await fs.rm(data, { recursive: true, force: true });
+  await fs.rm(data, { recursive: true, force: true, maxRetries: 10 });
 }

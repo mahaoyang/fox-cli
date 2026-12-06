@@ -1,17 +1,10 @@
-import { createProxyDiagnostics } from '../../infrastructure/network/proxy-diagnostics.mjs';
-import fs from 'node:fs';
-import path from 'node:path';
-import net from 'node:net';
 import { stripVTControlCharacters } from 'node:util';
-import { parseProxy, waitForPort } from '../../infrastructure/network/proxy.mjs';
 
 // Own proxy validation, process startup and environment injection in one place.
-export function createProxyManager({ dataDirectory: DATA, runtimes, spawn, ensureProfile, proxyProcesses, proxyDefaults, publish, onFailure = () => {}, logRuntime = () => {} }) {
+export function createProxyManager({ createProxyDiagnostics, parseProxy, waitForPort, findLoopbackPort, configStorage, runtimes, spawn, ensureProfile, proxyProcesses, proxyDefaults, publish, onFailure = () => {}, logRuntime = () => {} }) {
   async function checkProxyConfig(item, outbound, binaryOverride) {
-    const directory = fs.mkdtempSync(path.join(DATA, '.proxy-check-'));
-    const file = path.join(directory, 'config.json');
-    try {
-      fs.writeFileSync(file, JSON.stringify({ outbounds: [outbound], route: { final: 'proxy-out' } }), { mode: 0o600 });
+    const config = { outbounds: [outbound], route: { final: 'proxy-out' } };
+    await configStorage.withCheckConfig(config, async file => {
       const binary = binaryOverride || await runtimes.resolve('sing-box', item.singboxPath);
       await new Promise((resolve, reject) => {
         const child = spawn(binary, ['check', '-c', file], { stdio: ['ignore','ignore','pipe'], env: ensureProfile(item.id) });
@@ -21,7 +14,7 @@ export function createProxyManager({ dataDirectory: DATA, runtimes, spawn, ensur
         child.once('error', e => { clearTimeout(timer); reject(new Error('无法校验代理：' + e.message)); });
         child.once('exit', code => { clearTimeout(timer); code === 0 ? resolve() : reject(new Error('sing-box 配置校验失败：' + (outbound.password ? error.replaceAll(outbound.password, '***') : error))); });
       });
-    } finally { fs.rmSync(directory, { recursive: true, force: true }); }
+    });
   }
   const starts = new Map();
   const diagnostics = createProxyDiagnostics();
@@ -37,17 +30,10 @@ export function createProxyManager({ dataDirectory: DATA, runtimes, spawn, ensur
     if (!item.proxyUri) throw new Error('请先配置代理 URI');
     if (proxyProcesses.has(item.id)) return proxyDefaults.get(item.id);
     const outbound = parseProxy(item.proxyUri);
-    // Ask the OS for a free port: profile ID hashes can collide across accounts.
-    const listen_port = await new Promise((resolve, reject) => {
-      const probe = net.createServer();
-      probe.once('error', reject);
-      probe.listen(0, '127.0.0.1', () => { const port = probe.address().port; probe.close(error => error ? reject(error) : resolve(port)); });
-    });
+    const listen_port = await findLoopbackPort();
     const config = { log: { level: 'warn', disabled: false, timestamp: false }, inbounds: [{ type: 'mixed', tag: 'local-in', listen: '127.0.0.1', listen_port }],
       outbounds: [outbound], route: { final: 'proxy-out' } };
-    const configPath = path.join(DATA, 'profiles', item.id, 'sing-box.json');
-    fs.mkdirSync(path.dirname(configPath), { recursive: true, mode: 0o700 });
-    fs.writeFileSync(configPath, JSON.stringify(config), { mode: 0o600 });
+    const configPath = configStorage.writeProfileConfig(item.id, config);
     const p = spawn(await runtimes.resolve('sing-box', item.singboxPath), ['run', '-c', configPath], { stdio: ['ignore', 'ignore', 'pipe'], env: ensureProfile(item.id) });
     logRuntime({ source: 'proxy', profileId: item.id, event: 'started', pid: p.pid, executable: 'sing-box' });
     let pendingLog = '';

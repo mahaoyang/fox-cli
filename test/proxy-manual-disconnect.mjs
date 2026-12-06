@@ -88,9 +88,9 @@ require('readline').createInterface({ input: process.stdin }).on('line', line =>
 });
 `, { mode: 0o700 });
 
-const port = 14231;
+let port;
 const server = spawn(process.execPath, ['server.mjs'], {
-  env: { ...process.env, FOX_DATA_DIR: dir, PORT: String(port), HOST: '127.0.0.1', FOX_GRACE_MS: '60000' },
+  env: { ...process.env, FOX_DATA_DIR: dir, PORT: '0', HOST: '127.0.0.1', FOX_GRACE_MS: '60000' },
   stdio: ['ignore', 'pipe', 'pipe'],
 });
 
@@ -111,7 +111,8 @@ async function until(fn) {
 }
 
 try {
-  await once(server.stdout, 'data');
+  const [ready] = await once(server.stdout, 'data');
+  port = Number(String(ready).match(/FOX_READY:(\d+)/)[1]);
   const { data: { instance } } = await api('instances', { name: 'proxy stall', kiroPath: cli, singboxPath: proxy });
   const route = `instances/${instance.id}`;
   assert.ok((await api(route, { proxyUri: 'hy2://secret@example.com:443' }, 'PATCH')).ok);

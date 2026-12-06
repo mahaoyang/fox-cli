@@ -1,3 +1,5 @@
+import { readLiveObservation } from '../server/infrastructure/files/live-observation.mjs';
+import { createLiveStore, liveRequestDigest } from '../server/infrastructure/persistence/live.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -16,7 +18,7 @@ const conversations = new Map([
 let service;
 try {
   const published = [];
-  service = createLiveService({
+  service = createLiveService({ createLiveStore, liveRequestDigest, readLiveObservation,
     DATA,
     conversations,
     publish: (...args) => published.push(args),
@@ -117,7 +119,7 @@ try {
   );
   assert.equal(service.snapshot('p', 's').graph.nodes[0].status, 'done');
   service.dispose();
-  service = createLiveService({ DATA, conversations, publish: () => {} });
+  service = createLiveService({ createLiveStore, liveRequestDigest, readLiveObservation, DATA, conversations, publish: () => {} });
   assert.equal(service.snapshot('p', 's').graph.nodes[0].checks[0].status, 'passed');
   assert.equal(service.snapshot('p', 's').storybook.shots[0].title, '开场');
   assert.deepEqual(send(initial), {

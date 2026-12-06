@@ -31,8 +31,10 @@ export function createSessionLoading({ acceptInit, acceptSession, applyPendingMo
     if (connect) setStatus(selected()?.status);
     const key = `${profileId}:${sessionId}`;
     // Re-selecting an in-flight session must activate it again (A → B → A).
-    const task = restoreSession(sessionId, connect, onHistoryReady).catch(error => {
-      if (state.selected === profileId && selected()?.sessionId === sessionId && selected()?.status !== 'stopped') {
+    const restoring = restoreSession(sessionId, connect, onHistoryReady);
+    const current = conversationScope.capture();
+    const task = restoring.catch(error => {
+      if (current() && selected()?.status !== 'stopped') {
         $('#connection-error').textContent = error.message;
         $('#connection-error').classList.remove('hidden');
       }

@@ -3,6 +3,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { execFile, spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { promisify } from 'node:util';
 import { openInFileManager } from '../files/file-manager.mjs';
 import { waitForPort } from '../network/proxy.mjs';
@@ -185,8 +186,8 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null }) {
     if (!wheels.length) return null;
     const name = wheels[wheels.length - 1];
     const fullPath = path.join(wheelDir, name);
-    const stat = await fs.stat(fullPath);
-    return { name, fullPath, stamp: `${name}:${stat.size}:${Math.floor(stat.mtimeMs)}` };
+    const digest = createHash('sha256').update(await fs.readFile(fullPath)).digest('hex');
+    return { name, fullPath, stamp: `${name}:sha256:${digest}` };
   }
 
   async function ensureDirs() {
@@ -681,16 +682,16 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null }) {
   async function getStatus() {
     const wheel = await findBundledWheel();
     const credentials = await getCredentialsStatus();
-    let manifest = cachedManifest;
+    let manifest = wheel && cachedManifest?.stamp === wheel.stamp ? cachedManifest.manifest : null;
     let channels = [];
     let installError = '';
     try {
       const [nextManifest, rawChannels] = await Promise.all([
-        cachedManifest ? Promise.resolve(cachedManifest) : runBridge(['manifest']),
+        manifest ? Promise.resolve(manifest) : runBridge(['manifest']),
         runBridge(['channel', 'list']),
       ]);
       if (nextManifest) {
-        cachedManifest = nextManifest;
+        cachedManifest = { stamp: wheel.stamp, manifest: nextManifest };
         manifest = nextManifest;
       }
       const channelMeta = await readChannelMeta();

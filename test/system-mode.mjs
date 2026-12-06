@@ -1,3 +1,12 @@
+import { ensureWorkspace } from '../server/infrastructure/files/paths.mjs';
+import { resolveSystemBinary } from '../server/infrastructure/processes/installed-binary.mjs';
+import { agentEnv } from '../server/infrastructure/processes/agent-env.mjs';
+import { claudeEnv, claudeTerminalUnset, resolveClaude } from '../server/infrastructure/providers/claude-runtime.mjs';
+import { antigravityEnv, resolveAntigravity } from '../server/infrastructure/providers/antigravity.mjs';
+import { listAttachments } from '../server/infrastructure/files/attachment-library.mjs';
+import { parseProxy } from '../server/infrastructure/network/proxy.mjs';
+import { exportProfile, validateProfileBundleHeader, validateProfileEntry, restoreProfile } from '../server/infrastructure/files/profile-transfer.mjs';
+import { ccrOrigin, saveDeepseekCredentials } from '../server/infrastructure/providers/deepseek-credentials.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -37,7 +46,8 @@ try {
   const ensureProfile = id => { fs.mkdirSync(instanceHome(id), { recursive: true }); return { CODEX_HOME: path.join(instanceHome(id), '.codex') }; };
   const profileState = { put: item => instances.set(item.id, item), remove: id => instances.delete(id) };
   const appSettings = { tools: { claude: {}, codex: {}, antigravity: {}, kiro: {}, deepseek: {}, ccr: {} } };
-  const register = createAccountRegistrationActions({
+  const register = createAccountRegistrationActions({ ensureWorkspace,
+    ccrOrigin, saveDeepseekCredentials, exportProfile, validateProfileBundleHeader, validateProfileEntry, restoreProfile, parseProxy,
     profileState, sharedWorkspace, instances, loginProcesses: new Map(), importingProfiles: new Set(),
     instanceHome, ensureProfile, initializeKiroCredentials: async () => {}, save: () => {},
     appSettings, importProfile: async () => ({}), sanitize: item => item,
@@ -56,6 +66,7 @@ try {
 
   // Update rejects importPath on systemMode profile
   const profileActions = createAccountProfileActions({
+    listAttachments, ccrOrigin, saveDeepseekCredentials, parseProxy,
     profileState, conversationState: { forget: () => {} }, DATA: tmp, managedWorkspace: () => false,
     forgetProxyDiagnostics: () => {}, runner: { forget: () => {} }, queueService: { forget: () => {} },
     instances, closeStreams: () => {}, loginProcesses: new Map(), proxyProcesses: new Map(), importingProfiles: new Set(),
@@ -72,6 +83,7 @@ try {
 
   // cli-command for systemMode returns no isolated dir overrides and empty unsetEnv
   const runtimeActions = createRuntimeActions({
+    antigravityEnv, resolveAntigravity, claudeEnv, claudeTerminalUnset, resolveClaude, agentEnv, resolveSystemBinary,
     instances, instanceHome, ensureProfile,
     runtimes: { status: () => [], resolve: async (_name, fallback) => fallback || '/usr/bin/claude' },
     prepareKiro: async () => { throw new Error('should not call prepareKiro in systemMode'); },

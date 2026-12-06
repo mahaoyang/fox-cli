@@ -6,9 +6,13 @@ import { toast } from '../../modules/ui.js';
 import { loadFormDefaults } from '../../modules/preferences.js';
 
 // Loading the account list from the server, restoring the last open session and warming CLI processes in the background.
-export function createStartup({ acceptInit, activityFor, connectEvents, loadSession, rememberActiveTab, render, renderAccount, renderList, resources, restoreActiveTab, selected, state, syncFocusEvents }) {
+export function createStartup({ acceptInit, activityFor, conversationScope, connectEvents, loadSession, rememberActiveTab, render, renderAccount, renderList, resources, restoreActiveTab, selected, state, syncFocusEvents }) {
+  let refreshRevision = 0;
   async function refresh() {
-    const data = await api('/api/state'); state.defaultImportPath = data.defaultImportPath; state.machineId = data.machineId; state.instances = reconcileProfiles(state.instances, data.instances);
+    const revision = ++refreshRevision;
+    const data = await api('/api/state');
+    if (revision !== refreshRevision) return;
+    state.defaultImportPath = data.defaultImportPath; state.machineId = data.machineId; state.instances = reconcileProfiles(state.instances, data.instances);
     for (const item of state.instances) for (const sid of item.activeSessionIds || []) Object.assign(activityFor(`${item.id}:${sid}`), { busy: true, replyPending: true });
     loadFormDefaults(data.formDefaults || {});
     resources.hydrate();
@@ -30,13 +34,14 @@ export function createStartup({ acceptInit, activityFor, connectEvents, loadSess
       setTimeout(() => { void warmProcesses().catch(error => toast(error)); }, 800);
     };
     if (state.selected && !state.source) {
-      const targetId = state.selected;
       const target = selected();
-      void loadSession(target.sessionId, {
+      const loading = loadSession(target.sessionId, {
         onHistoryReady: () => {
-          if (state.selected === targetId && !state.source) connectEvents(selected());
+          if (state.selected === target.id && !state.source) connectEvents(selected());
         },
-      }).catch(error => toast(error));
+      });
+      const current = conversationScope.capture();
+      void loading.catch(error => { if (current()) toast(error); });
     }
     scheduleWarmup();
   }
@@ -57,9 +62,10 @@ export function createStartup({ acceptInit, activityFor, connectEvents, loadSess
       for (const item of items) {
         if (!usable(item) || exhausted(item, usageFor(item.id))) continue;
         try {
+          const current = conversationScope.capture();
           const data = await api(`/api/instances/${item.id}/start`, 'POST', { sessionId: item.sessionId || undefined });
           item.status = 'running';
-          if (state.selected === item.id && data.init) acceptInit(data.init);
+          if (current() && state.selected === item.id && data.init) acceptInit(data.init);
           renderAccount();
           break;
         } catch { /* Try the next account without affecting another provider. */ }

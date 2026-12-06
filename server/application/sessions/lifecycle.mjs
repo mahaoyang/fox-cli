@@ -1,4 +1,3 @@
-import { listAttachments } from '../../infrastructure/files/attachment-library.mjs';
 import { validateRetention } from '../../domain/retention.mjs';
 export { validateRetention } from '../../domain/retention.mjs';
 import { createConversationState } from '../state/catalog.mjs';
@@ -7,16 +6,14 @@ import { createSessionOperations } from '../../foundation/operations.mjs';
 import { sessionWorkSettings } from '../../../shared/policies/settings.js';
 import { copySettings } from '../../domain/creation-settings.mjs';
 import path from 'node:path';
-import fs from 'node:fs';
-import { readJson, writeJson } from '../../infrastructure/persistence/json.mjs';
 
 // Session operations serialize per conversation; profile operations fence all sessions.
 // Local records remain authoritative even if a CLI cannot list/load its history.
 export function createSessionLifecycle(deps) {
-  const { DATA, instances, conversations, sessions, busy,
+  const { DATA, projectStorage, instances, conversations, sessions, busy,
     startAcp, reconnectSession, listSavedSessions, saveConversations, checkpointConversations = saveConversations, publish,
     acpProcesses, initializations, rpc, deleteAntigravitySession,
-    managedWorkspace, cleanupWorkspace, sessionRegistry, saveSessionRegistry, retention } = deps;
+    listAttachments, readJson, writeJson, managedWorkspace, cleanupWorkspace, sessionRegistry, saveSessionRegistry, retention } = deps;
   const conversationState = deps.conversationState || createConversationState({ conversations, sessions });
   const file = path.join(DATA, 'session-tombstones.json');
   const tombstones = readJson(file, {});
@@ -147,13 +144,8 @@ export function createSessionLifecycle(deps) {
     });
   }
   function workspaceReferenced(cwd) {
-    return [...conversations.values()].flatMap(entries => [...entries.values()]).concat(Object.values(sessionRegistry()).map(cwd => ({ cwd }))).some(row => {
-          if (!row.cwd) return false;
-          let other = path.resolve(row.cwd);
-          try { other = fs.realpathSync(other); } catch {}
-          const overlaps = (parent, child) => { const rel = path.relative(parent, child); return !rel || (rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel)); };
-          return overlaps(path.resolve(cwd), other) || overlaps(other, path.resolve(cwd));
-        });
+    const saved = [...conversations.values()].flatMap(entries => [...entries.values()].map(row => row.cwd));
+    return projectStorage.isReferenced(cwd, [...saved, ...Object.values(sessionRegistry())]);
   }
   // Only explicit deletion tombstones qualify. Archived and unknown directories
   // are never inferred to be garbage merely because they are not active.
@@ -184,24 +176,8 @@ export function createSessionLifecycle(deps) {
     }
     return result;
   }
-  // Unowned folders under DATA/workspace/projects: no session, archived or not, and no registry entry points into them.
-  // The grace period protects a folder whose session is still being created.
   function cleanupOrphanProjects(grace = 3600000) {
-    const result = { cleaned: 0, skipped: 0, bytes: 0, errors: [] };
-    const root = path.join(DATA, 'workspace', 'projects');
-    if (!fs.existsSync(root)) return result;
-    if (fs.lstatSync(root).isSymbolicLink() || fs.realpathSync(root) !== path.resolve(root)) { result.errors.push('会话目录路径已改变，未清理'); return result; }
-    const size = dir => { let n = 0; try { for (const e of fs.readdirSync(dir, { withFileTypes: true })) { const f = path.join(dir, e.name); n += e.isDirectory() ? size(f) : e.isFile() ? fs.statSync(f).size : 0; } } catch {} return n; };
-    for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
-      const dir = path.join(root, entry.name);
-      if (entry.isSymbolicLink() || !entry.isDirectory()) { result.skipped++; continue; }
-      try {
-        if (Date.now() - fs.statSync(dir).mtimeMs < grace || workspaceReferenced(dir)) { result.skipped++; continue; }
-        const bytes = size(dir);
-        fs.rmSync(dir, { recursive: true, force: true }); result.cleaned++; result.bytes += bytes;
-      } catch (error) { result.errors.push(`${entry.name}：${error.message}`); }
-    }
-    return result;
+    return projectStorage.cleanupOrphanProjects(workspaceReferenced, grace);
   }
   async function remove(id, sid, options = {}) {
     return locked(id, async () => {

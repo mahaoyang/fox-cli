@@ -1,24 +1,30 @@
 import { renderUserText } from '../../modules/attachment-view.js';
 import { initPromptEditor } from '../../modules/prompt-editor.js';
-import { initEditorFiles } from '../../modules/editor-files.js';
-import { hasPendingAttachments, resolvePendingAttachments, stripPendingTokens } from '../../modules/pending-attachments.js';
-import { $, icon, toast } from '../../modules/ui.js';
+import { bindUserInputFiles, captureUserInput } from '../../modules/user-input.js';
+import { $, icon } from '../../modules/ui.js';
 import { browserPreference, rememberBrowserPreference } from '../../modules/preferences.js';
 import { bindSortable } from '../../modules/sortable.js';
 
 export function createQueueView({ state, selected, activeQueue, pendingQueue = () => [], cancelPending = () => {}, saveDraft, persistChatWork, beginEdit, activityFor, ensureSession, imageResizeEnabled }) {
   let queueCollapsed = false;
   try { queueCollapsed = browserPreference('queue-collapsed') === 'true'; } catch {}
-  let activeQueueEditor = null;
+  let activeQueueEditor = null, openingEditor = false;
   function bindQueueEditButton(button, entry, row, panel) {
     button.onpointerdown = async event => {
       if (event.button !== 0) return;
       event.preventDefault();
-      if (entry.editing || entry.kind === 'compact') return;
-      if (activeQueueEditor) activeQueueEditor.finish(true);
-      const finishEdit = await beginEdit(entry);
-      if (!finishEdit) return;
-      if (!button.isConnected || !activeQueue().some(current => current.id === entry.id)) { finishEdit(); return; }
+      if (openingEditor || entry.editing || entry.staging || entry.kind === 'compact') return;
+      openingEditor = true;
+      let finishEdit;
+      try {
+        await activeQueueEditor?.finish(true);
+        if (!button.isConnected || !activeQueue().includes(entry)) return;
+        finishEdit = await beginEdit(entry);
+        if (!finishEdit) return;
+        if (!button.isConnected || !activeQueue().includes(entry)) { await finishEdit(); return; }
+      } finally {
+        openingEditor = false;
+      }
       const placeholder = document.createElement('div');
       entry.editing = true;
       row.classList.add('is-editing');
@@ -35,42 +41,35 @@ export function createQueueView({ state, selected, activeQueue, pendingQueue = (
         editor.style.height = `${height}px`;
         editor.style.overflowY = editor.scrollHeight > maxHeight ? 'auto' : 'hidden';
       };
-      initEditorFiles({
-        input: editor, wrap: row, selected, ensureSession, imageResizeEnabled,
-        insertAttachment(target, token) {
-          if (finished || !editor.isConnected) return;
-          const start = editor.value === target.before ? target.start : editor.selectionStart;
-          const stop = editor.value === target.before ? target.stop : editor.selectionEnd;
-          editor.setRangeText(token, start, stop, 'end');
-          editor.dispatchEvent(new Event('input', { bubbles: true }));
-          editor.focus({ preventScroll: true });
-        },
-      });
+      bindUserInputFiles({ input: editor, wrap: row, selected, ensureSession, imageResizeEnabled });
       fitEditor();
-      const finish = async (save) => {
-        if (finished) return;
+      let completion;
+      const finish = save => {
+        if (completion) return completion;
         finished = true;
-        const rawText = save ? editor.value.trim() : '';
-        entry.editing = false;
-        row.classList.remove('is-editing');
-        if (activeQueueEditor?.editor === editor) activeQueueEditor = null;
-        if (rawText) {
-          if (hasPendingAttachments(rawText)) {
-            entry.text = rawText;
-            renderQueue();
-            try {
-              entry.text = await resolvePendingAttachments(rawText);
-            } catch (error) {
-              entry.text = stripPendingTokens(rawText) || entry.text;
-              toast(error);
-            }
+        const content = captureUserInput(save ? editor.value : '');
+        editor.contentEditable = 'false';
+        editor.setAttribute('aria-busy', 'true');
+        const cancel = row.querySelector('.queue-cancel');
+        if (cancel) cancel.disabled = true;
+        if (content.status === 'waiting') editor.title = '附件上传中，完成后保存队列编辑';
+        completion = Promise.resolve().then(async () => {
+          let failure;
+          try {
+            if (content.status !== 'empty') entry.text = await content.resolve();
+          } catch (error) {
+            failure = error;
+          } finally {
+            entry.editing = false;
+            row.classList.remove('is-editing');
+            if (cancel) cancel.disabled = false;
+            if (activeQueueEditor?.editor === editor) activeQueueEditor = null;
             persistChatWork();
-          } else {
-            entry.text = rawText;
+            await finishEdit(failure);
+            renderQueue();
           }
-        }
-        renderQueue();
-        finishEdit();
+        });
+        return completion;
       };
       activeQueueEditor = { entry, editor, finish };
       editor.addEventListener('keydown', e => {
@@ -78,7 +77,7 @@ export function createQueueView({ state, selected, activeQueue, pendingQueue = (
         if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(true); }
         if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) { e.preventDefault(); finish(true); }
       });
-      editor.addEventListener('input', () => { fitEditor(); persistChatWork(); });
+      editor.addEventListener('input', fitEditor);
       // Allow a click on another queue item or its cancel button to run first.
       editor.addEventListener('blur', () => setTimeout(() => {
         if (editor.isConnected && document.activeElement !== editor) finish(true);
@@ -99,7 +98,7 @@ export function createQueueView({ state, selected, activeQueue, pendingQueue = (
     const panel = $('#prompt-queue');
     const entries = [...activeQueue(), ...pendingQueue()];
     const { queueAttention, queuePauseReason } = activityFor(`${selected()?.id}:${selected()?.sessionId || '@new'}`);
-    const message = queueAttention || (entries.length && queuePauseReason === 'user' ? '队列已暂停' : '');
+    const message = queueAttention || (queuePauseReason === 'attachment' ? '队列首项的附件尚未就绪，请编辑后重新上传' : entries.length && queuePauseReason === 'user' ? '队列已暂停' : '');
     const notice = $('#queue-attention');
     notice.textContent = message; notice.classList.toggle('hidden', !message);
     panel.classList.toggle('hidden', !entries.length && !message);
@@ -133,7 +132,7 @@ export function createQueueView({ state, selected, activeQueue, pendingQueue = (
         row.append(grip, edit, cancel);
         cancel.onclick = () => {
           if (entry.staging) { cancelPending(entry); return; }
-          if (activeQueueEditor?.entry === entry) activeQueueEditor.finish(false);
+          if (activeQueueEditor?.entry === entry) void activeQueueEditor.finish(false);
           const current = activeQueue(), i = current.findIndex(row => row.id === entry.id); if (i !== -1) current.splice(i, 1); renderQueue();
         };
         bindQueueEditButton(edit, entry, row, panel);
@@ -154,12 +153,13 @@ export function createQueueView({ state, selected, activeQueue, pendingQueue = (
         button.title = entry.staging ? '附件上传中，完成后按序自动入队' : entry.text;
         button.disabled = entry.kind === 'compact' || !!entry.staging;
         const gripEl = row.querySelector('.queue-grip');
-        if (gripEl) gripEl.style.visibility = entry.staging ? 'hidden' : '';
+        if (gripEl) gripEl.style.visibility = entry.staging || activeQueueEditor ? 'hidden' : '';
       }
       if (nextRow !== row) panel.insertBefore(row, nextRow || null);
       nextRow = row.nextElementSibling;
     });
     for (const row of panel.querySelectorAll('.queue-row')) if (!kept.has(row.dataset.queueId)) row.remove();
+    if (activeQueueEditor && !activeQueueEditor.editor.isConnected) void activeQueueEditor.finish(true);
     if (added && !entries.some(entry => entry.editing)) {
       panel.scrollTop = panel.scrollHeight;
     }
@@ -170,16 +170,27 @@ export function createQueueView({ state, selected, activeQueue, pendingQueue = (
     renderQueue();
   };
 
+  const itemKey = () => { const item = selected(); return `${item?.id}:${item?.sessionId}`; };
+
   // Drag a row by its grip to reorder. The server queue is paused around the change, like a text edit.
   bindSortable('#prompt-queue', '.queue-row', async ids => {
     const order = new Map(ids.map((id, index) => [id, index]));
-    const finishEdit = await beginEdit();
-    const entries = activeQueue(); // read after the pause: the server snapshot may have replaced the list
-    const next = [...entries].sort((a, b) => (order.get(a.id) ?? entries.length) - (order.get(b.id) ?? entries.length));
-    entries.splice(0, entries.length, ...next);
-    renderQueue();
-    persistChatWork();
-    finishEdit?.();
+    const key = itemKey();
+    if (openingEditor || activeQueueEditor) { renderQueue(); return; }
+    openingEditor = true;
+    try {
+      const finishEdit = await beginEdit();
+      if (!finishEdit) { renderQueue(); return; }
+      if (key !== itemKey()) { await finishEdit(); return; }
+      const entries = activeQueue();
+      const next = [...entries].sort((a, b) => (order.get(a.id) ?? entries.length) - (order.get(b.id) ?? entries.length));
+      entries.splice(0, entries.length, ...next);
+      renderQueue();
+      persistChatWork();
+      await finishEdit();
+    } finally {
+      openingEditor = false;
+    }
   }, { handle: '.queue-grip', idOf: row => row.dataset.queueId });
 
   return { renderQueue, getEditor: () => activeQueueEditor, clearEditor: () => { activeQueueEditor = null; } };

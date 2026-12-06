@@ -16,13 +16,16 @@ for (const file of files) {
     if (!specifier.startsWith('.')) continue;
     const target = path.resolve(path.dirname(file), specifier);
     imports.push(target);
-    if (file.includes('/server/application/tasks/')) {
-      assert.ok(!target.startsWith(path.join(root, 'server', 'infrastructure') + path.sep), 'task use cases must receive infrastructure through injected ports');
+    if (file.includes('/server/application/')) {
+      assert.ok(!target.startsWith(path.join(root, 'server', 'infrastructure') + path.sep), `${path.relative(root, file)} must receive infrastructure through injected ports`);
     }
     if (file.includes('/server/application/')) assert.ok(!target.startsWith(path.join(root, 'server', 'transport') + path.sep), 'application services cannot depend on HTTP transport');
     await assert.doesNotReject(fs.access(target), `${path.relative(root, file)} has missing import ${specifier}`);
     if (file.includes('/server/') || file.endsWith('/server.mjs') || file.endsWith('/proxy-tools.mjs')) assert.ok(!target.startsWith(path.join(root, 'public') + path.sep), 'backend must not depend on frontend');
-    if (file.includes('/shared/')) assert.ok(target.startsWith(path.join(root, 'shared') + path.sep), 'shared policies cannot depend on an application');
+    if (file.includes('/server/application/')) {
+    assert.doesNotMatch(source, /['"]node:(?:fs|http|https|net|tls|child_process|sqlite|readline|worker_threads)(?:\/[^'"]*)?['"]/, `${path.relative(root, file)} must receive external resources through injected ports`);
+  }
+  if (file.includes('/shared/')) assert.ok(target.startsWith(path.join(root, 'shared') + path.sep), 'shared policies cannot depend on an application');
     if (file.includes('/public/')) assert.ok(!target.startsWith(path.join(root, 'server') + path.sep), 'frontend must use transport contracts');
   }
   if (file.includes('/shared/') || file.includes('/server/domain/')) {

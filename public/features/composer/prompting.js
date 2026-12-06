@@ -8,6 +8,7 @@ import { runCompaction } from '../../modules/compaction.js';
 import { sessionCreationSettings, sessionImageResize } from '../../../shared/policies/settings.js';
 import { extensions } from '../../../shared/policies/providers.js';
 import { createChatStorage } from '../../modules/chat-storage.js';
+import { captureUserInput } from '../../modules/user-input.js';
 import { hasPendingAttachments, resolvePendingAttachments, stripPendingTokens } from '../../modules/pending-attachments.js';
 import { $, toast } from '../../modules/ui.js';
 import { api } from '../../modules/api.js';
@@ -20,27 +21,29 @@ export function createPrompting({ annotations, state, selected, activityFor, res
     if (!item?.sessionId || item.status !== 'running') return;
     if (clearInput) $('#prompt-input').value = ''; saveDraft();
     state.busy = true; state.compacting = true;
+    const current = conversationScope.capture();
     const originalSession = item.sessionId, key = queueKey(), activity = activityFor(key);
     state.compactStartedAt = Date.now();
     renderMessages(true);
     try {
       const data = await runCompaction(item.id, originalSession);
-      if (queueKey() !== key) return;
+      if (!current()) return;
       const text = data.status === 'completed' ? '上下文已压缩' : data.status === 'failed' ? `压缩失败${data.error ? `：${typeof data.error === 'string' ? data.error : JSON.stringify(data.error)}` : ''}` : data.status === 'cancelled' ? '压缩已取消' : '压缩结果未确认，未收到完成通知';
       if (!['completed', 'failed', 'cancelled', 'unconfirmed'].includes(data.status)) state.messages.push({ role: 'status', text });
-    } catch (e) { if (queueKey() === key) state.messages.push({ role: 'status', text: `压缩失败：${e.message}` }); }
+    } catch (e) { if (current()) state.messages.push({ role: 'status', text: `压缩失败：${e.message}` }); }
     finally {
       activity.busy = false; activity.compacting = false; activity.cancelRequested = false; restoreRunningTask(activity);
-      if (queueKey() !== key) return;
+      if (!current()) return;
       await applyPendingModelOptions();
+      if (!current()) return;
       $('#compact-button').textContent = '压缩'; renderUsage(); renderMessages(true);
     }
   }
   async function requestCompression() {
-    const key = queueKey();
+    const key = queueKey(), current = conversationScope.capture();
     if (!key) return;
     if (!state.busy && !await applyPendingModelOptions()) return;
-    if (queueKey() !== key) return;
+    if (!current()) return;
     const entries = activeQueue(), resume = shouldResumeQueue(key);
     if (state.busy || state.queueDraining || entries.length) {
       if (!promptQueues.has(key)) promptQueues.set(key, entries);
@@ -56,20 +59,25 @@ export function createPrompting({ annotations, state, selected, activityFor, res
   const stagingQueue = createStagingQueue({
     onChange: key => { if (queueKey() === key) renderQueue(); },
   });
-  function queueStagedPrompt(key, target, sent, text) {
+  function queueStagedPrompt(key, target, sent, text, initialText = text) {
     if (!annotations.begin(sent)) return;
     consumeSnapshot(sent);
+    const current = conversationScope.capture();
+    const content = captureUserInput(text);
     stagingQueue.enqueue(key, {
       text,
-      resolve: () => (hasPendingAttachments(text) ? resolvePendingAttachments(text) : text),
+      resolve: async () => {
+        if (initialText !== text && hasPendingAttachments(initialText)) await resolvePendingAttachments(initialText);
+        return content.resolve();
+      },
       commit: async resolvedText => {
         void promptHistory.record(resolvedText, target);
-        await addPromptToQueue(resolvedText, target);
+        await addPromptToQueue(resolvedText, target, { preserveDraft: true });
       },
       onError: error => {
         annotations.restoreSubmission(sent);
         restoreDraft(sent.key, stripPendingTokens(sent.body));
-        toast(error);
+        if (current()) toast(error);
       },
       onFinally: () => annotations.end(sent),
     });
@@ -92,24 +100,25 @@ export function createPrompting({ annotations, state, selected, activityFor, res
   async function executePrompt(text, queued = false, sent = null, { alreadyDisplayed = false } = {}) {
     if (!text || (!alreadyDisplayed && state.busy)) return; const item = selected(); if (!item || item.status !== 'running') return toast('请先连接');
     if (!item.sessionId) return toast('请先新建会话');
-    const targetKey = queueKey();
-    if (!await applyPendingModelOptions() || queueKey() !== targetKey) return;
+    const current = conversationScope.capture();
+    if (!await applyPendingModelOptions() || !current()) return;
     if (text === '/compact') { if (!queued) $('#prompt-input').value = ''; saveDraft(); await requestCompression(); return; }
     if (text === '/model') { if (!queued) $('#prompt-input').value = ''; saveDraft(); openModels(); return; }
-    if (text.startsWith('/model ')) { openModels(); await changeModel(text.slice(7).trim()); if (!queued) $('#prompt-input').value = ''; saveDraft(); return; }
+    if (text.startsWith('/model ')) { openModels(); await changeModel(text.slice(7).trim()); if (!current()) return; if (!queued) $('#prompt-input').value = ''; saveDraft(); return; }
     if (text === '/clear') {
       if (!queued) $('#prompt-input').value = '';
       saveDraft(); persistChatWork();
-      if (!await resources.flush()) return toast('保存中...');
-      if (queueKey() !== targetKey) return;
+      if (!await resources.flush()) { if (current()) toast('保存中...'); return; }
+      if (!current()) return;
       state.busy = true;
       const previousId = item.sessionId, activity = activityFor(), isCurrent = conversationScope.capture();
       try {
         const data = await api(`/api/instances/${item.id}/clear`, 'POST', { sessionId: previousId, trustAllTools: item.conversations?.find(entry => entry.sessionId === previousId)?.trustAllTools !== false });
         item.conversations = (item.conversations || []).filter(entry => entry.sessionId !== previousId);
-        applyCreatedSession(item, { ...data, previousSessionId: previousId }, isCurrent());
-        if (data.warning) toast(data.warning);
-      } catch (e) { toast(e); }
+        const activate = isCurrent();
+        applyCreatedSession(item, { ...data, previousSessionId: previousId }, activate);
+        if (activate && data.warning) toast(data.warning);
+      } catch (e) { if (current()) toast(e); }
       finally { activity.busy = false; if (isCurrent()) { renderCancelReply(); renderQueue(); focusPromptInput(); } }
       return;
     }
@@ -120,19 +129,19 @@ export function createPrompting({ annotations, state, selected, activityFor, res
     if (text === '/help') { if (sent && queued) consumeSnapshot(sent); state.messages.push({ role: 'assistant', text: `快捷命令\n${state.commands.map(c => `${c.name}  ${c.description}`).join('\n')}\n\n其他 / 命令作为文本发送，具体支持由当前 CLI 决定。` }); state.busy = false; renderMessages(true); renderQueue(); return 'completed'; }
 
     const sessionId = item.sessionId, key = `${item.id}:${sessionId}`, activity = activityFor(key);
-    const mode = text.match(/^\/mode\s+(\S+)(?:\s+([\s\S]+))?$/);
+    const mode = text.match(/^\/mode\s+(\S+)$/);
     let outcome;
     try {
-      if (mode) await api(`/api/instances/${item.id}/mode`, 'POST', { modeId: mode[1], sessionId });
-      if (!mode || mode[2]) {
-        const response = await promptRequest(item, mode ? mode[2] : text, queued, sessionId, sent?.id);
+      if (mode) await api(`/api/instances/${item.id}/mode`, 'POST', { modeId: mode[1], sessionId, requestId: sent?.id });
+      if (!mode) {
+        const response = await promptRequest(item, text, queued, sessionId, sent?.id);
         outcome = response.result?.stopReason;
         if (sent && queued) consumeSnapshot(sent);
         if (outcome === 'cancelled') activity.cancelRequested = true;
       } else {
         outcome = 'end_turn';
         if (sent && queued) consumeSnapshot(sent);
-        if (queueKey() === key) state.messages.push({ role: 'assistant', text: `已切换模式：${mode[1]}` });
+        if (current()) state.messages.push({ role: 'assistant', text: `已切换模式：${mode[1]}` });
       }
     } catch (e) {
       const unconfirmed = e.code === RESULT_UNCONFIRMED;
@@ -141,7 +150,7 @@ export function createPrompting({ annotations, state, selected, activityFor, res
         annotations.restoreSubmission(sent);
         restoreDraft(sent.key, sent.body);
       }
-      if ((unconfirmed || !activity.cancelRequested) && queueKey() === key) {
+      if ((unconfirmed || !activity.cancelRequested) && current()) {
         state.messages.push({ role: 'assistant', text: unconfirmed ? e.message : `请求失败：${e.message}`, error: !unconfirmed });
         if (!sent && /rate.?limit|too many requests|throttl|sending requests faster/i.test(String(e.message || '')) && !$('#prompt-input').value.trim()) {
           // A provider throttle is an explicit rejection. Keep the text available
@@ -154,9 +163,11 @@ export function createPrompting({ annotations, state, selected, activityFor, res
     }
     const cancelled = activity.cancelRequested;
     activity.busy = false; activity.cancelRequested = false; restoreRunningTask(activity);
-    if (queueKey() !== key) return cancelled ? 'cancelled' : 'completed';
+    if (!current()) return cancelled ? 'cancelled' : 'completed';
     const last = [...state.messages].reverse().find(m => m.role === 'assistant'); if (last) last.final = true;
-    await applyPendingModelOptions(); renderCancelReply(); renderMessages(true); renderQueue(); refreshCredits();
+    await applyPendingModelOptions();
+    if (!current()) return cancelled ? 'cancelled' : 'completed';
+    renderCancelReply(); renderMessages(true); renderQueue(); refreshCredits();
     return cancelled ? 'cancelled' : 'completed';
   }
 
@@ -173,6 +184,7 @@ export function createPrompting({ annotations, state, selected, activityFor, res
   }
   function prepareSnapshot() {
     const sent = captureSnapshot();
+    if (captureUserInput(sent.text).status === 'failed') { toast('请移除上传失败的附件，再重新粘贴或发送'); return null; }
     if (sent.text.length > 200000) { toast('正文与批注合计过长，请分批发送；草稿已保留'); return null; }
     return sent;
   }
@@ -187,8 +199,16 @@ export function createPrompting({ annotations, state, selected, activityFor, res
     const item = selected(), sessionId = item.sessionId, editToken = crypto.randomUUID();
     try { await queueClient.pause(item, sessionId, 'editing', entry?.id, editToken); }
     catch (error) { toast(error); return null; }
-    return () => {
-      void queueClient.finishEditing(item, sessionId, editToken).catch(toast);
+    return async (failure = null) => {
+      const key = `${item.id}:${sessionId}`;
+      try {
+        if (failure) await queueClient.pause(item, sessionId);
+        await queueClient.finishEditing(item, sessionId, editToken);
+        if (failure) activityFor(key).queueAttention = `队列编辑未保存：${failure.message}`;
+      } catch (error) {
+        activityFor(key).queueAttention = error.message;
+      }
+      if (queueKey() === key) renderQueue();
     };
   } });
   function renderQueue() { queueView.renderQueue(); renderSaveStatus(); }
@@ -206,7 +226,7 @@ export function createPrompting({ annotations, state, selected, activityFor, res
   function shouldResumeQueue(key) {
     return activityFor(key).queueMayContinue !== false;
   }
-  async function addPromptToQueue(text, target = selected(), { resume = true, sent = null } = {}) {
+  async function addPromptToQueue(text, target = selected(), { resume = true, sent = null, preserveDraft = false } = {}) {
     const input = $('#prompt-input'), key = target?.sessionId ? `${target.id}:${target.sessionId}` : null;
     if (!text || !key) return;
     if (text === '/compact' && queueKey() === key) { input.value = ''; saveDraft(); void requestCompression(); return; }
@@ -216,7 +236,7 @@ export function createPrompting({ annotations, state, selected, activityFor, res
     if (sent && !annotations.begin(sent)) return;
     if (!sent || !queue.some(entry => entry.id === sent.id)) queue.push({ id: sent?.id || crypto.randomUUID(), text });
     promptQueues.set(key, queue);
-    if (!sent && queueKey() === key && input.value.trim() === text) { input.value = ''; saveDraft(); }
+    if (!sent && !preserveDraft && queueKey() === key && input.value.trim() === text) { input.value = ''; saveDraft(); }
     persistChatWork(); renderQueue();
     if (sent) {
       try {
@@ -232,12 +252,13 @@ export function createPrompting({ annotations, state, selected, activityFor, res
     else void resources.flush();
   }
   async function ensureSession(item, { optimistic = false, pendingUserText = null } = {}) {
-    const originalSessionId = item?.sessionId, isCurrent = conversationScope.capture();
-    try { await (originalSessionId ? composerDefaults.flush(item) : composerDefaults.refresh(item)); } catch (error) { toast(error, { prefix: '默认值尚未保存：', suffix: '' }); return false; }
+    if (!item || selected()?.id !== item.id) return false;
+    const originalSessionId = item.sessionId, isCurrent = conversationScope.capture();
+    try { await (originalSessionId ? composerDefaults.flush(item) : composerDefaults.refresh(item)); } catch (error) { if (isCurrent()) toast(error, { prefix: '默认值尚未保存：', suffix: '' }); return false; }
     const creationSettings = item && !originalSessionId ? sessionCreationSettings(item.settings) : null;
     const restoring = sessionLoads.get(`${item?.id}:${originalSessionId}`);
     if (restoring) {
-      try { await restoring; } catch (error) { toast(error); return false; }
+      try { await restoring; } catch (error) { if (isCurrent()) toast(error); return false; }
     }
     if (!item || !isCurrent()) return false;
     const needsReplay = item.conversations?.find(entry => entry.sessionId === originalSessionId)?.disconnected;
@@ -256,28 +277,35 @@ export function createPrompting({ annotations, state, selected, activityFor, res
           if (pendingUserText) { state.messages.push({ role: 'user', text: pendingUserText }); renderMessages(true); }
         }
         return true;
-      } catch (error) { toast(error); return false; }
+      } catch (error) { if (isCurrent()) toast(error); return false; }
     }
     if (state.busy) return false;
     const input = $('#prompt-input');
     const key = queueKey() || `${item.id}:@new`, activity = activityFor(key);
     activity.busy = true; input.disabled = true;
+    let activated = false;
     try {
       const data = await api(`/api/instances/${item.id}/sessions`, 'POST', { cwd: '', settings: creationSettings });
-      const activate = isCurrent();
-      applyCreatedSession(item, data, activate);
-      return activate;
-    } catch (e) { toast(e, { prefix: '自动创建会话失败：', suffix: '' }); return false; }
-    finally { activity.busy = false; renderSessions(); focusPromptInput(); }
+      activated = isCurrent();
+      applyCreatedSession(item, data, activated);
+      return activated;
+    } catch (e) { if (isCurrent()) toast(e, { prefix: '自动创建会话失败：', suffix: '' }); return false; }
+    finally { activity.busy = false; renderSessions(); if (activated || isCurrent()) focusPromptInput(); }
   }
   async function enqueuePrompt() {
-    if (!captureSnapshot().text) return;
-    if (!await ensureSession(selected())) return;
+    const initial = captureSnapshot(), item = selected();
+    if (!initial.text) return;
+    if (item?.sessionId && (hasPendingAttachments(initial.text) || stagingQueue.has(initial.key))) {
+      const sent = prepareSnapshot();
+      if (sent) queueStagedPrompt(initial.key, { ...item }, sent, sent.text);
+      return;
+    }
+    if (!await ensureSession(item)) return;
     const sent = prepareSnapshot();
-    if (!sent) return;
+    if (!sent?.text) return;
     const text = sent.text, target = { ...selected() }, key = queueKey();
-    if (hasPendingAttachments(text) || stagingQueue.has(key)) {
-      queueStagedPrompt(key, target, sent, text);
+    if (hasPendingAttachments(initial.text) || hasPendingAttachments(text) || stagingQueue.has(key)) {
+      queueStagedPrompt(key, target, sent, text, initial.text);
       return;
     }
     void promptHistory.record(text);
@@ -349,6 +377,12 @@ export function createPrompting({ annotations, state, selected, activityFor, res
     submitting.add(initial.key);
     try {
       const item = selected();
+      const waitingForAttachments = hasPendingAttachments(initial.text);
+      if (item?.sessionId && initial.text !== '/compact' && (waitingForAttachments || stagingQueue.has(initial.key))) {
+        const sent = prepareSnapshot();
+        if (sent) queueStagedPrompt(initial.key, { ...item }, sent, sent.text);
+        return;
+      }
       const canOptimistic = !!(
         item?.sessionId &&
         !state.busy &&
@@ -356,12 +390,14 @@ export function createPrompting({ annotations, state, selected, activityFor, res
         !activeQueue().length &&
         !stagingQueue.has(initial.key) &&
         !['/compact', '/model', '/clear', '/help'].includes(initial.text) &&
-        !initial.text.startsWith('/model ')
+        !initial.text.startsWith('/model ') &&
+        !/^\/mode\s+\S+\s+[\s\S]+$/.test(initial.text)
       );
       if (canOptimistic) {
         const sent = prepareSnapshot();
         if (!sent) return;
         const text = sent.text, key = `${item.id}:${item.sessionId}`, activity = activityFor(key);
+        const current = conversationScope.capture();
         if (!annotations.begin(sent)) return;
         consumeSnapshot(sent);
         const optimisticMessage = { role: 'user', text };
@@ -371,30 +407,10 @@ export function createPrompting({ annotations, state, selected, activityFor, res
         renderCancelReply();
         submitting.delete(initial.key);
         try {
-          let resolvedText = text;
-          if (hasPendingAttachments(text)) {
-            try {
-              resolvedText = await resolvePendingAttachments(text);
-              optimisticMessage.text = resolvedText;
-              if (queueKey() === key) renderMessages(true);
-            } catch (error) {
-              annotations.restoreSubmission(sent);
-              restoreDraft(sent.key, stripPendingTokens(sent.body));
-              activity.busy = false;
-              if (queueKey() === key) {
-                const idx = state.messages.lastIndexOf(optimisticMessage);
-                if (idx >= 0) state.messages.splice(idx, 1);
-                renderCancelReply();
-                renderMessages(true);
-              }
-              toast(error);
-              return;
-            }
-          }
-          void promptHistory.record(resolvedText, item);
-          if (!await ensureSession(item, { optimistic: true, pendingUserText: resolvedText })) {
+          void promptHistory.record(text, item);
+          if (!current() || !await ensureSession(item, { optimistic: true, pendingUserText: text }) || !current()) {
             annotations.restoreSubmission(sent);
-            restoreDraft(sent.key, stripPendingTokens(sent.body));
+            restoreDraft(sent.key, sent.body);
             activity.busy = false;
             if (queueKey() === key) {
               const idx = state.messages.lastIndexOf(optimisticMessage);
@@ -404,42 +420,29 @@ export function createPrompting({ annotations, state, selected, activityFor, res
             }
             return;
           }
-          await executePrompt(resolvedText, false, sent, { alreadyDisplayed: true });
+          await executePrompt(text, false, sent, { alreadyDisplayed: true });
         } finally { annotations.end(sent); }
         return;
       }
       if (!await ensureSession(item)) return;
       const sent = prepareSnapshot();
-      if (!sent) return;
+      if (!sent?.text) return;
       const text = sent.text;
       if (text === '/compact') { $('#prompt-input').value = ''; saveDraft(); await requestCompression(); return; }
       const key = queueKey();
-      if (state.busy || state.queueDraining || activeQueue().length || stagingQueue.has(key)) {
-        const target = { ...selected() };
-        if (hasPendingAttachments(text) || stagingQueue.has(key)) {
-          queueStagedPrompt(key, target, sent, text);
-          return;
-        }
+      if (hasPendingAttachments(text) || stagingQueue.has(key) || waitingForAttachments) {
+        queueStagedPrompt(key, { ...selected() }, sent, text, initial.text);
+        return;
+      }
+      if (state.busy || state.queueDraining || activeQueue().length || /^\/mode\s+\S+\s+[\s\S]+$/.test(text)) {
         void promptHistory.record(text, item);
         await addPromptToQueue(text, selected(), { sent }); return;
       }
       if (!annotations.begin(sent)) return;
       submitting.delete(initial.key);
       try {
-        let resolvedText = text;
-        if (hasPendingAttachments(text)) {
-          consumeSnapshot(sent);
-          try {
-            resolvedText = await resolvePendingAttachments(text);
-          } catch (error) {
-            annotations.restoreSubmission(sent);
-            restoreDraft(sent.key, stripPendingTokens(sent.body));
-            toast(error);
-            return;
-          }
-        }
-        void promptHistory.record(resolvedText, item);
-        await executePrompt(resolvedText, false, sent);
+        void promptHistory.record(text, item);
+        await executePrompt(text, false, sent);
       } finally { annotations.end(sent); }
     } finally { submitting.delete(initial.key); }
   }
@@ -463,7 +466,7 @@ export function createPrompting({ annotations, state, selected, activityFor, res
   $('#session-tab-new').onclick = async () => {
     sessionDialogScope.invalidate();
     const item = selected(), isCurrent = conversationScope.capture(), dialogCurrent = sessionDialogScope.capture();
-    try { await composerDefaults.refresh(item); } catch (error) { toast(error, { prefix: '默认值读取失败：', suffix: '' }); return; }
+    try { await composerDefaults.refresh(item); } catch (error) { if (isCurrent() && dialogCurrent()) toast(error, { prefix: '默认值读取失败：', suffix: '' }); return; }
     if (!item || !isCurrent() || !dialogCurrent()) return;
     $('#session-resize').checked = selected().settings.autoResize !== false; $('#session-auto').checked = selected().settings.autoCompact; $('#session-threshold').value = selected().settings.threshold;
     $('#session-cwd').value = ''; $('#session-trust-tools').checked = selected().settings.trustAllTools; $('#session-error').classList.add('hidden');

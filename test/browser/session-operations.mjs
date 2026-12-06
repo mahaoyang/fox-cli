@@ -19,7 +19,7 @@ try {
   const { instance } = await api('instances', { name: '操作隔离', simulation: true });
   const route = `instances/${instance.id}`;
   const first = await api(route + '/sessions', {});
-  browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
+  browser = await chromium.launch({ executablePath: process.env.FOX_CHROMIUM_PATH, headless: true, args: ['--no-sandbox'] });
   const page = await browser.newPage(), errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(base);
@@ -28,7 +28,7 @@ try {
   await page.locator('#cancel-reply').waitFor({ state: 'visible' });
   await page.locator('#prompt-input').fill('后台队列继续执行');
   await page.locator('#prompt-input').press('Tab');
-  await page.locator('#new-chat').click();
+  await page.locator('#session-tab-new').click();
   await page.locator('#session-create').click();
   await page.locator('#session-modal').waitFor({ state: 'hidden' });
   const second = (await api('state')).instances[0].sessionId;
@@ -38,7 +38,7 @@ try {
   }, first.sessionId, { timeout: 20000 });
   // Wait for background queued turn to finish before starting a separate compact.
   await waitForAsync(page, async () => { const item = (await (await fetch('/api/state')).json()).instances[0]; return !item.activeSessionIds.length && !item.tasks.length && !item.queues.some(queue => queue.draining); }, null, { timeout: 20000 });
-  await page.locator(`[data-session="${first.sessionId}"]`).click();
+  await page.locator(`[data-tab-session="${first.sessionId}"]`).click();
   await page.waitForFunction(() => document.querySelector('#messages').textContent.includes('后台队列继续执行'));
   let compactStarted;
   const started = new Promise(resolve => { compactStarted = resolve; });
@@ -47,10 +47,10 @@ try {
   await page.locator('#compact-button').click();
   await started;
   // Creating while compact request is held must finish without releasing it.
-  await page.locator('#new-chat').click();
+  await page.locator('#session-tab-new').click();
   await page.locator('#session-create').click();
   await page.locator('#session-modal').waitFor({ state: 'hidden', timeout: 3000 });
-  await page.locator(`[data-session="${second}"]`).click();
+  await page.locator(`[data-tab-session="${second}"]`).click();
   const replyHold = new Promise(resolve => { releaseReply = resolve; });
   await page.route('**/prompt', async intercepted => {
     const response = await intercepted.fetch({ postData: JSON.stringify({ ...intercepted.request().postDataJSON(), queued: true }) });
@@ -60,9 +60,9 @@ try {
   await page.locator('#prompt-input').press('Enter');
   await page.locator('#cancel-reply').waitFor({ state: 'visible' });
   releaseCompact();
-  await page.locator(`[data-session="${first.sessionId}"]`).click();
+  await page.locator(`[data-tab-session="${first.sessionId}"]`).click();
   await page.locator('[data-live-status=compacting]').waitFor();
-  await page.locator(`[data-session="${second}"]`).click();
+  await page.locator(`[data-tab-session="${second}"]`).click();
   await page.waitForFunction(() => !document.querySelector('#messages').textContent.includes('后台队列继续执行'));
   await waitForAsync(page, async sid => {
     const { instances } = await (await fetch('/api/state')).json();
@@ -79,10 +79,10 @@ try {
   await page.locator('#current-model').click();
   await page.locator('[data-effort=high]').click();
   await changing;
-  await page.locator('#new-chat').click();
+  await page.locator('#session-tab-new').click();
   await page.locator('#session-create').click();
   await page.locator('#session-modal').waitFor({ state: 'hidden', timeout: 3000 });
-  await page.locator(`[data-session="${first.sessionId}"]`).click();
+  await page.locator(`[data-tab-session="${first.sessionId}"]`).click();
   releaseModel();
   await waitForAsync(page, async ({ route, sid }) => {
     const state = await (await fetch('/api/state')).json();

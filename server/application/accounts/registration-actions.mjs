@@ -1,15 +1,11 @@
-import { ccrOrigin, saveDeepseekCredentials } from '../../infrastructure/providers/deepseek-credentials.mjs';
-import { exportProfile, validateProfileBundleHeader, validateProfileEntry, restoreProfile } from '../../infrastructure/files/profile-transfer.mjs';
 import { providers } from '../../../shared/policies/providers.js';
 import { uniqueProfileName, defaultProfileName } from '../../../shared/policies/names.js';
 import { actionResult } from '../result.mjs';
 import { refreshSessionDefaults } from '../../domain/session-defaults.mjs';
 import { copySettings } from '../../domain/creation-settings.mjs';
-import { parseProxy } from '../../infrastructure/network/proxy.mjs';
-import fs from 'node:fs';
 import { randomUUID } from 'node:crypto';
 
-export function createAccountRegistrationActions({ profileState, sharedWorkspace, instances, loginProcesses, importingProfiles, instanceHome, ensureProfile, initializeKiroCredentials, save, appSettings, importProfile, sanitize }) {
+export function createAccountRegistrationActions({ profileFiles, ensureWorkspace, ccrOrigin, saveDeepseekCredentials, exportProfile, validateProfileBundleHeader, validateProfileEntry, restoreProfile, parseProxy, profileState, sharedWorkspace, instances, loginProcesses, importingProfiles, instanceHome, ensureProfile, initializeKiroCredentials, save, appSettings, importProfile, sanitize }) {
   return async ({ operation: command, input = {}, query = new URLSearchParams(), id, variant, item }) => {
     if (command === 'export-profiles') {
       const profiles = [...instances.values()].filter(item => !item.archived && !item.systemMode);
@@ -31,7 +27,7 @@ export function createAccountRegistrationActions({ profileState, sharedWorkspace
           ensureProfile(id); await restoreProfile(profile, instanceHome(id));
           created.push(item);
         } catch (error) {
-          if (item) { try { fs.rmSync(instanceHome(item.id), { recursive: true, force: true }); } catch {} }
+          if (item) { try { profileFiles.discardProfile(item.id); } catch {} }
           failures.push({ name: typeof entry?.name === 'string' ? entry.name.slice(0, 48) : '', provider: ['kiro', 'codex', 'deepseek', 'ccr', 'antigravity', 'claude'].includes(entry?.provider) ? entry.provider : '', error: error?.message || '导入失败' });
         }
       }
@@ -40,7 +36,7 @@ export function createAccountRegistrationActions({ profileState, sharedWorkspace
         for (const item of created) refreshSessionDefaults(item, appSettings.tools);
         if (created.length) save();
       } catch (error) {
-        for (const item of created) { profileState.remove(item.id); fs.rmSync(instanceHome(item.id), { recursive: true, force: true }); }
+        for (const item of created) { profileState.remove(item.id); profileFiles.discardProfile(item.id); }
         throw error;
       }
       return actionResult( 201, { imported: created.length, failures });
@@ -50,8 +46,7 @@ export function createAccountRegistrationActions({ profileState, sharedWorkspace
       if (data.provider && !providers[data.provider]) throw new Error('不支持的 CLI 类型');
       const id = randomUUID().slice(0, 8);
       const cwd = sharedWorkspace;
-      fs.mkdirSync(cwd, { recursive: true, mode: 0o700 });
-      if (!fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) return actionResult( 400, { error: '工作目录不存在' });
+      if (!ensureWorkspace(cwd, { create: true })) return actionResult( 400, { error: '工作目录不存在' });
       const provider = data.provider || 'kiro';
       const systemMode = data.systemMode === true;
       if (systemMode && ['deepseek', 'ccr'].includes(provider)) throw new Error('此提供商不支持本机系统模式');
@@ -65,9 +60,9 @@ export function createAccountRegistrationActions({ profileState, sharedWorkspace
         if (data.importPath && !item.simulation) importResult = await importProfile(String(data.importPath), id, item.provider);
         ensureProfile(id);
         if (['deepseek', 'ccr'].includes(item.provider) && !item.simulation) saveDeepseekCredentials(instanceHome(id), data.apiKey, item.provider);
-      } catch (error) { fs.rmSync(instanceHome(id), { recursive: true, force: true }); throw error; }
+      } catch (error) { profileFiles.discardProfile(id); throw error; }
       item.name = uniqueProfileName(item.name, instances.values());
-      try { profileState.put(item); save(); } catch (error) { profileState.remove(item.id); fs.rmSync(instanceHome(id), { recursive: true, force: true }); throw error; } return actionResult( 201, { instance: sanitize(item), loginImported: importResult?.loginImported });
+      try { profileState.put(item); save(); } catch (error) { profileState.remove(item.id); profileFiles.discardProfile(id); throw error; } return actionResult( 201, { instance: sanitize(item), loginImported: importResult?.loginImported });
     }
 
   };

@@ -1,3 +1,18 @@
+import { ensureWorkspace } from '../infrastructure/files/paths.mjs';
+import { proxyNodes, exitInfo } from '../infrastructure/network/proxy-tools.mjs';
+import { waitForPort } from '../infrastructure/network/proxy.mjs';
+import { resolveSystemBinary } from '../infrastructure/processes/installed-binary.mjs';
+import { agentEnv } from '../infrastructure/processes/agent-env.mjs';
+import { claudeEnv, claudeTerminalUnset, resolveClaude } from '../infrastructure/providers/claude-runtime.mjs';
+import { antigravityEnv, resolveAntigravity } from '../infrastructure/providers/antigravity.mjs';
+import { writeJson } from '../infrastructure/persistence/json.mjs';
+import { addFile, searchFiles } from '../infrastructure/files/attachments.mjs';
+import { parseProxy } from '../infrastructure/network/proxy.mjs';
+import { exportProfile, validateProfileBundleHeader, validateProfileEntry, restoreProfile } from '../infrastructure/files/profile-transfer.mjs';
+import { ccrOrigin, saveDeepseekCredentials } from '../infrastructure/providers/deepseek-credentials.mjs';
+import { listAttachments, deleteAttachments } from '../infrastructure/files/attachment-library.mjs';
+import { previewFile } from '../infrastructure/files/attachments.mjs';
+import { openInFileManager } from '../infrastructure/files/file-manager.mjs';
 import appUpdate from '../infrastructure/system/app-update.cjs';
 import { ApplicationError } from '../../shared/contracts/errors.js';
 import { createApplicationActions } from '../application/management/actions.mjs';
@@ -7,6 +22,11 @@ import { createProfileActions } from '../application/profiles/actions.mjs';
 
 export function createBackendActions(deps) {
   const application = createApplicationActions({
+    ensureWorkspace, profileFiles: deps.profileFiles,
+    antigravityEnv, resolveAntigravity, claudeEnv, claudeTerminalUnset, resolveClaude, agentEnv, resolveSystemBinary,
+    writeJson,
+    ccrOrigin, saveDeepseekCredentials, exportProfile, validateProfileBundleHeader, validateProfileEntry, restoreProfile, parseProxy,
+    listAttachments, deleteAttachments, previewFile, openInFileManager,
     checkUpdate: appUpdate.checkUpdate,
     profileState: deps.profileState,
     conversationState: deps.conversationState,
@@ -36,6 +56,9 @@ export function createBackendActions(deps) {
     publish: deps.publish,
   });
   const profiles = [createSessionActions({
+    transferReferences: deps.transferReferences,
+    transferContextPlan: deps.transferContextPlan,
+    openInFileManager, addFile, searchFiles, previewFile,
     queueService: deps.queueService,
     profileState: deps.profileState,
     conversationState: deps.conversationState,
@@ -89,6 +112,8 @@ export function createBackendActions(deps) {
     refreshKiroModels: deps.refreshKiroModels,
     queryAntigravityUsage: deps.queryAntigravityUsage,
   }), createProfileActions({
+    waitForPort, proxyNodes, exitInfo, profileFiles: deps.profileFiles,
+    listAttachments, ccrOrigin, saveDeepseekCredentials, parseProxy,
     profileState: deps.profileState,
     conversationState: deps.conversationState,
     DATA: deps.DATA,

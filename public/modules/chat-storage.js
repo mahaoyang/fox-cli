@@ -25,14 +25,6 @@ export function createChatStorage({ selected, getQueueEditor, clearQueueEditor, 
     try {
       const queues = Object.fromEntries([...promptQueues].filter(([, entries]) => entries.length).map(([key, entries]) =>
         [key, entries.map(({ editing, ...entry }) => entry)]));
-      // Persist edits before blur as well as committed queue text.
-      const activeQueueEditor = getQueueEditor();
-      if (activeQueueEditor) {
-        for (const entries of Object.values(queues)) {
-          const entry = entries.find(entry => entry.id === activeQueueEditor.entry.id);
-          if (entry) entry.text = activeQueueEditor.editor.value;
-        }
-      }
       // Only keys this module already knows are written. A record accepted from the server but not hydrated yet
       // has no local snapshot, and writing its empty local draft would overwrite the server copy (e.g. a transferred draft).
       for (const key of new Set([...snapshots.keys(), ...drafts.keys(), ...promptQueues.keys()])) {

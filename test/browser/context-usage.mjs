@@ -29,4 +29,4 @@ try {
   await page.waitForFunction(()=>document.querySelector('#context-usage').textContent==='上下文 —');
   assert.deepEqual(errors,[]);
   console.log('Context UI: native counters and Codex percentage, reload/resume and model invalidation PASS');
-} finally {await browser?.close();server.kill();if(server.exitCode===null)await once(server,'exit');await fs.rm(dir,{recursive:true,force:true});}
+} finally {await browser?.close();server.kill();if(server.exitCode===null)await once(server,'exit');await fs.rm(dir,{recursive:true,force:true,maxRetries:10});}

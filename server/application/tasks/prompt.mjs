@@ -1,11 +1,11 @@
+import { hasPendingAttachments } from '../../../shared/contracts/pending-attachment.js';
 import { appendHistory } from '../../domain/history.mjs';
 import { TRANSFER_PROTOCOL_VERSION, transferHistoryBlocks } from '../../../shared/contracts/session-transfer.js';
-import { transferReferences } from '../sessions/transfer-references.mjs';
 import { buildTransferContext, preparePendingTransfer } from '../sessions/transfer-context.mjs';
 import { ApplicationError } from '../../../shared/contracts/errors.js';
 import { channelMountSig, normalizeMountsPatch } from '../../domain/session-mounts.mjs';
 
-export function createPromptService({ runner, promptBlocks, conversations, lifecycle, initializations, reconnectSession, rpc, saveConversations, checkpointConversations = saveConversations, cancellingPrompts, publish, toolsService = null }) {
+export function createPromptService({ transferReferences, runner, promptBlocks, conversations, lifecycle, initializations, reconnectSession, rpc, saveConversations, checkpointConversations = saveConversations, cancellingPrompts, publish, toolsService = null }) {
   async function resolveMountsPrefix(entry) {
     const rawMounts = entry.workState?.mounts;
     if (!rawMounts || typeof rawMounts !== 'object') return { prefix: '', commit: () => {} };
@@ -77,6 +77,7 @@ export function createPromptService({ runner, promptBlocks, conversations, lifec
   function start(item, sessionId, data) {
     const id = item.id, entry = conversations.get(id)?.get(sessionId), content = String(data.text || '').trim();
     if (!sessionId) throw new ApplicationError('请先创建会话');
+    if (hasPendingAttachments(content)) throw new ApplicationError('附件尚未就绪，请重新上传后发送', { code: 'attachment_not_ready', status: 409 });
     if (!content) throw new ApplicationError('请输入内容', { code: 'invalid_input', status: 400 });
     if (!entry || entry.archivedAt) throw new ApplicationError('会话已关闭或不存在，请重新选择会话', { code: 'session_unavailable' });
     if (lifecycle.isLocked(id, sessionId)) throw new ApplicationError('会话正在切换或管理操作中，请稍后重试', { code: 'session_busy' });

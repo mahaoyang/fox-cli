@@ -30,16 +30,23 @@ try {
  assert.equal(current.settings.autoResize,false);assert.equal(current.workState.autoResize,false);
  const input=page.locator('#prompt-input');await input.fill('before  after');await input.evaluate(el=>el.setSelectionRange(7,7));
  assert.equal(await page.locator('.prompt-attach').count(),0);
+ const uploadedFile = name => page.waitForResponse(response => response.url().includes('/files?') && response.request().method() === 'POST' && response.request().postDataJSON()?.name === name && response.request().postDataJSON()?.data).then(response => response.json());
+ const noteUpload = uploadedFile('note.md');
  await input.evaluate(el=>{const data=new DataTransfer();data.items.add(new File(['file contents'],'note.md',{type:'text/markdown'}));el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));});
- await page.waitForFunction(()=>document.querySelector('#prompt-input').value==='before ⟦note.md⟧ after');
+ const { token: noteToken } = await noteUpload;
+ assert.ok(noteToken);
+ await page.waitForFunction(token=>document.querySelector('#prompt-input').value===`before ${token} after`, noteToken);
  for(const text of ['@exam','mail@example.com','line\n@exam']) {await input.evaluate((el,text)=>{el.value='';el.focus();el.setSelectionRange(0,0);const data=new DataTransfer();data.setData('text/plain',text);el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));},text);await page.waitForTimeout(200);assert.equal(await page.locator('.file-search').evaluate(el=>el.classList.contains('hidden')),true);assert.equal(await input.evaluate(el=>el.value),text);}
  await input.fill('read @exam');await page.locator('.file-search button').waitFor();await input.press('Enter');
  const workspaceToken = `⟦路径:${encodeURIComponent(path.join(session.session.cwd,'nested','example.txt'))}⟧`;
  await page.waitForFunction(token=>document.querySelector('#prompt-input').value==='read '+token,workspaceToken);
  assert.equal(await page.locator('.file-search').evaluate(el=>el.classList.contains('hidden')),true);
  await input.fill('drop ');
+ const dropUpload = uploadedFile('drop.txt');
  await input.evaluate(el=>{const data=new DataTransfer();data.items.add(new File(['dropped body'],'drop.txt',{type:'text/plain'}));el.dispatchEvent(new DragEvent('drop',{dataTransfer:data,bubbles:true,cancelable:true}));});
- await page.waitForFunction(()=>document.querySelector('#prompt-input').value==='drop ⟦drop.txt⟧');
+ const { token: dropToken } = await dropUpload;
+ assert.ok(dropToken);
+ await page.waitForFunction(token=>document.querySelector('#prompt-input').value===`drop ${token}`, dropToken);
  // Directories are path-only chips and never call the upload endpoint.
  const directoryRequests=[];const track=request=>{if(request.method()==='POST' && request.url().includes('/files?'))directoryRequests.push(request.url());};page.on('request',track);
  await input.fill('目录 ');
@@ -82,7 +89,7 @@ try {
  assert.deepEqual(workspaceUploads,[{nativePath:path.join(session.session.cwd,'nested','example.txt')}]);
  page.off('request',workspaceTrack);
  await page.evaluate(()=>delete window.foxDesktop);
- await input.fill('drop ⟦drop.txt⟧');
+ await input.fill(`drop ${dropToken}`);
  const alignment=await page.locator('.prompt-file').evaluate(el=>{const icon=el.querySelector('svg').getBoundingClientRect(),text=el.querySelector('.prompt-file-name').getBoundingClientRect();return {icon:icon.height,text:text.height,offset:Math.abs(icon.y+icon.height/2-text.y-text.height/2)};});
  assert.ok(alignment.icon<=12 && alignment.offset<1,JSON.stringify(alignment));
  // Inline chips remain atomic, mixed with text, including after reload and undo.
@@ -94,9 +101,9 @@ try {
  const previewBox=await page.locator('.file-preview').boundingBox();assert.ok(previewBox.width<=240 && previewBox.height<280);
  await input.evaluate(el=>el.setSelectionRange(el.value.length,el.value.length));await input.press('Backspace');
  assert.equal(await input.evaluate(el=>el.value),'drop ');assert.equal(await page.locator('.prompt-file').count(),0);
- await input.press('Control+z');assert.equal(await input.evaluate(el=>el.value),'drop ⟦drop.txt⟧');
+ await input.press('Control+z');assert.equal(await input.evaluate(el=>el.value),`drop ${dropToken}`);
  await input.evaluate(el=>el.setSelectionRange(5,5));await input.press('Delete');assert.equal(await input.evaluate(el=>el.value),'drop ');
- await input.fill('left ⟦note.md⟧ right');await input.evaluate(el=>el.setSelectionRange(7,9));await input.press('Backspace');
+ await input.fill(`left ${noteToken} right`);await input.evaluate(el=>el.setSelectionRange(7,9));await input.press('Backspace');
  assert.equal(await input.evaluate(el=>el.value),'left  right');
  await input.fill('/mod');await page.locator('.slash-search:not(.hidden)').waitFor();await input.press('Tab');
  assert.equal(await input.evaluate(el=>el.value),'/model ');
@@ -123,7 +130,7 @@ try {
  const unknown=await api(route+'/files?sessionId='+encodeURIComponent(session.sessionId),{name:'special.xyz',data:btoa('fallback')});
  await input.fill(unknown.token);assert.equal(await page.locator('.prompt-file').getAttribute('data-kind'),'file');
  await page.locator('.prompt-file').hover();await page.waitForTimeout(500);assert.equal(await page.locator('.file-preview').evaluate(el=>el.classList.contains('hidden')),true);
- await input.fill('请查看 ⟦note.md⟧ 和 ⟦preview.png⟧，还有 ⟦very-long-file-name-for-overflow-verification.ts⟧ 的变更。');
+ await input.fill(`请查看 ${noteToken} 和 ${image.token}，还有 ⟦very-long-file-name-for-overflow-verification.ts⟧ 的变更。`);
  await page.screenshot({path:'/tmp/fox-file-chips.png'});
  await page.locator('.prompt-file').first().hover();await page.locator('.file-preview:not(.hidden)').waitFor();
  await page.screenshot({path:'/tmp/fox-file-preview.png'});

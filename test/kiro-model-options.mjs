@@ -1,3 +1,18 @@
+import { antigravityEnv, deleteAntigravityConversation, readAntigravityUsage, resolveAntigravity } from '../server/infrastructure/providers/antigravity.mjs';
+import { resolveSystemBinary } from '../server/infrastructure/processes/installed-binary.mjs';
+import { initializeAgentDirectories, executableSearchPath, realUserHome, systemAgentEnv } from '../server/infrastructure/processes/agent-env.mjs';
+import { restorePendingKiroCredentials } from '../server/infrastructure/providers/kiro-credentials.mjs';
+import { createSimulation } from '../server/infrastructure/providers/simulation.mjs';
+import { createCodexAdapter } from '../server/infrastructure/providers/codex.mjs';
+import { createCcrModelDiscovery } from '../server/infrastructure/providers/codex-ccr-models.mjs';
+import { readCliLogs } from '../server/infrastructure/logging/cli.mjs';
+import { createSessionProcesses } from '../server/infrastructure/processes/sessions.mjs';
+import { ccrOrigin, deepseekCredentials } from '../server/infrastructure/providers/deepseek-credentials.mjs';
+import { createDeepseekAdapter } from '../server/infrastructure/providers/deepseek.mjs';
+import { createClaudeAdapter } from '../server/infrastructure/providers/claude.mjs';
+import { claudeEnv, claudeSystemEnv, resolveClaude } from '../server/infrastructure/providers/claude-runtime.mjs';
+import { cachedCcrModels } from '../server/infrastructure/providers/ccr-model-cache.mjs';
+import { createCcrClientAdapter, getCcrUsage } from '../server/infrastructure/providers/ccr.mjs';
 import { createTaskActions } from '../server/application/tasks/actions.mjs';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
@@ -35,7 +50,7 @@ const conversations = new Map(), acpProcesses = new Map([['p', processRef]]);
 const initializations = new Map([['p', { agentCapabilities: { _meta: { kiro: { extensionMethods: ['_kiro/config/template'] } } } }]]);
 const calls = [], published = [];
 const rpc = async (id, method) => { calls.push(method); if (method === 'authenticate') return {}; assert.equal(method, '_kiro/config/template'); return template; };
-const runtime = createProviderRuntime({
+const runtime = createProviderRuntime({ createCcrClientAdapter, getCcrUsage, cachedCcrModels, claudeEnv, claudeSystemEnv, resolveClaude, createClaudeAdapter, createDeepseekAdapter, ccrOrigin, deepseekCredentials, discoverKiroModelTemplate, createSessionProcesses, readCliLogs, createCcrModelDiscovery, createCodexAdapter, createSimulation, restorePendingKiroCredentials, initializeAgentDirectories, executableSearchPath, realUserHome, systemAgentEnv, resolveSystemBinary, antigravityEnv, deleteAntigravityConversation, readAntigravityUsage, resolveAntigravity,
   runtimes: { resolve: async () => 'kiro-cli' }, acpProcesses, initializations, conversations, kiroModels, kiroModelRefreshes,
   rpc, assertProxy() {}, rememberModelCatalog() {}, publish: (...args) => published.push(args),
   spawn() {
@@ -74,12 +89,7 @@ assert.deepEqual(discovered, { configOptions: [] });
 assert.equal(attempts, 1, 'empty registry does not trigger display-only polling');
 
 // Exercise the actual composer rendering block for the screenshot's empty-session state.
-const { readFile } = await import('node:fs/promises');
-const { effortOption, effortChoices, effortNames } = await import('../shared/policies/reasoning.js');
-const source = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
-const start = source.indexOf('  const depth = effortOption(state.configOptions);', source.indexOf('function renderUsage()'));
-const end = source.indexOf("  $('#current-model').disabled", start);
-const render = new Function('$', 'state', 'selected', 'value', 'pending', 'option', 'hasSession', 'effortOption', 'effortChoices', 'effortNames', source.slice(start, end));
+const { createModelUsage } = await import('../public/features/session/model-usage.js');
 for (const [value, effort, label, disabled] of [['auto', '', null, null], ['reasoner', 'low', /低/, false]]) {
   const nodes = new Map();
   const $ = id => {
@@ -87,7 +97,12 @@ for (const [value, effort, label, disabled] of [['auto', '', null, null], ['reas
     return nodes.get(id);
   };
   const configOptions = select(value, effort).configOptions;
-  render($, { configOptions }, () => ({ provider: 'kiro', status: 'running', settings: { model: value, reasoningEffort: effort } }), value, null, configOptions[0], false, effortOption, effortChoices, effortNames);
+  const usage = createModelUsage({
+    $, state: { configOptions }, selected: () => ({ provider: 'kiro', status: 'running', settings: { model: value, reasoningEffort: effort } }),
+    modelChoices: () => configOptions[0].options, pendingModelOptions: () => null,
+    modelRate: () => '', renderChatTarget() {},
+  });
+  usage.render();
   // auto has no manual effort levels, so the composer effort control is hidden. Its explanation appears in the model dialog.
   assert.equal($('#current-effort').classList.hidden, label === null);
   if (label) {

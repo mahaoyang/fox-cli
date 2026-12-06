@@ -53,6 +53,13 @@ assert.equal(lifecycle.isProfileLocked('p'), false);
 const taskActions = createTaskActions({ sessions: new Map([['p','s']]), promptService: { start: () => ({ promise: Promise.resolve({ stopReason: 'end_turn' }) }) } });
 assert.deepEqual(await taskActions({ operation: 'prompt', id: 'p', item: current, input: { sessionId: 's', text: 'hello' } }), { status: 200, value: { result: { stopReason: 'end_turn' } } });
 
+const reservedActions = createTaskActions({
+  queueService: { busy: (id, sessionId) => id === 'p' && sessionId === 's' },
+});
+for (const operation of ['prompt', 'compact', 'model', 'mode']) {
+  await assert.rejects(reservedActions({ operation, id: 'p', input: { sessionId: 's' } }), { code: 'session_busy', status: 409 });
+}
+
 const taskTargets = [];
 const targetedActions = createTaskActions({
   promptService: { start: (_item, sessionId) => { taskTargets.push(sessionId); return { promise: Promise.resolve({}) }; } },

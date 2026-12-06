@@ -1,3 +1,5 @@
+import { addFile, searchFiles } from '../server/infrastructure/files/attachments.mjs';
+import { openInFileManager } from '../server/infrastructure/files/file-manager.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -10,7 +12,8 @@ import { createSessionFileActions } from '../server/application/sessions/file-ac
 
 const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'fox-flow-media-'));
 const entry = { sessionId: 'session', cwd };
-const action = createSessionFileActions({ conversations: new Map([['profile', new Map([['session', entry]])]]) });
+const action = createSessionFileActions({
+    openInFileManager, addFile, searchFiles, previewFile, conversations: new Map([['profile', new Map([['session', entry]])]]) });
 const route = createSessionsRoutes({ execute: action });
 const server = http.createServer((req, res) => {
   route({ req, res, url: new URL(req.url, 'http://localhost'), id: 'profile', action: 'files' }).catch(error => { res.writeHead(500); res.end(error.message); });

@@ -1,3 +1,4 @@
+import { ensureWorkspace, discardEmptyWorkspace } from '../server/infrastructure/files/paths.mjs';
 import { createProviderSessionProtocol } from '../server/infrastructure/providers/session-protocol.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -10,7 +11,7 @@ let release;
 const catalog = new Promise(resolve => { release = resolve; });
 let calls = 0;
 const service = createSessionService({
-  normalizeDirectory: value => value,
+  normalizeDirectory: value => value, ensureWorkspace, discardEmptyWorkspace,
   lifecycle: { exclusive: (_id, fn) => fn() }, startAcp: async () => {},
   providerSessions: createProviderSessionProtocol({
     kiroModelRefreshes: new Map([['p', catalog]]), kiroModels: new Map(),

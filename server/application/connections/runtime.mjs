@@ -1,37 +1,19 @@
 import { sessionTrustAllTools } from '../../../shared/policies/settings.js';
-import { createCcrClientAdapter, getCcrUsage } from '../../infrastructure/providers/ccr.mjs';
-import { cachedCcrModels } from '../../infrastructure/providers/ccr-model-cache.mjs';
-import { claudeEnv, claudeSystemEnv, resolveClaude } from '../../infrastructure/providers/claude-runtime.mjs';
-import { createClaudeAdapter } from '../../infrastructure/providers/claude.mjs';
-import { createDeepseekAdapter } from '../../infrastructure/providers/deepseek.mjs';
-import { ccrOrigin, deepseekCredentials } from '../../infrastructure/providers/deepseek-credentials.mjs';
 import { mergeKiroModelCatalog, kiroModelOptions } from '../../../shared/policies/kiro-model-options.js';
-import { discoverKiroModelTemplate } from '../../infrastructure/providers/kiro-model-template.mjs';
 import { createSessionRecovery } from './session-recovery.mjs';
-import { createSessionProcesses } from '../../infrastructure/processes/sessions.mjs';
 import appInfo from '../../../shared/app-info.cjs';
-import { readCliLogs } from '../../infrastructure/logging/cli.mjs';
-import { createCcrModelDiscovery } from '../../infrastructure/providers/codex-ccr-models.mjs';
-import { createCodexAdapter } from '../../infrastructure/providers/codex.mjs';
-import { createSimulation } from '../../infrastructure/providers/simulation.mjs';
-import { restorePendingKiroCredentials } from '../../infrastructure/providers/kiro-credentials.mjs';
-import { agentEnv, agentDirectories, realUserHome, systemAgentEnv } from '../../infrastructure/processes/agent-env.mjs';
-import { resolveSystemBinary } from '../../infrastructure/processes/installed-binary.mjs';
-import { antigravityEnv, deleteAntigravityConversation, readAntigravityUsage, resolveAntigravity } from '../../infrastructure/providers/antigravity.mjs';
-import fs from 'node:fs';
 import path from 'node:path';
 
-export function createProviderRuntime({ ensureProfile, runtimes, spawn, importingProfiles, acpProcesses, proxyProcesses, loginProcesses, sessions, conversations, initializations, diagnostics, kiroModels, kiroModelRefreshes, applyProxy, assertProxy, stopChild, markDisconnected, handleAcpLine, permissionRequests, compactWaiters, rpc, providerSessions, publish, rejectPending, rememberModelCatalog, requireSessionCapability, logRuntime = () => {} }) {
+export function createProviderRuntime({ createCcrClientAdapter, getCcrUsage, cachedCcrModels, claudeEnv, claudeSystemEnv, resolveClaude, createClaudeAdapter, createDeepseekAdapter, ccrOrigin, deepseekCredentials, discoverKiroModelTemplate, createSessionProcesses, readCliLogs, createCcrModelDiscovery, createCodexAdapter, createSimulation, restorePendingKiroCredentials, initializeAgentDirectories, executableSearchPath, realUserHome, systemAgentEnv, resolveSystemBinary, antigravityEnv, deleteAntigravityConversation, readAntigravityUsage, resolveAntigravity, ensureProfile, runtimes, spawn, importingProfiles, acpProcesses, proxyProcesses, loginProcesses, sessions, conversations, initializations, diagnostics, kiroModels, kiroModelRefreshes, applyProxy, assertProxy, stopChild, markDisconnected, handleAcpLine, permissionRequests, compactWaiters, rpc, providerSessions, publish, rejectPending, rememberModelCatalog, requireSessionCapability, logRuntime = () => {} }) {
 async function initializeKiroCredentials(item, home) {
-  const env = agentEnv(home, ensureProfile(item.id));
-  for (const dir of agentDirectories(env)) fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const env = initializeAgentDirectories(home, ensureProfile(item.id));
   await prepareKiro(item, env, true);
 }
 async function prepareKiro(item, env, initialize = false, { signal } = {}) {
   if (signal?.aborted) throw new Error(typeof signal.reason === 'string' ? signal.reason : '已手动断开');
   const binary = item.systemMode ? resolveSystemBinary('kiro-cli', item.kiroPath) : await runtimes.resolve('kiro-cli', item.kiroPath);
   if (signal?.aborted) throw new Error(typeof signal.reason === 'string' ? signal.reason : '已手动断开');
-  env.PATH = path.dirname(binary) + path.delimiter + (process.env.PATH || '');
+  env.PATH = executableSearchPath(binary);
   if (!initialize && item.kiroPath && item.kiroPath !== 'kiro-cli') return;
   await new Promise((resolve, reject) => {
     const child = spawn(binary, ['settings', 'app.disableAutoupdates', 'true'], { env, stdio: 'ignore' });

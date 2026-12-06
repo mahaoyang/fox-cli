@@ -1,10 +1,13 @@
+import { referencePathExists } from '../server/infrastructure/files/paths.mjs';
+import { createTransferReferenceResolver } from '../server/application/sessions/transfer-references.mjs';
+const transferReferences = createTransferReferenceResolver(referencePathExists);
 import { promptBlocks } from '../server/infrastructure/files/attachments.mjs';
 import assert from 'node:assert/strict';
 import { createPromptService } from '../server/application/tasks/prompt.mjs';
 
 let enabled = false;
 const calls = [];
-const service = createPromptService({
+const service = createPromptService({ transferReferences,
   promptBlocks,
   live: {
     enabled: () => enabled,

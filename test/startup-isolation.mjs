@@ -27,6 +27,7 @@ for (const failure of ['pending', 'rejected']) {
     state, selected: () => state.instances.find(item => item.id === state.selected),
     ensureConnected: async () => { calls.push('ensureConnected'); if (failure === 'rejected') throw new Error('缺少 Kiro chat 程序'); return waiting; },
     loadSession: async () => { if (failure === 'rejected') throw new Error('history unavailable'); await waiting; },
+    conversationScope: { capture: () => () => true },
     activityFor: () => ({}), resources: {hydrate() {}}, restoreActiveTab: () => null,
     render: () => { renders++; }, renderList() {}, renderAccount: warmed, connectEvents() {},
     syncFocusEvents() {}, rememberActiveTab() {}, acceptInit() {},
