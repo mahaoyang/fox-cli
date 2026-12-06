@@ -1,5 +1,6 @@
 import { createComposerHistory } from './history-controller.js';
 import { createQueueView } from '../composer/queue-view.js';
+import { createStagingQueue } from '../composer/staging-queue.js';
 import { createQueueClient } from '../../core/queue-client.js';
 import { restoreRunningTask } from '../../modules/session-activity.js';
 import { runCompaction } from '../../modules/compaction.js';
@@ -51,54 +52,26 @@ export function createPrompting({ annotations, state, selected, activityFor, res
     await compactSession(false);
   }
   $('#compact-button').onclick = requestCompression;
-  const pendingSendChains = new Map();
-  const pendingQueueEntries = new Map();
-  function pendingQueueFor(key) {
-    if (!key) return [];
-    let list = pendingQueueEntries.get(key);
-    if (!list) { list = []; pendingQueueEntries.set(key, list); }
-    return list;
-  }
-  function addPendingQueueEntry(key, text) {
-    const entry = { id: crypto.randomUUID(), text, pendingUpload: true };
-    pendingQueueFor(key).push(entry);
-    if (queueKey() === key) renderQueue();
-    return entry;
-  }
-  function removePendingQueueEntry(key, entry) {
-    const list = pendingQueueEntries.get(key);
-    if (!list) return;
-    const idx = list.indexOf(entry);
-    if (idx !== -1) list.splice(idx, 1);
-    if (!list.length) pendingQueueEntries.delete(key);
-    if (queueKey() === key) renderQueue();
-  }
-  function queueSerializedPrompt(key, target, sent, text) {
+  const stagingQueue = createStagingQueue({
+    onChange: key => { if (queueKey() === key) renderQueue(); },
+  });
+  function queueStagedPrompt(key, target, sent, text) {
     if (!annotations.begin(sent)) return;
     consumeSnapshot(sent);
-    const pendingEntry = addPendingQueueEntry(key, text);
-    void serializeSessionSend(key, async () => {
-      try {
-        const resolvedText = hasPendingAttachments(text) ? await resolvePendingAttachments(text) : text;
+    stagingQueue.enqueue(key, {
+      text,
+      resolve: () => (hasPendingAttachments(text) ? resolvePendingAttachments(text) : text),
+      commit: async resolvedText => {
         void promptHistory.record(resolvedText, target);
-        removePendingQueueEntry(key, pendingEntry);
         await addPromptToQueue(resolvedText, target);
-      } catch (error) {
+      },
+      onError: error => {
         annotations.restoreSubmission(sent);
         restoreDraft(sent.key, stripPendingTokens(sent.body));
         toast(error);
-      } finally {
-        removePendingQueueEntry(key, pendingEntry);
-        annotations.end(sent);
-      }
+      },
+      onFinally: () => annotations.end(sent),
     });
-  }
-  function serializeSessionSend(key, task) {
-    const prev = pendingSendChains.get(key) || Promise.resolve();
-    const next = prev.catch(() => {}).then(task);
-    pendingSendChains.set(key, next);
-    next.finally(() => { if (pendingSendChains.get(key) === next) pendingSendChains.delete(key); });
-    return next;
   }
   async function promptRequest(item, text, queued, sessionId = item.sessionId) {
     const safeText = hasPendingAttachments(text) ? await resolvePendingAttachments(text) : text;
@@ -198,8 +171,8 @@ export function createPrompting({ annotations, state, selected, activityFor, res
   }
   function queueKey() { const item = selected(); return item?.sessionId ? `${item.id}:${item.sessionId}` : null; }
   function activeQueue() { return promptQueues.get(queueKey()) || []; }
-  function pendingQueue() { return pendingQueueEntries.get(queueKey()) || []; }
-  const queueView = createQueueView({ state, selected, activityFor, activeQueue, pendingQueue, saveDraft, persistChatWork, ensureSession, imageResizeEnabled: item => sessionImageResize(item, resources.get(`${item.id}:${item.sessionId}`)), beginEdit: async entry => {
+  function pendingQueue() { return stagingQueue.list(queueKey()); }
+  const queueView = createQueueView({ state, selected, activityFor, activeQueue, pendingQueue, cancelPending: entry => stagingQueue.cancel(queueKey(), entry.id), saveDraft, persistChatWork, ensureSession, imageResizeEnabled: item => sessionImageResize(item, resources.get(`${item.id}:${item.sessionId}`)), beginEdit: async entry => {
     const item = selected(), sessionId = item.sessionId, editToken = crypto.randomUUID();
     try { await queueClient.pause(item, sessionId, 'editing', entry?.id, editToken); }
     catch (error) { toast(error); return null; }
@@ -288,8 +261,8 @@ export function createPrompting({ annotations, state, selected, activityFor, res
     const sent = prepareSnapshot();
     if (!sent) return;
     const text = sent.text, target = selected(), key = target?.sessionId ? `${target.id}:${target.sessionId}` : sent.key;
-    if (hasPendingAttachments(text) || pendingSendChains.has(key)) {
-      queueSerializedPrompt(key, target, sent, text);
+    if (hasPendingAttachments(text) || stagingQueue.has(key)) {
+      queueStagedPrompt(key, target, sent, text);
       return;
     }
     void promptHistory.record(text);
@@ -322,9 +295,9 @@ export function createPrompting({ annotations, state, selected, activityFor, res
     const text = sent.text;
     if (!text || !item?.sessionId) return;
     const sessionKey = `${item.id}:${item.sessionId}`;
-    if (hasPendingAttachments(text) || pendingSendChains.has(sessionKey)) {
+    if (hasPendingAttachments(text) || stagingQueue.has(sessionKey)) {
       const target = { ...item, sessionId: item.sessionId };
-      queueSerializedPrompt(sessionKey, target, sent, text);
+      queueStagedPrompt(sessionKey, target, sent, text);
       return;
     }
     void promptHistory.record(text);

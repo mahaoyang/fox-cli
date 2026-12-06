@@ -6,7 +6,7 @@ import { $, icon, toast } from '../../modules/ui.js';
 import { browserPreference, rememberBrowserPreference } from '../../modules/preferences.js';
 import { bindSortable } from '../../modules/sortable.js';
 
-export function createQueueView({ state, selected, activeQueue, pendingQueue = () => [], saveDraft, persistChatWork, beginEdit, activityFor, ensureSession, imageResizeEnabled }) {
+export function createQueueView({ state, selected, activeQueue, pendingQueue = () => [], cancelPending = () => {}, saveDraft, persistChatWork, beginEdit, activityFor, ensureSession, imageResizeEnabled }) {
   let queueCollapsed = false;
   try { queueCollapsed = browserPreference('queue-collapsed') === 'true'; } catch {}
   let activeQueueEditor = null;
@@ -131,6 +131,7 @@ export function createQueueView({ state, selected, activeQueue, pendingQueue = (
         grip.innerHTML = '<svg viewBox="0 0 12 16"><circle cx="4" cy="3" r="1"/><circle cx="8" cy="3" r="1"/><circle cx="4" cy="8" r="1"/><circle cx="8" cy="8" r="1"/><circle cx="4" cy="13" r="1"/><circle cx="8" cy="13" r="1"/></svg>';
         row.append(grip, edit, cancel);
         cancel.onclick = () => {
+          if (entry.staging) { cancelPending(entry); return; }
           if (activeQueueEditor?.entry === entry) activeQueueEditor.finish(false);
           const current = activeQueue(), i = current.findIndex(row => row.id === entry.id); if (i !== -1) current.splice(i, 1); renderQueue();
         };
@@ -149,12 +150,10 @@ export function createQueueView({ state, selected, activeQueue, pendingQueue = (
           button.innerHTML = renderUserText(entry.text);
           button.dataset.sourceText = entry.text;
         }
-        button.title = entry.pendingUpload ? '附件上传中，完成后自动入队' : entry.text;
-        button.disabled = entry.kind === 'compact' || !!entry.pendingUpload;
-        const cancelBtn = row.querySelector('.queue-cancel');
+        button.title = entry.staging ? '附件上传中，完成后按序自动入队' : entry.text;
+        button.disabled = entry.kind === 'compact' || !!entry.staging;
         const gripEl = row.querySelector('.queue-grip');
-        if (cancelBtn) cancelBtn.style.visibility = entry.pendingUpload ? 'hidden' : '';
-        if (gripEl) gripEl.style.visibility = entry.pendingUpload ? 'hidden' : '';
+        if (gripEl) gripEl.style.visibility = entry.staging ? 'hidden' : '';
       }
       if (nextRow !== row) panel.insertBefore(row, nextRow || null);
       nextRow = row.nextElementSibling;
