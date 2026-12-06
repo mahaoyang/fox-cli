@@ -152,8 +152,9 @@
 .output-detail pre::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--text) 18%, transparent); border-radius: 3px; }
 .tool-card > summary .tool-status { font-size: var(--font-size-11); opacity: .85; }
 
-.transcript-status { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: var(--font-size-11); padding: 4px 0; margin: 14px 0; }
-.transcript-status::before, .transcript-status::after { content: ''; flex: 1 1 0%; height: 1px; background: color-mix(in srgb, var(--line) 70%, transparent); }
+.transcript-status { display: grid; grid-template-columns: var(--transcript-rail, 16px) minmax(0, 1fr); align-items: center; gap: var(--transcript-gap, 8px); color: var(--muted); font-size: var(--font-size-11); line-height: 1.6; padding: 2px 0; margin: 0 0 14px; }
+.transcript-status::before { content: ''; width: 5px; height: 5px; border-radius: 50%; justify-self: center; background: color-mix(in srgb, var(--muted) 55%, transparent); }
+.transcript-status:has(+ .transcript-status) { margin-bottom: 4px; }
 
 /* Quiet mode: earlier tool/thought rows fold cleanly on the shared left rail. */
 @layer paper {
