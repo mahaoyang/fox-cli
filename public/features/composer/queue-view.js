@@ -1,7 +1,8 @@
 import { renderUserText } from '../../modules/attachment-view.js';
 import { initPromptEditor } from '../../modules/prompt-editor.js';
 import { initEditorFiles } from '../../modules/editor-files.js';
-import { $, icon } from '../../modules/ui.js';
+import { hasPendingAttachments, resolvePendingAttachments, stripPendingTokens } from '../../modules/pending-attachments.js';
+import { $, icon, toast } from '../../modules/ui.js';
 import { browserPreference, rememberBrowserPreference } from '../../modules/preferences.js';
 import { bindSortable } from '../../modules/sortable.js';
 
@@ -46,13 +47,28 @@ export function createQueueView({ state, selected, activeQueue, saveDraft, persi
         },
       });
       fitEditor();
-      const finish = (save) => {
+      const finish = async (save) => {
         if (finished) return;
         finished = true;
-        if (save && editor.value.trim()) entry.text = editor.value.trim();
+        const rawText = save ? editor.value.trim() : '';
         entry.editing = false;
         row.classList.remove('is-editing');
         if (activeQueueEditor?.editor === editor) activeQueueEditor = null;
+        if (rawText) {
+          if (hasPendingAttachments(rawText)) {
+            entry.text = rawText;
+            renderQueue();
+            try {
+              entry.text = await resolvePendingAttachments(rawText);
+            } catch (error) {
+              entry.text = stripPendingTokens(rawText) || entry.text;
+              toast(error);
+            }
+            persistChatWork();
+          } else {
+            entry.text = rawText;
+          }
+        }
         renderQueue();
         finishEdit();
       };

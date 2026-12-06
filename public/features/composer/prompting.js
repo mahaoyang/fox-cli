@@ -51,10 +51,19 @@ export function createPrompting({ annotations, state, selected, activityFor, res
     await compactSession(false);
   }
   $('#compact-button').onclick = requestCompression;
+  const pendingSendChains = new Map();
+  function serializeSessionSend(key, task) {
+    const prev = pendingSendChains.get(key) || Promise.resolve();
+    const next = prev.catch(() => {}).then(task);
+    pendingSendChains.set(key, next);
+    next.finally(() => { if (pendingSendChains.get(key) === next) pendingSendChains.delete(key); });
+    return next;
+  }
   async function promptRequest(item, text, queued, sessionId = item.sessionId) {
+    const safeText = hasPendingAttachments(text) ? await resolvePendingAttachments(text) : text;
     const key = `${item.id}:${sessionId}`, activity = activityFor(key);
     activity.localRequest = true; activity.replyPending = true; activity.cancelRequested = false; renderCancelReply();
-    try { return await api(`/api/instances/${item.id}/prompt`, 'POST', { text, queued, sessionId }); }
+    try { return await api(`/api/instances/${item.id}/prompt`, 'POST', { text: safeText, queued, sessionId }); }
     finally { activity.localRequest = false; activity.replyPending = false; restoreRunningTask(activity); if (queueKey() === key) renderCancelReply(); }
   }
   async function executePrompt(text, queued = false, sent = null, { alreadyDisplayed = false } = {}) {
@@ -236,13 +245,13 @@ export function createPrompting({ annotations, state, selected, activityFor, res
     if (!await ensureSession(selected())) return;
     const sent = prepareSnapshot();
     if (!sent) return;
-    const text = sent.text, target = selected();
-    if (hasPendingAttachments(text)) {
+    const text = sent.text, target = selected(), key = target?.sessionId ? `${target.id}:${target.sessionId}` : sent.key;
+    if (hasPendingAttachments(text) || pendingSendChains.has(key)) {
       if (!annotations.begin(sent)) return;
       consumeSnapshot(sent);
-      void (async () => {
+      void serializeSessionSend(key, async () => {
         try {
-          const resolvedText = await resolvePendingAttachments(text);
+          const resolvedText = hasPendingAttachments(text) ? await resolvePendingAttachments(text) : text;
           void promptHistory.record(resolvedText, target);
           await addPromptToQueue(resolvedText, target);
         } catch (error) {
@@ -250,7 +259,7 @@ export function createPrompting({ annotations, state, selected, activityFor, res
           restoreDraft(sent.key, stripPendingTokens(sent.body));
           toast(error);
         } finally { annotations.end(sent); }
-      })();
+      });
       return;
     }
     void promptHistory.record(text);
@@ -282,13 +291,14 @@ export function createPrompting({ annotations, state, selected, activityFor, res
     if (!sent) return;
     const text = sent.text;
     if (!text || !item?.sessionId) return;
-    if (hasPendingAttachments(text)) {
+    const sessionKey = `${item.id}:${item.sessionId}`;
+    if (hasPendingAttachments(text) || pendingSendChains.has(sessionKey)) {
       const target = { ...item, sessionId: item.sessionId };
       if (!annotations.begin(sent)) return;
       consumeSnapshot(sent);
-      void (async () => {
+      void serializeSessionSend(sessionKey, async () => {
         try {
-          const resolvedText = await resolvePendingAttachments(text);
+          const resolvedText = hasPendingAttachments(text) ? await resolvePendingAttachments(text) : text;
           void promptHistory.record(resolvedText, target);
           await addPromptToQueue(resolvedText, target);
         } catch (error) {
@@ -296,7 +306,7 @@ export function createPrompting({ annotations, state, selected, activityFor, res
           restoreDraft(sent.key, stripPendingTokens(sent.body));
           toast(error);
         } finally { annotations.end(sent); }
-      })();
+      });
       return;
     }
     void promptHistory.record(text);
@@ -343,7 +353,6 @@ export function createPrompting({ annotations, state, selected, activityFor, res
         const sent = prepareSnapshot();
         if (!sent) return;
         const text = sent.text, key = `${item.id}:${item.sessionId}`, activity = activityFor(key);
-        void promptHistory.record(text, item);
         if (!annotations.begin(sent)) return;
         consumeSnapshot(sent);
         const optimisticMessage = { role: 'user', text };
@@ -352,14 +361,30 @@ export function createPrompting({ annotations, state, selected, activityFor, res
         renderMessages(true);
         renderCancelReply();
         submitting.delete(initial.key);
-        try {
-          let resolvedText = text;
-          if (hasPendingAttachments(text)) {
-            try {
-              resolvedText = await resolvePendingAttachments(text);
-              optimisticMessage.text = resolvedText;
-              if (queueKey() === key) renderMessages(true);
-            } catch (error) {
+        await serializeSessionSend(key, async () => {
+          try {
+            let resolvedText = text;
+            if (hasPendingAttachments(text)) {
+              try {
+                resolvedText = await resolvePendingAttachments(text);
+                optimisticMessage.text = resolvedText;
+                if (queueKey() === key) renderMessages(true);
+              } catch (error) {
+                annotations.restoreSubmission(sent);
+                restoreDraft(sent.key, stripPendingTokens(sent.body));
+                activity.busy = false;
+                if (queueKey() === key) {
+                  const idx = state.messages.lastIndexOf(optimisticMessage);
+                  if (idx >= 0) state.messages.splice(idx, 1);
+                  renderCancelReply();
+                  renderMessages(true);
+                }
+                toast(error);
+                return;
+              }
+            }
+            void promptHistory.record(resolvedText, item);
+            if (!await ensureSession(item, { optimistic: true, pendingUserText: resolvedText })) {
               annotations.restoreSubmission(sent);
               restoreDraft(sent.key, stripPendingTokens(sent.body));
               activity.busy = false;
@@ -369,24 +394,11 @@ export function createPrompting({ annotations, state, selected, activityFor, res
                 renderCancelReply();
                 renderMessages(true);
               }
-              toast(error);
               return;
             }
-          }
-          if (!await ensureSession(item, { optimistic: true, pendingUserText: resolvedText })) {
-            annotations.restoreSubmission(sent);
-            restoreDraft(sent.key, stripPendingTokens(sent.body));
-            activity.busy = false;
-            if (queueKey() === key) {
-              const idx = state.messages.lastIndexOf(optimisticMessage);
-              if (idx >= 0) state.messages.splice(idx, 1);
-              renderCancelReply();
-              renderMessages(true);
-            }
-            return;
-          }
-          await executePrompt(resolvedText, false, sent, { alreadyDisplayed: true });
-        } finally { annotations.end(sent); }
+            await executePrompt(resolvedText, false, sent, { alreadyDisplayed: true });
+          } finally { annotations.end(sent); }
+        });
         return;
       }
       if (!await ensureSession(item)) return;
@@ -395,14 +407,14 @@ export function createPrompting({ annotations, state, selected, activityFor, res
       const text = sent.text;
       if (text === '/compact') { $('#prompt-input').value = ''; saveDraft(); await requestCompression(); return; }
       if (state.busy || state.queueDraining || activeQueue().length) {
-        if (hasPendingAttachments(text)) {
-          const target = selected();
+        const target = selected(), key = target?.sessionId ? `${target.id}:${target.sessionId}` : sent.key;
+        if (hasPendingAttachments(text) || pendingSendChains.has(key)) {
           if (!annotations.begin(sent)) return;
           consumeSnapshot(sent);
           submitting.delete(initial.key);
-          void (async () => {
+          void serializeSessionSend(key, async () => {
             try {
-              const resolvedText = await resolvePendingAttachments(text);
+              const resolvedText = hasPendingAttachments(text) ? await resolvePendingAttachments(text) : text;
               void promptHistory.record(resolvedText, target);
               await addPromptToQueue(resolvedText, target);
             } catch (error) {
@@ -410,7 +422,7 @@ export function createPrompting({ annotations, state, selected, activityFor, res
               restoreDraft(sent.key, stripPendingTokens(sent.body));
               toast(error);
             } finally { annotations.end(sent); }
-          })();
+          });
           return;
         }
         void promptHistory.record(text, item);
