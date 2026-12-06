@@ -179,9 +179,19 @@
 }
 
 #session-channel-menu {
-  max-height: 240px;
+  max-height: 200px;
   overflow-y: auto;
-  min-width: 140px;
+  min-width: 120px;
+  padding: 4px;
+}
+
+#session-channel-menu .effort-option {
+  min-height: 0;
+  height: auto;
+  padding: 5px 10px;
+  font-size: 12px;
+  line-height: 1.3;
+  border-radius: 6px;
 }
 
 .session-tools-trigger {
