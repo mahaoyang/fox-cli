@@ -178,11 +178,11 @@ export function createSessionTools({ $, toast, selected }) {
 
     if (kind === 'channel') {
       const items = [
-        `<button type="button" class="${!ctx.channelId ? 'active' : ''}" data-pick-channel="">无</button>`,
+        `<button type="button" class="command-option effort-option" aria-pressed="${!ctx.channelId}" data-pick-channel=""><span>无</span></button>`,
         ...channelsCatalog.map(ch => {
           const id = ch.id || ch.channel_id || '';
           const name = ch.name || id;
-          return `<button type="button" class="${ctx.channelId === id ? 'active' : ''}" data-pick-channel="${escapeHtml(id)}">${escapeHtml(name)}</button>`;
+          return `<button type="button" class="command-option effort-option" aria-pressed="${ctx.channelId === id}" data-pick-channel="${escapeHtml(id)}"><span>${escapeHtml(name)}</span></button>`;
         }),
       ];
       channelMenu.innerHTML = items.join('');
@@ -193,9 +193,9 @@ export function createSessionTools({ $, toast, selected }) {
       }
       const pls = playlistsCache.get(ctx.channelId) || [];
       const items = [
-        `<button type="button" class="${!ctx.playlistId ? 'active' : ''}" data-pick-playlist="">无</button>`,
+        `<button type="button" class="command-option effort-option" aria-pressed="${!ctx.playlistId}" data-pick-playlist=""><span>无</span></button>`,
         ...pls.map(pl =>
-          `<button type="button" class="${ctx.playlistId === pl.id ? 'active' : ''}" data-pick-playlist="${escapeHtml(pl.id)}">${escapeHtml(pl.title)}</button>`
+          `<button type="button" class="command-option effort-option" aria-pressed="${ctx.playlistId === pl.id}" data-pick-playlist="${escapeHtml(pl.id)}"><span>${escapeHtml(pl.title)}</span></button>`
         ),
       ];
       channelMenu.innerHTML = items.join('');
