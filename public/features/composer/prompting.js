@@ -260,7 +260,7 @@ export function createPrompting({ annotations, state, selected, activityFor, res
     if (!await ensureSession(selected())) return;
     const sent = prepareSnapshot();
     if (!sent) return;
-    const text = sent.text, target = selected(), key = target?.sessionId ? `${target.id}:${target.sessionId}` : sent.key;
+    const text = sent.text, target = { ...selected() }, key = queueKey();
     if (hasPendingAttachments(text) || stagingQueue.has(key)) {
       queueStagedPrompt(key, target, sent, text);
       return;
@@ -337,6 +337,7 @@ export function createPrompting({ annotations, state, selected, activityFor, res
         !state.busy &&
         !state.queueDraining &&
         !activeQueue().length &&
+        !stagingQueue.has(initial.key) &&
         !['/compact', '/model', '/clear', '/help'].includes(initial.text) &&
         !initial.text.startsWith('/model ')
       );
@@ -352,30 +353,14 @@ export function createPrompting({ annotations, state, selected, activityFor, res
         renderMessages(true);
         renderCancelReply();
         submitting.delete(initial.key);
-        await serializeSessionSend(key, async () => {
-          try {
-            let resolvedText = text;
-            if (hasPendingAttachments(text)) {
-              try {
-                resolvedText = await resolvePendingAttachments(text);
-                optimisticMessage.text = resolvedText;
-                if (queueKey() === key) renderMessages(true);
-              } catch (error) {
-                annotations.restoreSubmission(sent);
-                restoreDraft(sent.key, stripPendingTokens(sent.body));
-                activity.busy = false;
-                if (queueKey() === key) {
-                  const idx = state.messages.lastIndexOf(optimisticMessage);
-                  if (idx >= 0) state.messages.splice(idx, 1);
-                  renderCancelReply();
-                  renderMessages(true);
-                }
-                toast(error);
-                return;
-              }
-            }
-            void promptHistory.record(resolvedText, item);
-            if (!await ensureSession(item, { optimistic: true, pendingUserText: resolvedText })) {
+        try {
+          let resolvedText = text;
+          if (hasPendingAttachments(text)) {
+            try {
+              resolvedText = await resolvePendingAttachments(text);
+              optimisticMessage.text = resolvedText;
+              if (queueKey() === key) renderMessages(true);
+            } catch (error) {
               annotations.restoreSubmission(sent);
               restoreDraft(sent.key, stripPendingTokens(sent.body));
               activity.busy = false;
@@ -385,11 +370,25 @@ export function createPrompting({ annotations, state, selected, activityFor, res
                 renderCancelReply();
                 renderMessages(true);
               }
+              toast(error);
               return;
             }
-            await executePrompt(resolvedText, false, sent, { alreadyDisplayed: true });
-          } finally { annotations.end(sent); }
-        });
+          }
+          void promptHistory.record(resolvedText, item);
+          if (!await ensureSession(item, { optimistic: true, pendingUserText: resolvedText })) {
+            annotations.restoreSubmission(sent);
+            restoreDraft(sent.key, stripPendingTokens(sent.body));
+            activity.busy = false;
+            if (queueKey() === key) {
+              const idx = state.messages.lastIndexOf(optimisticMessage);
+              if (idx >= 0) state.messages.splice(idx, 1);
+              renderCancelReply();
+              renderMessages(true);
+            }
+            return;
+          }
+          await executePrompt(resolvedText, false, sent, { alreadyDisplayed: true });
+        } finally { annotations.end(sent); }
         return;
       }
       if (!await ensureSession(item)) return;
@@ -397,23 +396,11 @@ export function createPrompting({ annotations, state, selected, activityFor, res
       if (!sent) return;
       const text = sent.text;
       if (text === '/compact') { $('#prompt-input').value = ''; saveDraft(); await requestCompression(); return; }
-      if (state.busy || state.queueDraining || activeQueue().length) {
-        const target = selected(), key = target?.sessionId ? `${target.id}:${target.sessionId}` : sent.key;
-        if (hasPendingAttachments(text) || pendingSendChains.has(key)) {
-          if (!annotations.begin(sent)) return;
-          consumeSnapshot(sent);
-          submitting.delete(initial.key);
-          void serializeSessionSend(key, async () => {
-            try {
-              const resolvedText = hasPendingAttachments(text) ? await resolvePendingAttachments(text) : text;
-              void promptHistory.record(resolvedText, target);
-              await addPromptToQueue(resolvedText, target);
-            } catch (error) {
-              annotations.restoreSubmission(sent);
-              restoreDraft(sent.key, stripPendingTokens(sent.body));
-              toast(error);
-            } finally { annotations.end(sent); }
-          });
+      const key = queueKey();
+      if (state.busy || state.queueDraining || activeQueue().length || stagingQueue.has(key)) {
+        const target = { ...selected() };
+        if (hasPendingAttachments(text) || stagingQueue.has(key)) {
+          queueStagedPrompt(key, target, sent, text);
           return;
         }
         void promptHistory.record(text, item);

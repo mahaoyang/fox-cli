@@ -19,6 +19,8 @@ const context = vm.createContext({
   state: { replyPending: true, cancelRequested: false, initialized: {} }, compacting: false,
   activityFor: () => activity,
   addPromptToQueue: (text, target = current, options = {}) => { queuedMessages.push({ text, target: { ...target }, options }); if (target.id === current.id && target.sessionId === current.sessionId && input.value.trim() === text) input.value = ''; },
+  hasPendingAttachments: () => false, stagingQueue: { has: () => false },
+  shouldResumeQueue: () => activity.lastTaskStatus !== 'cancelled',
   selected: () => current, $: () => input, extensions: () => ['_session/steer'],
   api: async (_url, _method, body) => { calls++; assert.equal(body.sessionId, 'one'); return new Promise((resolve, reject) => { finish = { resolve, reject }; }); },
   saveDraft: () => drafts++, toast: text => notices.push(text)
@@ -80,13 +82,13 @@ const queueContext = vm.createContext({
   queueKey: () => `${current.id}:${current.sessionId}`, promptQueues: queues,
   activityFor: key => { if (!activities.has(key)) activities.set(key, {}); return activities.get(key); },
   saveDraft() {}, persistChatWork() {}, renderQueue() {}, resources: { flush: async () => true },
-  queueClient: { resume: (item, sid) => resumed.push(`${item.id}:${sid}`) },
+  queueClient: { wake: (item, sid) => resumed.push(`${item.id}:${sid}`) },
 });
 vm.runInContext(queueSource, queueContext);
 input.value = '第一条';
 vm.runInContext('addPromptToQueue("第一条")', queueContext);
 assert.equal(resumed.length, 1, 'an idle new queue starts automatically');
-activities.get('a:one').queuePauseReason = 'user';
+activities.get('a:one').queueMayContinue = false;
 input.value = '暂停队列追加';
 vm.runInContext('addPromptToQueue("暂停队列追加")', queueContext);
 assert.equal(resumed.length, 1, 'adding to a paused queue does not resume it');
@@ -104,9 +106,54 @@ console.log('PASS: automatic idle queue, paused additions, stop retention and ba
 
 activities.get('a:one').cancelRequested = false;
 activities.get('a:one').busy = false;
-activities.get('a:one').queuePauseReason = null;
+activities.get('a:one').queueMayContinue = true;
 vm.runInContext('addPromptToQueue("自动压缩后提交", {id:"a",sessionId:"one"})', queueContext);
 assert.equal(resumed.length, 2, 'existing work without an explicit pause must resume even after the reply has ended');
-activities.get('a:one').queuePauseReason = 'failure';
+activities.get('a:one').queueMayContinue = false;
 vm.runInContext('addPromptToQueue("失败后提交", {id:"a",sessionId:"one"})', queueContext);
 assert.equal(resumed.length, 2, 'a failure pause survives new input');
+
+// Exercise Enter with a live staging queue and an upload that finishes later.
+const { createStagingQueue } = await import('../public/features/composer/staging-queue.js');
+const { randomUUID } = await import('node:crypto');
+globalThis.crypto ??= { randomUUID };
+const staged = createStagingQueue();
+const sendSource = source.slice(source.indexOf('const submitting = new Set();'), source.indexOf('const promptHistory = createComposerHistory'));
+const stagingSource = source.slice(source.indexOf('  function queueStagedPrompt('), source.indexOf('  async function promptRequest('));
+const key = 'a:one';
+const attachment = '⟦上传中:test:photo.png⟧';
+let finishUpload;
+const upload = new Promise(resolve => { finishUpload = resolve; });
+const delivered = [];
+const sendState = { busy: false, messages: [] };
+const sendContext = vm.createContext({
+  state: sendState, annotations, selected: () => ({ id: 'a', sessionId: 'one', provider: 'antigravity' }),
+  queueKey: () => key, activityFor: () => sendState, activeQueue: () => [], stagingQueue: staged,
+  captureSnapshot: () => annotations.snapshot(key, input.value),
+  prepareSnapshot: () => annotations.snapshot(key, input.value),
+  consumeSnapshot: () => { input.value = ''; },
+  ensureSession: async () => true, renderMessages() {}, renderCancelReply() {},
+  promptHistory: { record() {} },
+  executePrompt: async text => { delivered.push(text); sendState.busy = false; },
+  addPromptToQueue: async text => { delivered.push(text); },
+  hasPendingAttachments: text => text.includes(attachment),
+  resolvePendingAttachments: () => upload,
+});
+vm.runInContext(stagingSource + sendSource, sendContext);
+const send = () => vm.runInContext('sendPrompt()', sendContext);
+input.value = 'AGY 普通消息';
+await send();
+assert.deepEqual(delivered, ['AGY 普通消息']);
+sendState.busy = true;
+input.value = attachment;
+await send();
+assert.equal(staged.list(key)[0].text, attachment);
+sendState.busy = false;
+input.value = '后一条';
+await send();
+assert.equal(staged.list(key).length, 2);
+finishUpload('已上传的附件');
+await new Promise(resolve => setImmediate(resolve));
+assert.deepEqual(delivered, ['AGY 普通消息', '已上传的附件', '后一条']);
+assert.equal(staged.list(key).length, 0);
+console.log('PASS: Enter sends immediately and stages pending attachments and subsequent messages in order');
