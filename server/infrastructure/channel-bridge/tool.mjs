@@ -1,53 +1,59 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { ensureHostEntry } from './entry.mjs';
 
 const IS_WIN = process.platform === 'win32';
 
-function buildChannelBridgeContract(homeDir, binPath) {
+function buildChannelBridgeContract(homeDir, entry) {
   return `# channel-bridge (Fox CLI 内置运行时)
 
 频道往期记忆库、YouTube 播放列表、分层 IP 素材库与视频上传 / 定时发布 / 数据回流工具（由 Fox CLI 内置托管，与本地开发仓库隔离）。
 
-## 1. 调用方式（必须严格遵守）
+## 1. 调用方式
 
-所有命令必须使用 Fox CLI 托管的虚拟环境与数据目录，**不要**调用系统 PATH 或其他开发目录中的 \`channel-bridge\`：
+唯一入口（下文及示例中的命令都用它）：
 
-- **可执行文件**：\`${binPath}\`
-- **数据根目录（环境变量）**：\`CHANNEL_BRIDGE_HOME=${homeDir}\`
-- **推荐统一加 \`--envelope\`**：返回结构化 JSON（\`{ ok, data, error }\`），便于解析。
-
-为方便阅读，下文用 \`CB\` 代指：
 \`\`\`bash
-CB='CHANNEL_BRIDGE_HOME="${homeDir}" "${binPath}" --envelope'
+"${entry}" <子命令> ...
 \`\`\`
 
-**联网与频道代理**：直接运行本工具**不会**经过 Fox 里设置的频道代理。往期同步和数据回流由 Fox 自动执行（每天一次，或用户点「同步」），不要自己调用 \`memory sync\` / \`analytics sync\`。其他联网子命令（上传、播放列表等）执行前先向用户确认该频道是否要求代理。\`memory check\` / \`archive\` / \`link\` 和 \`asset\` 只读写本地。
+频道代理只用于本工具与 YouTube 之间（同一频道保持固定出口 IP），与你自己的网络代理无关：入口只在子进程内套用它，你不要读取、设置或借用频道代理，也不用为频道改自己的环境变量。入口同时指定数据目录并返回 \`{ ok, data, error }\` JSON。不要调用虚拟环境里的 \`channel-bridge\` 或其他副本。
+
+## 单期闭环（多个窗口可同时做同一频道的不同期）
+
+由用户决定每一步是否进行，不要自行往下推进。
+
+1. **开期**：\`"${entry}" memory start <channel_id> --title "<选题>" --workspace <单期目录>\`。返回查重结果和 \`in_progress\`（别的窗口正在做的题），撞题先问用户。目录被占用会报错，换目录名。然后用 video-studio 在同一目录初始化。放弃时 \`memory drop <channel_id> --episode-id <id>\`。
+2. **制作**：只写自己的单期目录。用共享的远端 GPU 时按单期分子目录，不要共用固定路径。
+3. **发布**：成片放在单期目录内，用 \`video publish\` / \`video upload\`，会自动回写视频 ID 并归档。删除视频或播放列表、立即公开、重复上传只能由用户本人在终端执行：把完整命令交给用户。用户在 YouTube Studio 手动发布时：\`memory archive <channel_id> --episode <单期目录> --video-id <id>\`。
+4. **诊断**：发布几天后 \`analytics report <channel_id> --video-id <id>\`，得到与频道中位数的对比、留存、流量来源（写入归档的 \`诊断.md\`）。
+5. **复盘**：和用户讨论后，把结论写进归档里的 \`复盘.md\`。之后的开期和查重会带出它。
 
 ## 2. 标准工作流（Agent 执行顺序）
 
 1. **先确认频道 ID**：不要猜测 \`channel_id\`，先列出已关联频道：
    \`\`\`bash
-   CHANNEL_BRIDGE_HOME="${homeDir}" "${binPath}" --envelope channel list
+   "${entry}" channel list
    \`\`\`
 2. **创作前：查往期记忆 & 查分层 IP 素材**：
    - 检查新选题是否与往期重复（返回的 \`archive_path\` 是该期归档目录，需要承接时读里面的文案和心得）：
      \`\`\`bash
-     CHANNEL_BRIDGE_HOME="${homeDir}" "${binPath}" --envelope memory check <channel_id> --title "<新选题>"
+     "${entry}" memory check <channel_id> --title "<新选题>"
      \`\`\`
    - 获取该频道**最终生效的长期 IP 素材**（自动合并全局共享层 \`shared\` + 频道专属层 \`channel:<id>\`，同名 \`role_key\` 频道层覆盖共享层）：
      \`\`\`bash
-     CHANNEL_BRIDGE_HOME="${homeDir}" "${binPath}" --envelope asset list --channel <channel_id> --resolve-overrides
+     "${entry}" asset list --channel <channel_id> --resolve-overrides
      \`\`\`
    - 返回的每条素材都带有可直接使用的绝对 \`path\`、\`category\`（\`character\` / \`bgm\` / \`sfx\` / \`branding\` / \`template\` / \`other\`）、\`role_key\` 与 \`notes\`（如音量、使用规范）。
    - 如需按分类过滤：加 \`--category bgm\` 或 \`--category character\`。
 3. **发布前：查播放列表**：
    - 不要猜测 \`playlist_id\`，先查该频道已有播放列表：
      \`\`\`bash
-     CHANNEL_BRIDGE_HOME="${homeDir}" "${binPath}" --envelope playlist list <channel_id>
+     "${entry}" playlist list <channel_id>
      \`\`\`
    - 如需新建播放列表：
      \`\`\`bash
-     CHANNEL_BRIDGE_HOME="${homeDir}" "${binPath}" --envelope playlist create <channel_id> --title "<合集名>" --privacy public
+     "${entry}" playlist create <channel_id> --title "<合集名>" --privacy public
      \`\`\`
 4. **上传 / 定时发布并加入播放列表**：
    - 使用 \`video upload\`（带 \`--playlists <playlist_id1>,<playlist_id2>\`）或 \`video publish --manifest <manifest.json>\`（manifest 中可写 \`playlists\` 数组）。
@@ -87,15 +93,15 @@ CB='CHANNEL_BRIDGE_HOME="${homeDir}" "${binPath}" --envelope'
 - \`channel {list,add,connect,delete}\`：查看/管理已关联频道
 - \`playlist {list,create,update,delete}\`：管理频道 YouTube 播放列表
 - \`asset {list,add,update,delete}\`：管理分层 IP 素材库
-- \`memory {list,add,sync,link,check}\`：查看/同步往期视频记忆，挂接归档目录，检查选题重合度
+- \`memory {start,drop,archive,list,add,sync,link,check}\`：查看/同步往期视频记忆，挂接归档目录，检查选题重合度
 - 一期发布后归档单期工作区（需含 \`publish/meta.json\`，建议填好 \`entities\` / \`key_points\`）：\`memory archive <channel_id> --episode <单期目录> --video-id <id>\`。会自动归档文案、简介、封面、心得并挂到该期，不拷音视频
 - 已有归档目录时用 \`memory link <channel_id> --video-id <id> --dir <归档目录>\` 挂接
 - 查重结果里的 \`performance\` 是该期实际表现
 - \`video {upload,publish,schedule,update,delete}\`：上传、按清单发布、定时发布、更新或删除视频
-- \`analytics {sync,sync-reach,list}\`：回流与查看视频表现数据（播放、完播、CTR 等）
+- \`analytics {sync,sync-reach,report,list}\`：回流与查看视频表现数据（播放、完播、CTR 等）
 - \`jobs list\`：查看上传/定时/删除任务记录
 
-> 提示：任意子命令均可执行 \`CHANNEL_BRIDGE_HOME="${homeDir}" "${binPath}" <subcommand> --help\` 查看完整参数。
+> 提示：任意子命令均可执行 \`"${entry}" <subcommand> --help\` 查看完整参数。
 `;
 }
 
@@ -109,7 +115,8 @@ export function describeChannelBridge(DATA) {
 
   try {
     fs.mkdirSync(homeDir, { recursive: true });
-    const content = buildChannelBridgeContract(homeDir, binPath);
+    const entry = ensureHostEntry(DATA);
+    const content = buildChannelBridgeContract(homeDir, entry);
     if (!fs.existsSync(contractPath) || fs.readFileSync(contractPath, 'utf8') !== content) {
       fs.writeFileSync(contractPath, content, 'utf8');
     }

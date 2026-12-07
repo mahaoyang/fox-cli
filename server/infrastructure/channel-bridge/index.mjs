@@ -5,6 +5,7 @@ import path from 'node:path';
 import { execFile, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { promisify } from 'node:util';
+import { ensureHostEntry } from './entry.mjs';
 import { openInFileManager } from '../files/file-manager.mjs';
 import { normalizeDirectory } from '../files/paths.mjs';
 import { waitForPort } from '../network/proxy.mjs';
@@ -40,7 +41,7 @@ async function findCommand(candidates) {
   return null;
 }
 
-export function createChannelBridgeService({ ROOT, DATA, runtimes = null }) {
+export function createChannelBridgeService({ ROOT, DATA, runtimes = null, background = true }) {
   const homeDir = path.join(DATA, 'channel-bridge');
   const dataDir = normalizeDirectory(process.env.CHANNEL_BRIDGE_DATA_DIR?.trim() || path.join(homeDir, 'data'));
   const keysDir = path.join(homeDir, 'keys');
@@ -129,7 +130,7 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null }) {
       const listenPort = await getFreePort();
       await fs.mkdir(proxiesDir, { recursive: true, mode: 0o700 });
       const safeId = String(channelId).replace(/[^a-zA-Z0-9._-]/g, '_');
-      const cfgPath = path.join(proxiesDir, `${safeId}.sing-box.json`);
+      const cfgPath = path.join(proxiesDir, `${safeId}.${process.pid}.${listenPort}.sing-box.json`);
       const cfg = {
         log: { level: 'warn', disabled: false, timestamp: false },
         inbounds: [{ type: 'mixed', tag: 'local-in', listen: '127.0.0.1', listen_port: listenPort }],
@@ -138,6 +139,8 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null }) {
       };
       await fs.writeFile(cfgPath, JSON.stringify(cfg), { mode: 0o600 });
       const child = spawn(binary, ['run', '-c', cfgPath], { stdio: ['ignore', 'ignore', 'pipe'] });
+      // The config holds proxy credentials and is only needed while sing-box starts.
+      const removeConfig = () => fs.rm(cfgPath, { force: true }).catch(() => {});
       let lastErr = '';
       child.stderr.on('data', d => { lastErr = (lastErr + d).slice(-1000); });
       const url = `http://127.0.0.1:${listenPort}`;
@@ -150,7 +153,7 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null }) {
         if (channelProxyProcs.get(channelId) === entry) channelProxyProcs.delete(channelId);
       });
       try {
-        await waitForPort(listenPort, 5000);
+        await waitForPort(listenPort, 5000).finally(removeConfig);
         if (channelProxyProcs.get(channelId) !== entry || child.exitCode != null || child.signalCode != null) {
           throw new Error('频道代理进程异常退出，已阻止直连');
         }
@@ -243,14 +246,24 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null }) {
     return installPromise;
   }
 
-  function bridgeEnv(localProxyUrl = null) {
+  function bridgeEnv(localProxyUrl = null, channelId = '') {
     const env = {
       ...process.env,
       CHANNEL_BRIDGE_HOME: homeDir,
       CHANNEL_BRIDGE_DATA_DIR: dataDir,
       CHANNEL_BRIDGE_ENVELOPE: '1',
       PYTHONIOENCODING: 'utf-8',
+      // Tells the bridge which channel's network route was applied.
+      CHANNEL_BRIDGE_VIA_HOST: channelId || 'none',
     };
+    // The channel's route to YouTube is separate from whatever proxy the caller
+    // (an agent, a shell) uses for itself: never inherit that one, or the channel
+    // would show YouTube a different IP depending on who ran the command.
+    for (const key of Object.keys(env)) {
+      if (/^(https?|all|no)_proxy$/i.test(key)) delete env[key];
+    }
+    // Only Fox's own UI actions count as confirmed by a person.
+    delete env.CHANNEL_BRIDGE_USER_CONFIRMED;
     if (localProxyUrl) {
       env.NO_PROXY = env.no_proxy = 'localhost,127.0.0.1,::1,[::1]';
       env.HTTP_PROXY = env.HTTPS_PROXY = env.ALL_PROXY = localProxyUrl;
@@ -259,12 +272,44 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null }) {
     return env;
   }
 
+  const ONLINE = { auth: null, video: null, playlist: null, channel: ['connect', 'verify'], memory: ['sync'], analytics: ['sync', 'sync-reach', 'report'] };
+  function isOnline(args) {
+    const [group, action] = args.filter(arg => !arg.startsWith('-'));
+    return Object.hasOwn(ONLINE, group) && (!ONLINE[group] || ONLINE[group].includes(action));
+  }
+
+  // Pass-through for agents: long uploads, so no timeout or output buffering.
+  async function runCli(args) {
+    const bin = venvBin(venvDir, 'channel-bridge');
+    if (!(await exists(bin))) throw new Error('频道工具尚未初始化，请先在 Fox 打开「频道管理」');
+    const known = Object.keys(await readChannelMeta());
+    const listed = await runBridge(['channel', 'list']);
+    known.push(...listed.map(channel => channel.id));
+    let words = args;
+    const flag = args.findIndex(arg => arg === '--manifest' || arg.startsWith('--manifest='));
+    if (flag >= 0) {
+      const file = args[flag].includes('=') ? args[flag].slice(args[flag].indexOf('=') + 1) : args[flag + 1];
+      const declared = (await fs.readFile(file, 'utf8')).match(/["']?channel_id["']?\s*:\s*["']?([^"'\s,}]+)/);
+      words = declared ? [declared[1]] : [];
+    }
+    // A wrong guess fails closed: the bridge compares this with the real target.
+    const channelId = words.find(word => known.includes(word)) || '';
+    // Only commands that talk to YouTube take the channel's route; local ones
+    // must keep working while that proxy is paused or down.
+    const url = channelId && isOnline(args) ? await ensureChannelProxyUrl(channelId, await getChannelProxy(channelId)) : null;
+    return new Promise((resolve, reject) => {
+      const child = spawn(bin, ['--envelope', ...args], { env: bridgeEnv(url, channelId), stdio: 'inherit' });
+      child.once('error', reject);
+      child.once('exit', code => resolve(code ?? 1));
+    });
+  }
+
   async function runBridge(args, { timeout = 60000, channelId = '' } = {}) {
     const bin = await ensureInstalled();
     const proxy = channelId ? await getChannelProxy(channelId) : null;
     const localProxyUrl = channelId ? await ensureChannelProxyUrl(channelId, proxy) : null;
     return new Promise((resolve, reject) => {
-      execFile(bin, ['--envelope', ...args], { env: bridgeEnv(localProxyUrl), timeout, maxBuffer: 10 * 1024 * 1024 }, (err, stdout, stderr) => {
+      execFile(bin, ['--envelope', ...args], { env: { ...bridgeEnv(localProxyUrl, channelId), CHANNEL_BRIDGE_USER_CONFIRMED: '1' }, timeout, maxBuffer: 10 * 1024 * 1024 }, (err, stdout, stderr) => {
         const raw = (stdout || '').trim();
         if (raw) {
           try {
@@ -829,8 +874,11 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null }) {
   }
   // Hourly wake-up; the first one waits so it never competes with app startup.
   const backgroundSync = () => syncStaleChannels().catch(error => console.warn(`频道定期同步失败: ${error.message}`));
-  setTimeout(backgroundSync, 2 * 60 * 1000).unref();
-  setInterval(backgroundSync, 60 * 60 * 1000).unref();
+  if (background) {
+    ensureHostEntry(DATA);
+    setTimeout(backgroundSync, 2 * 60 * 1000).unref();
+    setInterval(backgroundSync, 60 * 60 * 1000).unref();
+  }
 
   async function listEpisodes(channelId, { limit = 30 } = {}) {
     const id = String(channelId || '').trim();
@@ -851,7 +899,7 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null }) {
     const proxy = await getChannelProxy(id);
     const localProxyUrl = await ensureChannelProxyUrl(id, proxy);
     const child = spawn(bin, ['--envelope', '--stream-events', 'auth', id, '--no-browser'], {
-      env: bridgeEnv(localProxyUrl),
+      env: bridgeEnv(localProxyUrl, id),
       stdio: ['ignore', 'pipe', 'pipe'],
     });
 
@@ -1398,6 +1446,7 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null }) {
   }
 
   return {
+    runCli,
     getStatus,
     saveCredentials,
     savePlatformKey,
