@@ -291,7 +291,7 @@ export function createSessionTools({ $, toast, selected }) {
       return `
       <span class="session-tool-chip" title="${escapeHtml(t.path)}">
         <span class="session-tool-chip-name">${escapeHtml(label)}</span>
-        <button type="button" class="session-tool-chip-remove" data-remove-tool="${escapeHtml(t.id)}" aria-label="移除 ${escapeHtml(label)}">×</button>
+        <button type="button" class="session-tool-chip-remove" data-remove-tool="${escapeHtml(t.id)}" aria-label="移除 ${escapeHtml(label)}"><svg class="lucide" aria-hidden="true"><use href="/icons.svg#x"></use></svg></button>
       </span>
     `;
     }).join('');
