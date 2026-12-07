@@ -15,7 +15,7 @@ function timeoutSignal(ms, signal) {
   return signal ? AbortSignal.any([signal, timeout]) : timeout;
 }
 async function checkUpdate(current, request = fetch, signal) {
-  const response = await request(API, { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Fox-CLI' }, signal: timeoutSignal(20000, signal) });
+  const response = await request(API, { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Fox-CLI' }, signal: timeoutSignal(8000, signal) });
   if (response.status === 404) return { current, available: false, published: false, url: RELEASES };
   if (!response.ok) throw new Error(`检查更新失败（GitHub ${response.status}）`);
   const release = await response.json();
@@ -33,13 +33,17 @@ async function downloadInstaller(installer, directory, request = fetch, signal) 
   await fs.mkdir(directory, { recursive: true });
   const folder = await fs.mkdtemp(path.join(directory, 'fox-update-'));
   const file = path.join(folder, 'Fox-CLI-Setup.exe');
+  const idle = new AbortController();
+  const idleTimer = setTimeout(() => idle.abort(new Error('安装包下载超时，请重试')), 30000);
+  idleTimer.unref();
   try {
-    const response = await request(installer.url, { signal: timeoutSignal(600000, signal) });
+    const response = await request(installer.url, { signal: timeoutSignal(600000, signal ? AbortSignal.any([signal, idle.signal]) : idle.signal) });
     if (!response.ok || !response.body) throw new Error(`安装包下载失败（${response.status}）`);
     const handle = await fs.open(file, 'wx');
     const hash = createHash('sha256'); let size = 0;
     try {
       for await (const chunk of response.body) {
+        idleTimer.refresh();
         size += chunk.length;
         if (size > 1024 ** 3) throw new Error('安装包超出大小限制');
         hash.update(chunk); await handle.writeFile(chunk);
@@ -47,7 +51,10 @@ async function downloadInstaller(installer, directory, request = fetch, signal) 
     } finally { await handle.close(); }
     if (size !== installer.size || hash.digest('hex') !== installer.digest) throw new Error('安装包校验失败，请重新检查更新');
     return file;
-  } catch (error) { await fs.rm(folder, { recursive: true, force: true }); throw error; }
+  } catch (error) {
+    await fs.rm(folder, { recursive: true, force: true });
+    throw idle.signal.reason || error;
+  } finally { clearTimeout(idleTimer); }
 }
 async function cleanupInstallers(directory, keep) {
   const fs = require('node:fs/promises'), path = require('node:path');

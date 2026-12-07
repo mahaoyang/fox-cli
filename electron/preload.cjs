@@ -180,4 +180,7 @@ window.addEventListener('DOMContentLoaded', () => {
   ipcRenderer.send('window:chrome-ready');
 });
 
-contextBridge.exposeInMainWorld('foxDesktopStartup', { chromeCss: desktopChromeCss });
+contextBridge.exposeInMainWorld('foxDesktopStartup', {
+  chromeCss: desktopChromeCss,
+  workspaceReady: () => ipcRenderer.send('update:startup-ready'),
+});

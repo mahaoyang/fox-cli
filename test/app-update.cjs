@@ -5,6 +5,7 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { EventEmitter, once } = require('node:events');
+const { mock: testMock } = require('node:test');
 const { createDesktopUpdates } = require('../electron/app-update.cjs');
 (async () => {
   assert(newer('v0.10.0', '0.2.0'));
@@ -100,6 +101,45 @@ const { createDesktopUpdates } = require('../electron/app-update.cjs');
     const [signal] = await checking;
     cancellable.setEnabled(false);
     assert.equal(signal.aborted, true, 'disabling automatic updates cancels an ongoing check');
+    await fs.rm(path.join(folder, 'disabled'));
+
+    testMock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+    try {
+      let checks = 0;
+      let finishCheck;
+      const scheduled = createDesktopUpdates({ ...config, source: {
+        ...config.source,
+        checkUpdate: () => { checks++; return new Promise(resolve => { finishCheck = resolve; }); },
+      } });
+      scheduled.start();
+      testMock.timers.tick(5000);
+      assert.equal(checks, 0, 'workspace startup takes priority');
+      scheduled.startupReady();
+      scheduled.startupReady();
+      testMock.timers.tick(999);
+      assert.equal(checks, 0);
+      testMock.timers.tick(1);
+      assert.equal(checks, 1, 'startup check runs once');
+      assert.equal(scheduled.info().autoUpdate, true, 'a stalled request does not block local update state');
+      testMock.timers.tick(6 * 60 * 60 * 1000);
+      assert.equal(checks, 1, 'periodic check does not overlap a pending request');
+      finishCheck({ available: false });
+      await new Promise(resolve => setImmediate(resolve));
+      testMock.timers.tick(6 * 60 * 60 * 1000);
+      assert.equal(checks, 2, 'periodic checks resume');
+      finishCheck({ available: false });
+
+      const connecting = once(events, 'connecting');
+      const stalled = downloadInstaller(release.installer, userData, async (_url, { signal }) => {
+        events.emit('connecting');
+        await once(signal, 'abort');
+        signal.throwIfAborted();
+      });
+      const timedOut = assert.rejects(stalled, /下载超时/);
+      await connecting;
+      testMock.timers.tick(30000);
+      await timedOut;
+    } finally { testMock.timers.reset(); }
   } finally { await fs.rm(userData, { recursive: true, force: true }); }
   console.log('app-update: passed');
 })().catch(error => { console.error(error); process.exitCode = 1; });

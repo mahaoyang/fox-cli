@@ -399,7 +399,7 @@ $('#config-login').onclick = () => { closeCreate(); $('#resource-settings').open
 const { refreshProxyExit, closeProxy } = initProxy({ selected: focused, render });
 initSettings({ onProfilesImported: refresh });
 initLayout();
-refresh().catch(e => toast(e));
+refresh({ onHistoryReady: window.foxDesktopStartup?.workspaceReady }).catch(e => toast(e));
 
 window.addEventListener('pagehide', () => { state.source?.close(); state.source = null; });
 window.addEventListener('pageshow', event => { if (event.persisted) { void refresh().catch(e => toast(e)); } });

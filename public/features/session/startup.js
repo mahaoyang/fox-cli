@@ -8,7 +8,7 @@ import { loadFormDefaults } from '../../modules/preferences.js';
 // Loading the account list from the server, restoring the last open session and warming CLI processes in the background.
 export function createStartup({ acceptInit, activityFor, conversationScope, loadSession, rememberActiveTab, render, renderAccount, renderList, resources, restoreActiveTab, selected, state, syncFocusEvents }) {
   let refreshRevision = 0;
-  async function refresh() {
+  async function refresh({ onHistoryReady } = {}) {
     const revision = ++refreshRevision;
     const data = await api('/api/state');
     if (revision !== refreshRevision) return;
@@ -24,10 +24,17 @@ export function createStartup({ acceptInit, activityFor, conversationScope, load
     }
     if (state.selected && !state.instances.some(x => x.id === state.selected)) state.selected = state.instances[0]?.id || null;
     if (state.focus && !state.instances.some(x => x.id === state.focus)) { state.focus = null; syncFocusEvents(); }
+    function historyReady() {
+      const notify = onHistoryReady;
+      onHistoryReady = undefined;
+      notify?.();
+    }
     if (state.selected && !state.source) {
-      const loading = loadSession(selected().sessionId);
+      const loading = loadSession(selected().sessionId, { onHistoryReady: historyReady });
       const current = conversationScope.capture();
-      void loading.catch(error => { if (current()) toast(error); });
+      void loading.catch(error => { if (current()) toast(error); }).finally(historyReady);
+    } else {
+      historyReady();
     }
     rememberActiveTab(); render();
     // Other providers still warm up if the active history request stalls.

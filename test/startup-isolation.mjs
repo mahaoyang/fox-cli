@@ -22,11 +22,11 @@ for (const failure of ['pending', 'rejected']) {
     },
   };
   const {createStartup} = await import('data:text/javascript;base64,' + Buffer.from(source + `\n// ${failure}`).toString('base64'));
-  let renders = 0;
+  let renders = 0, workspaceReady = 0, historyReady;
   const startup = createStartup({
     state, selected: () => state.instances.find(item => item.id === state.selected),
     ensureConnected: async () => { calls.push('ensureConnected'); if (failure === 'rejected') throw new Error('缺少 Kiro chat 程序'); return waiting; },
-    loadSession: async () => { if (failure === 'rejected') throw new Error('history unavailable'); await waiting; },
+    loadSession: async (_id, { onHistoryReady }) => { historyReady = onHistoryReady; if (failure === 'rejected') throw new Error('history unavailable'); await waiting; },
     conversationScope: { capture: () => () => true },
     activityFor: () => ({}), resources: {hydrate() {}}, restoreActiveTab: () => null,
     render: () => { renders++; }, renderList() {}, renderAccount: warmed, connectEvents() {},
@@ -35,11 +35,16 @@ for (const failure of ['pending', 'rejected']) {
   let timeout;
   try {
     await Promise.race([
-      startup.refresh(),
+      startup.refresh({ onHistoryReady: () => { workspaceReady++; } }),
       new Promise((_, reject) => { timeout = setTimeout(() => reject(new Error('Account refresh blocked on Kiro/history')), 1000); }),
     ]);
   } finally { clearTimeout(timeout); }
   assert.equal(renders, 1);
+  if (failure === 'pending') {
+    assert.equal(workspaceReady, 0, 'startup update stays behind first history');
+    historyReady();
+    assert.equal(workspaceReady, 1, 'startup update need not wait for CLI connection');
+  }
   assert.equal(state.instances.length, 2);
   await warmup;
   assert.ok(calls.includes('/api/instances/codex/start'), 'Codex must start despite Kiro failure or pending download');
@@ -48,6 +53,7 @@ for (const failure of ['pending', 'rejected']) {
   assert.ok(!calls.includes('/api/instances/kiro/start'), 'Kiro must not start in the background');
   if (failure === 'rejected') assert.deepEqual(errors, ['history unavailable']);
   finish(false); await tick();
+  assert.equal(workspaceReady, 1, 'first history completion or failure signals readiness once');
 }
 delete globalThis.__startupTest;
 console.log('PASS: account list survives history errors; pending/rejected Kiro cannot block Codex startup');

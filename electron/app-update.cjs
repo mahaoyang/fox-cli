@@ -14,6 +14,9 @@ function createDesktopUpdates({
   let enabled = !fs.existsSync(disabled);
   let inflight;
   let applying = false;
+  let startupCheck;
+  let scheduled = false;
+  let workspaceReady = false;
 
   function pending() {
     try {
@@ -149,12 +152,28 @@ function createDesktopUpdates({
   }
 
   function start() {
-    if (!installable) return;
-    setTimeout(background, 20000).unref();
+    if (!installable || scheduled) return;
+    scheduled = true;
+    startupCheck = setTimeout(runStartupCheck, 20000);
+    startupCheck.unref();
     setInterval(background, 6 * 60 * 60 * 1000).unref();
   }
 
-  return { info, setEnabled, applyOnStartup, start, install };
+  function runStartupCheck() {
+    startupCheck = null;
+    void background();
+  }
+
+  function startupReady() {
+    start();
+    if (workspaceReady || !startupCheck) return;
+    workspaceReady = true;
+    clearTimeout(startupCheck);
+    startupCheck = setTimeout(runStartupCheck, 1000);
+    startupCheck.unref();
+  }
+
+  return { info, setEnabled, applyOnStartup, start, startupReady, install };
 }
 
 module.exports = { createDesktopUpdates };

@@ -174,6 +174,9 @@ else {
     report: status => { if (window && !window.isDestroyed()) window.webContents.send('update:status', status); },
   });
   const updateSender = event => { if (event.sender !== window?.webContents || event.senderFrame?.url !== origin + '/') throw new Error('无效请求'); };
+  ipcMain.on('update:startup-ready', event => {
+    if (event.sender === window?.webContents && event.senderFrame?.url === origin + '/') desktopUpdates.startupReady();
+  });
   ipcMain.handle('update:info', event => { updateSender(event); return desktopUpdates.info(); });
   ipcMain.handle('update:check', event => { updateSender(event); return updates.checkUpdate(app.getVersion()); });
   ipcMain.handle('update:auto', (event, value) => { updateSender(event); return desktopUpdates.setEnabled(value); });
