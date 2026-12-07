@@ -72,7 +72,7 @@ export function saveCompshareConfig({ profile, publicKey, privateKey } = {}) {
   const pub = String(publicKey || '').trim();
   const priv = String(privateKey || '').trim();
   if (!pub || !priv) {
-    throw new Error('请填写完整的 Public Key 和 Private Key');
+    throw new Error('请填写完整的 AccessKey ID 和 AccessKey Secret');
   }
   const filePath = getCompshareConfigPath();
   const data = readConfigFile(filePath);
@@ -140,7 +140,7 @@ export function parseCompshareImportText(rawText, fallbackProfile = DEFAULT_PROF
       privateKey: priv,
     };
   }
-  throw new Error('未能识别 AccessKey，请提供 JSON（public_key / private_key）或环境变量文本');
+  throw new Error('未能识别 AccessKey，请提供包含 AccessKey ID / Secret（或 public_key / private_key）的 JSON 或文本');
 }
 
 export function importCompshareConfig({ text, profile } = {}) {

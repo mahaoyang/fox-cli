@@ -575,7 +575,7 @@ export function createSessionTools({ $, toast, selected }) {
     const publicKey = (csPubInput?.value || '').trim();
     const privateKey = (csPrivInput?.value || '').trim();
     if (!publicKey || !privateKey) {
-      if (csNote) csNote.textContent = '请填写 Public Key 和 Private Key';
+      if (csNote) csNote.textContent = '请填写 AccessKey ID 和 AccessKey Secret';
       return;
     }
     csSaveBtn.disabled = true;
