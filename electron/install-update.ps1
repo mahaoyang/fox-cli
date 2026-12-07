@@ -14,10 +14,10 @@ try {
     Write-UpdateLog $_.Exception.Message
 } finally {
     if (!$parent -or $parent.HasExited) {
+        try { Remove-Item -LiteralPath $env:FOX_UPDATE_INSTALLER -Force } catch {}
+        try { [IO.Directory]::Delete((Split-Path -LiteralPath $env:FOX_UPDATE_INSTALLER)) } catch {}
         if (Test-Path -LiteralPath $env:FOX_UPDATE_APP -PathType Leaf) {
             try { Start-Process -FilePath $env:FOX_UPDATE_APP } catch { Write-UpdateLog $_.Exception.Message }
         }
-        try { Remove-Item -LiteralPath $env:FOX_UPDATE_INSTALLER -Force } catch {}
-        try { [IO.Directory]::Delete((Split-Path -LiteralPath $env:FOX_UPDATE_INSTALLER)) } catch {}
     }
 }

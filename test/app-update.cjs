@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict');
-const { checkUpdate, newer, downloadInstaller, cleanupInstallers } = require('../server/infrastructure/system/app-update.cjs');
+const { checkUpdate, newer, downloadInstaller, cleanupInstallers, cleanupPartialDownloads } = require('../server/infrastructure/system/app-update.cjs');
 const { createHash } = require('node:crypto');
 const fs = require('node:fs/promises');
 const os = require('node:os');
@@ -35,6 +35,26 @@ const { createDesktopUpdates } = require('../electron/app-update.cjs');
     assert.equal((await fs.readdir(directory)).length, 1);
     assert.equal(await cleanupInstallers(directory), 1);
     assert.equal((await fs.readdir(directory)).length, 0);
+    const partial = path.join(directory, `partial-${digest}-${data.length}.part`);
+    await assert.rejects(downloadInstaller(release.installer, directory, async () => new Response(data.subarray(0, 4))), /下载未完成/);
+    assert.deepEqual(await fs.readFile(partial), data.subarray(0, 4));
+    const continued = await downloadInstaller(release.installer, directory, async (_url, options) => {
+      assert.equal(options.headers.Range, 'bytes=4-');
+      return new Response(data.subarray(4), { status: 206, headers: { 'Content-Range': `bytes 4-${data.length - 1}/${data.length}` } });
+    });
+    assert.deepEqual(await fs.readFile(continued), data);
+    await assert.rejects(fs.stat(partial), { code: 'ENOENT' });
+    await fs.writeFile(partial, Buffer.from('junk'));
+    const restarted = await downloadInstaller(release.installer, directory, async (_url, options) => {
+      assert.equal(options.headers.Range, 'bytes=4-');
+      return new Response(data);
+    });
+    assert.deepEqual(await fs.readFile(restarted), data, 'HTTP 200 replaces the partial file');
+    await fs.writeFile(partial, data.subarray(0, 4));
+    await cleanupPartialDownloads(directory, release.installer);
+    assert.deepEqual(await fs.readFile(partial), data.subarray(0, 4));
+    await cleanupPartialDownloads(directory, { ...release.installer, digest: '1'.repeat(64) });
+    await assert.rejects(fs.stat(partial), { code: 'ENOENT' });
     assert.equal(await cleanupInstallers(path.join(directory, 'missing')), 0);
   } finally { await fs.rm(directory, { recursive: true, force: true }); }
   const userData = await fs.mkdtemp(path.join(os.tmpdir(), 'fox-desktop-update-test-'));
@@ -56,7 +76,7 @@ const { createDesktopUpdates } = require('../electron/app-update.cjs');
         return child;
       },
       source: {
-        newer, cleanupInstallers,
+        newer, cleanupInstallers, cleanupPartialDownloads,
         checkUpdate: async () => release,
         downloadInstaller: (installer, directory, _request, signal) => downloadInstaller(installer, directory, async () => new Response(data), signal),
       },
@@ -77,6 +97,7 @@ const { createDesktopUpdates } = require('../electron/app-update.cjs');
     assert.equal(await restarted.applyOnStartup(), true);
     assert.equal(launches, 1);
     assert.equal(await createDesktopUpdates(config).applyOnStartup(), false, 'staging is consumed before handing off');
+    assert.equal((await fs.readdir(path.join(userData, 'app-updates'))).length, 0, 'the next app startup removes an orphaned installer');
 
     const restaged = once(events, 'status');
     const restored = createDesktopUpdates(config);
@@ -87,6 +108,27 @@ const { createDesktopUpdates } = require('../electron/app-update.cjs');
     await fs.writeFile(path.join(folder, manifest.folder, 'Fox-CLI-Setup.exe'), Buffer.alloc(data.length));
     assert.equal(await createDesktopUpdates(config).applyOnStartup(), false, 'tampered installer never launches');
     assert.equal(launches, 1);
+
+    const obsoleteStatus = once(events, 'status');
+    restored.setEnabled(true);
+    await obsoleteStatus;
+    const obsolete = JSON.parse(await fs.readFile(path.join(folder, 'pending.json'), 'utf8'));
+    const obsoletePart = path.join(folder, `partial-${'1'.repeat(64)}-${data.length}.part`);
+    await fs.writeFile(obsoletePart, data.subarray(0, 4));
+    const replaced = once(events, 'status');
+    const latest = createDesktopUpdates({ ...config, source: {
+      ...config.source,
+      checkUpdate: async () => ({ ...release, latest: '0.4.0' }),
+      downloadInstaller: async (...args) => {
+        await assert.rejects(fs.stat(path.join(folder, obsolete.folder)), { code: 'ENOENT' });
+        await assert.rejects(fs.stat(obsoletePart), { code: 'ENOENT' });
+        return config.source.downloadInstaller(...args);
+      },
+    } });
+    latest.setEnabled(true);
+    assert.equal((await replaced)[0].pendingVersion, null, 'the old installer stops being eligible immediately');
+    const replacement = once(events, 'status');
+    assert.equal((await replacement)[0].pendingVersion, '0.4.0');
 
     const checking = once(events, 'checking');
     const cancellable = createDesktopUpdates({ ...config, source: {

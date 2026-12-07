@@ -21,6 +21,7 @@ try {
   await page.evaluate(async () => { const { initAppUpdate } = await import('/modules/app-update.js'); initAppUpdate(); document.querySelector('#runtime-modal').classList.remove('hidden'); });
   assert.equal(await page.locator('[data-settings-pane=general] #app-update').count(), 1);
   await page.waitForFunction(() => document.querySelector('#app-version').textContent === 'v0.2.0');
+  assert.equal(await page.locator('#app-update-note').textContent(), '');
   await page.locator('#app-update-check').click();
   await page.waitForFunction(() => document.querySelector('#app-update-note').textContent.includes('发现新版本'));
   assert.equal(await page.locator('#app-update-install').innerText(), '前往发布页');

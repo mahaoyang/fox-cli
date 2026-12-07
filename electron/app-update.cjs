@@ -15,6 +15,7 @@ function createDesktopUpdates({
   let inflight;
   let applying = false;
   let startupCheck;
+  let retryCheck;
   let scheduled = false;
   let workspaceReady = false;
 
@@ -39,7 +40,10 @@ function createDesktopUpdates({
     else fs.writeFileSync(disabled, '');
     enabled = value;
     if (enabled) void background();
-    else if (inflight?.automatic) inflight.controller.abort();
+    else {
+      clearTimeout(retryCheck);
+      if (inflight?.automatic) inflight.controller.abort();
+    }
     return info();
   }
 
@@ -71,8 +75,20 @@ function createDesktopUpdates({
     const signal = controller.signal;
     const task = (async () => {
       const release = await source.checkUpdate(current, undefined, signal);
+      signal.throwIfAborted();
+      if (!release.published) return null;
+      let previous = pending();
+      if (previous && (!release.available || previous.version !== release.latest
+        || (release.installer && previous.digest !== release.installer.digest))) {
+        fs.rmSync(manifest, { force: true });
+        await removePackage(previous.file);
+        previous = null;
+        try { report(info()); } catch {}
+      }
+      if (release.installer || !release.available) {
+        await source.cleanupPartialDownloads(directory, release.available ? release.installer : null);
+      }
       if (!release.available || !release.installer) return null;
-      const previous = pending();
       if (previous?.version === release.latest && previous.digest === release.installer.digest && await verified(previous)) return previous;
       const file = await source.downloadInstaller(release.installer, directory, undefined, signal);
       const value = { folder: path.basename(path.dirname(file)), version: release.latest, digest: release.installer.digest, size: release.installer.size };
@@ -97,8 +113,15 @@ function createDesktopUpdates({
 
   async function background() {
     if (!installable || !enabled || applying) return;
+    clearTimeout(retryCheck);
     try { await stage(true); }
-    catch (error) { if (error.name !== 'AbortError') log(`background update: ${error.message}`); }
+    catch (error) {
+      if (!enabled || error.name === 'AbortError') return;
+      log(`background update: ${error.message}`);
+      clearTimeout(retryCheck);
+      retryCheck = setTimeout(background, 5 * 60 * 1000);
+      retryCheck.unref();
+    }
   }
 
   async function install() {
@@ -119,6 +142,7 @@ function createDesktopUpdates({
     if (!installable) return false;
     const value = pending();
     await source.cleanupInstallers(directory, value?.folder).catch(() => {});
+    if (!value) await fsp.rm(manifest, { force: true }).catch(() => {});
     if (!enabled || !value) return false;
     if (!await verified(value)) {
       await fsp.rm(manifest, { force: true }).catch(() => {});
