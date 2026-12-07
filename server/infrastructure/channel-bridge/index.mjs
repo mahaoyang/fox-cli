@@ -1289,6 +1289,55 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null }) {
           };
         }
       }
+      // 兜底自动发现 assets/ 根目录下除 shared/ 与 channels/ 外的其他目录或文件
+      try {
+        const topEntries = await fs.readdir(assetsDir, { withFileTypes: true });
+        const extraNodes = [];
+        for (const ent of topEntries) {
+          if (!ent.name || ent.name.startsWith('.') || ASSET_TREE_IGNORED.has(ent.name)) continue;
+          if (ent.name === 'shared' || ent.name === 'channels') continue;
+          if (ent.isSymbolicLink()) continue;
+          const fullPath = path.join(assetsDir, ent.name);
+          const relPath = ent.name;
+          if (ent.isDirectory()) {
+            stats.dirCount += 1;
+            const children = await scanAssetDir(fullPath, assetsDir, 1, safeDepth, stats);
+            extraNodes.push({ name: ent.name, relPath, type: 'dir', children, truncated: false });
+          } else if (ent.isFile()) {
+            stats.fileCount += 1;
+            let size = 0;
+            let mtimeMs = 0;
+            try {
+              const st = await fs.stat(fullPath);
+              size = st.size;
+              mtimeMs = st.mtimeMs;
+            } catch {}
+            const ext = path.extname(ent.name).toLowerCase();
+            extraNodes.push({
+              name: ent.name,
+              relPath,
+              type: 'file',
+              size,
+              mtimeMs,
+              ext,
+              isText: ASSET_TEXT_EXTS.has(ext),
+              mime: ASSET_MIME_MAP[ext] || 'application/octet-stream',
+            });
+          }
+        }
+        if (extraNodes.length) {
+          roots.push({
+            label: '其他托管目录',
+            scope: 'other',
+            relPath: '',
+            absPath: assetsDir,
+            exists: true,
+            children: extraNodes,
+          });
+        }
+      } catch {
+        // ignore
+      }
     }
 
     return {
