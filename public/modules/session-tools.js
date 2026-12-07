@@ -12,6 +12,10 @@ function displayToolName(tool) {
   return tool?.displayName || tool?.name || '未命名工具';
 }
 
+// The production tools a channel session needs. Picking a channel switches them on and
+// clearing it switches them off; their own switches stay free in between.
+const CHANNEL_TOOLS = ['builtin:compshare-cli', 'builtin:xiangongyun', 'builtin:media-postprocess', 'video-studio', 'assets-downloader', 'demo-recorder', 'local:github-radar'];
+
 export function createSessionTools({ $, toast, selected, bindMountContext }) {
   const openBtn = $('#session-tools-btn');
   const countEl = $('#session-tools-count');
@@ -37,7 +41,20 @@ export function createSessionTools({ $, toast, selected, bindMountContext }) {
     return `${item.id}:${item.sessionId || '__new__'}`;
   };
 
-  const context = bindMountContext?.({ currentKey, persistCurrentMounts });
+  const context = bindMountContext?.({ currentKey, persistCurrentMounts, linkTools });
+
+  // The caller persists the mounts together with its channel change.
+  function linkTools(enabled) {
+    const set = getSelectedSet(currentKey(), true);
+    if (!set) return;
+    for (const tool of catalog) {
+      if (tool.exists === false || !(CHANNEL_TOOLS.includes(tool.id) || CHANNEL_TOOLS.includes(tool.name))) continue;
+      if (enabled) set.add(tool.id);
+      else set.delete(tool.id);
+    }
+    renderButton();
+    renderModalList();
+  }
 
   function currentTarget() {
     const item = selected?.();
@@ -204,7 +221,7 @@ export function createSessionTools({ $, toast, selected, bindMountContext }) {
         <div class="session-tool-info">
           <div class="session-tool-title">
             <b>${escapeHtml(t.name)}</b>
-            ${t.builtin ? '<span class="status-badge ok">内置</span>' : ''}
+            ${t.builtin ? '<span class="status-badge ok">内置</span>' : t.detected ? '<span class="status-badge ok">本机</span>' : ''}
             ${!t.exists ? `<span class="status-badge warn">${t.builtin ? '未初始化' : '目录不存在'}</span>` : ''}
           </div>
           <div class="session-tool-path" title="${escapeHtml(t.path)}">${escapeHtml(t.path)}</div>
@@ -215,7 +232,7 @@ export function createSessionTools({ $, toast, selected, bindMountContext }) {
             <input type="checkbox" role="switch" data-default-tool="${escapeHtml(t.id)}" ${t.defaultEnabled ? 'checked' : ''} ${t.exists === false ? 'disabled' : ''} />
             <span>默认开启</span>
           </label>
-          ${t.builtin ? '' : `<button type="button" class="compact-action danger" data-delete-tool="${escapeHtml(t.id)}" title="从全局工具库移除">删除</button>`}
+          ${t.builtin || t.detected ? '' : `<button type="button" class="compact-action danger" data-delete-tool="${escapeHtml(t.id)}" title="从全局工具库移除">删除</button>`}
         </div>
       </div>
     `).join('');

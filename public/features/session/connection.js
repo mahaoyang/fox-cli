@@ -19,7 +19,7 @@ export function createConnectionController({ state, focused, stopGenerations, co
         const data = await api(`/api/instances/${item.id}/start`, 'POST', { sessionId });
         if ((stopGenerations.get(item.id) || 0) !== generation) { item.status = 'stopped'; return false; }
         item.status = 'running';
-        void refreshCredits(true, item);
+        void refreshCredits(item.provider !== 'claude', item);
         if (state.selected === item.id && isCurrentConversation()) { if (data.init) acceptInit(data.init); if (data.session && data.sessionId === item.sessionId && !hasSessionLoad(item.id)) acceptSession(data.session); else void refreshProfileModels(item); }
         return true;
       } catch (error) {

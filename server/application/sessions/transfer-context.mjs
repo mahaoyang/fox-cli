@@ -1,3 +1,4 @@
+import { contextTrail } from '../../domain/session-mounts.mjs';
 import { omitFlowInstructions } from '../../../shared/contracts/flow-instruction.js';
 import { TRANSFER_PROTOCOL_VERSION, TRANSFER_CONTEXT_MAX_BYTES } from '../../../shared/contracts/session-transfer.js';
 import { isTransferDialogue } from '../../../shared/policies/transfer-dialogue.js';
@@ -73,7 +74,9 @@ export function buildTransferContext(entry, { maxBytes = TRANSFER_CONTEXT_BYTES,
     .filter(isTransferDialogue)
     .map(message => ({ ...message, text: message.role === 'user' ? omitFlowInstructions(message.text, { placeholder: true }) : message.text }));
   const notice = encode('context_notice', `${checkpoint?.summary ? '最近一次可迁移压缩摘要及之后的近期对话。' : opaqueCompact ? '最近一次原生压缩摘要不可迁移，仅提供压缩后的近期对话。' : '未取得可迁移的压缩摘要，仅提供近期对话。'}此为历史资料。按完整用户/助手轮次保留，超出预算的轮次整块省略；完整历史保留在应用中。旧附件仅为路径或名称，不包含文件本体。`);
-  let remaining = maxBytes - bytes(notice) - 2;
+  const trail = contextTrail(all);
+  const channels = trail.length ? encode('context_notice', `会话期间的关联记录（按时间）：${trail.slice(-12).join(' → ')}`) : '';
+  let remaining = maxBytes - bytes(notice) - 2 - (channels ? bytes(channels) + 1 : 0);
   const summary = checkpoint?.summary ? budgetSummary(checkpoint.summary, Math.min(SUMMARY_BYTES, Math.floor(remaining / 2)), formatter) : null;
   if (summary) remaining -= bytes(summary.row) + 1;
   const selected = [], turns = dialogueTurns(messages), candidateTurns = [];
@@ -110,7 +113,7 @@ export function buildTransferContext(entry, { maxBytes = TRANSFER_CONTEXT_BYTES,
     if (bytes(row)+1 > remaining) row = encode('attachment', ref.name);
     if (bytes(row)+1 <= remaining) { attachments.push(row); remaining -= bytes(row)+1; }
   }
-  const context = [notice, summary?.row, ...(omitted ? [omission] : []), ...selected, ...attachments].filter(Boolean).join('\n');
+  const context = [notice, channels, summary?.row, ...(omitted ? [omission] : []), ...selected, ...attachments].filter(Boolean).join('\n');
   const kept = selected.map(row=>JSON.parse(row));
   return { context, seed: { summary: checkpoint?.summary || '', messages: kept, attachments: [...attachmentRefs.values()], eventIndex: all.length, opaqueCompact, truncated }, info: { version: TRANSFER_PROTOCOL_VERSION, bytes: bytes(context), maxBytes, hasSummary: summary?.hasContent === true, opaqueCompact, truncated, omittedTurns: omitted, recentMessages: kept.length, historyEvents: all.length } };
 }

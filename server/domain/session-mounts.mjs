@@ -80,3 +80,15 @@ export function resetEntryMounts(entry) {
   else delete entry.workState.mounts;
   entry._mountsResetEpoch = (entry._mountsResetEpoch || 0) + 1;
 }
+
+// History marks the first successful exchange under a new context, on that user
+// message. Switching without a completed exchange leaves nothing behind.
+const contextNotes = events => (events || []).flatMap(packet => (packet.update || packet)._meta?.foxContextNotes || []);
+
+export function lastContextKey(events, contextId) {
+  return contextNotes(events).findLast(note => note.contextId === contextId)?.key || '';
+}
+
+export function contextTrail(events) {
+  return contextNotes(events).map(note => note.text);
+}

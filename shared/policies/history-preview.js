@@ -11,6 +11,7 @@ export function previewMessages(events = []) {
       messages.push({ role: 'status', text: compactionText(u), compaction: true, ...origin });
     } else if (kind === 'user_message_chunk') {
       const text = contentText(packet.historyText ?? u.content);
+      if (u._meta?.foxContextNotes) messages.push({ role: 'status', ...origin, text: u._meta.foxContextNotes.map(note => note.text).join('，') });
       if (text && !(messages.at(-1)?.role === 'user' && messages.at(-1).text === text && messages.at(-1).historyOrigin === packet.historyOrigin)) messages.push({ role: 'user', text, ...origin });
     } else if (kind === 'agent_message_chunk' || kind === 'agent_thought_chunk') {
       const role = kind === 'agent_thought_chunk' ? 'thought' : 'assistant';

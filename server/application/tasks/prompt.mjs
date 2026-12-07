@@ -1,10 +1,10 @@
 import path from 'node:path';
 import { hasPendingAttachments } from '../../../shared/contracts/pending-attachment.js';
-import { appendHistory } from '../../domain/history.mjs';
+import { appendHistory, editHistory } from '../../domain/history.mjs';
 import { TRANSFER_PROTOCOL_VERSION, transferHistoryBlocks } from '../../../shared/contracts/session-transfer.js';
 import { buildTransferContext, preparePendingTransfer } from '../sessions/transfer-context.mjs';
 import { ApplicationError } from '../../../shared/contracts/errors.js';
-import { readMounts } from '../../domain/session-mounts.mjs';
+import { lastContextKey, readMounts } from '../../domain/session-mounts.mjs';
 
 function formatToolLabel(tool) {
   const display = String(tool?.displayName || '').trim();
@@ -57,9 +57,9 @@ export function createPromptService({ transferReferences, runner, promptBlocks, 
     for (const [id, adapter] of mountContexts) {
       const context = mounts.contexts[id] ?? null;
       try {
-        const signature = adapter.signature(context);
+        const signature = adapter.signature(context, mounts.injectedContexts[id]);
         if (signature === (mounts.injectedContexts[id] || '')) continue;
-        const block = await adapter.describe(context);
+        const block = await adapter.describe(context, mounts.injectedContexts[id] || lastContextKey(entry.events, id));
         if (!block) continue;
         if (signature) nextInjectedContexts[id] = signature;
         else delete nextInjectedContexts[id];
@@ -83,6 +83,20 @@ export function createPromptService({ transferReferences, runner, promptBlocks, 
         };
       },
     };
+  }
+
+  function contextChanges(entry) {
+    const mounts = readMounts(entry.workState?.mounts);
+    return [...mountContexts].flatMap(([contextId, adapter]) => {
+      const note = adapter.note?.(mounts.contexts[contextId] ?? null, lastContextKey(entry.events, contextId));
+      return note ? [{ contextId, ...note }] : [];
+    });
+  }
+
+  function markContexts(id, sessionId, entry, message, notes) {
+    if (!message || !notes.length) return;
+    editHistory(entry, () => { message.update._meta = { ...message.update._meta, foxContextNotes: notes }; });
+    publish(id, 'acp-update', { sessionId, update: { sessionUpdate: 'session_info_update', _meta: { fox: { kind: 'context_note', text: notes.map(note => note.text).join('，') } } } });
   }
 
   function start(item, sessionId, data) {
@@ -115,12 +129,15 @@ export function createPromptService({ transferReferences, runner, promptBlocks, 
           appendHistory(entry, packet);
           publish(id, 'acp-update', packet);
         }
+        const notes = contextChanges(entry);
+        const message = entry.events?.findLast(event => event.update?.sessionUpdate === 'user_message_chunk');
         entry.lastActivityAt = new Date().toISOString();
         const context = transferHistoryBlocks(entry);
         if (cancellingPrompts.has(`${id}:${sessionId}`)) return { stopReason: 'cancelled' };
         const result = await rpc(id, 'session/prompt', { sessionId, prompt: [...context, ...mountResolution.blocks, ...blocks], ...(item.simulation ? { queued: data.queued === true } : {}) });
         if (result?.stopReason !== 'cancelled') {
           mountResolution.commit();
+          markContexts(id, sessionId, entry, message, notes);
           delete entry.continuation;
         }
         // ACP prompt has no separate acceptance acknowledgement. Consume queued

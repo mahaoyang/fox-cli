@@ -254,8 +254,12 @@ async function startClaude(item, env, { checkAborted = () => {}, home: profileHo
     directory: path.join(home, 'claude-sessions'),
     configDirectory: item.systemMode ? (isolated.CLAUDE_CONFIG_DIR || path.join(realUserHome(), '.claude')) : isolated.CLAUDE_CONFIG_DIR,
     defaultModel: () => item.settings.model,
+    usageCacheFile: item.systemMode && !isolated.CLAUDE_CONFIG_DIR
+      ? path.join(realUserHome(), '.claude.json')
+      : path.join(isolated.CLAUDE_CONFIG_DIR, '.claude.json'),
     controlCwd: home,
     log: event => logRuntime({ ...event, instanceId: item.id }),
+    onUsage: usage => publish(item.id, 'account-usage', usage),
     emit: packet => handleAcpLine(item.id, JSON.stringify({ method: 'session/update', params: packet })),
     redact: text => text,
     resolve: () => binary,

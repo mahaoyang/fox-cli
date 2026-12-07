@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { contextSnapshot, count } from '../../../shared/policies/context-usage/common.js';
-import { claudeControl, claudeUsage } from './claude-control.mjs';
+import { claudeCachedUsage, claudeControl, claudeStreamUsage, claudeUsage } from './claude-control.mjs';
 import { readLines } from '../rpc/read-lines.mjs';
 
 // Effort starts at Haiku 5.5, Sonnet 4.6, and Opus 4.5.
@@ -30,7 +30,7 @@ export function claudeModelOptions(model, effort, advertised) {
   }] : [];
 }
 
-export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, configDirectory, emit, redact, defaultModel, controlCwd, log = () => {}, usageRetryMs = 2000 }) {
+export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, configDirectory, emit, redact, defaultModel, controlCwd, log = () => {}, onUsage = () => {}, usageCacheFile }) {
   const sessions = new Map();
   const active = new Map();
   const controls = new AbortController();
@@ -148,6 +148,11 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
           if (event.type === 'result') {
             result = event;
             if (!child.stdin.writableEnded) child.stdin.end();
+            return;
+          }
+          if (event.type === 'rate_limit_event') {
+            const usage = claudeStreamUsage(event.rate_limit_info);
+            if (usage) onUsage(usage);
             return;
           }
           if (compact) {
@@ -319,20 +324,20 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
     return options;
   }
   let usageRequest;
-  // The usage query occasionally comes back empty; retry once and record why.
+  // The CLI's own query often returns no windows. Retrying right away only adds
+  // requests, so fall back to the snapshot it saved on its last success.
   async function readUsage() {
-    for (let attempt = 1; ; attempt++) {
-      let reason;
-      try {
-        const response = await control('get_usage');
-        const data = claudeUsage(response);
-        if (data) return data;
-        reason = response?.rate_limits_available !== true ? '订阅额度不可用' : '额度字段为空';
-      } catch (error) { reason = error.message; }
-      log({ source: 'claude', event: 'usage-unavailable', attempt, reason });
-      if (attempt === 2 || closed) return { reason };
-      await new Promise(resolve => setTimeout(resolve, usageRetryMs));
-    }
+    const cached = usageCacheFile && claudeCachedUsage(usageCacheFile);
+    if (cached && Date.now() - cached.fetchedAt < 5 * 60000) return cached;
+    let reason;
+    try {
+      const response = await control('get_usage');
+      const data = claudeUsage(response);
+      if (data) return data;
+      reason = response?.rate_limits_available !== true ? '订阅额度不可用' : '额度字段为空';
+    } catch (error) { reason = error.message; }
+    log({ source: 'claude', event: 'usage-unavailable', reason, cached: !!cached });
+    return cached || { reason };
   }
   adapter.call = async (method, params = {}) => {
     if (closed) throw new Error('Claude Code 已断开');

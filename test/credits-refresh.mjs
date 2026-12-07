@@ -60,7 +60,7 @@ try {
   assert.equal(visible.disabled, false, 'changing providers re-enables supported quota refresh');
   item = { ...item, provider: 'claude' };
   fail = true;
-  now += 60000;
+  now += 15 * 60000;
   await credits.refreshCredits(false, item, true);
   assert.equal(visible.dataset.stale, '', 'automatic Claude failure marks the old numbers');
   assert.match(visible.title, /本次刷新失败\n无法连接本地服务/);
@@ -68,6 +68,18 @@ try {
   globalThis.fetch = async () => ({ ok: true, json: async () => ({ usage: { provider: 'claude', rateLimits: {} } }) });
   await credits.refreshCredits(true);
   assert.equal(visible.dataset.stale, undefined, 'a successful refresh clears the mark');
+  const asked = requests;
+  let calls = 0;
+  globalThis.fetch = async () => { calls++; return { ok: true, json: async () => ({ usage: { provider: 'claude', rateLimits: {} } }) }; };
+  now += 14 * 60000;
+  credits.acceptUsage(item, { provider: 'claude', rateLimits: { primary: { usedPercent: 6, windowDurationMins: 300 } } });
+  now += 14 * 60000;
+  await credits.refreshCredits(false, item, true);
+  assert.equal(calls, 0, 'quota reported by a turn postpones the Claude query');
+  now += 60000;
+  await credits.refreshCredits(false, item, true);
+  assert.equal(calls, 1, 'stale Claude quota is queried again');
+  assert.equal(requests, asked);
   item = { ...item, provider: 'antigravity' };
   const usage = { provider: 'antigravity', groups: [
     { name: 'Gemini Models', buckets: [{ window: '5h', remainingFraction: 0.8, resetsAt: now + 2 * 3600000 }, { window: 'weekly', remainingFraction: 0.7, resetsAt: now + 6 * 86400000 }] },

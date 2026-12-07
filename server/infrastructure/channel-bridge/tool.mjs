@@ -138,7 +138,11 @@ export function describeChannelBridge(DATA) {
   };
 }
 
-export function describeChannelMount(DATA, channel) {
+// "channel|playlist" while one is selected, "|channel" after it is cleared, so that
+// clearing and then picking another channel still counts as a switch.
+const lastChannelId = signature => signature.split('|').find(Boolean) || '';
+
+export function describeChannelMount(DATA, channel, previousSignature = '') {
   if (!channel?.channelId) {
     return '[本会话已取消关联频道上下文（后续请勿再默认操作之前的频道或播放列表）]';
   }
@@ -151,6 +155,10 @@ export function describeChannelMount(DATA, channel) {
   ];
   if (channel.playlistId) {
     lines.push(`- 默认播放列表: ${channel.playlistTitle || channel.playlistId} (playlist_id: ${channel.playlistId})`);
+  }
+  const previousId = lastChannelId(previousSignature);
+  if (previousId && previousId !== channel.channelId) {
+    lines.push(`- 频道已从 channel_id ${previousId} 切换为 ${channel.channelId}。此前的选题、播放列表、素材和工作区不再沿用；需要处理原频道内容时先向用户确认。`);
   }
   return `[本会话关联频道上下文（已自动加载 channel-bridge）]\n${lines.join('\n')}`;
 }
@@ -170,7 +178,17 @@ function normalizeChannelMount(value) {
 export function createChannelMountAdapter(DATA) {
   return {
     normalize: normalizeChannelMount,
-    signature: context => context?.channelId ? `${context.channelId}|${context.playlistId || ''}` : '',
-    describe: context => describeChannelMount(DATA, context),
+    signature: (context, previous = '') => {
+      if (context?.channelId) return `${context.channelId}|${context.playlistId || ''}`;
+      return previous ? `|${lastChannelId(previous)}` : '';
+    },
+    note: (context, previous) => {
+      const key = context?.channelId || '';
+      if (key === previous) return null;
+      // Names can repeat or change; the id is what identifies the channel.
+      const name = context?.channelName && context.channelName !== key ? `${context.channelName} · ` : '';
+      return { key, text: key ? `频道 · ${name}${key}` : `已取消关联频道 · ${previous}` };
+    },
+    describe: (context, previous) => describeChannelMount(DATA, context, previous),
   };
 }

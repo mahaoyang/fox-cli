@@ -9,7 +9,7 @@ function escapeHtml(value) {
     .replace(/"/g, '&quot;');
 }
 
-export function bindChannelMount({ $, toast, currentKey, persistCurrentMounts, captureView }) {
+export function bindChannelMount({ $, toast, currentKey, persistCurrentMounts, linkTools, captureView, isBusy }) {
   mountChannelControls();
   const channelControls = $('.session-channel-controls');
   const channelBtn = $('#session-channel-btn');
@@ -150,6 +150,7 @@ export function bindChannelMount({ $, toast, currentKey, persistCurrentMounts, c
   channelBtn?.addEventListener('click', (e) => {
     e.stopPropagation();
     if (channelsUnavailable) return;
+    if (isBusy()) return toast('回复中或队列里还有消息，处理完再换频道');
     openChannelMenu('channel');
   });
 
@@ -198,13 +199,17 @@ export function bindChannelMount({ $, toast, currentKey, persistCurrentMounts, c
       }
       const cid = chOpt.dataset.pickChannel || '';
       closeChannelMenu();
+      const previous = channelCtxBySession.get(key);
+      if (cid === (previous?.channelId || '')) return;
+      if (isBusy()) return toast('回复中或队列里还有消息，处理完再换频道');
       if (!cid) {
-        channelCtxBySession.delete(key);
+        if (channelCtxBySession.delete(key)) linkTools(false);
         renderChannelSelectors();
         void persistCurrentMounts();
         return;
       }
       const ch = channelsCatalog.find(c => (c.id || c.channel_id) === cid);
+      if (!previous) linkTools(true);
       channelCtxBySession.set(key, {
         channelId: cid,
         channelName: ch?.name || cid,

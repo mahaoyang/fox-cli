@@ -4,7 +4,7 @@ export const providers = Object.freeze({
   codex: { id: 'codex', name: 'Codex', binary: 'codex', pathKey: 'codexPath', protocol: 'App Server', icon: '/codex.svg' },
   antigravity: { id: 'antigravity', name: 'Antigravity', binary: 'agy', protocol: 'ACP', icon: '/antigravity.svg' },
   kiro: { id: 'kiro', name: 'Kiro', binary: 'kiro-cli', pathKey: 'kiroPath', protocol: 'ACP V3', icon: '/kiro.svg' },
-  ccr: { id: 'ccr', name: 'CCR 客户端', binary: '', pathKey: '', protocol: 'Codex App Server / Claude Code', icon: '/codex.svg' },
+  ccr: { id: 'ccr', name: 'CCR 客户端', binary: '', pathKey: '', protocol: 'Codex App Server / Claude Code', icon: '/github.svg' },
   deepseek: { id: 'deepseek', name: 'DeepSeek', binary: '', pathKey: '', protocol: 'Chat Completions API', icon: '/deepseek.svg' },
 });
 export const providerOrder = Object.freeze(['claude', 'codex', 'antigravity', 'kiro', 'ccr', 'deepseek']);

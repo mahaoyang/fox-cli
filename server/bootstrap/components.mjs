@@ -1,4 +1,5 @@
-import { createAgentEnvironment } from '../infrastructure/processes/agent-env.mjs';
+import path from 'node:path';
+import { createAgentEnvironment, realUserHome } from '../infrastructure/processes/agent-env.mjs';
 import { createToolsService } from '../infrastructure/tools/index.mjs';
 import { loadOptionalComponent } from './optional-component.mjs';
 
@@ -8,7 +9,7 @@ export async function createComponentAgentEnvironment() {
 }
 
 export async function registerComponents({ ROOT, DATA, runtimes, local }) {
-  const [compshare, xiangongyun, media, bridge] = await Promise.all([
+  const [compshare, xiangongyun, media, bridge, radar] = await Promise.all([
     loadOptionalComponent('compshare', async () => (await import('../infrastructure/components/compshare-cli.mjs')).createCompshareComponent({ ROOT, DATA })),
     loadOptionalComponent('xiangongyun', async () => (await import('../infrastructure/components/xiangongyun.mjs')).createXiangongyunComponent({ ROOT, DATA })),
     loadOptionalComponent('media-postprocess', async () => (await import('../infrastructure/components/media-postprocess.mjs')).createMediaPostprocessComponent({ ROOT, DATA })),
@@ -25,8 +26,13 @@ export async function registerComponents({ ROOT, DATA, runtimes, local }) {
         mount: tools.createChannelMountAdapter(DATA),
       };
     }),
+    loadOptionalComponent('github-radar', async () => {
+      const { describeGithubRadar } = await import('../infrastructure/tools/github-radar.mjs');
+      const directory = path.join(realUserHome(), 'workspace', 'github-radar');
+      return { describe: () => describeGithubRadar({ DATA, directory }) };
+    }),
   ]);
-  const components = [local && { describe: () => local.getBuiltinLocalEnvTool({ ROOT }) }, compshare, xiangongyun, media].filter(Boolean);
+  const components = [local && { describe: () => local.getBuiltinLocalEnvTool({ ROOT }) }, compshare, xiangongyun, media, radar].filter(Boolean);
   return {
     availability: {
       'channel-bridge': !!bridge, compshare: !!compshare, xiangongyun: !!xiangongyun,

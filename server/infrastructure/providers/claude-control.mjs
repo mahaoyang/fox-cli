@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { readLines } from '../rpc/read-lines.mjs';
 
 export function claudeControl(child, subtype, signal) {
@@ -46,4 +47,27 @@ export function claudeUsage(data) {
     provider: 'claude',
     rateLimits: { planType: data.subscription_type, primary, secondary },
   } : null;
+}
+
+// Turns report both windows as they run; utilization here is a 0..1 fraction.
+export function claudeStreamUsage(info) {
+  const window = (value, windowDurationMins) => Number.isFinite(value?.utilization)
+    ? { usedPercent: Math.round(value.utilization * 1000) / 10, windowDurationMins, ...(Number.isFinite(value.resetsAt) ? { resetsAt: value.resetsAt } : {}) }
+    : null;
+  const primary = window(info?.unifiedWindows?.five_hour, 300);
+  const secondary = window(info?.unifiedWindows?.seven_day, 10080);
+  return primary || secondary
+    ? { provider: 'claude', rateLimits: { ...(primary && { primary }), ...(secondary && { secondary }) } }
+    : null;
+}
+
+// Every Claude Code process saves its last successful quota read here, including
+// ones started in a terminal, so this costs no request.
+export function claudeCachedUsage(file) {
+  try {
+    const { cachedUsageUtilization: cache, oauthAccount } = JSON.parse(readFileSync(file, 'utf8'));
+    if (!Number.isFinite(cache?.fetchedAtMs) || cache.accountUuid !== oauthAccount?.accountUuid) return null;
+    const data = claudeUsage({ rate_limits_available: true, rate_limits: cache.utilization });
+    return data && { ...data, fetchedAt: cache.fetchedAtMs };
+  } catch { return null; }
 }

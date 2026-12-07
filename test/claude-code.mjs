@@ -73,8 +73,6 @@ try {
   assert.deepEqual(quotaValues('claude', data), { top: '100%', bottom: '39%' });
   assert.equal(data.rateLimits.secondary.resetsAt, Date.parse('2026-12-08T21:00:00Z') / 1000);
   emptyUsage = 1;
-  assert.equal((await adapter.call('account/usage')).success, true, 'one empty reply is retried');
-  emptyUsage = 2;
   assert.match((await adapter.call('account/usage')).message, /额度字段为空/);
   assert(!extensions(await adapter.call('initialize')).includes('_session/steer'));
   const session = await adapter.call('session/new', { cwd: directory, reasoningEffort: 'xhigh' });
@@ -103,3 +101,18 @@ try {
   await rm(directory, { recursive: true, force: true });
 }
 console.log('PASS: Claude streamed blocks, resume without marker, advertised models and effort, reference prices and subscription windows');
+
+{
+  const { mkdtempSync, writeFileSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { claudeCachedUsage } = await import('../server/infrastructure/providers/claude-control.mjs');
+  const folder = mkdtempSync(`${tmpdir()}/fox-usage-`), file = `${folder}/.claude.json`;
+  const save = accountUuid => writeFileSync(file, JSON.stringify({ oauthAccount: { accountUuid: 'a' },
+    cachedUsageUtilization: { accountUuid, fetchedAtMs: 5, utilization: { five_hour: { utilization: 7 } } } }));
+  save('a');
+  assert.equal(claudeCachedUsage(file).rateLimits.primary.usedPercent, 7);
+  assert.equal(claudeCachedUsage(file).fetchedAt, 5);
+  save('other');
+  assert.equal(claudeCachedUsage(file), null, 'another account\'s snapshot is ignored');
+  rmSync(folder, { recursive: true });
+}

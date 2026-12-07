@@ -21,6 +21,8 @@ export const accountUsage = {
   },
 };
 
+const CLAUDE_STALE_MS = 15 * 60000;
+
 // Keep usage refreshes out of the prompt path. Kiro reuses the last snapshot.
 export function createCredits({ state, selected, currentModel, activityFor, focused, renderList, renderAccountStats, maybeAutoSwitch }) {
   function renderSessionUsage(item, messages) {
@@ -71,8 +73,9 @@ export function createCredits({ state, selected, currentModel, activityFor, focu
     const slots = windows.length ? windows : [{ windowDurationMins: 300 }, { windowDurationMins: 10080 }];
     renderCreditWindows(button, slots.map(w => ({
       label: w.windowDurationMins === 300 ? '5H' : w.windowDurationMins === 10080 ? '周' : w.windowDurationMins >= 1440 ? Math.floor(w.windowDurationMins / 1440) + '天' : (w.windowDurationMins || '') + '分钟',
-      remaining: codexRemaining(w),
-      countdown: resetCountdown(w.resetsAt),
+      // Past its reset the old percentage no longer means anything.
+      remaining: w.resetsAt * 1000 <= Date.now() ? '—' : codexRemaining(w),
+      countdown: w.resetsAt * 1000 <= Date.now() ? '' : resetCountdown(w.resetsAt),
     })));
   }
   function renderCreditWindows(button, windows) {
@@ -104,7 +107,10 @@ export function createCredits({ state, selected, currentModel, activityFor, focu
     ].filter(Boolean).join('\n');
   }
   function applyUsage(item, usage, button, cached) {
-      storeProfileUsage(item, { ...usage, fetchedAt: Date.now() }); renderList(); if (item.id === focused()?.id) renderAccountStats(item); void maybeAutoSwitch(item);
+      // A saved CLI snapshot can be older than what a turn already reported.
+      const known = usage.provider === 'claude' && usageFor(item.id);
+      if (known && usage.fetchedAt < known.fetchedAt) usage = known;
+      storeProfileUsage(item, { ...usage, fetchedAt: usage.fetchedAt || Date.now() }); renderList(); if (item.id === focused()?.id) renderAccountStats(item); void maybeAutoSwitch(item);
       if (['codex', 'claude'].includes(usage.provider)) {
         const limits = codexLimits(usage);
         const windows = usage.provider === 'claude'
@@ -137,15 +143,20 @@ export function createCredits({ state, selected, currentModel, activityFor, focu
       button.title = [usage.planName, valid ? `已用 ${credit.used} / ${credit.limit}` : '', usage.billingCycleReset ? `重置 ${usage.billingCycleReset}` : '', ...(usage.bonusCredits || []).map(x => `奖励积分：${JSON.stringify(x)}`), ...(usage.addOnCredits || []).map(x => `加购积分：${JSON.stringify(x)}`), '点击刷新'].filter(Boolean).join('\n');
   }
   function acceptUsage(item, usage) {
-    if (item.provider !== 'codex' || !usage?.rateLimits) return;
+    if (!['codex', 'claude'].includes(item.provider) || !usage?.rateLimits) return;
     const previous = usageFor(item.id);
     const oldLimits = previous?.rateLimits;
     const incoming = usage.rateLimits;
-    usage = { ...previous, ...usage, rateLimits: { ...oldLimits, ...incoming } };
+    usage = { ...previous, ...usage, fetchedAt: Date.now(), rateLimits: { ...oldLimits, ...incoming } };
     const cached = creditRefreshes.get(item.id);
     const button = document.createElement('button');
     if (cached?.html) button.innerHTML = cached.html;
-    applyUsage(item, { ...usage, provider: 'codex' }, button, cached);
+    applyUsage(item, { ...usage, provider: item.provider }, button, cached);
+    if (item.provider === 'claude') {
+      if (cached) Object.assign(cached, { failed: '', title: button.title });
+      if (state.selected === item.id) renderCreditPlaceholder();
+      return;
+    }
     const next = { ...cached, html: button.innerHTML, text: button.textContent, title: button.title };
     creditRefreshes.set(item.id, next);
     if (state.selected === item.id) { $('#credit-usage').innerHTML = next.html; $('#credit-usage').title = next.title; }
@@ -155,7 +166,10 @@ export function createCredits({ state, selected, currentModel, activityFor, focu
     if (!force) {
       if (state.selected === item.id && !silent) renderCreditPlaceholder();
       const cached = creditRefreshes.get(item.id);
-      if (!['ccr', 'antigravity', 'claude'].includes(item.provider) || cached?.pending || Date.now() - (cached?.checkedAt || 0) < 60000) return;
+      // Claude turns report quota themselves; only ask the CLI once that goes stale.
+      const claude = item.provider === 'claude';
+      const checkedAt = Math.max(cached?.checkedAt || 0, (claude && usageFor(item.id)?.fetchedAt) || 0);
+      if (!['ccr', 'antigravity', 'claude'].includes(item.provider) || cached?.pending || Date.now() - checkedAt < (claude ? CLAUDE_STALE_MS : 60000)) return;
     }
     const id = item.id;
     const button = document.createElement('button');

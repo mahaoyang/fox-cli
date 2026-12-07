@@ -106,7 +106,8 @@
 }
 
 /* Codex logo is black in light tone. Invert it to white in dark tone (black -> white, oklch(0 0 0) -> oklch(1 0 0)). */
-:root[data-tone="dark"] img[src$="codex.svg"] { filter: invert(1); }
+:root[data-tone="dark"] img[src$="codex.svg"], :root[data-tone="dark"] img[src$="github.svg"] { filter: invert(1); }
+:root[data-tone="dark"] img[src$="deepseek.svg"] { content: url("/deepseek-dark.svg"); }
 
 /* Channel status and overlay colors. */
 :root {

@@ -56,10 +56,17 @@ export function createTranscriptEventHandler({ state, selected, currentModel, co
       const turn = [...state.messages].reverse().find(m => m.role === 'user');
       if (turn) { turn.liveTokens = updateMetadata(u).tokens; scheduleMessageRender(); }
     }
+    if (kind === 'session_info_update' && updateMetadata(u).kind === 'context_note') {
+      // Reported once the exchange succeeds; it belongs above the message that started it.
+      const at = state.messages.findLastIndex(m => m.role === 'user');
+      state.messages.splice(at < 0 ? state.messages.length : at, 0, { role: 'status', text: updateMetadata(u).text });
+      scheduleMessageRender();
+    }
     if (kind === 'session_info_update' && updateMetadata(u).kind === 'message_completed') {
       const message = state.messages.find(m => m.messageId === updateMetadata(u).messageId && m.historyOrigin === packet.historyOrigin);
       if (message) { message.final = true; if (!packet.historyOnly && !isReplayingHistory()) updateTokenRate(message, { final: true }); }
     }
+    if (kind === 'user_message_chunk' && u._meta?.foxContextNotes) state.messages.push({ role: 'status', text: u._meta.foxContextNotes.map(note => note.text).join('，'), ...(packet.historyOrigin ? { historyOrigin: packet.historyOrigin } : {}) });
     if (kind === 'user_message_chunk') { const text = contentText(packet.historyText ?? u.content); if (text && !(state.messages.at(-1)?.role === 'user' && state.messages.at(-1)?.text === text && state.messages.at(-1)?.historyOrigin === packet.historyOrigin)) { state.messages.push({ role: 'user', text, ...(packet.historyOrigin ? { historyOrigin: packet.historyOrigin } : {}) }); scheduleMessageRender(); } }
     if (kind === 'tool_call' || kind === 'tool_call_update') {
       let card = state.messages.find(m => m.role === 'tool' && m.toolCallId === u.toolCallId && m.historyOrigin === packet.historyOrigin);
