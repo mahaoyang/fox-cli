@@ -25,13 +25,19 @@ export function streamAsset(req, res, { filePath, size, mime }, maxAge) {
   headers['Content-Length'] = String(range ? range.end - range.start + 1 : size);
   const stream = createReadStream(filePath, range);
   res.once('close', () => stream.destroy());
-  stream.once('error', () => {
-    if (res.headersSent) res.destroy();
-    else sendJson(res, 404, { error: '无法读取素材文件' });
-  });
-  stream.once('open', () => {
-    if (res.destroyed) { stream.destroy(); return; }
-    res.writeHead(range ? 206 : 200, headers);
-    stream.pipe(res);
+  // Resolve only after the response has started: the router treats an unsent response as unhandled.
+  return new Promise(resolve => {
+    res.once('close', resolve);
+    stream.once('error', () => {
+      if (res.headersSent) res.destroy();
+      else sendJson(res, 404, { error: '无法读取素材文件' });
+      resolve();
+    });
+    stream.once('open', () => {
+      if (res.destroyed) { stream.destroy(); resolve(); return; }
+      res.writeHead(range ? 206 : 200, headers);
+      stream.pipe(res);
+      resolve();
+    });
   });
 }

@@ -14,6 +14,7 @@ Var pid
   !ifndef BUILD_UNINSTALLER
     ${IfNot} ${Silent}
       !insertmacro foxSplash
+      !insertmacro foxProgress 5
     ${EndIf}
   !endif
   !insertmacro IS_POWERSHELL_AVAILABLE
@@ -25,7 +26,12 @@ Var pid
 ; explicitly preserved by deleteAppDataOnUninstall=false in package.json; never
 ; clean user profiles, WSL homes, APPDATA or runtime/configuration data here.
 
+!macro customFiles_x64
+  !insertmacro foxProgress 90
+!macroend
+
 !macro customInstall
+  !insertmacro foxProgress 92
   CreateDirectory "$LOCALAPPDATA\Fox CLI\logs"
   FileOpen $1 "$LOCALAPPDATA\Fox CLI\logs\installer-wsl-dependencies.log" a
   IfErrors fox_dependencies_nsis_log_ready
@@ -47,4 +53,5 @@ Var pid
   ${Else}
     DetailPrint "WSL 依赖未安装或无需安装；详情见用户日志目录。"
   ${EndIf}
+  !insertmacro foxProgress 100
 !macroend

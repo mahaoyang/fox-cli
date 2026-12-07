@@ -744,7 +744,7 @@
 .asset-cat-select,
 .asset-card-controls .theme-select {
   width: auto !important;
-  flex: 0 1 auto;
+  flex: 0 0 auto;
   min-width: 0;
   max-width: 126px;
   height: 24px;
@@ -765,7 +765,7 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  flex-shrink: 0;
+  min-width: 0;
 }
 
 /* Recently imported list inside add-asset modal */
@@ -839,6 +839,32 @@
   font-size: 14px;
   font-weight: 600;
   pointer-events: none;
+}
+
+/* Thin chevrons instead of the native disclosure triangles. */
+#channels-panel-assets summary {
+  list-style: none;
+  cursor: pointer;
+}
+
+#channels-panel-assets summary::-webkit-details-marker {
+  display: none;
+}
+
+#channels-panel-assets summary::before {
+  content: '';
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 5px;
+  height: 5px;
+  margin: 0 9px 2px 2px;
+  border: solid var(--muted);
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(-45deg);
+}
+
+#channels-panel-assets details[open] > summary::before {
+  transform: rotate(45deg);
 }
 
 /* 频道资产目录树（自动发现） */

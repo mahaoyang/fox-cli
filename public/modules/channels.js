@@ -1127,8 +1127,8 @@ export function setupChannels({ $, toast }) {
       assetsTreeEl.innerHTML = roots.map((root) => {
         let title = root.label || root.relPath;
         if (root.channelId) {
-          const ch = (lastStatus?.channels || []).find((c) => c.channel_id === root.channelId);
-          if (ch?.title) title = `${ch.title} (${root.channelId})`;
+          const ch = (currentStatus?.channels || []).find((c) => c.channel_id === root.channelId);
+          if (ch?.name) title = `${ch.name} (${root.channelId})`;
         }
         return `
           <div class="asset-tree-root">
@@ -1275,7 +1275,8 @@ export function setupChannels({ $, toast }) {
         ? '继承'
         : a.scope === 'shared'
           ? '共享'
-          : a.scope === 'unassigned' ? '待认领' : (a.channel_id || '频道');
+          : a.scope === 'unassigned' ? '待认领'
+            : (currentStatus?.channels?.find(c => c.channel_id === a.channel_id)?.name || a.channel_id || '频道');
       const tip = [a.name, a.role_key ? `槽位: ${a.role_key}` : '', a.notes || ''].filter(Boolean).join(' · ');
       return `
         <div class="asset-card" data-asset-id="${escapeHtml(a.id)}">

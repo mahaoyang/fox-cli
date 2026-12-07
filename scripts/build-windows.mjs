@@ -60,7 +60,14 @@ builderUtil.exec = function (file, args, ...options) {
   }
   return builderExec.call(this, file, args, ...options);
 };
+// The installer's single progress bar needs 7-Zip to report back, which the template's
+// unpack macro cannot be configured to do. Patch it for this build only.
+const extractTemplate = path.join(path.dirname(require.resolve('app-builder-lib/package.json')), 'templates/nsis/include/extractAppPackage.nsh');
+const originalExtract = await fs.readFile(extractTemplate, 'utf8');
+const extractCall = 'Nsis7z::Extract "${FILE}"';
+if (originalExtract.split(extractCall).length !== 3) throw new Error('electron-builder 解压模板已变化，请更新进度条补丁');
 try {
+  await fs.writeFile(extractTemplate, originalExtract.replaceAll(extractCall, '!insertmacro foxExtract "${FILE}"'));
   await build({
     targets:Platform.WINDOWS.createTarget(['nsis'], Arch.x64),
     config:{
@@ -71,5 +78,6 @@ try {
   });
 } finally {
   builderUtil.exec = builderExec;
+  await fs.writeFile(extractTemplate, originalExtract);
 }
 await import('./verify-desktop.mjs');

@@ -2,6 +2,8 @@
 ; Only existing controls are reused: they belong to the UI thread, so they keep painting
 ; while the install section is busy.
 
+!include "${BUILD_RESOURCES_DIR}\installer\progress.nsh"
+
 !macro foxSplashImage SCALE
   File /oname=$PLUGINSDIR\fox-splash-${SCALE}.bmp "${BUILD_RESOURCES_DIR}\installer\splash-${SCALE}.bmp"
 !macroend
@@ -71,7 +73,7 @@
     ShowWindow $2 ${SW_HIDE}
     GetDlgItem $2 $1 1000
     ShowWindow $2 ${SW_HIDE}
-    GetDlgItem $2 $1 1002
+    GetDlgItem $2 $1 1001
     ShowWindow $2 ${SW_HIDE}
     GetDlgItem $2 $1 1003
     ShowWindow $2 ${SW_HIDE}
@@ -97,16 +99,6 @@
     System::Call 'user32::LoadImage(p 0, t "$PLUGINSDIR\fox-splash-$7.bmp", i 0, i r4, i r9, i 0x2010) p .r8'
     SendMessage $2 0x172 0 $8
 
-    ; A thin accent progress bar along the bottom edge (colors are 0x00BBGGRR).
-    GetDlgItem $2 $1 1001
-    System::Call 'uxtheme::SetWindowTheme(p r2, w " ", w " ")'
-    System::Call 'user32::SetWindowLong(p r2, i -20, i 0)'
-    ; Marquee style: a moving segment shows the installer is still working.
-    System::Call 'user32::SetWindowLong(p r2, i -16, i 0x50000008)'
-    System::Call 'user32::SetWindowPos(p r2, p 0, i 0, i r9, i r4, i r6, i 0x34)'
-    SendMessage $2 0x409 0 0x0087C4B9
-    SendMessage $2 0x2001 0 0x001B2522
-    SendMessage $2 0x40A 1 20
     ; Acrylic backdrop (Windows 11 22H2+): dark mode, glass over the whole client area.
     ; Older systems ignore it and show the tinted artwork over black.
     System::Call 'dwmapi::DwmSetWindowAttribute(p $hwndparent, i 20, *i 1, i 4)'
@@ -120,8 +112,20 @@
     GetDlgItem $2 $1 1025
     SetCtlColors $2 "" 000000
     System::Call 'user32::SetParent(p r2, p $hwndparent)'
-    GetDlgItem $2 $1 1001
-    System::Call 'user32::SetParent(p r2, p $hwndparent)'
+    ; The accent bar along the bottom edge is a stock static control, driven by progress.nsh.
+    GetDlgItem $foxBar $hwndparent 1028
+    SendMessage $foxBar ${WM_SETTEXT} 0 "STR:"
+    ; Like the artwork: a bitmap control, stretching a solid accent tile to its own size.
+    System::Call 'user32::SetWindowLong(p $foxBar, i -16, i 0x5000004E)'
+    System::Call 'user32::SetWindowLong(p $foxBar, i -20, i 0)'
+    File /oname=$PLUGINSDIR\fox-progress.bmp "${BUILD_RESOURCES_DIR}\installer\progress.bmp"
+    System::Call 'user32::LoadImage(p 0, t "$PLUGINSDIR\fox-progress.bmp", i 0, i 0, i 0, i 0x2010) p .r8'
+    SendMessage $foxBar 0x172 0 $8
+    StrCpy $foxBarAt 0
+    StrCpy $foxBarWidth $4
+    StrCpy $foxBarTop $9
+    StrCpy $foxBarHeight $6
+    System::Call 'user32::SetWindowPos(p $foxBar, p 0, i 0, i r9, i 0, i r6, i 0x54)'
     ShowWindow $1 ${SW_HIDE}
     System::Call 'user32::SetForegroundWindow(p $hwndparent)'
     System::Call 'user32::RedrawWindow(p $hwndparent, p 0, p 0, i 0x185)'
