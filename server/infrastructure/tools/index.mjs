@@ -388,12 +388,15 @@ export function createToolsService({ ROOT = '', DATA }) {
     ensureMediaPostprocessInstalled();
   }
 
-  const saveRaw = (items) => {
+  const saveStore = ({ tools, defaultTools }) => {
     fs.mkdirSync(path.dirname(storePath), { recursive: true });
-    fs.writeFileSync(storePath, JSON.stringify({ tools: items }, null, 2), 'utf8');
+    const cleanDefaults = Array.isArray(defaultTools)
+      ? [...new Set(defaultTools.map(id => String(id || '').trim()).filter(Boolean))]
+      : [];
+    fs.writeFileSync(storePath, JSON.stringify({ tools, defaultTools: cleanDefaults }, null, 2), 'utf8');
   };
 
-  const loadRaw = () => {
+  const loadStore = () => {
     if (!fs.existsSync(storePath)) {
       const seeded = [];
       for (const dir of DEFAULT_TOOL_DIRS) {
@@ -406,14 +409,18 @@ export function createToolsService({ ROOT = '', DATA }) {
           });
         }
       }
-      if (seeded.length) saveRaw(seeded);
-      return seeded;
+      if (seeded.length) saveStore({ tools: seeded, defaultTools: [] });
+      return { tools: seeded, defaultTools: [] };
     }
     try {
       const parsed = JSON.parse(fs.readFileSync(storePath, 'utf8'));
-      return Array.isArray(parsed?.tools) ? parsed.tools : [];
+      const tools = Array.isArray(parsed?.tools) ? parsed.tools : [];
+      const defaultTools = Array.isArray(parsed?.defaultTools)
+        ? [...new Set(parsed.defaultTools.map(id => String(id || '').trim()).filter(Boolean))]
+        : [];
+      return { tools, defaultTools };
     } catch {
-      return [];
+      return { tools: [], defaultTools: [] };
     }
   };
 
@@ -425,7 +432,37 @@ export function createToolsService({ ROOT = '', DATA }) {
     const compshareTool = getBuiltinCompshareCliTool({ ROOT, DATA });
     const xiangongyunTool = getBuiltinXiangongyunTool({ ROOT, DATA });
     const localEnvTool = getBuiltinLocalEnvTool({ ROOT });
-    return [localEnvTool, compshareTool, xiangongyunTool, mediaTool, ...loadRaw().map(hydrateTool)];
+    const store = loadStore();
+    const defaultSet = new Set(store.defaultTools);
+    return [localEnvTool, compshareTool, xiangongyunTool, mediaTool, ...store.tools.map(hydrateTool)]
+      .map(tool => ({ ...tool, defaultEnabled: defaultSet.has(tool.id) }));
+  };
+
+  const getDefaultTools = () => {
+    const all = list();
+    const availableIds = new Set(all.filter(t => t.exists !== false).map(t => t.id));
+    return loadStore().defaultTools.filter(id => availableIds.has(id));
+  };
+
+  const setDefaultTools = ({ id, enabled, toolIds } = {}) => {
+    const store = loadStore();
+    let nextDefaults;
+    if (Array.isArray(toolIds)) {
+      nextDefaults = [...new Set(toolIds.map(v => String(v || '').trim()).filter(Boolean))];
+    } else {
+      const targetId = String(id || '').trim();
+      if (!targetId) throw new Error('缺少工具 ID');
+      const set = new Set(store.defaultTools);
+      if (enabled) set.add(targetId);
+      else set.delete(targetId);
+      nextDefaults = [...set];
+    }
+    saveStore({ tools: store.tools, defaultTools: nextDefaults });
+    return {
+      ok: true,
+      defaultTools: getDefaultTools(),
+      tools: list(),
+    };
   };
   const getChannelBridge = () => getBuiltinChannelBridgeTool(DATA);
 
@@ -436,12 +473,13 @@ export function createToolsService({ ROOT = '', DATA }) {
     if (!fs.existsSync(resolved) || !fs.statSync(resolved).isDirectory()) {
       throw new Error(`目录不存在：${resolved}`);
     }
-    const items = loadRaw();
+    const store = loadStore();
+    const items = store.tools;
     const existing = items.find(t => path.resolve(t.path) === resolved);
     if (existing) {
       if (name && String(name).trim()) existing.name = String(name).trim();
       if (description !== undefined) existing.description = String(description).trim();
-      saveRaw(items);
+      saveStore({ tools: items, defaultTools: store.defaultTools });
       return { tool: hydrateTool(existing), tools: list() };
     }
     const entry = {
@@ -451,7 +489,7 @@ export function createToolsService({ ROOT = '', DATA }) {
       description: String(description || '').trim(),
     };
     items.push(entry);
-    saveRaw(items);
+    saveStore({ tools: items, defaultTools: store.defaultTools });
     return { tool: hydrateTool(entry), tools: list() };
   };
 
@@ -459,15 +497,18 @@ export function createToolsService({ ROOT = '', DATA }) {
     if (String(id || '').startsWith('builtin:')) {
       throw new Error('内置工具不可删除');
     }
-    const items = loadRaw();
-    const next = items.filter(t => t.id !== id);
-    if (next.length === items.length) throw new Error('工具不存在');
-    saveRaw(next);
+    const store = loadStore();
+    const next = store.tools.filter(t => t.id !== id);
+    if (next.length === store.tools.length) throw new Error('工具不存在');
+    const nextDefaults = store.defaultTools.filter(toolId => toolId !== id);
+    saveStore({ tools: next, defaultTools: nextDefaults });
     return { ok: true, tools: list() };
   };
 
   return {
     list,
+    getDefaultTools,
+    setDefaultTools,
     getChannelBridge,
     ensureMediaPostprocessInstalled,
     add,

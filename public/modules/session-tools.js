@@ -69,6 +69,10 @@ export function createSessionTools({ $, toast, selected }) {
     return { item, sessionId: '@new', target: item, key: `${item.id}:__new__` };
   }
 
+  function getDefaultToolIds() {
+    return catalog.filter(t => t.defaultEnabled && t.exists !== false).map(t => t.id);
+  }
+
   function hydrateCurrentSession() {
     const cur = currentTarget();
     if (!cur) return;
@@ -86,7 +90,13 @@ export function createSessionTools({ $, toast, selected }) {
         channelCtxBySession.delete(cur.key);
       }
     } else if (cur.target) {
-      selectedBySession.delete(cur.key);
+      if (cur.sessionId === '@new') {
+        const defaults = getDefaultToolIds();
+        if (defaults.length) selectedBySession.set(cur.key, new Set(defaults));
+        else selectedBySession.delete(cur.key);
+      } else {
+        selectedBySession.delete(cur.key);
+      }
       channelCtxBySession.delete(cur.key);
     }
   }
@@ -143,6 +153,7 @@ export function createSessionTools({ $, toast, selected }) {
     } catch (err) {
       if (force) toast(err);
     }
+    hydrateCurrentSession();
     renderButton();
     renderModalList();
     renderGlobalList();
@@ -342,6 +353,10 @@ export function createSessionTools({ $, toast, selected }) {
           ${t.description ? `<div class="session-tool-desc">${escapeHtml(t.description)}</div>` : ''}
         </div>
         <div class="session-tool-controls">
+          <label class="checkbox-label channel-switch-label" title="新建会话时默认挂载此工具">
+            <input type="checkbox" role="switch" data-default-tool="${escapeHtml(t.id)}" ${t.defaultEnabled ? 'checked' : ''} ${t.exists === false ? 'disabled' : ''} />
+            <span>默认开启</span>
+          </label>
           ${t.builtin ? '' : `<button type="button" class="channel-btn danger" data-delete-tool="${escapeHtml(t.id)}" title="从全局工具库移除">删除</button>`}
         </div>
       </div>
@@ -412,6 +427,27 @@ export function createSessionTools({ $, toast, selected }) {
     const input = e.target.closest('input[data-toggle-tool]');
     if (!input) return;
     toggleTool(input.dataset.toggleTool, input.checked);
+  });
+
+  globalListEl?.addEventListener('change', async (e) => {
+    const input = e.target.closest('input[data-default-tool]');
+    if (!input) return;
+    const id = input.dataset.defaultTool;
+    const enabled = input.checked;
+    input.disabled = true;
+    try {
+      const res = await api('/api/tools/defaults', 'PUT', { id, enabled });
+      catalog = Array.isArray(res?.tools) ? res.tools : catalog;
+      hydrateCurrentSession();
+      renderButton();
+      renderModalList();
+      renderGlobalList();
+    } catch (err) {
+      input.checked = !enabled;
+      toast(err);
+    } finally {
+      input.disabled = false;
+    }
   });
 
   globalListEl?.addEventListener('click', async (e) => {

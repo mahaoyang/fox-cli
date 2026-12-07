@@ -5,7 +5,7 @@ import { copySettings } from '../../domain/creation-settings.mjs';
 import { resetInjectedMounts } from '../../domain/session-mounts.mjs';
 import { randomUUID } from 'node:crypto';
 
-export function createSessionService({ newWorkspace, normalizeDirectory, ensureWorkspace, discardEmptyWorkspace, lifecycle, startAcp, providerSessions, conversations, sessions, sessionRegistry, saveSessionRegistry, rememberSession, saveConversations, publish }) {
+export function createSessionService({ newWorkspace, normalizeDirectory, ensureWorkspace, discardEmptyWorkspace, lifecycle, startAcp, providerSessions, conversations, sessions, sessionRegistry, saveSessionRegistry, rememberSession, saveConversations, publish, toolsService }) {
   async function create(item, data, { clear = false, sessionId } = {}) {
     const id = item.id, action = clear ? 'clear' : 'sessions';
     const previousId = clear ? sessionId || sessions.get(id) : undefined;
@@ -42,10 +42,16 @@ export function createSessionService({ newWorkspace, normalizeDirectory, ensureW
         // Clearing really clears: the old conversation is deleted (not archived) and the new one takes its title.
         let retirement = {};
         if (action === 'clear' && previous) { entry.title = previous.title || entry.title; retirement = await lifecycle.retireTransferred(id, previous, { keepCwd: true }); }
-        const inheritedMounts = action === 'clear' && previous
+        let inheritedMounts = action === 'clear' && previous
           ? resetInjectedMounts(previous.workState?.mounts)
           : resetInjectedMounts(item.workState?.mounts);
         if (action !== 'clear' && item.workState?.mounts) delete item.workState.mounts;
+        if (action !== 'clear' && !inheritedMounts && toolsService) {
+          const defaultTools = toolsService.getDefaultTools();
+          if (defaultTools.length) {
+            inheritedMounts = resetInjectedMounts({ selectedTools: defaultTools });
+          }
+        }
         entry.settings = sessionSettings;
         entry.workState = { ...sessionWorkSettings(sessionSettings), ...(inheritedMounts ? { mounts: inheritedMounts } : {}) };
         entry.trustAllTools = sessionSettings.trustAllTools;

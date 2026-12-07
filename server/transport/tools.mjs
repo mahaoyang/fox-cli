@@ -7,8 +7,14 @@ export function createToolsRoutes({ toolsService }) {
     if (req.method === 'GET' && url.pathname === '/api/tools') {
       return sendJson(res, 200, {
         tools: toolsService.list(),
+        defaultTools: toolsService.getDefaultTools(),
         channelBridge: toolsService.getChannelBridge(),
       });
+    }
+
+    if (req.method === 'PUT' && url.pathname === '/api/tools/defaults') {
+      const payload = await body(req);
+      return sendJson(res, 200, toolsService.setDefaultTools(payload || {}));
     }
 
     if (req.method === 'GET' && url.pathname === '/api/tools/compshare-config') {

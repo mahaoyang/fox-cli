@@ -210,7 +210,8 @@ const lifecycle = createSessionLifecycle({ projectStorage: createProjectStorage(
   onArchived: (id, sid) => queueService?.pause(id, sid),
   onRemoved: (id, sid) => { queueService?.forget(id, sid); promptHistoryStore.remove(id, undefined, sid); live.remove(id, sid); },
 });
-const sessionService = createSessionService({ newWorkspace, normalizeDirectory, ensureWorkspace, discardEmptyWorkspace, lifecycle, startAcp, providerSessions, conversations, sessions, sessionRegistry, saveSessionRegistry, rememberSession, saveConversations, publish });
+const toolsService = createToolsService({ ROOT, DATA });
+const sessionService = createSessionService({ newWorkspace, normalizeDirectory, ensureWorkspace, discardEmptyWorkspace, lifecycle, startAcp, providerSessions, conversations, sessions, sessionRegistry, saveSessionRegistry, rememberSession, saveConversations, publish, toolsService });
 const modeService = createModeService({ runner, conversations, lifecycle, reconnectSession, rpc });
 const modelService = createModelService({ runner, conversations, providerSessions, save, publish, lifecycle, reconnectSession, saveConversations });
 const transferReferences = createTransferReferenceResolver(referencePathExists);
@@ -220,7 +221,6 @@ const deliverLive = createLiveDelivery({
   conversations, cancellingPrompts, lifecycle, runner, initializations, rpc,
 });
 const live = createLiveService({ createLiveStore, liveRequestDigest, readLiveObservation, DATA, conversations, publish, deliver: deliverLive });
-const toolsService = createToolsService({ ROOT, DATA });
 const promptService = createPromptService({ transferReferences, runner, promptBlocks, conversations, lifecycle, initializations, reconnectSession, rpc, saveConversations, checkpointConversations, cancellingPrompts, publish, toolsService });
 queueService = createQueueService({ runner, instances, conversations, lifecycle, modelService, compactService, promptService, sessionService, modeService, operation, initializations, saveConversations, publish, reconnectSession, startAcp });
 const maintenance = createMaintenance({ collectAttachments, DATA, conversations, saveConversations, lifecycle, runtimes, appSettings });
