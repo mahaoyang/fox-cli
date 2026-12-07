@@ -144,7 +144,7 @@ window.addEventListener('DOMContentLoaded', () => {
       :host { color:var(--muted,#716d5c); font:12px system-ui,sans-serif; }
       header { height:36px; display:flex; align-items:center; background:transparent; user-select:none; }
       .label { flex:1; display:flex; align-items:center; gap:6px; height:100%; min-width:0; padding-left:14px; pointer-events:auto; -webkit-app-region:drag; }
-      .label img { width:16px; height:16px; flex:none; display:block; margin-top:-1px; }
+      .label img { width:16px; height:16px; flex:none; display:block; margin-top:-1px; border-radius:22%; }
       .label b { font:600 13px/1 system-ui,sans-serif; letter-spacing:.2px; color:var(--text,#292b23); white-space:nowrap; }
       nav { display:flex; height:100%; pointer-events:auto; -webkit-app-region:no-drag; }
       button { display:grid; place-items:center; width:46px; height:100%; padding:0; border:0; border-radius:0; color:inherit; background:transparent; cursor:default; }
