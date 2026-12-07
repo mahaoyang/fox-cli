@@ -70,11 +70,11 @@ try {
   model = { value: 'gpt-oss-120b' };
   completeRefresh({ ok: true, json: async () => ({ usage }) });
   await refresh;
-  assert.equal(visible.textContent, '5H60%— · 周70%—', 'refresh uses the model selected when it completes');
+  assert.equal(visible.textContent, '5H40%— · 周30%—', 'refresh uses the model selected when it completes');
   assert.match(visible.title, /^Claude and GPT models/);
   model = { value: 'gemini-3.1-pro' };
   credits.renderCreditPlaceholder();
-  assert.equal(visible.textContent, '5H20%2小时 · 周30%6天', 'model changes use the existing quota snapshot');
+  assert.equal(visible.textContent, '5H80%2小时 · 周70%6天', 'model changes use the existing quota snapshot');
   model = { value: 'unknown' };
   credits.renderCreditPlaceholder();
   assert.equal(visible.textContent, '额度 —');

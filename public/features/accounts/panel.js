@@ -35,7 +35,7 @@ export function createAccountPanel({ accountUsage, state, focused, focusAccount,
     cells.push(['池顺位', rank ? `#${rank}` : '—'], ['打开的会话', String(open)]);
     box.innerHTML = `<b>账号概况</b><small>${cells.map(([label, value]) => `${esc(label)} <span class="account-stat-value">${esc(value || '—')}</span>`).join(' · ')}</small>` +
       groups.map(group => `<small>${esc(group.name)} · ${group.buckets.map(bucket =>
-        `${esc(bucket.label)}已用 <span class="account-stat-value">${esc(bucket.used)}</span>${bucket.reset ? `（${esc(bucket.reset)} 重置）` : ''}`).join(' · ')}</small>`).join('');
+        `${esc(bucket.label)}剩余 <span class="account-stat-value">${esc(bucket.remaining)}</span>${bucket.reset ? `（${esc(bucket.reset)} 重置）` : ''}`).join(' · ')}</small>`).join('');
   }
   function beginInstanceRename() {
     const item = focused(), heading = $('#instance-title');

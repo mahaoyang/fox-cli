@@ -86,14 +86,14 @@ export function createCredits({ state, selected, currentModel, activityFor, focu
     if (group?.buckets.length) {
       renderCreditWindows(button, group.buckets.map(bucket => ({
         label: ({ '5h': '5H', weekly: '周' })[bucket.window] || bucket.label,
-        remaining: bucket.used,
+        remaining: bucket.remaining,
         countdown: resetCountdown(bucket.resetsAt / 1000),
       })));
     } else button.textContent = '额度 —';
     button.title = [
       group?.name,
       ...(group?.buckets || []).map(bucket =>
-        `${bucket.label}已用 ${bucket.used}${bucket.reset ? `（${bucket.reset} 重置）` : ''}`),
+        `${bucket.label}剩余 ${bucket.remaining}${bucket.reset ? `（${bucket.reset} 重置）` : ''}`),
       error || '点击刷新额度',
     ].filter(Boolean).join('\n');
   }
