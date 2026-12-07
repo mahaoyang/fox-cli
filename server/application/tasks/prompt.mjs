@@ -18,7 +18,7 @@ function formatToolLabel(tool) {
 export function createPromptService({ transferReferences, runner, promptBlocks, conversations, lifecycle, initializations, reconnectSession, rpc, saveConversations, checkpointConversations = saveConversations, cancellingPrompts, publish, listTools = () => [], mountContexts = new Map() }) {
   async function resolveMountBlocks(entry) {
     const rawMounts = entry.workState?.mounts;
-    if (!rawMounts || typeof rawMounts !== 'object') return { blocks: [], commit: () => {} };
+    if (!rawMounts || typeof rawMounts !== 'object') return { blocks: [], notes: [], commit: () => {} };
     const mountsResetEpoch = entry._mountsResetEpoch || 0;
     const mounts = readMounts(rawMounts);
     const selectedSet = new Set(mounts.selectedTools);
@@ -54,6 +54,7 @@ export function createPromptService({ transferReferences, runner, promptBlocks, 
     }
 
     const nextInjectedContexts = { ...mounts.injectedContexts };
+    const notes = [];
     for (const [id, adapter] of mountContexts) {
       const context = mounts.contexts[id] ?? null;
       try {
@@ -64,14 +65,17 @@ export function createPromptService({ transferReferences, runner, promptBlocks, 
         if (signature) nextInjectedContexts[id] = signature;
         else delete nextInjectedContexts[id];
         blocks.push(block);
+        const note = adapter.note?.(context, lastContextKey(entry.events, id));
+        if (note) notes.push({ contextId: id, ...note });
       } catch (error) {
         // Optional context remains eligible for retry on a future submission.
         console.error(`Cannot describe session context ${id}:`, error?.message || String(error));
       }
     }
 
-    if (!blocks.length) return { blocks: [], commit: () => {} };
+    if (!blocks.length) return { blocks: [], notes, commit: () => {} };
     return {
+      notes,
       blocks: [{ type: 'text', text: `<session_capabilities>\n以下是 Fox 提供的当前会话能力与配置。请直接回应本轮用户消息，仅在任务需要时使用这些能力。\n${blocks.join('\n\n')}\n</session_capabilities>` }],
       commit: () => {
         if ((entry._mountsResetEpoch || 0) !== mountsResetEpoch) return;
@@ -83,14 +87,6 @@ export function createPromptService({ transferReferences, runner, promptBlocks, 
         };
       },
     };
-  }
-
-  function contextChanges(entry) {
-    const mounts = readMounts(entry.workState?.mounts);
-    return [...mountContexts].flatMap(([contextId, adapter]) => {
-      const note = adapter.note?.(mounts.contexts[contextId] ?? null, lastContextKey(entry.events, contextId));
-      return note ? [{ contextId, ...note }] : [];
-    });
   }
 
   function markContexts(id, sessionId, entry, message, notes) {
@@ -123,21 +119,21 @@ export function createPromptService({ transferReferences, runner, promptBlocks, 
         const blocks = await promptBlocks(content, entry, capabilities);
         if (cancellingPrompts.has(`${id}:${sessionId}`)) return { stopReason: 'cancelled' };
         const queueCommandId = data.queueCommandId;
-        const priorPacket = queueCommandId && entry.events?.some(event => event.update?._meta?.foxQueueCommandId === queueCommandId);
-        if (!priorPacket) {
+        const priorPacket = queueCommandId && entry.events?.find(event => event.update?._meta?.foxQueueCommandId === queueCommandId);
+        let message = priorPacket;
+        if (!message) {
           const packet = { sessionId, update: { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: content }, ...(queueCommandId ? { _meta: { foxQueueCommandId: queueCommandId } } : {}) } };
+          message = packet;
           appendHistory(entry, packet);
           publish(id, 'acp-update', packet);
         }
-        const notes = contextChanges(entry);
-        const message = entry.events?.findLast(event => event.update?.sessionUpdate === 'user_message_chunk');
         entry.lastActivityAt = new Date().toISOString();
         const context = transferHistoryBlocks(entry);
         if (cancellingPrompts.has(`${id}:${sessionId}`)) return { stopReason: 'cancelled' };
         const result = await rpc(id, 'session/prompt', { sessionId, prompt: [...context, ...mountResolution.blocks, ...blocks], ...(item.simulation ? { queued: data.queued === true } : {}) });
         if (result?.stopReason !== 'cancelled') {
           mountResolution.commit();
-          markContexts(id, sessionId, entry, message, notes);
+          markContexts(id, sessionId, entry, message, mountResolution.notes);
           delete entry.continuation;
         }
         // ACP prompt has no separate acceptance acknowledgement. Consume queued

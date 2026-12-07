@@ -100,6 +100,7 @@ function buildChannelBridgeContract(homeDir, entry) {
 - \`video {upload,publish,schedule,update,delete}\`：上传、按清单发布、定时发布、更新或删除视频
   - 已发布的视频可直接修改，不要为此重新上传：\`video update <channel_id> --video-id <id>\` 支持 \`--title --description(-file) --tags --thumbnail --category-id --privacy --localizations <json> --caption 语言=文件 --playlists\`，只传要改的项
 - \`analytics {sync,sync-reach,report,list}\`：回流与查看视频表现数据（播放、完播、CTR 等）
+  - 看数据直接读现成文件，不要自己拼：\`<频道素材目录>/analytics/汇总_每视频.csv\`（聚合，每视频一行）和 \`明细_曝光按日.csv\`（明细，每视频每天一行）；每次同步后自动重写
 - \`jobs list\`：查看上传/定时/删除任务记录
 
 > 提示：任意子命令均可执行 \`"${entry}" <subcommand> --help\` 查看完整参数。

@@ -21,3 +21,26 @@ const notes = previewMessages(events).filter(message => message.role === 'status
 assert.deepEqual(notes, ['频道 · 甲 · a', '频道 · 乙 · b', '已取消关联频道 · b']);
 assert.match(buildTransferContext({ events }).context, /频道 · 甲 · a → 频道 · 乙 · b → 已取消关联频道 · b/);
 console.log('PASS: channel notes follow sent prompts and survive account transfer');
+
+const { createPromptService } = await import('../server/application/tasks/prompt.mjs');
+const entry = { events: [], workState: { mounts: { contexts: { 'channel-bridge': { channelId: 'a' } } } } };
+let outgoing;
+const service = createPromptService({
+  runner: { start: (_id, _sessionId, _kind, run) => ({ promise: run() }) },
+  conversations: new Map([['p', new Map([['s', entry]])]]),
+  lifecycle: { isLocked: () => false },
+  initializations: new Map(),
+  cancellingPrompts: new Set(),
+  mountContexts: new Map([['channel-bridge', { ...adapter, describe: context => 'channel_id: ' + context.channelId }]]),
+  promptBlocks: async text => {
+    entry.workState.mounts.contexts['channel-bridge'] = { channelId: 'b' };
+    return [{ type: 'text', text }];
+  },
+  rpc: async (_id, _method, params) => { outgoing = params.prompt; return { stopReason: 'end_turn' }; },
+  publish: () => {},
+  saveConversations: () => {},
+});
+await service.start({ id: 'p' }, 's', { text: '做甲' }).promise;
+assert.match(outgoing[0].text, /channel_id: a/);
+assert.equal(lastContextKey(entry.events, 'channel-bridge'), 'a');
+assert.equal(entry.workState.mounts.contexts['channel-bridge'].channelId, 'b');

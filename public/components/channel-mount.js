@@ -9,6 +9,10 @@ function escapeHtml(value) {
     .replace(/"/g, '&quot;');
 }
 
+// The production tools a channel session needs. Picking a channel switches them on and
+// clearing it switches them off; their own switches stay free in between.
+const CHANNEL_TOOLS = ['builtin:compshare-cli', 'builtin:xiangongyun', 'builtin:media-postprocess', 'video-studio', 'assets-downloader', 'demo-recorder', 'local:github-radar'];
+
 export function bindChannelMount({ $, toast, currentKey, persistCurrentMounts, linkTools, captureView, isBusy }) {
   mountChannelControls();
   const channelControls = $('.session-channel-controls');
@@ -203,13 +207,13 @@ export function bindChannelMount({ $, toast, currentKey, persistCurrentMounts, l
       if (cid === (previous?.channelId || '')) return;
       if (isBusy()) return toast('回复中或队列里还有消息，处理完再换频道');
       if (!cid) {
-        if (channelCtxBySession.delete(key)) linkTools(false);
+        if (channelCtxBySession.delete(key)) linkTools(CHANNEL_TOOLS, false);
         renderChannelSelectors();
         void persistCurrentMounts();
         return;
       }
       const ch = channelsCatalog.find(c => (c.id || c.channel_id) === cid);
-      if (!previous) linkTools(true);
+      if (!previous) linkTools(CHANNEL_TOOLS, true);
       channelCtxBySession.set(key, {
         channelId: cid,
         channelName: ch?.name || cid,
@@ -230,6 +234,8 @@ export function bindChannelMount({ $, toast, currentKey, persistCurrentMounts, l
       closeChannelMenu();
       if (!ctx?.channelId) return;
       const pid = plOpt.dataset.pickPlaylist || '';
+      if (pid === (ctx.playlistId || '')) return;
+      if (isBusy()) return toast('回复中或队列里还有消息，处理完再换播放列表');
       const pls = playlistsCache.get(ctx.channelId) || [];
       const pl = pls.find(p => p.id === pid);
       channelCtxBySession.set(key, { ...ctx, playlistId: pid, playlistTitle: pl?.title || '' });

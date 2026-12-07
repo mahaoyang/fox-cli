@@ -66,7 +66,7 @@ export function claudeStreamUsage(info) {
 export function claudeCachedUsage(file) {
   try {
     const { cachedUsageUtilization: cache, oauthAccount } = JSON.parse(readFileSync(file, 'utf8'));
-    if (!Number.isFinite(cache?.fetchedAtMs) || cache.accountUuid !== oauthAccount?.accountUuid) return null;
+    if (!Number.isFinite(cache?.fetchedAtMs) || !oauthAccount?.accountUuid || cache.accountUuid !== oauthAccount.accountUuid) return null;
     const data = claudeUsage({ rate_limits_available: true, rate_limits: cache.utilization });
     return data && { ...data, fetchedAt: cache.fetchedAtMs };
   } catch { return null; }

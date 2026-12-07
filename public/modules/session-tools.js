@@ -12,10 +12,6 @@ function displayToolName(tool) {
   return tool?.displayName || tool?.name || '未命名工具';
 }
 
-// The production tools a channel session needs. Picking a channel switches them on and
-// clearing it switches them off; their own switches stay free in between.
-const CHANNEL_TOOLS = ['builtin:compshare-cli', 'builtin:xiangongyun', 'builtin:media-postprocess', 'video-studio', 'assets-downloader', 'demo-recorder', 'local:github-radar'];
-
 export function createSessionTools({ $, toast, selected, bindMountContext }) {
   const openBtn = $('#session-tools-btn');
   const countEl = $('#session-tools-count');
@@ -44,11 +40,11 @@ export function createSessionTools({ $, toast, selected, bindMountContext }) {
   const context = bindMountContext?.({ currentKey, persistCurrentMounts, linkTools });
 
   // The caller persists the mounts together with its channel change.
-  function linkTools(enabled) {
+  function linkTools(toolKeys, enabled) {
     const set = getSelectedSet(currentKey(), true);
     if (!set) return;
     for (const tool of catalog) {
-      if (tool.exists === false || !(CHANNEL_TOOLS.includes(tool.id) || CHANNEL_TOOLS.includes(tool.name))) continue;
+      if (tool.exists === false || !(toolKeys.includes(tool.id) || toolKeys.includes(tool.name))) continue;
       if (enabled) set.add(tool.id);
       else set.delete(tool.id);
     }

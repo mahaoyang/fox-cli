@@ -193,7 +193,7 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null, backgr
   async function findBundledWheel() {
     if (!(await exists(wheelDir))) return null;
     const entries = await fs.readdir(wheelDir);
-    const wheels = entries.filter(f => f.endsWith('.whl')).sort();
+    const wheels = entries.filter(f => f.endsWith('.whl')).sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
     if (!wheels.length) return null;
     const name = wheels[wheels.length - 1];
     const fullPath = path.join(wheelDir, name);
