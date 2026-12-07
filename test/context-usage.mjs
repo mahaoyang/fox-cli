@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { codexContext } from '../shared/policies/context-usage/codex.js';
-import { readContextUpdate, readContextResult, contextTooltip } from '../shared/policies/context-usage/index.js';
-import { modelWindow } from '../shared/policies/context-usage/model-windows.js';
+import { codexContext } from '../shared/policies/context-usage/adapters/codex.js';
+import { readContextUpdate, contextTooltip } from '../shared/policies/context-usage/index.js';
+import { modelWindow } from '../shared/policies/context-usage/adapters/model-windows.js';
 const native = readContextUpdate({sessionUpdate:'usage_update',used:53000,size:200000},{provider:'kiro',model:'claude-opus-5'});
 assert.deepEqual([native.used,native.remaining,native.size,native.percentage],[53000,147000,200000,26.5]);
 assert.equal(native.sizeSource,'native');assert.equal(native.countsEstimated,false);
@@ -28,6 +28,16 @@ assert.equal(readContextUpdate({sessionUpdate:'usage_update',used:null,size:2000
 assert.equal(readContextUpdate({sessionUpdate:'usage_update',used:-1,size:0}),undefined);
 assert.match(contextTooltip(codex),/22,560 tokens/);assert.match(contextTooltip(codex),/12,000 token/);
 assert.match(contextTooltip(fallback),/模型长度表兜底/);assert.match(contextTooltip(breakdown),/折算/);
-assert.equal(readContextResult({breakdown:{window:{sizeTokens:200000,usagePercentage:25}}},{provider:'kiro'}).used,50000);
-assert.equal(readContextResult({success:false},{provider:'kiro'}),undefined);
 console.log('Context: native ACP/Kiro/Codex counts, baseline, zero/invalidation, model fallback and unknowns PASS');
+
+{
+  const { latestContext } = await import('../shared/policies/context-usage/index.js');
+  const { default: assert } = await import('node:assert/strict');
+  const usage = percentage => ({ update: { sessionUpdate: 'session_info_update', _meta: { fox: { kind: 'context_usage', context: { percentage } } } } });
+  const invalid = { update: { sessionUpdate: 'session_info_update', _meta: { fox: { contextUsageInvalidated: true } } } };
+  const text = { update: { sessionUpdate: 'agent_message_chunk' } };
+  assert.equal(latestContext([usage(10), usage(20), text]).percentage, 20);
+  assert.equal(latestContext([usage(10), invalid, text]), null);
+  assert.equal(latestContext([{ ...usage(10), historyOnly: true }, text]), undefined);
+  console.log('PASS: latest stored context figure, invalidation and transferred history');
+}

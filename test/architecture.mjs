@@ -70,3 +70,7 @@ for (const [file, imports] of graph) {
 const entry = await fs.readFile(path.join(root, 'server.mjs'), 'utf8');
 assert.doesNotMatch(entry, /new Map\(|createServer\(|setInterval\(/, 'entry point only starts the assembled backend');
 console.log('PASS: six backend layers, atomic resource boundaries, state ownership, explicit history mutations and minimal entry point');
+
+// Context figures: the standard layer stays free of CLI names; CLI quirks live in adapters/.
+assert.doesNotMatch((await fs.readFile(path.join(root, 'shared/policies/context-usage/common.js'), 'utf8')).replace(/^\/\/.*$/gm, ''), /kiro|codex|claude|deepseek|ccr/i, 'context standard layer must not name a CLI');
+console.log('PASS: context standard layer is CLI independent');

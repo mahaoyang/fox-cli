@@ -4,7 +4,8 @@ import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { contextSnapshot, count } from '../../../shared/policies/context-usage/common.js';
+import { contextPacket, count } from '../../../shared/policies/context-usage/common.js';
+import { claudeContext } from '../../../shared/policies/context-usage/adapters/claude.js';
 import { claudeCachedUsage, claudeControl, claudeStreamUsage, claudeUsage } from './claude-control.mjs';
 import { readLines } from '../rpc/read-lines.mjs';
 
@@ -91,11 +92,13 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
     return true;
   }
 
-  function publishContext(id, context) {
-    emit({ sessionId: id, update: {
-      sessionUpdate: 'session_info_update',
-      _meta: { fox: context ? { kind: 'context_usage', context } : { contextUsageInvalidated: true } },
-    } });
+  const publishContext = (id, context, live) => emit(contextPacket(id, context, { live }));
+
+  function readContext(state, last, result) {
+    const native = result?.modelUsage?.[last.model]?.contextWindow ?? result?.modelUsage?.[state.model]?.contextWindow;
+    if (native) state.contextWindow = { model: last.model, size: native };
+    const size = native ?? (state.contextWindow?.model === last.model ? state.contextWindow.size : undefined);
+    return claudeContext(last, { size, selected: state.model });
   }
 
   const controlArgs = ['--print', '--verbose', '--input-format', 'stream-json', '--output-format', 'stream-json', '--strict-mcp-config', '--setting-sources', ''];
@@ -192,6 +195,8 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
             const usage = event.message?.usage;
             if (!event.parent_tool_use_id && !event.isSynthetic && count(usage?.input_tokens) != null && count(usage?.output_tokens) != null) {
               lastUsage = { usage, model: event.message.model };
+              const context = readContext(state, lastUsage);
+              if (context?.percentage != null) publishContext(id, context, true);
             }
             for (const [index, block] of (event.message?.content || []).entries()) {
               // Claude emits single-block assistant envelopes even when the
@@ -228,6 +233,11 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
       }, fail);
       child.once('close', code => {
         if (settled) return;
+        // Stored once per turn, including cancelled and failed ones.
+        if (!compact && lastUsage) {
+          const context = readContext(state, lastUsage, result);
+          if (context?.percentage != null) publishContext(id, state.context = context);
+        }
         if (result?.session_id === state.nativeId && !result.is_error) {
           // The native transcript is the fallback if the local marker cannot be written.
           try { writeFileSync(marker, '', { mode: 0o600, flag: 'wx' }); } catch {}
@@ -244,16 +254,6 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
           state.context = undefined;
           publishContext(id, null);
           return done(resolve, { compacted: true });
-        }
-        if (lastUsage) {
-          // The result's token totals include all requests in the turn. Use only
-          // the latest assistant message for the current context occupancy.
-          const { usage, model } = lastUsage;
-          const size = result.modelUsage?.[model]?.contextWindow ?? result.modelUsage?.[state.model]?.contextWindow;
-          const used = usage.input_tokens + usage.output_tokens +
-            (count(usage.cache_creation_input_tokens) ?? 0) + (count(usage.cache_read_input_tokens) ?? 0);
-          state.context = contextSnapshot({ used, size, source: 'claude', provider: 'claude', model: state.model });
-          publishContext(id, state.context);
         }
         const outputTokens = count(result?.usage?.output_tokens) ?? count(lastUsage?.usage?.output_tokens);
         update({ sessionUpdate: 'session_info_update', _meta: { fox: { kind: 'turn_completion', status: 'completed', ...(outputTokens != null ? { outputTokens } : {}) } } });
@@ -384,7 +384,8 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
     if (method === 'session/cancel') { stop(sessionId); return {}; }
     if (!state) throw new Error('Claude Code 会话未连接');
     if (method === 'session/context') {
-      publishContext(sessionId, state.context);
+      // Nothing known yet (e.g. after a restart) must not clear the saved figure.
+      if (state.context) publishContext(sessionId, state.context);
       return { context: state.context };
     }
     if (method === 'session/set_config_option') {

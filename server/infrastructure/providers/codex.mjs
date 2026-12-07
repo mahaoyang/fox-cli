@@ -1,6 +1,7 @@
 import { createOutputProgress, estimateOutputTokens } from '../../../shared/policies/output-progress.js';
 import appInfo from '../../../shared/app-info.cjs';
-import { codexContext } from '../../../shared/policies/context-usage/codex.js';
+import { codexContext } from '../../../shared/policies/context-usage/adapters/codex.js';
+import { contextPacket } from '../../../shared/policies/context-usage/common.js';
 import { EventEmitter } from 'node:events';
 import { createJsonLines } from '../rpc/json-lines.mjs';
 import { UnconfirmedResultError } from '../../../shared/contracts/errors.js';
@@ -22,7 +23,7 @@ export function createCodexAdapter(child, { emit, permission, trustSession = () 
   const contextByThread = new Map();
   function publishContext(id) {
     const state = states.get(id), context = codexContext(state?.usage, state?.model);
-    if (context) info(id, 'context_usage', { usagePercentage: context.percentage, context });
+    if (context) emit(contextPacket(id, context));
     return context;
   }
   const update = (sessionId, value) => emit({ sessionId, update: value });
@@ -256,7 +257,7 @@ export function createCodexAdapter(child, { emit, permission, trustSession = () 
       const state = states.get(id); if (!state) throw new Error('会话未连接');
       const option = modelOptions(state.model, state.effort).find(o => o.id === params.configId);
       if (!option?.options.some(o => o.value === params.value)) throw new Error('当前模型不支持此选项');
-      if (params.configId === 'model') { if (state.model !== params.value) { state.usage = undefined; contextByThread.delete(physical(id)); info(id, 'context_usage', { usagePercentage: null }); } state.model = params.value; state.effort = modelOptions(state.model).find(o => o.id === 'reasoning_effort')?.currentValue; }
+      if (params.configId === 'model') { if (state.model !== params.value) { state.usage = undefined; contextByThread.delete(physical(id)); emit(contextPacket(id, null)); } state.model = params.value; state.effort = modelOptions(state.model).find(o => o.id === 'reasoning_effort')?.currentValue; }
       else state.effort = params.value;
       return { configOptions: modelOptions(state.model, state.effort) };
     }

@@ -1,4 +1,5 @@
 import { contextTooltip } from '../../../shared/policies/context-usage/index.js';
+import { briefContextTooltip } from '../../../shared/policies/providers.js';
 import { effortNames, effortChoices, effortOption } from '../../../shared/policies/reasoning.js';
 
 const CONTEXT_SNAPSHOT_LIMIT = 64;
@@ -69,12 +70,10 @@ export function createModelUsage({ $, state, selected, modelChoices, supports, p
     $('#current-model').disabled = !hasSession && selected()?.status !== 'running';
     $('#compact-button').disabled = !hasSession || selected()?.status !== 'running' || !supports('compact');
     const percentage = hasSession ? state.contextUsage : null;
-    const showEstimatedPercentage = state.contextDetails?.percentageEstimated && state.contextDetails?.source !== 'deepseek';
+    const showEstimatedPercentage = state.contextDetails?.percentageEstimated && !state.contextDetails.hideEstimateMark;
     $('#context-usage').innerHTML = percentage == null ? '上下文 —' : `上下文 <strong class="context-percentage">${showEstimatedPercentage ? '≈' : ''}${percentage.toFixed(1)}%</strong>`;
     const context = hasSession ? state.contextDetails : null;
-    $('#context-usage').title = selected()?.provider === 'ccr'
-      ? percentage == null ? '等待 CLI 上报上下文用量' : `已用 ${percentage.toFixed(1)}% · 剩余 ${(100 - percentage).toFixed(1)}%`
-      : contextTooltip(context);
+    $('#context-usage').title = contextTooltip(context, { brief: briefContextTooltip(selected()?.provider) });
     $('#context-usage').classList.toggle('usage-high', percentage >= 80);
   }
   return { composerModel, render: renderUsage };

@@ -1,4 +1,5 @@
 import { actionResult } from '../result.mjs';
+import { latestContext } from '../../../shared/policies/context-usage/index.js';
 import { conversationMetadata } from '../../domain/conversation-record.mjs';
 
 export function createSessionLifecycleActions({ sessionService, lifecycle, sessions, startAcp, initializations }) {
@@ -13,6 +14,9 @@ export function createSessionLifecycleActions({ sessionService, lifecycle, sessi
         const historyVersion = entry.historyVersion;
         const value = { ...conversationMetadata(entry), historyVersion, init: initializations.get(id) };
         if (data.historyVersion !== historyVersion) value.events = entry.events;
+        // Sent even when the history is not, so the figure never depends on a replay or a view cache.
+        const model = entry.session?.configOptions?.find(option => option.id === 'model')?.currentValue;
+        value.contextUsage = latestContext(entry.events, { provider: item.provider, model });
         return actionResult(200, value);
       }
 

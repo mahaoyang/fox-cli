@@ -3,7 +3,7 @@ import { createModeService } from '../tasks/mode.mjs';
 import { appendHistory } from '../../domain/history.mjs';
 import { randomUUID } from 'node:crypto';
 import { ApplicationError, RESULT_UNCONFIRMED } from '../../../shared/contracts/errors.js';
-import { readContextUpdate } from '../../../shared/policies/context-usage/index.js';
+import { latestContext } from '../../../shared/policies/context-usage/index.js';
 import { cliCommands } from '../../../shared/policies/commands.js';
 
 function commandKind(command) {
@@ -124,13 +124,7 @@ export function createQueueService({ runner, instances, conversations, lifecycle
     if (control.lastEvaluatedAutoCompactTaskId === task.taskId) return false;
     if (!operation(item.id, 'compact')) return false;
     const model = entry.session?.configOptions?.find(option => option.id === 'model')?.currentValue;
-    const events = entry.events || [];
-    let context;
-    for (let index = events.length - 1; index >= 0; index--) {
-      if (events[index].historyOnly) continue;
-      context = readContextUpdate(events[index].update, { provider: item.provider, model });
-      if (context !== undefined) break;
-    }
+    const context = latestContext(entry.events, { provider: item.provider, model });
     if (context?.percentage == null) {
       // The reply ended, but the usage update has not arrived yet. Keep the
       // decision pending; missing data is not a rejection condition.

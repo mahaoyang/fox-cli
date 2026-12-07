@@ -98,7 +98,7 @@ assert.equal(updates.at(-1).update.content, undefined, 'streamed command output 
 send('item/completed', { threadId: 'thread-1', item: { id: 'cmd', type: 'commandExecution', command: 'git status', status: 'completed', aggregatedOutput: 'first\nlast', exitCode: 0 } });
 assert.equal(updates.at(-1).update.content[0].text, 'first\nlast');
 send('thread/tokenUsage/updated', { threadId: 'thread-1', tokenUsage: { total: { totalTokens: 99999 }, last: { totalTokens: 22560 }, modelContextWindow: 100000 } });
-assert.equal(updates.at(-1).update._meta.fox.usagePercentage, 12, 'context matches native Codex baseline normalization, never cumulative usage');
+assert.equal(updates.at(-1).update._meta.fox.context.percentage, 12, 'context matches native Codex baseline normalization, never cumulative usage');
 assert.deepEqual([updates.at(-1).update._meta.fox.context.used, updates.at(-1).update._meta.fox.context.remaining, updates.at(-1).update._meta.fox.context.size], [22560, 77440, 100000]);
 assert.equal((await adapter.call('session/context', {sessionId:'thread-1'})).context.percentage, 12);
 assert.equal((await adapter.call('_session/steer', { sessionId: 'thread-1', message: 'change direction' })).queued, true);

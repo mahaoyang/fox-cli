@@ -1,6 +1,7 @@
 import { createOutputProgress, estimateOutputTokens } from '../../../shared/policies/output-progress.js';
 import { UnconfirmedResultError } from '../../../shared/contracts/errors.js';
-import { contextSnapshot } from '../../../shared/policies/context-usage/common.js';
+import { contextPacket } from '../../../shared/policies/context-usage/common.js';
+import { deepseekContext } from '../../../shared/policies/context-usage/adapters/deepseek.js';
 import { EventEmitter } from 'node:events';
 import { randomUUID, createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -50,7 +51,7 @@ export function createDeepseekAdapter({ apiKey, directory, proxy, emit, permissi
   function publishContext(id) {
     const s = state(id);
     const context = s.context || null;
-    info(id, 'context_usage', { context, usagePercentage: context?.percentage ?? null });
+    emit(contextPacket(id, context));
     return context;
   }
   // Process ownership outlives individual replies. Only explicit cancellation,
@@ -135,7 +136,7 @@ export function createDeepseekAdapter({ apiKey, directory, proxy, emit, permissi
         if (Number.isFinite(usage?.completion_tokens) && usage.completion_tokens >= 0) { outputTokens += usage.completion_tokens; hasOutputTokens = true; }
         // Latest request only: total includes this request's input (including cache hits)
         // and output, never the sum of earlier tool rounds or turns.
-        s.context = usage ? contextSnapshot({ used: usage.total_tokens, provider: 'deepseek', source: 'deepseek', model: s.model }) : null;
+        s.context = deepseekContext(usage, s.model);
         s.messages.push(message); save(id);
         info(id, 'message_completed', { messageId: `${messageId}:thought` });
         info(id, 'message_completed', { messageId });
