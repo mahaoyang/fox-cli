@@ -13,7 +13,7 @@ export function createConversationView({ annotations, quiet = () => false, state
   let loadingEarlier = null, historyRequest = null, owner, source;
   let messageRenderFrame, earlierTimer;
   let liveStartedAt = 0, liveTimer = null, liveOwner = null;
-  let lastPanelSyncAt = 0, panelSyncTimer = null;
+  let panelOwner, lastPanelSyncAt = 0, panelSyncTimer = null;
   const viewport = createTranscriptViewport($('#messages'));
 
   function formatElapsed(ms) {
@@ -72,7 +72,6 @@ export function createConversationView({ annotations, quiet = () => false, state
     replayingHistory = true;
     try { for (const event of events || []) handleUpdate(event); }
     finally { replayingHistory = false; }
-    renderMessages(true);
   }
 
   const currentOwner = () => `${selected()?.id}:${selected()?.sessionId || '@new'}`;
@@ -80,7 +79,7 @@ export function createConversationView({ annotations, quiet = () => false, state
   function updateLoading() {
     const earlier = loadingEarlier?.owner === currentOwner() && loadingEarlier.messages === state.messages;
     const restoring = historyRequest?.owner === currentOwner();
-    if (earlier) $('#messages').setAttribute('aria-busy', 'true');
+    if (earlier || restoring) $('#messages').setAttribute('aria-busy', 'true');
     else $('#messages').removeAttribute('aria-busy');
     if (!earlier && !restoring) {
       clearTimeout(loadingTimer); loadingTimer = null;
@@ -108,9 +107,10 @@ export function createConversationView({ annotations, quiet = () => false, state
     syncSource();
     const request = { owner: currentOwner() };
     historyRequest = request; updateLoading();
-    return () => {
+    return ({ renderEmpty = true } = {}) => {
       if (historyRequest !== request) return;
       historyRequest = null; updateLoading();
+      if (renderEmpty && !state.messages.length && owner === currentOwner()) renderMessages();
     };
   }
   // Load one more window only while the user is near the top; never page through the whole history unprompted.
@@ -165,12 +165,13 @@ export function createConversationView({ annotations, quiet = () => false, state
     renderQueue();
     const key = currentOwner();
     const syncPanels = () => {
+      panelOwner = key;
       lastPanelSyncAt = Date.now();
       if (panelSyncTimer) { clearTimeout(panelSyncTimer); panelSyncTimer = null; }
       flowPanel.sync(key, state.messages);
       storybookPanel.sync(key, state.messages);
     };
-    if (!state.busy || Date.now() - lastPanelSyncAt >= 250) syncPanels();
+    if (panelOwner !== key || !state.busy || Date.now() - lastPanelSyncAt >= 250) syncPanels();
     else if (!panelSyncTimer) panelSyncTimer = setTimeout(syncPanels, 250);
     const item = selected();
 
@@ -188,7 +189,15 @@ export function createConversationView({ annotations, quiet = () => false, state
     const historyStart = transcriptWindow.range(state.messages, box.clientHeight, box.clientWidth, currentOwner(), position?.key);
     box.dataset.historyStart = historyStart;
     if (!state.messages.length) {
-      box.innerHTML = `<div class="empty-chat"><div class="empty-spark">${icon('sparkles')}</div><b>输入消息开始对话</b></div>`;
+      if (historyRequest?.owner === currentOwner()) box.replaceChildren();
+      else {
+        const hint = item ? '输入消息开始对话' : '新建会话开始';
+        if (box.querySelector('.empty-chat > b')?.textContent !== hint) {
+          box.innerHTML = `<div class="empty-chat"><div class="empty-spark">${icon('sparkles')}</div><b>${hint}</b></div>`;
+        }
+      }
+      syncLiveTimer(false);
+      viewport.end();
       return;
     }
     const last = state.messages.at(-1);

@@ -2,6 +2,7 @@
   const root = document.documentElement;
   const policy = window.foxTheme;
   const systemTheme = matchMedia('(prefers-color-scheme: dark)');
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   let preference = policy.preference(window.foxDesktop?.themePreference);
   try {
     const saved = localStorage.getItem('fox:ui:tone') ?? localStorage.getItem('fox-tone');
@@ -24,7 +25,24 @@
     button.setAttribute('aria-pressed', String(tone === 'dark'));
     button.querySelector('use').setAttribute('href', '/icons.svg#' + (tone === 'dark' ? 'sun' : 'moon'));
   }
-  systemTheme.addEventListener('change', () => { if (!preference) apply(); });
+  let transition;
+  function changeTone() {
+    if (document.hidden || reducedMotion.matches || !document.startViewTransition) {
+      transition?.skipTransition();
+      apply();
+      return;
+    }
+    if (transition) return;
+    transition = document.startViewTransition(apply);
+    void transition.finished.catch(() => {}).then(() => {
+      transition = null;
+      if (tone !== policy.resolve(preference, systemTheme.matches)) changeTone();
+    });
+  }
+  reducedMotion.addEventListener('change', () => {
+    if (reducedMotion.matches && transition) changeTone();
+  });
+  systemTheme.addEventListener('change', () => { if (!preference) changeTone(); });
   apply();
   function applyAppearance(next, persist = false) {
     const supported = Boolean(window.foxDesktop?.appearance?.supported);
@@ -49,9 +67,9 @@
     apply();
     const themeToggle = document.getElementById('theme-toggle');
     if (themeToggle) themeToggle.onclick = () => {
-      preference = tone === 'dark' ? 'light' : 'dark';
+      preference = policy.resolve(preference, systemTheme.matches) === 'dark' ? 'light' : 'dark';
       try { localStorage.setItem('fox:ui:tone', preference); } catch {}
-      apply();
+      changeTone();
     };
     const button = document.getElementById('ui-font-size');
     if (!button) return;

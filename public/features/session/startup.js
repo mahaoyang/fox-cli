@@ -6,7 +6,7 @@ import { toast } from '../../modules/ui.js';
 import { loadFormDefaults } from '../../modules/preferences.js';
 
 // Loading the account list from the server, restoring the last open session and warming CLI processes in the background.
-export function createStartup({ acceptInit, activityFor, conversationScope, connectEvents, loadSession, rememberActiveTab, render, renderAccount, renderList, resources, restoreActiveTab, selected, state, syncFocusEvents }) {
+export function createStartup({ acceptInit, activityFor, conversationScope, loadSession, rememberActiveTab, render, renderAccount, renderList, resources, restoreActiveTab, selected, state, syncFocusEvents }) {
   let refreshRevision = 0;
   async function refresh() {
     const revision = ++refreshRevision;
@@ -24,26 +24,22 @@ export function createStartup({ acceptInit, activityFor, conversationScope, conn
     }
     if (state.selected && !state.instances.some(x => x.id === state.selected)) state.selected = state.instances[0]?.id || null;
     if (state.focus && !state.instances.some(x => x.id === state.focus)) { state.focus = null; syncFocusEvents(); }
-    rememberActiveTab(); render();
-    // Staged startup (P0 -> P1 -> P3):
-    // P0 renders the active session history first without competing with SSE or background warmups;
-    // P1 opens the active account's SSE stream and connects its CLI once history is painted;
-    // Background warmup is delayed, with no dependency on a stalled history load.
-    const scheduleWarmup = () => {
-      if (warmed) return;
-      setTimeout(() => { void warmProcesses().catch(error => toast(error)); }, 800);
-    };
     if (state.selected && !state.source) {
-      const target = selected();
-      const loading = loadSession(target.sessionId, {
-        onHistoryReady: () => {
-          if (state.selected === target.id && !state.source) connectEvents(selected());
-        },
-      });
+      const loading = loadSession(selected().sessionId);
       const current = conversationScope.capture();
       void loading.catch(error => { if (current()) toast(error); });
     }
+    rememberActiveTab(); render();
+    // Other providers still warm up if the active history request stalls.
     scheduleWarmup();
+  }
+  let warmupTimer;
+  function scheduleWarmup() {
+    if (warmed || warmupTimer) return;
+    warmupTimer = setTimeout(() => {
+      warmupTimer = null;
+      void warmProcesses().catch(error => toast(error));
+    }, 800);
   }
   // Warm other providers serially (concurrency 1) after the active session is ready; Kiro connects on demand.
   let warmed = false;

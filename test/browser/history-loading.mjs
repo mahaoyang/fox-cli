@@ -1,6 +1,5 @@
 import { readPublicAsset } from './fixture-files.mjs';
 import assert from 'node:assert/strict';
-import fs from 'node:fs/promises';
 const { chromium } = await import(process.env.FOX_PLAYWRIGHT_PATH || 'playwright');
 const browser = await chromium.launch({ executablePath: process.env.FOX_CHROMIUM_PATH || undefined, headless: true, args: ['--no-sandbox'] });
 try {
@@ -20,6 +19,9 @@ try {
     view.renderMessages();
     window.oldFinish = view.showHistoryLoading();
   });
+  await page.evaluate(() => view.renderMessages());
+  assert.equal(await page.locator('.empty-chat').count(), 0, 'pending history is not shown as an empty conversation');
+  assert.equal(await page.locator('#messages').getAttribute('aria-busy'), 'true');
   assert.equal(await page.locator('.history-loading').innerText(), '加载会话消息…');
   await page.evaluate(() => { item.sessionId = 'new'; state.messages = []; view.renderMessages(); });
   assert.equal(await page.locator('.history-loading').isVisible(), false, 'new session clears old restore indicator immediately');

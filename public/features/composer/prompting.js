@@ -274,7 +274,8 @@ export function createPrompting({ annotations, state, selected, activityFor, res
         if (needsReplay) {
           state.messages = [];
           replayHistory(entry.events);
-          if (pendingUserText) { state.messages.push({ role: 'user', text: pendingUserText }); renderMessages(true); }
+          if (pendingUserText) state.messages.push({ role: 'user', text: pendingUserText });
+          renderMessages(true);
         }
         return true;
       } catch (error) { if (isCurrent()) toast(error); return false; }

@@ -303,7 +303,7 @@ export function createSessionTools({ $, toast, selected }) {
       const checked = Boolean(set?.has(t.id));
       const label = displayToolName(t);
       return `
-        <div class="session-tool-row is-compact" data-tool-id="${escapeHtml(t.id)}" title="${escapeHtml(t.path)}">
+        <div class="session-tool-row" data-tool-id="${escapeHtml(t.id)}" title="${escapeHtml(t.path)}">
           <div class="session-tool-info">
             <div class="session-tool-title">
               <b>${escapeHtml(label)}</b>

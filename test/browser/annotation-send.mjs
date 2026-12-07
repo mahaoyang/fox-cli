@@ -60,9 +60,10 @@ try {
   await page.waitForFunction(() => document.querySelector('#prompt-input').value === '发送期间新增正文');
   assert.equal(draftCites(await page.locator('[data-annotation-projection]').getAttribute('data-token'))[0].instruction, '发送期间修改批注');
   mode = 'success';
+  const sent = page.waitForRequest(request => request.url().endsWith('/prompt') && request.method() === 'POST');
   await input.press('Enter');
   await page.waitForFunction(() => document.querySelector('#prompt-input').value === '' && !document.querySelector('[data-annotation-projection]'));
-  assert.equal(draftCites(requests.at(-1).text)[0].instruction, '发送期间修改批注');
+  assert.equal(draftCites((await sent).postDataJSON().text)[0].instruction, '发送期间修改批注');
   // Annotation-only queueing uses a durable, immutable encoded snapshot.
   await input.fill(citeToken({ title: '旧图', items: [note] }));
   await page.locator('[data-annotation-projection]').waitFor();

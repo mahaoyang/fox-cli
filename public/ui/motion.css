@@ -16,3 +16,13 @@
   50% { opacity: 1; }
 }
 }
+
+/* Blend the old and new frames while leaving the underlying controls interactive. */
+::view-transition { pointer-events: none; }
+::view-transition-group(root) {
+  animation-duration: 240ms;
+  animation-timing-function: ease-in-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(root) { animation-duration: 0s; }
+}

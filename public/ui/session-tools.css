@@ -35,6 +35,20 @@
   background: var(--surface, color-mix(in srgb, var(--overlay-white) 2.5%, transparent));
 }
 
+#session-tools-list:has(.session-tool-row) {
+  gap: 0;
+  padding-block: 4px;
+  border-radius: 12px;
+  background: var(--surface, color-mix(in srgb, var(--overlay-white) 2.5%, transparent));
+}
+
+#session-tools-list .session-tool-row {
+  padding: 10px 14px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
 .session-tool-info {
   min-width: 0;
   flex: 1;
@@ -210,8 +224,4 @@
 
 .session-tools-count.hidden {
   display: none;
-}
-
-.session-tool-row.is-compact {
-  padding: 9px 12px;
 }

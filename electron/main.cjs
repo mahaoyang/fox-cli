@@ -224,9 +224,11 @@ else {
       themePreference = preference;
       saveThemeState();
     }
-    // Windows can briefly expose the native BrowserWindow surface while restoring
-    // from minimize. Keep that surface in sync with the renderer theme & glass mode.
-    applyWindowAppearance(tone);
+    // Keep the opaque window surface in sync without reapplying the Windows backdrop.
+    nativeTheme.themeSource = themePreference || 'system';
+    if (process.platform !== 'win32' || backgroundMaterial === 'none') {
+      window.setBackgroundColor(themePolicy.background(tone));
+    }
   });
   ipcMain.handle('directory:choose', async event => {
     if (event.sender !== window?.webContents) throw new Error('无效请求');
