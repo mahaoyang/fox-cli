@@ -769,8 +769,9 @@ export function setupChannels({ $, toast }) {
       btn.textContent = '同步中…';
       try {
         const res = await api(`/api/channels/${encodeURIComponent(id)}/sync`, 'POST', { maxResults: 50 });
-        const count = res?.synced ?? res?.count ?? res?.fetched ?? '';
-        toast(count !== '' ? `同步完成，共获取 ${count} 条视频记忆` : '频道往期视频同步完成');
+        const count = Array.isArray(res) ? res.length : null;
+        toast(count === 0 ? '没有新内容（10 分钟内同步过会跳过）'
+          : count ? `同步完成，共获取 ${count} 条视频记忆` : '频道往期视频同步完成');
         if (expandedEpisodes.has(id)) {
           const eps = await api(`/api/channels/${encodeURIComponent(id)}/episodes?limit=30`);
           expandedEpisodes.set(id, Array.isArray(eps) ? eps : []);

@@ -21,6 +21,8 @@ function buildChannelBridgeContract(homeDir, binPath) {
 CB='CHANNEL_BRIDGE_HOME="${homeDir}" "${binPath}" --envelope'
 \`\`\`
 
+**联网与频道代理**：直接运行本工具**不会**经过 Fox 里设置的频道代理。往期同步和数据回流由 Fox 自动执行（每天一次，或用户点「同步」），不要自己调用 \`memory sync\` / \`analytics sync\`。其他联网子命令（上传、播放列表等）执行前先向用户确认该频道是否要求代理。\`memory check\` / \`archive\` / \`link\` 和 \`asset\` 只读写本地。
+
 ## 2. 标准工作流（Agent 执行顺序）
 
 1. **先确认频道 ID**：不要猜测 \`channel_id\`，先列出已关联频道：
@@ -28,9 +30,9 @@ CB='CHANNEL_BRIDGE_HOME="${homeDir}" "${binPath}" --envelope'
    CHANNEL_BRIDGE_HOME="${homeDir}" "${binPath}" --envelope channel list
    \`\`\`
 2. **创作前：查往期记忆 & 查分层 IP 素材**：
-   - 检查新选题是否与往期重复：
+   - 检查新选题是否与往期重复（返回的 \`archive_path\` 是该期归档目录，需要承接时读里面的文案和心得）：
      \`\`\`bash
-     CHANNEL_BRIDGE_HOME="${homeDir}" "${binPath}" --envelope memory check --channel <channel_id> --title "<新选题>"
+     CHANNEL_BRIDGE_HOME="${homeDir}" "${binPath}" --envelope memory check <channel_id> --title "<新选题>"
      \`\`\`
    - 获取该频道**最终生效的长期 IP 素材**（自动合并全局共享层 \`shared\` + 频道专属层 \`channel:<id>\`，同名 \`role_key\` 频道层覆盖共享层）：
      \`\`\`bash
@@ -85,7 +87,10 @@ CB='CHANNEL_BRIDGE_HOME="${homeDir}" "${binPath}" --envelope'
 - \`channel {list,add,connect,delete}\`：查看/管理已关联频道
 - \`playlist {list,create,update,delete}\`：管理频道 YouTube 播放列表
 - \`asset {list,add,update,delete}\`：管理分层 IP 素材库
-- \`memory {list,add,sync,check}\`：查看/同步往期视频记忆，检查选题重合度
+- \`memory {list,add,sync,link,check}\`：查看/同步往期视频记忆，挂接归档目录，检查选题重合度
+- 一期发布后归档单期工作区（需含 \`publish/meta.json\`，建议填好 \`entities\` / \`key_points\`）：\`memory archive <channel_id> --episode <单期目录> --video-id <id>\`。会自动归档文案、简介、封面、心得并挂到该期，不拷音视频
+- 已有归档目录时用 \`memory link <channel_id> --video-id <id> --dir <归档目录>\` 挂接
+- 查重结果里的 \`performance\` 是该期实际表现
 - \`video {upload,publish,schedule,update,delete}\`：上传、按清单发布、定时发布、更新或删除视频
 - \`analytics {sync,sync-reach,list}\`：回流与查看视频表现数据（播放、完播、CTR 等）
 - \`jobs list\`：查看上传/定时/删除任务记录

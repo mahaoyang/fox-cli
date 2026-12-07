@@ -795,8 +795,42 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null }) {
     const limit = Math.max(1, Math.min(200, Number(maxResults) || 50));
     const res = await runBridge(['memory', 'sync', id, '--max-results', String(limit)], { timeout: 120000, channelId: id });
     await listPlaylists(id, { refresh: true }).catch(() => {});
+    // Not awaited: reach reports can take minutes, and unauthorized channels have none.
+    syncMetrics(id, 600).catch(error => console.warn(`频道 ${id} 数据回流失败: ${error.message}`));
     return res;
   }
+
+  // Background refresh: at most once a day per channel. The age is checked here
+  // first so that a fresh channel starts neither its proxy nor a network call.
+  const SYNC_MAX_AGE_S = 24 * 60 * 60;
+  const isStale = timestamp => (Date.now() - (Date.parse(timestamp) || 0)) / 1000 >= SYNC_MAX_AGE_S;
+
+  // Playback totals plus thumbnail reach; both need the channel's own OAuth token.
+  async function syncMetrics(channelId, maxAge) {
+    const result = await runBridge(['analytics', 'sync', channelId, '--start-date', '2020-01-01', '--max-age', String(maxAge)],
+      { timeout: 120000, channelId });
+    if (!result?.skipped) await runBridge(['analytics', 'sync-reach', channelId], { timeout: 300000, channelId });
+  }
+
+  async function syncStaleChannels() {
+    // Never install the bridge just to sync in the background.
+    if (!(await exists(venvBin(venvDir, 'channel-bridge')))) return;
+    for (const channel of await runBridge(['channel', 'list'])) {
+      if (channel.status !== 'active') continue;
+      const warn = what => error => console.warn(`频道 ${channel.id} 定期${what}失败: ${error.message}`);
+      if (channel.youtube_channel_id && isStale(channel.last_synced_at)) {
+        await runBridge(['memory', 'sync', channel.id, '--max-age', String(SYNC_MAX_AGE_S)], { timeout: 120000, channelId: channel.id })
+          .catch(warn('同步'));
+      }
+      if (channel.oauth_token_path && isStale(channel.last_metrics_at)) {
+        await syncMetrics(channel.id, SYNC_MAX_AGE_S).catch(warn('数据回流'));
+      }
+    }
+  }
+  // Hourly wake-up; the first one waits so it never competes with app startup.
+  const backgroundSync = () => syncStaleChannels().catch(error => console.warn(`频道定期同步失败: ${error.message}`));
+  setTimeout(backgroundSync, 2 * 60 * 1000).unref();
+  setInterval(backgroundSync, 60 * 60 * 1000).unref();
 
   async function listEpisodes(channelId, { limit = 30 } = {}) {
     const id = String(channelId || '').trim();
