@@ -74,7 +74,7 @@ const conversationScope = createViewScope(() => `${state.selected}:${selected()?
 const historyScope = createViewScope(() => state.selected);
 const sessionDialogScope = createViewScope(() => state.selected);
 // Context counters are cached per session/model so tab switches need no CLI request.
-const { currentModel, contextKey, contextSnapshots, setContextUsage, restoreContextUsage, setConfigOptions } = createContextState({ state, selected });
+const { currentModel, setContextUsage, restoreContextUsage, setConfigOptions } = createContextState({ state, selected });
 const resources = createResourceState({ instances: () => state.instances, report: (message, key) => { activityFor(key).saveError = message; if ((queueKey() || `${state.selected}:@new`) === key) renderSaveStatus(); }, settled: key => { activityFor(key).saveError = ''; if ((queueKey() || `${state.selected}:@new`) === key) renderSaveStatus(); } });
 const annotations = createAnnotationDrafts(resources);
 function renderSaveStatus() {
@@ -250,7 +250,7 @@ const conversationView = createConversationView({
 });
 const { renderMessages, scheduleMessageRender } = conversationView;
 const handleUpdate = createTranscriptEventHandler({
-  state, selected, currentModel, contextSnapshots, contextKey, setContextUsage, renderUsage,
+  state, selected, currentModel, setContextUsage, renderUsage,
   rebuildCommands, setConfigOptions, isReplayingHistory: () => conversationView.isReplayingHistory,
   openModels, activityFor, scheduleMessageRender,
 });

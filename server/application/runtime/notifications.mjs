@@ -1,5 +1,4 @@
 import { sessionTrustAllTools } from '../../../shared/policies/settings.js';
-import { normalizeKiroPacket } from '../../../shared/policies/context-usage/adapters/kiro.js';
 import { editHistory } from '../../domain/history.mjs';
 import { appendStoredAcpEvent } from '../../domain/tool-history.mjs';
 import { resetEntryMounts } from '../../domain/session-mounts.mjs';
@@ -13,9 +12,7 @@ const COMPACTION_STATUS = Object.freeze({
 export function createNotificationHandler({ permissionRequests, cancellingPrompts, compactWaiters, conversations, publish, answerPermission, contextChanged = () => {} }) {
   return (id, msg) => {
     if (msg.method === 'session/update') {
-      let packet = msg.params || {};
-      const source = conversations.get(id)?.get(packet.sessionId);
-      packet = normalizeKiroPacket(packet, source?.session?.configOptions?.find(option => option.id === 'model')?.currentValue);
+      const packet = msg.params || {};
       const update = packet.update;
       const meta = update?._meta?.fox || update?._meta?.kiro;
       let compactionStatus = null;
@@ -27,7 +24,7 @@ export function createNotificationHandler({ permissionRequests, cancellingPrompt
           compactWaiters.get(`${id}:${packet.sessionId}`)?.({ status: compactionStatus, error: update.error || meta?.error || meta?.message });
         }
       }
-      const entry = source;
+      const entry = conversations.get(id)?.get(packet.sessionId);
       if (!entry || entry.archivedAt) return true;
       // Live progress is only for open views; it is never stored in history.
       if (meta?.kind === 'output_progress' || meta?.live) {

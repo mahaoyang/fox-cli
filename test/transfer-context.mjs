@@ -117,6 +117,7 @@ const emptyEntry = {
   continuationVersion: TRANSFER_PROTOCOL_VERSION, transferSeed: emptyPlan.seed,
   workState: { mounts: { selectedTools: ['local-test'] } },
 };
+let stopReason = 'cancelled';
 const emptyService = createPromptService({
   transferReferences, promptBlocks,
   runner: { start: (_id, _sid, _kind, run) => ({ promise: run() }) },
@@ -126,7 +127,7 @@ const emptyService = createPromptService({
   listTools: () => [{ id: 'local-test', displayName: '本机工具', exists: true, path: '/tool/path' }],
   rpc: async (_id, _method, params) => {
     outgoing = params.prompt;
-    return { stopReason: emptyEntry.workState.mounts.injectedTools ? 'end_turn' : 'cancelled' };
+    return { stopReason };
   },
 });
 await emptyService.start({ id: 'p', provider: 'claude' }, 'empty', { text: 'hi' }).promise;
@@ -136,3 +137,16 @@ assert.equal(outgoing[1].text, 'hi');
 assert.equal(emptyEntry.workState.mounts.injectedTools, undefined);
 assert(emptyEntry.continuation);
 console.log('PASS: empty migration metadata stays out of prompts, mounts stay separate from user text and cancellation retains pending context');
+
+stopReason = 'end_turn';
+await emptyService.start({ id: 'p', provider: 'claude' }, 'empty', { text: 'continue transfer' }).promise;
+assert.deepEqual(emptyEntry.workState.mounts.injectedTools, ['local-test']);
+assert.equal(emptyEntry.continuation, undefined);
+await emptyService.start({ id: 'p', provider: 'claude' }, 'empty', { text: 'which workspace?' }).promise;
+assert.match(outgoing[0].text, /迁移规划也适用[\s\S]*本机工具/);
+assert.equal(outgoing[1].text, 'which workspace?');
+emptyEntry.workState.mounts.selectedTools = [];
+await emptyService.start({ id: 'p', provider: 'claude' }, 'empty', { text: 'disable tool' }).promise;
+assert.match(outgoing[0].text, /已取消挂载的本地工具：本机工具/);
+assert.doesNotMatch(outgoing[0].text, /\/tool\/path/);
+assert.deepEqual(emptyEntry.workState.mounts.injectedTools, []);

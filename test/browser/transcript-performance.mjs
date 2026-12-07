@@ -1,15 +1,15 @@
 import { readPublicAsset } from './fixture-files.mjs';
 import assert from 'node:assert/strict';
-import fs from 'node:fs/promises';
 const { chromium } = await import(process.env.FOX_PLAYWRIGHT_PATH || 'playwright');
 const browser = await chromium.launch({ ...(process.env.FOX_CHROMIUM_PATH ? { executablePath: process.env.FOX_CHROMIUM_PATH } : {}), headless: true, args: ['--no-sandbox'] });
 try {
   const page = await browser.newPage();
   await page.route('http://fox.test/**', async route => {
     const pathname = new URL(route.request().url()).pathname;
-    if (pathname === '/') return route.fulfill({ contentType: 'text/html', body: '<div id="messages"></div><script src="/vendor/marked.js"></script><script src="/vendor/purify.js"></script>' });
+    if (pathname === '/') return route.fulfill({ contentType: 'text/html', body: '<link rel="stylesheet" href="/ui/index.css"><div id="messages" class="messages"></div><script src="/vendor/marked.js"></script><script src="/vendor/purify.js"></script>' });
     const body = await readPublicAsset(pathname);
-    await route.fulfill({ contentType: 'text/javascript', body });
+    const contentType = pathname.endsWith('.css') ? 'text/css' : pathname.endsWith('.svg') ? 'image/svg+xml' : 'text/javascript';
+    await route.fulfill({ contentType, body });
   });
   await page.goto('http://fox.test/');
   const result = await page.evaluate(async () => {
@@ -43,5 +43,60 @@ try {
     return { initialParses, extraParses, retained, open, restored, liveStable, liveRemoved, switched: box.children.length === 1 && box.textContent.includes('new session') };
   });
   assert.deepEqual(result, { initialParses: 100, extraParses: 0, retained: true, open: true, restored: true, liveStable: true, liveRemoved:true, switched: true });
+  const layouts = await page.evaluate(async () => {
+    const { createTranscriptRenderer } = await import('/modules/transcript-renderer.js');
+    const previous = document.querySelector('#messages');
+    const box = previous.cloneNode(false);
+    delete box.dataset.quietBound;
+    previous.replaceWith(box);
+    const render = createTranscriptRenderer();
+    const messages = [
+      { role: 'tool', title: 'Bash', status: 'completed' },
+      { role: 'thought', text: '思考内容' },
+      { role: 'tool', title: 'Bash', status: 'completed' },
+    ];
+    const measure = row => {
+      const icon = row.querySelector('.lucide').getBoundingClientRect();
+      const label = row.querySelector('.disclosure-label').getBoundingClientRect();
+      return { iconX: icon.x + icon.width / 2, textX: label.x,
+        centerDelta: Math.abs(icon.y + icon.height / 2 - label.y - label.height / 2) };
+    };
+    render(box, messages, 0, { quiet: true });
+    box.querySelector('.quiet-summary').click();
+    box.querySelector('.tool-card').open = true;
+    // A global font calibration must not move these disclosure arrows off the row center.
+    document.documentElement.style.setProperty('--icon-cjk-offset', '0.25em');
+    return ['small', 'medium', 'large'].map(size => {
+      document.documentElement.dataset.fontSize = size;
+      return {
+        group: measure(box.querySelector('.quiet-summary')),
+        steps: [...box.querySelectorAll('details > summary')].map(measure),
+      };
+    });
+  });
+  for (const { group, steps } of layouts) {
+    assert.equal(steps.length, 3);
+    for (const step of steps) {
+      assert.ok(step.centerDelta < 0.5, JSON.stringify(step));
+      assert.ok(Math.abs(step.iconX - steps[0].iconX) < 0.5);
+      assert.ok(Math.abs(step.textX - steps[0].textX) < 0.5);
+    }
+    assert.ok(group.centerDelta < 0.5, JSON.stringify(group));
+    assert.ok(Math.abs((group.textX - group.iconX) - (steps[0].textX - steps[0].iconX)) < 0.5);
+  }
+  const markerOffsets = await page.evaluate(async () => {
+    const { renderTranscriptMessage } = await import('/modules/transcript.js');
+    const messages = document.querySelector('#messages');
+    messages.innerHTML = renderTranscriptMessage({ role: 'user', text: '第一行\n第二行' }, 0);
+    const marker = messages.querySelector('.user-marker .lucide');
+    const text = messages.querySelector('.message-bubble');
+    return ['small', 'medium', 'large'].map(size => {
+      document.documentElement.dataset.fontSize = size;
+      const { top, height } = marker.getBoundingClientRect();
+      const firstLineCenter = text.getBoundingClientRect().top + parseFloat(getComputedStyle(text).lineHeight) / 2;
+      return Math.abs(top + height / 2 - firstLineCenter);
+    });
+  });
+  assert.ok(markerOffsets.every(offset => offset < 0.5), JSON.stringify(markerOffsets));
   console.log('PASS: 100 tool deltas cause zero historical Markdown parses; DOM identity, disclosure state, pending removal, earlier history and session switch preserved');
 } finally { await browser.close(); }

@@ -15,7 +15,10 @@ export function createTranscriptRenderer() {
     svg.classList.add('lucide'); svg.setAttribute('aria-hidden', 'true');
     const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
     use.setAttribute('href', '/icons.svg#chevron-right'); svg.append(use);
-    button.replaceChildren(svg, document.createTextNode(text));
+    const label = document.createElement('span');
+    label.className = 'disclosure-label';
+    label.textContent = text;
+    button.replaceChildren(svg, label);
   }
   function foldRuns(messages, start, quiet, busy) {
     const box = lastArgs[0];
@@ -44,7 +47,7 @@ export function createTranscriptRenderer() {
         const nextAssistant = end + 1 < messages.length && messages[end + 1]?.role === 'assistant' ? nodeAt(end + 1) : null;
         if (nextAssistant) place(nextAssistant);
         const summary = document.createElement('button');
-        summary.type = 'button'; summary.className = 'quiet-more quiet-summary'; summary.dataset.run = runKey;
+        summary.type = 'button'; summary.className = 'quiet-more quiet-summary transcript-disclosure'; summary.dataset.run = runKey;
         labelMore(summary, `${nodes.length} 个步骤`, open, true);
         summary.setAttribute('aria-label', `${open ? '收起' : '展开'} ${nodes.length} 个步骤`);
         place(summary);

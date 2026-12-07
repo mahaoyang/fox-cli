@@ -1,10 +1,12 @@
 import { contextSnapshot } from './common.js';
 // Only for histories saved before packets were normalized on the way in.
 import { kiroContext } from './adapters/kiro.js';
+import { modelWindow } from './adapters/model-windows.js';
 export function readContextUpdate(update, { provider, model } = {}) {
   if (update?.sessionUpdate === 'usage_update') {
     // ACP's native current-context counters, independent of cumulative turn billing.
-    return contextSnapshot({ used: update.used, size: update.size, source: 'acp', model }) ?? undefined;
+    const snapshot = contextSnapshot({ used: update.used, size: update.size, fallbackSize: modelWindow(provider, model), source: 'acp', model });
+    return snapshot?.used != null || snapshot?.sizeSource === 'native' ? snapshot : undefined;
   }
   if (update?.sessionUpdate !== 'session_info_update') return undefined;
   const meta = update._meta?.fox || update._meta?.kiro || {};
@@ -19,8 +21,10 @@ export function readContextUpdate(update, { provider, model } = {}) {
 // reported, null = invalidated since (compaction, model switch).
 export function latestContext(events = [], options) {
   for (let index = events.length - 1; index >= 0; index--) {
-    if (events[index].historyOnly) continue;
-    const context = readContextUpdate(events[index].update, options);
+    const packet = events[index];
+    const update = packet.update || packet;
+    if (packet.historyOnly || update._meta?.fox?.live) continue;
+    const context = readContextUpdate(update, options);
     if (context !== undefined) return context;
   }
   return undefined;

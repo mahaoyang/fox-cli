@@ -22,26 +22,24 @@ export function createPromptService({ transferReferences, runner, promptBlocks, 
     const mountsResetEpoch = entry._mountsResetEpoch || 0;
     const mounts = readMounts(rawMounts);
     const selectedSet = new Set(mounts.selectedTools);
-    const injectedSet = new Set(mounts.injectedTools);
-    const needCatalog = selectedSet.size > 0 || injectedSet.size > 0;
-    const catalog = needCatalog ? await Promise.resolve().then(listTools).catch(() => []) : [];
-    const byId = new Map(catalog.map(t => [t.id, t]));
+    const catalog = selectedSet.size || mounts.injectedTools.length
+      ? await Promise.resolve().then(listTools).catch(() => [])
+      : [];
+    const byId = new Map(catalog.map(tool => [tool.id, tool]));
     const blocks = [];
-    const nextInjectedTools = new Set(injectedSet);
+    const nextInjectedTools = new Set(mounts.injectedTools);
 
-    const toInject = mounts.selectedTools
-      .filter(id => !injectedSet.has(id))
-      .map(id => byId.get(id))
-      .filter(t => t && t.exists);
-    if (toInject.length) {
-      for (const t of toInject) nextInjectedTools.add(t.id);
-      const lines = toInject.map(t => {
-        const contract = t.contractPath ? `（先阅读契约：${t.contractPath}）` : '';
-        const desc = t.description ? ` — ${t.description}` : '';
-        return `- ${formatToolLabel(t)}: ${t.path}${contract}${desc}`;
-      });
-      blocks.push(`[本会话按需挂载的本地工具]\n${lines.join('\n')}`);
-    }
+    // Delivery history tracks removals. Each request still needs the current
+    // tool index because native agents can truncate or reload their own context.
+    const toolLines = mounts.selectedTools.map(id => {
+      const tool = byId.get(id);
+      if (!tool?.exists) return `- ${tool ? formatToolLabel(tool) : id}：已选择，当前入口不可用`;
+      nextInjectedTools.add(id);
+      const contract = tool.contractPath ? `（入口：${tool.contractPath}）` : '';
+      const desc = tool.description ? ` — ${tool.description.replace(/\s+/g, ' ').trim().slice(0, 160)}` : '';
+      return `- ${formatToolLabel(tool)}: ${tool.path}${contract}${desc}`;
+    });
+    if (toolLines.length) blocks.push(`[本会话按需挂载的本地工具]\n${toolLines.join('\n')}`);
 
     const toRemove = mounts.injectedTools.filter(id => !selectedSet.has(id));
     if (toRemove.length) {
@@ -76,7 +74,7 @@ export function createPromptService({ transferReferences, runner, promptBlocks, 
     if (!blocks.length) return { blocks: [], notes, commit: () => {} };
     return {
       notes,
-      blocks: [{ type: 'text', text: `<session_capabilities>\n以下是 Fox 提供的当前会话能力与配置。请直接回应本轮用户消息，仅在任务需要时使用这些能力。\n${blocks.join('\n\n')}\n</session_capabilities>` }],
+      blocks: [{ type: 'text', text: `<session_capabilities>\n以下是 Fox 提供的当前会话能力与配置。先判断本轮是否匹配已挂载工具的用途。匹配时，先阅读相关入口，再检查目录、给出方案或执行；核对旧项目、切换工作区和迁移规划也适用。历史会话的做法和当前工作目录仅供参考，请结合当前工具契约确定本轮流程。\n${blocks.join('\n\n')}\n</session_capabilities>` }],
       commit: () => {
         if ((entry._mountsResetEpoch || 0) !== mountsResetEpoch) return;
         entry.workState ||= {};

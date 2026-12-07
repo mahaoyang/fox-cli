@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { codexContext } from '../shared/policies/context-usage/adapters/codex.js';
-import { readContextUpdate, contextTooltip } from '../shared/policies/context-usage/index.js';
+import { readContextUpdate, contextTooltip, latestContext } from '../shared/policies/context-usage/index.js';
+import { normalizeKiroPacket } from '../shared/policies/context-usage/adapters/kiro.js';
 import { modelWindow } from '../shared/policies/context-usage/adapters/model-windows.js';
 const native = readContextUpdate({sessionUpdate:'usage_update',used:53000,size:200000},{provider:'kiro',model:'claude-opus-5'});
 assert.deepEqual([native.used,native.remaining,native.size,native.percentage],[53000,147000,200000,26.5]);
@@ -31,13 +32,40 @@ assert.match(contextTooltip(fallback),/模型长度表兜底/);assert.match(cont
 console.log('Context: native ACP/Kiro/Codex counts, baseline, zero/invalidation, model fallback and unknowns PASS');
 
 {
-  const { latestContext } = await import('../shared/policies/context-usage/index.js');
-  const { default: assert } = await import('node:assert/strict');
   const usage = percentage => ({ update: { sessionUpdate: 'session_info_update', _meta: { fox: { kind: 'context_usage', context: { percentage } } } } });
   const invalid = { update: { sessionUpdate: 'session_info_update', _meta: { fox: { contextUsageInvalidated: true } } } };
   const text = { update: { sessionUpdate: 'agent_message_chunk' } };
   assert.equal(latestContext([usage(10), usage(20), text]).percentage, 20);
   assert.equal(latestContext([usage(10), invalid, text]), null);
   assert.equal(latestContext([{ ...usage(10), historyOnly: true }, text]), undefined);
-  console.log('PASS: latest stored context figure, invalidation and transferred history');
+  const partial = { update: { sessionUpdate: 'session_info_update', _meta: { kiro: { kind: 'context_usage' } } } };
+  const model = { provider: 'kiro', model: 'gpt-5.6-luna' };
+  assert.equal(latestContext([usage(10), partial], model).percentage, 10);
+  const live = usage(95);
+  live.update._meta.fox.live = true;
+  assert.equal(latestContext([usage(10), live], model).percentage, 10);
+  const replay = { sessionId: 's', historyOnly: true, update: {
+    sessionUpdate: 'session_info_update', title: 'session title',
+    _meta: { kiro: { kind: 'context_usage', usagePercentage: 12, replay: true } },
+  } };
+  const normalized = normalizeKiroPacket(replay, model.model);
+  assert.equal(normalized.historyOnly, true);
+  assert.equal(normalized.update.title, 'session title');
+  assert.equal(normalized.update._meta.fox.replay, true);
+  assert.equal(readContextUpdate(normalized.update).percentage, 12);
+  assert.equal(latestContext([usage(10), normalized]).percentage, 10);
+  console.log('PASS: latest stored context figure, invalidation, partial reports, live progress and replay');
+}
+
+{
+  const { createContextState } = await import('../public/features/session/model-usage.js');
+  const state = { configOptions: [{ id: 'model', currentValue: 'gpt-5.6-luna' }] };
+  const item = { id: 'p', sessionId: 's' };
+  const context = createContextState({ state, selected: () => item });
+  context.setContextUsage({ percentage: 27 });
+  context.setContextUsage(null);
+  assert.equal(context.restoreContextUsage(), true, 'a temporary view reset preserves cached usage');
+  context.setContextUsage(null, { invalidate: true });
+  assert.equal(context.restoreContextUsage(), false, 'an authoritative invalidation evicts cached usage');
+  assert.equal(state.contextUsage, null);
 }

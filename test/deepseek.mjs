@@ -7,7 +7,7 @@ import { Readable } from 'node:stream';
 import { createDeepseekAdapter } from '../server/infrastructure/providers/deepseek.mjs';
 import { deepseekTransport, deepseekEvents } from '../server/infrastructure/providers/deepseek-http.mjs';
 import { saveDeepseekCredentials, deepseekCredentials } from '../server/infrastructure/providers/deepseek-credentials.mjs';
-import { quotaValues } from '../public/modules/profile-quota.js';
+import { quotaValues } from '../public/features/usage/adapters.js';
 import { exportProfile, validateProfileEntry, restoreProfile } from '../server/infrastructure/files/profile-transfer.mjs';
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'fox-ds-'));
 const stream = (deltas, finish = 'stop') => Readable.from([

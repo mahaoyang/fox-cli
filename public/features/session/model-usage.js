@@ -11,13 +11,14 @@ export function createContextState({ state, selected }) {
   function contextKey(item, sessionId, model) { return `${item.id}:${sessionId}:${model || ''}`; }
 
   // Keep model changes, context invalidation and queued choices on the same state path.
-  function setContextUsage(context) {
+  function setContextUsage(context, { invalidate = false } = {}) {
     state.contextDetails = context;
     state.contextUsage = context?.percentage ?? null;
     const item = selected(), sessionId = item?.sessionId;
-    if (!item || !sessionId || !context) return;
+    if (!item || !sessionId || (!context && !invalidate)) return;
     const key = contextKey(item, sessionId, currentModel());
     contextSnapshots.delete(key);
+    if (!context) return;
     contextSnapshots.set(key, context);
     while (contextSnapshots.size > CONTEXT_SNAPSHOT_LIMIT) contextSnapshots.delete(contextSnapshots.keys().next().value);
   }
@@ -35,7 +36,7 @@ export function createContextState({ state, selected }) {
     state.configOptions = options || [];
     if (model !== currentModel()) setContextUsage(null);
   }
-  return { currentModel, contextKey, contextSnapshots, setContextUsage, restoreContextUsage, setConfigOptions };
+  return { currentModel, setContextUsage, restoreContextUsage, setConfigOptions };
 }
 
 export function createModelUsage({ $, state, selected, modelChoices, supports, pendingModelOptions, modelRate, renderChatTarget, renderCreditPlaceholder }) {

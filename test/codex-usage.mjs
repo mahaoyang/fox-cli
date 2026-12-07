@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { codexLimits, codexRemaining } from '../public/modules/codex-usage.js';
-import { quotaValues } from '../public/modules/profile-quota.js';
+import { quotaValues, usageAdapter } from '../public/features/usage/adapters.js';
+import { accountQuotaExhausted } from '../shared/policies/account-quota.js';
 import { turnCredits } from '../shared/policies/providers.js';
 const usage = (planType = 'plus', usedPercent = 25) => ({rateLimits:{planType,primary:{windowDurationMins:300,usedPercent:40},secondary:{windowDurationMins:10080,usedPercent,resetsAt:2000000000}}});
 assert.equal(codexRemaining(usage().rateLimits.secondary), '75%');
@@ -17,4 +18,16 @@ assert.deepEqual(quotaValues('codex'),{top:'',bottom:''});
 assert.deepEqual(quotaValues('codex',{rateLimitsByLimitId:{codex:usage().rateLimits}}),{top:'60%',bottom:'75%'});
 assert.deepEqual(quotaValues('kiro',{usageBreakdowns:[{resourceType:'CREDIT',limit:1000,used:125}]}),{top:'',bottom:'875'});
 assert.equal(turnCredits({_meta:{fox:{creditBasis:'plus-week-1000',credits:10}}}),undefined,'Ignore previously estimated turn charges on replay');
+const reset = 2_000_000_000_000;
+const depleted = usage('pro', 100);
+assert.equal(accountQuotaExhausted('codex', depleted, reset - 1), true);
+assert.equal(accountQuotaExhausted('codex', depleted, reset), false);
+assert.deepEqual(quotaValues('codex', depleted, reset), { top: '60%', bottom: '' });
+const adapter = usageAdapter('codex');
+assert.equal(adapter.acceptPush({ rateLimitsByLimitId: { codex: depleted.rateLimits } }), true);
+const merged = adapter.merge({ rateLimits: { primary: { windowDurationMins: 300, usedPercent: 10 } } }, {
+  rateLimitsByLimitId: { codex: depleted.rateLimits, other: { planType: 'other' } },
+});
+assert.deepEqual(quotaValues('codex', merged, reset - 1), { top: '90%', bottom: '0%' });
+assert.equal(merged.rateLimitsByLimitId.other.planType, 'other');
 console.log('PASS: account percentage snapshots, shared list quotas and obsolete estimates ignored');

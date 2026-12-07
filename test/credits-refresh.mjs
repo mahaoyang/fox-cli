@@ -80,6 +80,13 @@ try {
   await credits.refreshCredits(false, item, true);
   assert.equal(calls, 1, 'stale Claude quota is queried again');
   assert.equal(requests, asked);
+  let failOldRead;
+  globalThis.fetch = () => new Promise((_, reject) => { failOldRead = reject; });
+  const oldRead = credits.refreshCredits(true);
+  credits.acceptUsage(item, { provider: 'claude', rateLimits: { primary: { usedPercent: 8, windowDurationMins: 300 } } });
+  failOldRead(new TypeError('offline'));
+  await oldRead;
+  assert.equal(visible.dataset.stale, undefined, 'a superseded request failure cannot mark fresh pushed quota stale');
   item = { ...item, provider: 'antigravity' };
   const usage = { provider: 'antigravity', groups: [
     { name: 'Gemini Models', buckets: [{ window: '5h', remainingFraction: 0.8, resetsAt: now + 2 * 3600000 }, { window: 'weekly', remainingFraction: 0.7, resetsAt: now + 6 * 86400000 }] },

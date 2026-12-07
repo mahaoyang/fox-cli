@@ -24,7 +24,7 @@ export function createSessionLoading({ acceptInit, acceptSession, applyPendingMo
       state.messages = [];
       replayHistory(entry.events);
     }
-    if (entry.contextUsage !== undefined) { setContextUsage(entry.contextUsage); renderUsage(); }
+    if (entry.contextUsage !== undefined) { setContextUsage(entry.contextUsage, { invalidate: true }); renderUsage(); }
   }
   function invalidateSession(profileId, sessionId) { messageCache.delete(cacheKey(profileId, sessionId)); }
   function hasSessionLoad(profileId) { return [...sessionLoads.keys()].some(key => key.startsWith(`${profileId}:`)); }

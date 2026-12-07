@@ -1,6 +1,5 @@
 import { providerFor } from '../../shared/policies/providers.js';
-import { codexLimits } from './codex-usage.js';
-import { billingResetSeconds } from './usage.js';
+import { accountQuotaExhausted } from '../../shared/policies/account-quota.js';
 
 // Account pool rules. The pool is the account list order; this module only
 // decides ordering and eligibility, callers own persistence and migration.
@@ -24,20 +23,9 @@ export function hashOrder(machineId, profiles) {
 // Models are only switched inside one family, i.e. one CLI provider.
 export function family(profile) { return providerFor(profile).id; }
 
-// True only when usage data proves the allowance is gone; unknown usage is never "exhausted".
-// The CLI reports when each allowance resets (Codex window.resetsAt, Kiro billingCycleReset);
-// once that time has passed the stored snapshot is stale and no longer counts as exhausted.
+// Unknown or expired usage leaves the account eligible.
 export function exhausted(profile, usage, now = Date.now()) {
-  if (!usage) return false;
-  const passed = seconds => Number.isFinite(seconds) && seconds > 0 && seconds * 1000 <= now;
-  if (profile.provider === 'deepseek') return usage.is_available === false;
-  if (profile.provider === 'codex') {
-    const limits = codexLimits(usage);
-    return [limits?.primary, limits?.secondary].some(w => w && Number.isFinite(w.usedPercent) && w.usedPercent >= 100 && !passed(w.resetsAt));
-  }
-  const credit = usage.usageBreakdowns?.find(x => x.resourceType === 'CREDIT');
-  if (!credit || credit.hasLimit === false || !Number.isFinite(credit.limit) || !Number.isFinite(credit.used)) return false;
-  return credit.limit - credit.used <= 0 && !(usage.bonusCredits?.length || usage.addOnCredits?.length) && !passed(billingResetSeconds(usage.billingCycleReset));
+  return accountQuotaExhausted(profile.provider, usage, now);
 }
 
 // A proxy that is configured but paused forbids direct use, so such an account cannot connect.

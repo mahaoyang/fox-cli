@@ -7,7 +7,7 @@ import { PassThrough } from 'node:stream';
 import { createClaudeAdapter } from '../server/infrastructure/providers/claude.mjs';
 import { previewMessages } from '../shared/policies/history-preview.js';
 import { extensions } from '../shared/policies/providers.js';
-import { quotaValues } from '../public/modules/profile-quota.js';
+import { quotaValues } from '../public/features/usage/adapters.js';
 import { pricing } from '../public/components/model-pricing.js';
 
 const directory = await mkdtemp(path.join(os.tmpdir(), 'fox-claude-stream-'));
@@ -70,7 +70,7 @@ try {
   assert.deepEqual(pricing.modelPrice({ provider: 'claude' }, catalog.options[0]), [4, 20, 0.2]);
   assert.deepEqual(pricing.modelPrice({ provider: 'claude' }, catalog.options[2]), [1, 5, 0.1]);
   const { data } = await adapter.call('account/usage');
-  assert.deepEqual(quotaValues('claude', data), { top: '100%', bottom: '39%' });
+  assert.deepEqual(quotaValues('claude', data, Date.parse('2026-12-07T12:00:00Z')), { top: '100%', bottom: '39%' });
   assert.equal(data.rateLimits.secondary.resetsAt, Date.parse('2026-12-08T21:00:00Z') / 1000);
   emptyUsage = 1;
   assert.match((await adapter.call('account/usage')).message, /额度字段为空/);

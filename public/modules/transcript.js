@@ -19,11 +19,11 @@ export function renderTranscriptMessage(m, index, { openDetails = new Set(), str
     const labels = { pending: '等待', in_progress: '执行中', completed: '完成', failed: '失败', cancelled: '已停止' };
     const { label, truncated, raw } = summarizeToolTitle(m.title);
     const input = m.input || (truncated ? raw : '');
-    return `<details class="tool-card output-detail" data-detail="${index}" ${openDetails.has(String(index)) ? 'open' : ''}><summary title="${esc(raw)}">${icon('chevron-right')} <span class="tool-title">${esc(label)}</span> <span class="tool-status" data-status="${esc(m.status)}">${esc(labels[m.status] || m.status)}</span></summary>${input ? `<pre class="tool-input">${esc(input)}</pre>` : ''}${m.output ? `<pre>${esc(m.output)}</pre>` : ''}</details>`;
+    return `<details class="tool-card output-detail" data-detail="${index}" ${openDetails.has(String(index)) ? 'open' : ''}><summary class="transcript-disclosure" title="${esc(raw)}">${icon('chevron-right')} <span class="disclosure-label tool-title">${esc(label)}</span> <span class="tool-status" data-status="${esc(m.status)}">${esc(labels[m.status] || m.status)}</span></summary>${input ? `<pre class="tool-input">${esc(input)}</pre>` : ''}${m.output ? `<pre>${esc(m.output)}</pre>` : ''}</details>`;
   }
-  if (m.role === 'thought') return `<details class="output-detail thought-card" data-detail="${index}" ${openDetails.has(String(index)) ? 'open' : ''}><summary>${icon('chevron-right')}思考过程</summary><div class="markdown-output" data-output-index="${index}">${renderMarkdown(m.text)}</div></details>`;
+  if (m.role === 'thought') return `<details class="output-detail thought-card" data-detail="${index}" ${openDetails.has(String(index)) ? 'open' : ''}><summary class="transcript-disclosure">${icon('chevron-right')}<span class="disclosure-label">思考过程</span></summary><div class="markdown-output" data-output-index="${index}">${renderMarkdown(m.text)}</div></details>`;
   const status = m.error ? 'error' : streaming && !m.final ? 'streaming' : 'done';
-  const marker = m.role === 'user' ? '<span class="user-marker" aria-label="用户">&gt;</span>' : aiMarker(status);
+  const marker = m.role === 'user' ? `<span class="user-marker" aria-label="用户">${icon('chevron-right')}</span>` : aiMarker(status);
   const credits = m.role === 'assistant' && m.final && Number.isFinite(m.credits) ? `<div class="turn-credits"${m.creditsEstimated ? ' title="CLI 未返回本轮用量，按账户已用积分的变化估算"' : ''}>${creditsLabel(m)}</div>` : '';
   return `<div class="message ${m.role}">${marker}<div data-output-index="${index}" class="message-bubble ${m.role === 'assistant' ? 'markdown-output' : ''}">${m.role === 'assistant' ? renderMarkdown(m.text) : m.role === 'user' ? renderUserText(m.text) : esc(m.text)}${credits}</div></div>`;
 }

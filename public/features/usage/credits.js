@@ -1,11 +1,16 @@
-import { usageAdapter } from './adapters.js';
-import { storeProfileUsage, usageFor, quotaValues, profileQuota } from '../../modules/profile-quota.js';
-import { loadingRegion } from '../../modules/loading.js';
-import { $ } from '../../modules/ui.js';
+import { quotaValues, usageAdapter } from './adapters.js';
+import { storeProfileUsage, usageFor } from '../../modules/profile-quota.js';
+import { $, esc } from '../../modules/ui.js';
 import { api } from '../../modules/api.js';
 export const accountUsage = {
   read: usageFor,
-  row: profileQuota,
+  row(item) {
+    const { top, bottom } = quotaValues(item.provider, usageFor(item.id));
+    const { topTitle, bottomTitle } = usageAdapter(item.provider);
+    const first = top ? `<span class="profile-quota-top" title="${esc(topTitle)} ${esc(top)}">${esc(top)}</span>` : '';
+    const second = bottom ? `<span class="profile-quota-bottom" title="${esc(bottomTitle)}">${esc(bottom)}</span>` : '';
+    return `<span class="profile-quota" data-profile-quota="${esc(item.id)}">${first}${second}</span>`;
+  },
   summary(item) {
     const usage = usageFor(item.id), adapter = usageAdapter(item.provider);
     const groups = adapter.groups?.(usage) || [];
@@ -61,7 +66,7 @@ export function createCredits({ state, selected, currentModel, activityFor, focu
   }
   // Pushed by the CLI alongside its replies.
   function acceptUsage(item, usage) {
-    if (!usage?.rateLimits) return;
+    if (!usageAdapter(item.provider).acceptPush?.(usage)) return;
     applyUsage(item, { ...usage, provider: item.provider, fetchedAt: Date.now() });
     const refresh = refreshes.get(item.id);
     if (refresh) { refresh.failed = ''; if (refresh.pending) refresh.superseded = true; }
@@ -84,17 +89,15 @@ export function createCredits({ state, selected, currentModel, activityFor, focu
     const refresh = { pending: true, refreshAfterTurn: false, checkedAt: Date.now(), failed: '' };
     refreshes.set(id, refresh);
     let quiet = false;
-    const done = loadingRegion(document.createElement('button'));
     try {
       const { usage } = await api(`/api/instances/${id}/usage`, 'POST', {}, { retry: false });
       // A reply that reported during this read is newer than the read.
       if (!refresh.superseded) applyUsage(item, usage);
     } catch (error) {
       // Background failures stay silent unless the CLI's old numbers must be flagged.
-      quiet = silent && !usageAdapter(item.provider).flagStale;
+      quiet = refresh.superseded || (silent && !usageAdapter(item.provider).flagStale);
       if (!quiet) refresh.failed = error.message;
     } finally {
-      done();
       refresh.pending = false;
       if (refresh.refreshAfterTurn) queueMicrotask(() => refreshCredits(true, item, true));
       if (!quiet) document.querySelectorAll('#instance-list .profile-refresh').forEach(control => {

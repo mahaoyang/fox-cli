@@ -5,7 +5,7 @@ import { readContextUpdate } from '../../../shared/policies/context-usage/index.
 import { updateMetadata, turnCredits, creditEstimate, applyCreditEstimate } from '../../../shared/policies/providers.js';
 import { contentText } from '../../../shared/policies/content.js';
 
-export function createTranscriptEventHandler({ state, selected, currentModel, contextSnapshots, contextKey, setContextUsage, renderUsage, rebuildCommands, setConfigOptions, isReplayingHistory, openModels, activityFor, scheduleMessageRender }) {
+export function createTranscriptEventHandler({ state, selected, currentModel, setContextUsage, renderUsage, rebuildCommands, setConfigOptions, isReplayingHistory, openModels, activityFor, scheduleMessageRender }) {
   function estimateTokens(text = '') {
     if (!text) return 0;
     const cjk = (text.match(/[\u3000-\u9fff\uf900-\ufaff\uff00-\uffef]/g) || []).length;
@@ -31,8 +31,7 @@ export function createTranscriptEventHandler({ state, selected, currentModel, co
     const u = packet.update || packet; const kind = u.sessionUpdate;
     const context = readContextUpdate(u, { provider: selected()?.provider, model: currentModel() });
     if (context !== undefined && !packet.historyOnly) {
-      if (context === null && selected()?.sessionId) contextSnapshots.delete(contextKey(selected(), selected().sessionId, currentModel()));
-      setContextUsage(context); renderUsage();
+      setContextUsage(context, { invalidate: true }); renderUsage();
     }
     if (kind === 'available_commands_update' && !packet.historyOnly) { state.advertisedCommands = u.availableCommands || []; rebuildCommands(); }
     if (kind === 'config_option_update' && !isReplayingHistory()) { setConfigOptions(u.configOptions || []); const entry = selected()?.conversations?.find(c => c.sessionId === selected()?.sessionId); if (entry) entry.session = { ...entry.session, configOptions: state.configOptions }; rebuildCommands(); if (!$('#model-modal').classList.contains('hidden') && !state.busy) openModels(); }
