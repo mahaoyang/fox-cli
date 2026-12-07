@@ -159,7 +159,9 @@ export function createSessionTools({ $, toast, selected }) {
       }
       channelsUnavailable = false;
       channelsLoaded = true;
-      channelsCatalog = Array.isArray(res?.channels) ? res.channels : [];
+      channelsCatalog = Array.isArray(res?.channels)
+        ? res.channels.filter(channel => channel.status !== 'archived' && channel.status !== 'disconnected')
+        : [];
       for (const ch of channelsCatalog) {
         const cid = ch.id || ch.channel_id || '';
         if (cid && Array.isArray(ch.playlists) && ch.playlists.length > 0) {

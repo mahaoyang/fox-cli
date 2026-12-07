@@ -55,6 +55,26 @@ export function createChannelsRoutes({ channelBridge }) {
       return sendJson(res, 200, await channelBridge.openAssetsDir());
     }
 
+    if (url.pathname === '/api/channels/assets/audit' && req.method === 'GET') {
+      return sendJson(res, 200, await channelBridge.auditAssets());
+    }
+    if (url.pathname === '/api/channels/assets/cleanup' && ['GET', 'POST'].includes(req.method)) {
+      const confirmation = req.method === 'POST' ? (await body(req))?.confirmation : '';
+      if (req.method === 'POST' && !confirmation) throw Object.assign(new Error('请先预览清理内容'), { status: 400 });
+      return sendJson(res, 200, await channelBridge.collectAssets(confirmation));
+    }
+    const maintenance = url.pathname.match(/^\/api\/channels\/([^/]+)\/(purge|transfer-assets|verify)$/);
+    if (maintenance && ['GET', 'POST'].includes(req.method)) {
+      const id = decodeURIComponent(maintenance[1]);
+      if (maintenance[2] === 'verify' && req.method === 'POST') return sendJson(res, 200, await channelBridge.verifyChannel(id));
+      if (maintenance[2] === 'purge') {
+        const confirmation = req.method === 'POST' ? (await body(req))?.confirmation : '';
+        if (req.method === 'POST' && !confirmation) throw Object.assign(new Error('请先预览清理内容'), { status: 400 });
+        return sendJson(res, 200, await channelBridge.purgeChannel(id, confirmation));
+      }
+      if (maintenance[2] === 'transfer-assets' && req.method === 'POST') return sendJson(res, 200, await channelBridge.transferAssets(id, await body(req)));
+    }
+
     if (url.pathname === '/api/channels/assets/upload' && req.method === 'POST') {
       const chunks = [];
       let total = 0;

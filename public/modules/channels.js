@@ -1,4 +1,5 @@
 import { api } from './api.js';
+import { confirmAction } from './ui.js';
 import { extractChannelProxyNodes, parseChannelProxy } from '../../shared/policies/proxy-config.js';
 
 function escapeHtml(value) {
@@ -55,6 +56,11 @@ export function setupChannels({ $, toast }) {
   const assetOpenDirBtn = $('#asset-open-dir-btn');
   const assetRefreshBtn = $('#asset-refresh-btn');
   const assetOpenAddBtn = $('#asset-open-add-btn');
+  const auditStatus = $('#asset-audit-status');
+  const auditResults = $('#asset-audit-results');
+  const transferControls = $('#asset-transfer-controls');
+  const transferSource = $('#asset-transfer-source');
+  const transferTarget = $('#asset-transfer-target');
   const assetAddModal = $('#asset-add-modal');
   const assetAddCloseBtn = $('#asset-add-close');
   const assetModalTitle = $('#asset-modal-title');
@@ -92,9 +98,14 @@ export function setupChannels({ $, toast }) {
   const keysListEl = $('#channel-keys-list');
 
   let currentStatus = null;
+  let statusRevision = 0;
   let activeTab = 'channels';
   let pendingFileName = '';
   let lastAssets = [];
+  let assetRefreshRevision = 0;
+  let assetModalRevision = 0;
+  let assetUploads = Promise.resolve();
+  let auditRevision = 0;
   let editingAssetId = null;
   const pollTimers = new Map();
   const expandedEpisodes = new Map(); // channelId -> episodes[]
@@ -136,25 +147,32 @@ export function setupChannels({ $, toast }) {
   };
 
   async function refreshStatus() {
+    const revision = ++statusRevision;
     statusNote.textContent = '正在加载频道桥接状态…';
     try {
-      currentStatus = await api('/api/channels/status');
+      const status = await api('/api/channels/status');
+      if (revision !== statusRevision) return;
+      currentStatus = status;
       render();
     } catch (error) {
-      statusNote.textContent = `加载失败：${error.message || error}`;
+      if (revision === statusRevision) statusNote.textContent = `加载失败：${error.message || error}`;
     }
   }
 
   function startAuthPoll(channelId) {
     clearPoll(channelId);
+    let checking = false;
     const timer = setInterval(async () => {
       if (modal.classList.contains('hidden')) {
         clearPoll(channelId);
         return;
       }
+      if (checking) return;
+      checking = true;
       try {
         const res = await api(`/api/channels/${encodeURIComponent(channelId)}/auth`);
-        if (res.authorized || res.authJob?.status === 'done') {
+        if (pollTimers.get(channelId) !== timer) return;
+        if (res.authJob?.status === 'done') {
           clearPoll(channelId);
           toast(`频道 ${channelId} 授权成功`);
           await refreshStatus();
@@ -164,6 +182,8 @@ export function setupChannels({ $, toast }) {
         }
       } catch {
         // ignore transient poll errors
+      } finally {
+        checking = false;
       }
     }, 2000);
     pollTimers.set(channelId, timer);
@@ -357,7 +377,7 @@ export function setupChannels({ $, toast }) {
               <div class="channel-card-title">
                 <b>${escapeHtml(ch.name || id)}</b>
                 <span class="channel-badge">${escapeHtml(PLATFORM_LABELS[ch.platform] || ch.platform || 'YouTube')}</span>
-                <span class="channel-badge ${ch.authorized ? 'ok' : 'warn'}">${ch.authorized ? '已授权' : '未授权'}</span>
+                <span class="channel-badge ${ch.authorized ? 'ok' : 'warn'}">${ch.status === 'archived' ? '已归档' : ch.status === 'disconnected' ? '已失联' : ch.authorized ? '已授权' : '未授权'}</span>
                 ${proxy?.configured ? `<span class="channel-badge ${proxy.enabled ? 'ok' : 'warn'}" title="${escapeHtml(proxy.label || '')}">代理${proxy.enabled ? '已开' : '已停'}</span>` : ''}
               </div>
               <div class="channel-card-meta" title="${escapeHtml(id)}">
@@ -365,13 +385,16 @@ export function setupChannels({ $, toast }) {
               </div>
             </div>
             <div class="channel-card-actions">
-              <button class="channel-btn" data-action="sync" data-id="${escapeHtml(id)}" title="同步往期视频">同步</button>
+              ${ch.authorized ? `<button class="channel-btn" data-action="sync" data-id="${escapeHtml(id)}" title="同步往期视频">同步</button>` : ''}
               <button class="channel-btn" data-action="episodes" data-id="${escapeHtml(id)}" title="查看已同步的往期视频记忆">${episodes ? '收起' : '记忆'}</button>
-              <button class="channel-btn" data-action="playlists" data-id="${escapeHtml(id)}" title="管理频道播放列表">${playlists ? '收起列表' : '播放列表'}</button>
+              ${ch.authorized ? `<button class="channel-btn" data-action="playlists" data-id="${escapeHtml(id)}" title="管理频道播放列表">${playlists ? '收起列表' : '播放列表'}</button>` : ''}
               <button class="channel-btn" data-action="goto-assets" data-id="${escapeHtml(id)}" title="查看该频道 IP 素材">素材</button>
               <button class="channel-btn" data-action="proxy-toggle" data-id="${escapeHtml(id)}" title="配置频道代理">代理</button>
               <button class="channel-btn" data-action="auth" data-id="${escapeHtml(id)}" title="${ch.authorized ? '重新进行 OAuth 授权' : '进行 OAuth 授权登录'}">${ch.authorized ? '重授' : '授权'}</button>
-              <button class="channel-btn danger" data-action="delete" data-id="${escapeHtml(id)}" title="删除此频道">删除</button>
+              ${ch.authorized ? `<button class="channel-btn" data-action="verify" data-id="${escapeHtml(id)}">检查授权</button>` : ''}
+              ${ch.status === 'archived'
+                ? `<button class="channel-btn danger" data-action="purge" data-id="${escapeHtml(id)}">永久清理</button>`
+                : `<button class="channel-btn" data-action="delete" data-id="${escapeHtml(id)}">解绑并归档</button>`}
             </div>
           </div>
           ${playlists ? `
@@ -758,14 +781,45 @@ export function setupChannels({ $, toast }) {
       return;
     }
 
-    if (action === 'delete') {
-      if (!confirm('确定要删除该频道及其本地授权凭证和记忆记录吗？')) return;
+    if (action === 'verify') {
       btn.disabled = true;
       try {
-        await api(`/api/channels/${encodeURIComponent(id)}`, 'DELETE');
-        expandedEpisodes.delete(id);
+        const result = await api(`/api/channels/${encodeURIComponent(id)}/verify`, 'POST');
+        toast(result.status === 'active' ? '频道授权有效' : '频道已失联，请重新授权');
+      } catch (error) {
+        toast(error);
+      } finally {
+        await refreshStatus();
+        btn.disabled = false;
+      }
+      return;
+    }
+
+    if (action === 'purge') {
+      await runAssetMaintenance(btn, async () => {
+        const endpoint = `/api/channels/${encodeURIComponent(id)}/purge`;
+        const plan = await api(endpoint);
+        const history = Object.values(plan.history).reduce((total, count) => total + count, 0);
+        if (!await confirmAction({ title: '永久清理频道', confirmLabel: '永久清理', danger: true, body:
+          `<p>${escapeHtml(id)} 将删除 ${history} 条历史记录、${plan.assets.length} 条素材登记和 ${plan.files.length} 份托管副本。</p>${cleanupFiles(plan.files)}` })) return;
+        const result = await api(endpoint, 'POST', { confirmation: plan.confirmation });
+        reportCleanup(result);
+        await refreshStatus();
+        if (activeTab === 'assets') await refreshAssets();
+      });
+      return;
+    }
+
+    if (action === 'delete') {
+      if (!await confirmAction({ title: '解绑并归档频道', confirmLabel: '解绑并归档',
+        body: '<p>本地历史和素材文件会保留，频道专属素材将进入待认领。</p>' })) return;
+      clearPoll(id);
+      btn.disabled = true;
+      try {
+        const result = await api(`/api/channels/${encodeURIComponent(id)}`, 'DELETE');
+        expandedPlaylists.delete(id);
         expandedProxies.delete(id);
-        toast('频道已删除');
+        toast(`频道已归档，${result.unassigned_assets || 0} 项素材待认领。${result.warnings?.length ? '有凭据文件未能清理。' : ''}`);
         await refreshStatus();
       } catch (error) {
         toast(error);
@@ -903,15 +957,89 @@ export function setupChannels({ $, toast }) {
       return `<option value="channel:${escapeHtml(cid)}">${escapeHtml(label)}</option>`;
     }).join('');
 
-    assetFilterScope.innerHTML = `<option value="all">全部素材</option><option value="shared">仅全局共享</option>${channelOpts}`;
-    assetInputScope.innerHTML = `<option value="shared">全局共享（多频道共用）</option>${channelOpts}`;
+    const activeChannelOpts = channels.filter(ch => ch.status !== 'archived').map(ch => {
+      const id = ch.channel_id || ch.id;
+      return `<option value="channel:${escapeHtml(id)}">${escapeHtml(ch.name || id)}</option>`;
+    }).join('');
+    assetFilterScope.innerHTML = `<option value="all">全部素材</option><option value="shared">仅全局共享</option><option value="unassigned">待认领</option>${channelOpts}`;
+    assetInputScope.innerHTML = `<option value="shared">全局共享（多频道共用）</option><option value="unassigned">待认领</option>${activeChannelOpts}`;
 
     if ([...assetFilterScope.options].some(o => o.value === prevFilter)) assetFilterScope.value = prevFilter;
     if ([...assetInputScope.options].some(o => o.value === prevInput)) assetInputScope.value = prevInput;
   }
 
+  function cleanupFiles(files) {
+    return files.length ? `<ul>${files.map(file => `<li>${escapeHtml(file.path)}</li>`).join('')}</ul>` : '';
+  }
+
+  function reportCleanup(result) {
+    const warnings = (result.warnings?.length || 0) + (result.token_warnings?.length || 0);
+    toast(`已清理 ${result.removed?.length || 0} 份托管副本。${warnings ? `有 ${warnings} 项文件未能清理。` : ''}`);
+  }
+
+  async function runAssetMaintenance(button, operation) {
+    button.disabled = true;
+    try { await operation(); }
+    catch (error) { toast(error); }
+    finally { button.disabled = false; }
+  }
+
+  async function refreshAudit() {
+    const revision = ++auditRevision;
+    auditStatus.textContent = '正在巡检…';
+    try {
+      const audit = await api('/api/channels/assets/audit');
+      if (revision !== auditRevision) return;
+      auditStatus.textContent = `待认领 ${audit.unassigned.length} 项，孤儿 ${audit.orphans.length} 项，断链 ${audit.missing.length} 项，无引用托管副本 ${audit.unreferenced.length} 份。`;
+      auditResults.innerHTML = [
+        ...audit.orphans.map(item => `孤儿：${item.name}（${item.channel_id}）`),
+        ...audit.missing.map(item => `断链：${item.name}（${item.path}）`),
+        ...audit.unassigned.map(item => `待认领：${item.name}${item.former_channel_id ? `（${item.former_channel_id}）` : ''}`),
+      ].map(text => `<li>${escapeHtml(text)}</li>`).join('');
+      const channels = currentStatus?.channels || [];
+      const old = transferSource.value;
+      const sources = new Set([...audit.orphans.map(item => item.channel_id), ...audit.unassigned.map(item => item.former_channel_id),
+        ...channels.map(ch => ch.channel_id || ch.id)].filter(Boolean));
+      transferSource.innerHTML = [...sources].map(id => `<option value="${escapeHtml(id)}">${escapeHtml(id)}</option>`).join('');
+      if (sources.has(old)) transferSource.value = old;
+      transferTarget.innerHTML = '<option value="">待认领</option><option value="shared">转为共享</option>' + channels.filter(ch => ch.status !== 'archived').map(ch => {
+        const id = ch.channel_id || ch.id;
+        return `<option value="channel:${escapeHtml(id)}">${escapeHtml(ch.name || id)}</option>`;
+      }).join('');
+      transferControls.classList.toggle('hidden', sources.size === 0);
+    } catch (error) {
+      if (revision === auditRevision) auditStatus.textContent = `巡检失败：${error.message || error}`;
+    }
+  }
+
+  $('#asset-audit')?.addEventListener('click', () => void refreshAudit());
+  $('#asset-transfer')?.addEventListener('click', event => void runAssetMaintenance(event.currentTarget, async () => {
+    const source = transferSource.value;
+    const destination = transferTarget.value;
+    if (!source || destination === `channel:${source}`) throw new Error('请选择其他归属');
+    const label = transferTarget.selectedOptions[0].textContent;
+    if (!await confirmAction({ title: '批量调整素材归属', confirmLabel: '应用归属', body:
+      `<p>将 ${escapeHtml(source)} 的专属及待认领素材调整为「${escapeHtml(label)}」。</p>` })) return;
+    const result = await api(`/api/channels/${encodeURIComponent(source)}/transfer-assets`, 'POST', {
+      target: destination.startsWith('channel:') ? destination.slice(8) : '',
+      shared: destination === 'shared',
+    });
+    toast(`已更新 ${result.updated} 项素材归属。`);
+    await Promise.all([refreshAudit(), refreshAssets()]);
+  }));
+  $('#asset-cleanup')?.addEventListener('click', event => void runAssetMaintenance(event.currentTarget, async () => {
+    const endpoint = '/api/channels/assets/cleanup';
+    const plan = await api(endpoint);
+    if (!plan.files.length) { toast('没有可清理的托管副本'); return; }
+    if (!await confirmAction({ title: '清理无引用托管副本', confirmLabel: '永久清理', danger: true,
+      body: `<p>将永久清理 ${plan.files.length} 份无引用托管副本。</p>${cleanupFiles(plan.files)}` })) return;
+    reportCleanup(await api(endpoint, 'POST', { confirmation: plan.confirmation }));
+    await refreshAudit();
+  }));
+
   async function refreshAssets() {
     if (!assetsListEl) return;
+    const revision = ++assetRefreshRevision;
     assetsListEl.innerHTML = '<p class="settings-note">正在加载素材库…</p>';
     try {
       const scopeVal = assetFilterScope?.value || 'all';
@@ -919,14 +1047,14 @@ export function setupChannels({ $, toast }) {
       const qs = new URLSearchParams();
       if (scopeVal.startsWith('channel:')) {
         qs.set('channel', scopeVal.slice('channel:'.length));
-      } else if (scopeVal === 'shared') {
-        qs.set('scope', 'shared');
+      } else if (scopeVal !== 'all') {
+        qs.set('scope', scopeVal);
       }
       if (catVal) qs.set('category', catVal);
       const res = await api(`/api/channels/assets?${qs.toString()}`);
-      renderAssets(res?.assets || []);
+      if (revision === assetRefreshRevision) renderAssets(res?.assets || []);
     } catch (error) {
-      assetsListEl.innerHTML = `<p class="settings-note">加载失败：${escapeHtml(error.message || error)}</p>`;
+      if (revision === assetRefreshRevision) assetsListEl.innerHTML = `<p class="settings-note">加载失败：${escapeHtml(error.message || error)}</p>`;
     }
   }
 
@@ -1045,7 +1173,7 @@ export function setupChannels({ $, toast }) {
         ? '继承'
         : a.scope === 'shared'
           ? '共享'
-          : (a.channel_id || '频道');
+          : a.scope === 'unassigned' ? '待认领' : (a.channel_id || '频道');
       const tip = [a.name, a.role_key ? `槽位: ${a.role_key}` : '', a.notes || ''].filter(Boolean).join(' · ');
       return `
         <div class="asset-card" data-asset-id="${escapeHtml(a.id)}">
@@ -1099,57 +1227,71 @@ export function setupChannels({ $, toast }) {
     `;
   }
 
-  async function uploadAssetFiles(fileList) {
+  function uploadAssetFiles(fileList) {
     const files = Array.from(fileList || []).filter(Boolean);
     if (!files.length) return;
+    const revision = assetModalRevision;
     const scopeVal = assetInputScope?.value || 'shared';
-    const isChannel = scopeVal.startsWith('channel:');
     const roleKey = assetInputRole?.value.trim() || '';
     const notes = assetInputNotes?.value.trim() || '';
+    if (assetFileInput) assetFileInput.value = '';
+    assetUploads = assetUploads.then(() => importAssetFiles(files, { revision, scopeVal, roleKey, notes })).catch(error => toast(error));
+  }
 
+  async function importAssetFiles(files, { revision, scopeVal, roleKey, notes }) {
+    const isChannel = scopeVal.startsWith('channel:');
     let autoCount = 0;
     let reviewCount = 0;
     const imported = [];
-    if (assetDropzoneTitle) assetDropzoneTitle.textContent = `正在导入 ${files.length} 个素材…`;
-    assetDropzone?.classList.add('is-uploading');
+    const failures = [];
+    if (revision === assetModalRevision) {
+      if (assetDropzoneTitle) assetDropzoneTitle.textContent = `正在导入 ${files.length} 个素材…`;
+      assetDropzone?.classList.add('is-uploading');
+    }
 
     try {
       for (const file of files) {
-        const res = await fetch('/api/channels/assets/upload', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/octet-stream',
-            'X-File-Name': encodeURIComponent(file.name || 'asset.bin'),
-            'X-Category': 'auto',
-            'X-Scope': encodeURIComponent(isChannel ? scopeVal : 'shared'),
-            'X-Channel': encodeURIComponent(isChannel ? scopeVal.slice('channel:'.length) : ''),
-            'X-Role-Key': encodeURIComponent(roleKey),
-            'X-Notes': encodeURIComponent(notes),
-          },
-          body: file,
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.error || `导入 ${file.name} 失败`);
-        if (data?.asset) imported.push(data.asset);
-        if (data?.classification?.needs_review) reviewCount += 1;
-        else autoCount += 1;
+        try {
+          const res = await fetch('/api/channels/assets/upload', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/octet-stream',
+              'X-File-Name': encodeURIComponent(file.name || 'asset.bin'),
+              'X-Category': 'auto',
+              'X-Scope': encodeURIComponent(scopeVal),
+              'X-Channel': encodeURIComponent(isChannel ? scopeVal.slice('channel:'.length) : ''),
+              'X-Role-Key': encodeURIComponent(roleKey),
+              'X-Notes': encodeURIComponent(notes),
+            },
+            body: file,
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(data.error || `导入 ${file.name} 失败`);
+          if (data?.asset) imported.push(data.asset);
+          if (data?.classification?.needs_review) reviewCount += 1;
+          else autoCount += 1;
+        } catch (error) {
+          failures.push(`${file.name}：${error.message || error}`);
+        }
       }
-      if (assetInputRole) assetInputRole.value = '';
-      if (assetInputNotes) assetInputNotes.value = '';
-      if (reviewCount > 0) {
-        toast(`已导入 ${files.length} 个素材（自动归类 ${autoCount} 个，待确认 ${reviewCount} 个）`);
-      } else {
-        toast(`已自动归类并托管 ${autoCount} 个素材`);
+      if (revision === assetModalRevision) {
+        if (assetInputRole?.value.trim() === roleKey) assetInputRole.value = '';
+        if (assetInputNotes?.value.trim() === notes) assetInputNotes.value = '';
+        renderRecentImported(imported);
       }
-      renderRecentImported(imported);
-      await refreshAssets();
-    } catch (error) {
-      toast(error);
+      const successCount = autoCount + reviewCount;
+      if (failures.length) toast(`已导入 ${successCount}/${files.length} 个素材。${failures[0]}`);
+      else if (reviewCount) toast(`已导入 ${successCount} 个素材（自动归类 ${autoCount} 个，待确认 ${reviewCount} 个）`);
+      else toast(`已自动归类并托管 ${autoCount} 个素材`);
+      if (successCount) void refreshAssets();
     } finally {
-      assetDropzone?.classList.remove('is-uploading');
-      if (assetDropzoneTitle) assetDropzoneTitle.textContent = '拖入素材文件到这里，或点击选择文件';
-      if (assetFileInput) assetFileInput.value = '';
+      if (revision === assetModalRevision) resetAssetUploadIndicator();
     }
+  }
+
+  function resetAssetUploadIndicator() {
+    assetDropzone?.classList.remove('is-uploading');
+    if (assetDropzoneTitle) assetDropzoneTitle.textContent = '拖入素材文件到这里，或点击选择文件';
   }
 
   assetFilterScope?.addEventListener('change', () => void refreshAssets());
@@ -1168,6 +1310,8 @@ export function setupChannels({ $, toast }) {
   });
 
   function openAssetAddModal() {
+    ++assetModalRevision;
+    resetAssetUploadIndicator();
     editingAssetId = null;
     if (assetModalTitle) assetModalTitle.textContent = '添加长期 IP 素材';
     assetEditNameField?.classList.add('hidden');
@@ -1182,6 +1326,8 @@ export function setupChannels({ $, toast }) {
 
   function openAssetEditModal(asset) {
     if (!asset) return;
+    ++assetModalRevision;
+    resetAssetUploadIndicator();
     editingAssetId = asset.id;
     if (assetModalTitle) assetModalTitle.textContent = '编辑 IP 素材';
     assetEditNameField?.classList.remove('hidden');
@@ -1195,7 +1341,8 @@ export function setupChannels({ $, toast }) {
       assetInputCategory.dispatchEvent(new Event('change', { bubbles: true }));
     }
     if (assetInputScope) {
-      assetInputScope.value = asset.scope === 'channel' && asset.channel_id ? `channel:${asset.channel_id}` : 'shared';
+      const scope = asset.channel_id ? `channel:${asset.channel_id}` : asset.scope;
+      assetInputScope.value = [...assetInputScope.options].some(option => option.value === scope) ? scope : 'unassigned';
       assetInputScope.dispatchEvent(new Event('change', { bubbles: true }));
     }
     if (assetInputRole) assetInputRole.value = asset.role_key || '';
@@ -1204,6 +1351,8 @@ export function setupChannels({ $, toast }) {
   }
 
   function closeAssetModal() {
+    ++assetModalRevision;
+    resetAssetUploadIndicator();
     editingAssetId = null;
     assetAddModal?.classList.add('hidden');
   }
@@ -1215,6 +1364,7 @@ export function setupChannels({ $, toast }) {
 
   assetEditSaveBtn?.addEventListener('click', async () => {
     if (!editingAssetId) return;
+    const revision = assetModalRevision;
     const scopeVal = assetInputScope?.value || 'shared';
     const isChannel = scopeVal.startsWith('channel:');
     assetEditSaveBtn.disabled = true;
@@ -1222,13 +1372,13 @@ export function setupChannels({ $, toast }) {
       await api(`/api/channels/assets/${encodeURIComponent(editingAssetId)}`, 'PATCH', {
         name: assetInputName?.value.trim() || '',
         category: assetInputCategory?.value || 'other',
-        scope: isChannel ? 'channel' : 'shared',
+        scope: isChannel ? 'channel' : scopeVal,
         channel: isChannel ? scopeVal.slice('channel:'.length) : '',
         roleKey: assetInputRole?.value.trim() || '',
         notes: assetInputNotes?.value.trim() || '',
       });
       toast('素材信息已更新');
-      closeAssetModal();
+      if (revision === assetModalRevision) closeAssetModal();
       await refreshAssets();
     } catch (error) {
       toast(error);

@@ -6,6 +6,7 @@ import { execFile, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { promisify } from 'node:util';
 import { openInFileManager } from '../files/file-manager.mjs';
+import { normalizeDirectory } from '../files/paths.mjs';
 import { waitForPort } from '../network/proxy.mjs';
 import { parseChannelProxy } from '../../../shared/policies/proxy-config.js';
 
@@ -41,6 +42,7 @@ async function findCommand(candidates) {
 
 export function createChannelBridgeService({ ROOT, DATA, runtimes = null }) {
   const homeDir = path.join(DATA, 'channel-bridge');
+  const dataDir = normalizeDirectory(process.env.CHANNEL_BRIDGE_DATA_DIR?.trim() || path.join(homeDir, 'data'));
   const keysDir = path.join(homeDir, 'keys');
   const tokensDir = path.join(keysDir, 'tokens');
   const proxiesDir = path.join(homeDir, 'proxies');
@@ -245,6 +247,7 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null }) {
     const env = {
       ...process.env,
       CHANNEL_BRIDGE_HOME: homeDir,
+      CHANNEL_BRIDGE_DATA_DIR: dataDir,
       CHANNEL_BRIDGE_ENVELOPE: '1',
       PYTHONIOENCODING: 'utf-8',
     };
@@ -701,7 +704,7 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null }) {
           ...ch,
           channel_id: id,
           platform: 'youtube',
-          authorized: id ? await hasChannelToken(id) : false,
+          authorized: id && ch.status === 'active' ? await hasChannelToken(id) : false,
           proxy: id ? sanitizeProxyForUi(channelMeta[id]?.proxy) : null,
           playlists: id && Array.isArray(channelMeta[id]?.playlists) ? channelMeta[id].playlists : [],
           playlistsUpdatedAt: id ? (channelMeta[id]?.playlistsUpdatedAt || null) : null,
@@ -744,13 +747,46 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null }) {
     const id = String(channelId || '').trim();
     if (!id) throw Object.assign(new Error('缺少频道标识'), { status: 400 });
     cancelAuth(id);
-    const res = await runBridge(['channel', 'delete', id]);
-    const meta = await readChannelMeta();
-    if (meta[id]) {
-      delete meta[id];
-      await writeChannelMeta(meta);
+    const res = await runBridge(['channel', 'archive', '--', id]);
+    stopChannelProxy(id);
+    return { channelId: id, ...res };
+  }
+
+  function confirmationArg(value) {
+    if (!value) return [];
+    if (!/^[a-f0-9]{64}$/.test(value)) throw Object.assign(new Error('清理确认值无效'), { status: 400 });
+    return [`--apply=${value}`];
+  }
+
+  async function purgeChannel(id, confirmation) {
+    const res = await runBridge(['channel', 'purge', ...confirmationArg(confirmation), '--', id]);
+    if (confirmation) {
+      const meta = await readChannelMeta();
+      if (Object.hasOwn(meta, id)) {
+        delete meta[id];
+        await writeChannelMeta(meta);
+      }
     }
-    return { channelId: id, ...(res || { deleted: true }) };
+    return res;
+  }
+
+  function auditAssets() {
+    return runBridge(['asset', 'audit']);
+  }
+
+  function verifyChannel(id) {
+    return runBridge(['channel', 'verify', '--', id], { channelId: id });
+  }
+
+  function transferAssets(id, { target = '', shared = false } = {}) {
+    if (typeof target !== 'string' || typeof shared !== 'boolean' || (target && shared)) {
+      throw Object.assign(new Error('素材归属无效'), { status: 400 });
+    }
+    return runBridge(['asset', 'transfer', ...(target ? [`--to=${target}`] : shared ? ['--shared'] : []), '--', id]);
+  }
+
+  function collectAssets(confirmation) {
+    return runBridge(['asset', 'gc', ...confirmationArg(confirmation)]);
   }
 
   async function syncChannel(channelId, { maxResults = 50 } = {}) {
@@ -1187,9 +1223,9 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null }) {
   }
 
   async function openAssetsDir() {
-    const assetsDir = path.join(bridgeHome, 'assets');
+    const assetsDir = path.join(dataDir, 'assets');
     await fs.mkdir(assetsDir, { recursive: true });
-    await openInFileManager(assetsDir, { cwd: bridgeHome });
+    await openInFileManager(assetsDir, { cwd: homeDir });
     return { ok: true, path: assetsDir };
   }
 
@@ -1221,5 +1257,10 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null }) {
     updateAsset,
     deleteAsset,
     openAssetsDir,
+    purgeChannel,
+    auditAssets,
+    verifyChannel,
+    transferAssets,
+    collectAssets,
   };
 }

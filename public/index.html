@@ -140,6 +140,7 @@
               <select id="asset-filter-scope" class="asset-toolbar-select" title="按作用域筛选">
                 <option value="all">全部素材</option>
                 <option value="shared">仅全局共享</option>
+                <option value="unassigned">待认领</option>
               </select>
               <select id="asset-filter-category" class="asset-toolbar-select" title="按分类筛选">
                 <option value="">全部分类</option>
@@ -163,6 +164,20 @@
               </button>
             </div>
           </div>
+          <details class="settings-section" id="asset-maintenance">
+            <summary>素材维护</summary>
+            <div class="settings-action">
+              <button type="button" class="secondary-button small" id="asset-audit">巡检素材</button>
+              <button type="button" class="secondary-button small" id="asset-cleanup">清理预览</button>
+            </div>
+            <p id="asset-audit-status" class="settings-note" role="status"></p>
+            <ul id="asset-audit-results"></ul>
+            <div class="settings-action hidden" id="asset-transfer-controls">
+              <select id="asset-transfer-source" aria-label="原频道"></select>
+              <select id="asset-transfer-target" aria-label="迁移归属"></select>
+              <button type="button" class="secondary-button small" id="asset-transfer">应用归属</button>
+            </div>
+          </details>
           <div id="channel-assets-summary" class="channel-assets-summary"></div>
           <div id="channel-assets-review" class="asset-review-box hidden"></div>
           <div id="channel-assets-list" class="assets-grid"></div>
@@ -247,6 +262,7 @@
             <span>归属层</span>
             <select id="asset-input-scope">
               <option value="shared">全局共享（多频道共用）</option>
+              <option value="unassigned">待认领</option>
             </select>
           </label>
           <label class="channel-field">

@@ -25,6 +25,27 @@ async function removeSession(route, value) { await call(route+'/archive-session'
 let checks=0;function check(v){assert.ok(v);checks++;}
 try{
 await boot();
+const openedAssets = await call('channels/assets/open-dir', 'POST');
+check(openedAssets.path === path.join(dir, 'channel-bridge', 'data', 'assets'));
+check((await fs.stat(openedAssets.path)).isDirectory());
+await new Promise(r=>setTimeout(r,150));
+check((await fs.readFile(path.join(dir,'opened-directory'),'utf8')).replaceAll('\\', '/').endsWith('/channel-bridge/data/assets'));
+const lifecycleChannel = 'integration-channel';
+await call('channels', 'POST', { channelId: lifecycleChannel, name: '测试频道' });
+const lifecycleAssetPath = path.join(dir, 'channel-test.png');
+await fs.writeFile(lifecycleAssetPath, 'test file');
+await call('channels/assets', 'POST', { path: lifecycleAssetPath, channel: lifecycleChannel, copy: false });
+const archivedChannel = await call(`channels/${lifecycleChannel}`, 'DELETE');
+check(archivedChannel.status === 'archived' && archivedChannel.unassigned_assets === 1);
+check((await call('channels/assets?scope=unassigned')).assets.length === 1);
+check((await call('channels/assets/audit')).unassigned.length === 1);
+const purgePreview = await call(`channels/${lifecycleChannel}/purge`);
+check(purgePreview.assets.length === 1 && purgePreview.files.length === 0);
+await assert.rejects(call(`channels/${lifecycleChannel}/purge`, 'POST', { confirmation: '0'.repeat(64) }), /预览/);
+checks++;
+await call(`channels/${lifecycleChannel}/purge`, 'POST', { confirmation: purgePreview.confirmation });
+check((await fs.stat(lifecycleAssetPath)).isFile());
+check(!(await call('channels/status')).channels.some(channel => channel.channel_id === lifecycleChannel));
 const create=async name=>(await call('instances','POST',{name,kiroPath:mock,singboxPath:proxy})).instance;
 const a=await create('A'),b=await create('B');const route=`instances/${a.id}`;
 check((await call('state')).instances.length===2);
