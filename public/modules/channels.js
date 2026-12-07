@@ -1053,10 +1053,108 @@ export function setupChannels({ $, toast }) {
       if (catVal) qs.set('category', catVal);
       const res = await api(`/api/channels/assets?${qs.toString()}`);
       if (revision === assetRefreshRevision) renderAssets(res?.assets || []);
+      loadAssetTree(scopeVal, revision);
     } catch (error) {
       if (revision === assetRefreshRevision) assetsListEl.innerHTML = `<p class="settings-note">加载失败：${escapeHtml(error.message || error)}</p>`;
     }
   }
+
+  const assetsTreeEl = document.getElementById('channel-assets-tree');
+  const assetsTreeCountEl = document.getElementById('channel-assets-tree-count');
+
+  function formatAssetBytes(bytes = 0) {
+    const n = Number(bytes) || 0;
+    if (n < 1024) return `${n} B`;
+    if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+    if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+    return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+  }
+
+  function renderAssetTreeNodes(nodes = [], depth = 0) {
+    if (!Array.isArray(nodes) || !nodes.length) {
+      return depth === 0 ? '<div class="asset-tree-empty">暂无文件</div>' : '';
+    }
+    return nodes.map((node) => {
+      if (node.type === 'dir') {
+        const count = Array.isArray(node.children) ? node.children.length : 0;
+        return `
+          <details class="asset-tree-dir"${depth === 0 ? ' open' : ''}>
+            <summary class="asset-tree-dir-head">
+              <span class="asset-tree-name">📁 ${escapeHtml(node.name)}</span>
+              <span class="asset-tree-meta">${count} 项</span>
+              <button type="button" class="asset-tree-open-btn" data-open-rel="${escapeHtml(node.relPath)}" title="在文件管理器中打开">打开</button>
+            </summary>
+            <div class="asset-tree-children">${renderAssetTreeNodes(node.children || [], depth + 1)}</div>
+          </details>
+        `;
+      }
+      const url = `/api/channels/assets/tree-file?path=${encodeURIComponent(node.relPath)}`;
+      const icon = node.isText ? '📄' : (ASSET_IMG_EXT_RE.test(node.name) ? '🖼️' : (ASSET_VID_EXT_RE.test(node.name) ? '🎬' : (ASSET_AUD_EXT_RE.test(node.name) ? '🎵' : '📎')));
+      return `
+        <a class="asset-tree-file" href="${url}" target="_blank" rel="noopener" title="${escapeHtml(node.relPath)}">
+          <span class="asset-tree-name">${icon} ${escapeHtml(node.name)}</span>
+          <span class="asset-tree-meta">${formatAssetBytes(node.size)}</span>
+        </a>
+      `;
+    }).join('');
+  }
+
+  async function loadAssetTree(scopeVal = 'all', revision = assetRefreshRevision) {
+    if (!assetsTreeEl) return;
+    try {
+      const qs = new URLSearchParams();
+      if (scopeVal.startsWith('channel:')) {
+        qs.set('channel', scopeVal.slice('channel:'.length));
+      } else if (scopeVal === 'shared') {
+        qs.set('scope', 'shared');
+      }
+      const data = await api(`/api/channels/assets/tree?${qs.toString()}`);
+      if (revision !== assetRefreshRevision) return;
+      const roots = Array.isArray(data?.roots) ? data.roots : [];
+      if (assetsTreeCountEl) {
+        assetsTreeCountEl.textContent = data?.fileCount || data?.dirCount
+          ? `（${data.dirCount || 0} 目录 · ${data.fileCount || 0} 文件）`
+          : '（空）';
+      }
+      if (!roots.length) {
+        assetsTreeEl.innerHTML = '<div class="asset-tree-empty">暂无目录，Agent 或用户放入文件后将自动发现。</div>';
+        return;
+      }
+      assetsTreeEl.innerHTML = roots.map((root) => {
+        let title = root.label || root.relPath;
+        if (root.channelId) {
+          const ch = (lastStatus?.channels || []).find((c) => c.channel_id === root.channelId);
+          if (ch?.title) title = `${ch.title} (${root.channelId})`;
+        }
+        return `
+          <div class="asset-tree-root">
+            <div class="asset-tree-root-head">
+              <b>${escapeHtml(title)}</b>
+              <button type="button" class="asset-tree-open-btn" data-open-rel="${escapeHtml(root.relPath)}" title="在文件管理器中打开">打开目录</button>
+            </div>
+            <div class="asset-tree-children">${renderAssetTreeNodes(root.children || [], 0)}</div>
+          </div>
+        `;
+      }).join('');
+    } catch (error) {
+      if (revision === assetRefreshRevision) {
+        assetsTreeEl.innerHTML = `<div class="asset-tree-empty">目录扫描失败：${escapeHtml(error.message || error)}</div>`;
+      }
+    }
+  }
+
+  assetsTreeEl?.addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-open-rel]');
+    if (!btn) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const relPath = btn.getAttribute('data-open-rel') || '';
+    try {
+      await api('/api/channels/assets/open-dir', 'POST', { relPath });
+    } catch (error) {
+      toast(error.message || '打开目录失败', true);
+    }
+  });
 
   const ASSET_QUICK_CATS = [
     ['character', '人物'],

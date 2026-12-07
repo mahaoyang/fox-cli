@@ -89,14 +89,32 @@ CB='CHANNEL_BRIDGE_HOME="${homeDir}" "${binPath}" --envelope'
    - 使用 \`video upload\`（带 \`--playlists <playlist_id1>,<playlist_id2>\`）或 \`video publish --manifest <manifest.json>\`（manifest 中可写 \`playlists\` 数组）。
    - 执行具体上传前，先用 \`--help\` 核对参数。
 
-## 3. 分层 IP 素材库规则（重要）
+## 3. 分层 IP 素材库与自动发现目录规则（重要）
 
-- **两层作用域**：
-  - \`shared\`：全局共享层，多频道共用（例如通用音效、共享背景音乐、通用人物立绘）。
-  - \`channel:<channel_id>\`：频道专属层，仅该频道生效。
-- **继承与覆盖**：查询时带 \`--channel <id> --resolve-overrides\`，若频道层和共享层存在相同的 \`(category, role_key)\`（如都定义了 \`default_bgm\` 或 \`main_host\`），**频道层自动覆盖共享层**。
-- **路径自动托管**：用户通过界面拖入的素材已由 \`channel-bridge\` 自动复制到 \`${homeDir}/assets/\` 托管；**直接读取 \`asset list\` 返回的 \`path\` 即可，不要手动移动或删除托管目录里的文件**。
-- **自动归类与待确认**：通过 \`asset add --copy --auto-classify\` 导入时会自动按扩展名与文件名归类；无法确定时会打上 \`needs_review\` 标签，可在界面或用 \`asset update <asset_id> --category <cat>\` 归类（更新分类后自动移除 \`needs_review\`）。
+### 3.1 统一目录根目录与自动发现
+- **两层作用域目录**（Fox CLI 会自动扫描目录树并展示，**自动忽略** \`node_modules\`、\`.git\`、\`__pycache__\`、\`.venv\` 及 \`.\` 开头隐藏项）：
+  - **全局共享层**：\`${homeDir}/data/assets/shared/\`（多频道共用，如通用音效、共享背景音乐、通用人物立绘）
+  - **频道专属层**：\`${homeDir}/data/assets/channels/<channel_id>/\`（仅该频道生效，同名约定频道层覆盖共享层）
+- **推荐规范一级目录（软约定，按需创建，不强制全建）**：
+  - \`docs/\`：频道制作心得、教程规范、口播/剪辑流程、选题禁忌（Markdown 文档）
+  - \`character/\`：角色 IP、立绘、Live2D 模型包、口播底片、主播背景
+  - \`bgm/\`、\`sfx/\`：背景音乐与音效
+  - \`branding/\`：封面工程、Logo、字体、水印、吉祥物
+  - \`scripts/\`：频道复用的自动化脚本（如封面生成脚本、头部追踪/合成脚本）
+- **允许灵活加减目录**：Agent 可根据频道实际需求在 \`shared/\` 或 \`channels/<channel_id>/\` 下**自由新建、调整或删除子目录**（例如 \`character/口播底片/\`、\`character/Live2D/\`、\`prompts/\`），Fox CLI 会自动发现并渲染目录树；建议在复合目录内放置 \`README.md\` 说明用法与注意事项。
+
+### 3.2 整理/迁移已有频道复用内容时的边界规则
+当用户让你把某个本地项目目录（如旧频道工程）中的「固定复用内容」整理进当前频道时，严格遵守：
+1. **只收长期复用资产，不收单期过程文件**：
+   - **应收**：制作心得/规范文档、角色 IP/立绘/Live2D、口播底片与主播背景、固定 BGM/SFX、封面模板/字体/Logo/吉祥物、可复用脚本。
+   - **不收**：\`往期/\`、单期 \`工程/\`、\`发布/\`、\`素材入口/\`、\`node_modules/\`、构建缓存、临时文件、含敏感配置的文件（如 \`server.txt\`、\`.env\`）。
+   - **版权谨慎**：目录名或说明中明确标注「有版权/仅参考/别乱用」的参考图，默认跳过或单独放入 \`docs/references/\` 并在 \`README.md\` 中保留版权警示。
+2. **复合工程整目录保留，不要拆散**：
+   - 有相对路径依赖的目录（如封面生成器含 \`package.json\` + 字体 + Logo + 脚本、Live2D 模型包、口播合成脚本 + 底片）必须**保持目录结构完整**（仅剔除 \`node_modules/\` 等可重建依赖），不要拆成零散文件导致脚本报错。
+3. **兼容数据库索引与托管文件**：
+   - 需要按 \`role_key\` 跨频道覆盖的关键素材（如 \`default_bgm\`、\`main_host\`），可同时通过 \`asset add\` 登记元信息；
+   - 查询时优先结合：扫描 \`channels/<channel_id>/\` + \`shared/\` 目录，以及 \`asset list --channel <id> --resolve-overrides\`。
+   - 不要随意删除用户通过界面拖入托管目录的已有文件；\`asset add --copy --auto-classify\` 导入时无法确定分类会打上 \`needs_review\`，可用 \`asset update <asset_id> --category <cat>\` 归类。
 
 ## 4. 完整子命令速查
 

@@ -52,7 +52,47 @@ export function createChannelsRoutes({ channelBridge }) {
     }
 
     if (url.pathname === '/api/channels/assets/open-dir' && req.method === 'POST') {
-      return sendJson(res, 200, await channelBridge.openAssetsDir());
+      const payload = await body(req).catch(() => ({}));
+      return sendJson(res, 200, await channelBridge.openAssetsDir(payload?.relPath || ''));
+    }
+
+    if (url.pathname === '/api/channels/assets/tree' && req.method === 'GET') {
+      return sendJson(res, 200, await channelBridge.listAssetTree({
+        scope: url.searchParams.get('scope') || '',
+        channel: url.searchParams.get('channel') || '',
+      }));
+    }
+
+    if (url.pathname === '/api/channels/assets/tree-file' && req.method === 'GET') {
+      const relPath = url.searchParams.get('path') || '';
+      const { filePath, size, mime } = await channelBridge.getAssetTreeFile(relPath);
+      const range = req.headers.range;
+      if (range && typeof range === 'string') {
+        const m = range.match(/bytes=(\d*)-(\d*)/);
+        if (m) {
+          const start = m[1] ? Number.parseInt(m[1], 10) : 0;
+          const end = m[2] ? Math.min(Number.parseInt(m[2], 10), size - 1) : size - 1;
+          if (!Number.isNaN(start) && !Number.isNaN(end) && start <= end && start < size) {
+            res.writeHead(206, {
+              'Content-Type': mime,
+              'Content-Range': `bytes ${start}-${end}/${size}`,
+              'Accept-Ranges': 'bytes',
+              'Content-Length': String(end - start + 1),
+              'Cache-Control': 'private, max-age=60',
+            });
+            createReadStream(filePath, { start, end }).pipe(res);
+            return;
+          }
+        }
+      }
+      res.writeHead(200, {
+        'Content-Type': mime,
+        'Content-Length': String(size),
+        'Accept-Ranges': 'bytes',
+        'Cache-Control': 'private, max-age=60',
+      });
+      createReadStream(filePath).pipe(res);
+      return;
     }
 
     if (url.pathname === '/api/channels/assets/audit' && req.method === 'GET') {

@@ -1122,7 +1122,197 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null }) {
     '.mov': 'video/quicktime',
     '.mkv': 'video/x-matroska',
     '.avi': 'video/x-msvideo',
+    '.mp3': 'audio/mpeg',
+    '.wav': 'audio/wav',
+    '.ogg': 'audio/ogg',
+    '.m4a': 'audio/mp4',
+    '.flac': 'audio/flac',
+    '.aac': 'audio/aac',
+    '.md': 'text/markdown; charset=utf-8',
+    '.txt': 'text/plain; charset=utf-8',
+    '.json': 'application/json; charset=utf-8',
+    '.yaml': 'text/plain; charset=utf-8',
+    '.yml': 'text/plain; charset=utf-8',
+    '.py': 'text/plain; charset=utf-8',
+    '.sh': 'text/plain; charset=utf-8',
+    '.js': 'text/plain; charset=utf-8',
+    '.mjs': 'text/plain; charset=utf-8',
+    '.ts': 'text/plain; charset=utf-8',
+    '.css': 'text/plain; charset=utf-8',
+    '.html': 'text/plain; charset=utf-8',
   };
+
+  const ASSET_TREE_IGNORED = new Set([
+    'node_modules',
+    '.git',
+    '__pycache__',
+    '.DS_Store',
+    'Thumbs.db',
+    '.venv',
+    'venv',
+  ]);
+
+  const ASSET_TEXT_EXTS = new Set([
+    '.md', '.txt', '.json', '.yaml', '.yml', '.py', '.sh', '.js', '.mjs', '.ts', '.css', '.html', '.csv', '.ini', '.toml',
+  ]);
+
+  function resolveSafeAssetPath(relPath = '') {
+    const assetsDir = path.resolve(path.join(dataDir, 'assets'));
+    const cleaned = String(relPath || '').replace(/\\/g, '/').replace(/^\/+/, '');
+    const target = cleaned ? path.resolve(assetsDir, cleaned) : assetsDir;
+    const rel = path.relative(assetsDir, target);
+    if (rel.startsWith('..') || path.isAbsolute(rel)) {
+      throw Object.assign(new Error('非法路径'), { status: 400 });
+    }
+    return { assetsDir, target, rel: rel.replace(/\\/g, '/') };
+  }
+
+  async function scanAssetDir(dirPath, assetsDir, depth, maxDepth, stats) {
+    let entries;
+    try {
+      entries = await fs.readdir(dirPath, { withFileTypes: true });
+    } catch {
+      return [];
+    }
+    entries.sort((a, b) => {
+      if (a.isDirectory() !== b.isDirectory()) return a.isDirectory() ? -1 : 1;
+      return a.name.localeCompare(b.name, 'zh-CN');
+    });
+    const nodes = [];
+    for (const ent of entries) {
+      if (!ent.name || ent.name.startsWith('.') || ASSET_TREE_IGNORED.has(ent.name)) continue;
+      if (ent.isSymbolicLink()) continue;
+      const fullPath = path.join(dirPath, ent.name);
+      const relPath = path.relative(assetsDir, fullPath).replace(/\\/g, '/');
+      if (ent.isDirectory()) {
+        stats.dirCount += 1;
+        const children = depth < maxDepth
+          ? await scanAssetDir(fullPath, assetsDir, depth + 1, maxDepth, stats)
+          : [];
+        nodes.push({
+          name: ent.name,
+          relPath,
+          type: 'dir',
+          children,
+          truncated: depth >= maxDepth,
+        });
+      } else if (ent.isFile()) {
+        stats.fileCount += 1;
+        let size = 0;
+        let mtimeMs = 0;
+        try {
+          const st = await fs.stat(fullPath);
+          size = st.size;
+          mtimeMs = st.mtimeMs;
+        } catch {
+          // ignore stat errors
+        }
+        const ext = path.extname(ent.name).toLowerCase();
+        nodes.push({
+          name: ent.name,
+          relPath,
+          type: 'file',
+          size,
+          mtimeMs,
+          ext,
+          isText: ASSET_TEXT_EXTS.has(ext),
+          mime: ASSET_MIME_MAP[ext] || 'application/octet-stream',
+        });
+      }
+    }
+    return nodes;
+  }
+
+  async function listAssetTree({ scope = '', channel = '', maxDepth = 6 } = {}) {
+    const assetsDir = path.resolve(path.join(dataDir, 'assets'));
+    await fs.mkdir(assetsDir, { recursive: true });
+    const safeDepth = Math.max(1, Math.min(8, Number(maxDepth) || 6));
+    const stats = { dirCount: 0, fileCount: 0 };
+    const roots = [];
+
+    const scopeVal = String(scope || '').trim();
+    const channelId = String(channel || '').trim()
+      || (scopeVal.startsWith('channel:') ? scopeVal.slice('channel:'.length).trim() : '');
+
+    async function pushRoot(label, relSubDir, scopeKey) {
+      const target = path.join(assetsDir, relSubDir);
+      let exists = false;
+      try {
+        const st = await fs.stat(target);
+        exists = st.isDirectory();
+      } catch {
+        exists = false;
+      }
+      const children = exists ? await scanAssetDir(target, assetsDir, 0, safeDepth, stats) : [];
+      roots.push({
+        label,
+        scope: scopeKey,
+        relPath: relSubDir.replace(/\\/g, '/'),
+        absPath: target,
+        exists,
+        children,
+      });
+    }
+
+    if (scopeVal === 'shared') {
+      await pushRoot('全局共享 (shared)', 'shared', 'shared');
+    } else if (channelId) {
+      await pushRoot(`频道专属 (${channelId})`, path.join('channels', channelId), `channel:${channelId}`);
+    } else {
+      await pushRoot('全局共享 (shared)', 'shared', 'shared');
+      const channelsDir = path.join(assetsDir, 'channels');
+      let chEntries = [];
+      try {
+        chEntries = await fs.readdir(channelsDir, { withFileTypes: true });
+      } catch {
+        chEntries = [];
+      }
+      chEntries
+        .filter((e) => e.isDirectory() && !e.name.startsWith('.'))
+        .sort((a, b) => a.name.localeCompare(b.name, 'zh-CN'))
+        .forEach((e) => {
+          roots.push({ _pendingChannel: e.name });
+        });
+      for (let i = 0; i < roots.length; i += 1) {
+        if (roots[i]._pendingChannel) {
+          const cid = roots[i]._pendingChannel;
+          const target = path.join(channelsDir, cid);
+          const children = await scanAssetDir(target, assetsDir, 0, safeDepth, stats);
+          roots[i] = {
+            label: `频道专属 (${cid})`,
+            scope: `channel:${cid}`,
+            channelId: cid,
+            relPath: `channels/${cid}`,
+            absPath: target,
+            exists: true,
+            children,
+          };
+        }
+      }
+    }
+
+    return {
+      ok: true,
+      assetsDir,
+      roots,
+      dirCount: stats.dirCount,
+      fileCount: stats.fileCount,
+    };
+  }
+
+  async function getAssetTreeFile(relPath) {
+    const { target } = resolveSafeAssetPath(relPath);
+    let stat;
+    try {
+      stat = await fs.stat(target);
+    } catch {
+      throw Object.assign(new Error('文件不存在'), { status: 404 });
+    }
+    if (!stat.isFile()) throw Object.assign(new Error('目标不是文件'), { status: 400 });
+    const ext = path.extname(target).toLowerCase();
+    const mime = ASSET_MIME_MAP[ext] || 'application/octet-stream';
+    return { filePath: target, size: stat.size, mime };
+  }
 
   async function listAssets({ channel = '', category = '', scope = '', tag = '', noShared = false, resolveOverrides = false } = {}) {
     const args = ['asset', 'list'];
@@ -1222,11 +1412,11 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null }) {
     return await runBridge(args, { timeout: 30000 });
   }
 
-  async function openAssetsDir() {
-    const assetsDir = path.join(dataDir, 'assets');
-    await fs.mkdir(assetsDir, { recursive: true });
-    await openInFileManager(assetsDir, { cwd: homeDir });
-    return { ok: true, path: assetsDir };
+  async function openAssetsDir(relPath = '') {
+    const { target } = resolveSafeAssetPath(relPath);
+    await fs.mkdir(target, { recursive: true });
+    await openInFileManager(target, { cwd: homeDir });
+    return { ok: true, path: target };
   }
 
   return {
@@ -1252,6 +1442,8 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null }) {
     deletePlaylist,
     listAssets,
     getAssetFile,
+    listAssetTree,
+    getAssetTreeFile,
     addAsset,
     importUploadedAsset,
     updateAsset,
