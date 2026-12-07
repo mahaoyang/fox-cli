@@ -252,8 +252,9 @@ function createDesktopUpdates({
 
   async function applyOnStartup() {
     if (!installable) return false;
-    if (workerRunning()) return true;
     const value = pending();
+    // The installer reopens the app before its worker exits; the new version has nothing pending.
+    if (value && workerRunning()) return true;
     await source.cleanupInstallers(directory, value?.folder).catch(() => {});
     if (!value) {
       await Promise.all([manifest, attempt, resultFile, workerFile].map(file => fsp.rm(file, { force: true }).catch(() => {})));

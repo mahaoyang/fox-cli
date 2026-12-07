@@ -1,4 +1,24 @@
 !include LogicLib.nsh
+!include "getProcessInfo.nsh"
+!include "${BUILD_RESOURCES_DIR}\installer\splash.nsh"
+
+; Without DPI awareness Windows stretches the installer window and blurs it.
+!macro customHeader
+  ManifestDPIAware true
+!macroend
+
+; The one-click template calls this right after showing its progress window. Defining it
+; replaces the default check, so run that check after restyling.
+Var pid
+!macro customCheckAppRunning
+  !ifndef BUILD_UNINSTALLER
+    ${IfNot} ${Silent}
+      !insertmacro foxSplash
+    ${EndIf}
+  !endif
+  !insertmacro IS_POWERSHELL_AVAILABLE
+  !insertmacro _CHECK_APP_RUNNING
+!macroend
 
 ; Keep electron-builder's registered old-version uninstall flow: it removes the
 ; previous $INSTDIR recursively before installing the new files. App data is

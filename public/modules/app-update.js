@@ -65,7 +65,7 @@ export function initAppUpdate() {
     const target = pendingVersion || release.latest;
     check.disabled = install.disabled = true;
     try {
-      if (!await confirmAction({ title: `升级至 v${target}`, confirmLabel: pendingVersion ? '退出并安装' : '下载并升级', body: `<p>下载校验后将退出并安装 v${esc(target)}，账号与历史数据保留。</p><p>请先等待当前任务完成。</p>` })) return;
+      if (!await confirmAction({ title: `升级至 v${target}`, confirmLabel: pendingVersion ? '退出并安装' : '下载并升级', body: `<p>下载校验后将退出并安装 v${esc(target)}，安装约需半分钟，完成后自动重新打开。账号与历史数据保留。</p><p>请先等待当前任务完成。</p>` })) return;
       installing = true;
       note.textContent = '正在准备安装包…';
       await desktop.install();

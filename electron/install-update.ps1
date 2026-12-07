@@ -11,7 +11,11 @@ try {
         catch { if (!$parent.HasExited) { throw } }
     }
     Write-UpdateLog "Starting installer"
-    $installer = Start-Process -FilePath $env:FOX_UPDATE_INSTALLER -ArgumentList '/S', '--updated' -Wait -PassThru
+    # Without /S the one-click installer shows its progress window and reopens the app itself.
+    $installer = Start-Process -FilePath $env:FOX_UPDATE_INSTALLER -ArgumentList '--updated' -PassThru
+    # Start-Process -Wait would also wait for the reopened app; wait for the installer only.
+    $null = $installer.Handle
+    $installer.WaitForExit()
     Write-UpdateLog "Installer exit code: $($installer.ExitCode)"
     if ($installer.ExitCode -ne 0) { throw "安装器退出码 $($installer.ExitCode)" }
     $installed = $true
@@ -25,7 +29,7 @@ try {
             try { Remove-Item -LiteralPath $env:FOX_UPDATE_INSTALLER -Force } catch {}
             try { [IO.Directory]::Delete((Split-Path -LiteralPath $env:FOX_UPDATE_INSTALLER)) } catch {}
         }
-        if (Test-Path -LiteralPath $env:FOX_UPDATE_APP -PathType Leaf) {
+        if (!$installed -and (Test-Path -LiteralPath $env:FOX_UPDATE_APP -PathType Leaf)) {
             try { Start-Process -FilePath $env:FOX_UPDATE_APP } catch { Write-UpdateLog $_.Exception.Message }
         }
     }
