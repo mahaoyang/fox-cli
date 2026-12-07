@@ -15,6 +15,7 @@ const FRIENDLY_TOOL_NAMES = {
   'media-postprocess': '媒体后处理',
   'compshare-cli': '优云智算',
   'xiangongyun': '仙宫云',
+  'local-env': '本机环境',
 };
 
 function displayToolName(tool) {

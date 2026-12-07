@@ -17,6 +17,7 @@ import {
   importXiangongyunConfig,
   saveXiangongyunConfig,
 } from './xiangongyun.mjs';
+import { getBuiltinLocalEnvTool } from './local-env.mjs';
 
 const execFileAsync = promisify(execFile);
 const IS_WIN = process.platform === 'win32';
@@ -37,6 +38,7 @@ const FRIENDLY_TOOL_NAMES = {
   'channel-bridge': '频道管理',
   'compshare-cli': '优云智算',
   'xiangongyun': '仙宫云',
+  'local-env': '本机环境',
 };
 
 function buildChannelBridgeContract(homeDir, binPath) {
@@ -404,7 +406,8 @@ export function createToolsService({ ROOT = '', DATA }) {
     }
     const compshareTool = getBuiltinCompshareCliTool({ ROOT, DATA });
     const xiangongyunTool = getBuiltinXiangongyunTool({ ROOT, DATA });
-    return [compshareTool, xiangongyunTool, mediaTool, ...loadRaw().map(hydrateTool)];
+    const localEnvTool = getBuiltinLocalEnvTool({ ROOT });
+    return [localEnvTool, compshareTool, xiangongyunTool, mediaTool, ...loadRaw().map(hydrateTool)];
   };
   const getChannelBridge = () => getBuiltinChannelBridgeTool(DATA);
 
