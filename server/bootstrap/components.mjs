@@ -1,0 +1,56 @@
+import { createAgentEnvironment } from '../infrastructure/processes/agent-env.mjs';
+import { createToolsService } from '../infrastructure/tools/index.mjs';
+import { loadOptionalComponent } from './optional-component.mjs';
+
+export async function createComponentAgentEnvironment() {
+  const local = await loadOptionalComponent('local-env', () => import('../infrastructure/components/local-env.mjs'));
+  return { ...createAgentEnvironment(local?.sharedToolchainEnv), local };
+}
+
+export async function registerComponents({ ROOT, DATA, runtimes, local }) {
+  const [compshare, xiangongyun, media, bridge] = await Promise.all([
+    loadOptionalComponent('compshare', async () => (await import('../infrastructure/components/compshare-cli.mjs')).createCompshareComponent({ ROOT, DATA })),
+    loadOptionalComponent('xiangongyun', async () => (await import('../infrastructure/components/xiangongyun.mjs')).createXiangongyunComponent({ ROOT, DATA })),
+    loadOptionalComponent('media-postprocess', async () => (await import('../infrastructure/components/media-postprocess.mjs')).createMediaPostprocessComponent({ ROOT, DATA })),
+    loadOptionalComponent('channel-bridge', async () => {
+      const [service, routes, tools] = await Promise.all([
+        import('../infrastructure/channel-bridge/index.mjs'),
+        import('../transport/channels.mjs'),
+        import('../infrastructure/channel-bridge/tool.mjs'),
+      ]);
+      const channelBridge = service.createChannelBridgeService({ ROOT, DATA, runtimes });
+      return {
+        route: routes.createChannelsRoutes({ channelBridge }),
+        describe: () => tools.describeChannelBridge(DATA),
+        mount: tools.createChannelMountAdapter(DATA),
+      };
+    }),
+  ]);
+  const components = [local && { describe: () => local.getBuiltinLocalEnvTool({ ROOT }) }, compshare, xiangongyun, media].filter(Boolean);
+  return {
+    availability: {
+      'channel-bridge': !!bridge, compshare: !!compshare, xiangongyun: !!xiangongyun,
+      'local-env': !!local, 'media-postprocess': !!media,
+    },
+    componentRoutes: bridge ? [bridge.route] : [],
+    toolsService: createToolsService({
+      DATA,
+      components,
+      defaultDirectories: [
+        '/home/ha/workspace/video-studio',
+        '/home/ha/workspace/assets-downloader',
+        '/home/ha/workspace/demo-recorder',
+      ],
+      labels: {
+        'video-studio': '视频制作',
+        'assets-downloader': '素材下载',
+        'demo-recorder': '录屏演示',
+      },
+    }),
+    toolSettings: new Map(components.filter(component => component.settings).map(component => [
+      component.settings.key, component.settings,
+    ])),
+    toolCatalogFields: { channelBridge: () => bridge?.describe() ?? null },
+    mountContexts: new Map(bridge ? [['channel-bridge', bridge.mount]] : []),
+  };
+}

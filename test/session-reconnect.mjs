@@ -42,3 +42,38 @@ for (const kind of ['user_message_chunk', 'agent_message_chunk', 'agent_thought_
   assert.equal(entry.disconnected, true);
 }
 console.log('PASS: empty thread metadata recovery and nonempty history protection');
+
+for (const nativeCompact of [true, false]) {
+  const processes = new Map();
+  const requests = [];
+  let stopReason = 'end_turn';
+  const init = { agentCapabilities: { _meta: { fox: { extensionMethods: nativeCompact ? ['session/compact'] : [] } } } };
+  const provider = createProviderRuntime({
+    acpProcesses: processes, importingProfiles: new Set(), initializations: new Map(),
+    diagnostics: new Map(), kiroModels: new Map(), kiroModelRefreshes: new Map(),
+    ensureProfile: () => ({ CODEX_HOME: '/profile/codex' }),
+    antigravityEnv: (_home, env) => env,
+    resolveAntigravity: async () => 'agy',
+    applyProxy: async () => {}, assertProxy() {}, publish() {},
+    createSessionProcesses: () => ({
+      async call(method, params) {
+        requests.push([method, params]);
+        if (method === 'initialize') return init;
+        if (method === 'session/compact') return { compacted: true, native: true };
+        return { stopReason };
+      },
+    }),
+    rpc: (id, method, params) => processes.get(id).call(method, params),
+  });
+  await provider.startAcp({ id: 'p', provider: 'antigravity' });
+  const compact = () => processes.get('p').call('session/compact', { sessionId: 's' });
+  assert.deepEqual(init.agentCapabilities._meta.fox.extensionMethods, ['session/compact']);
+  assert.deepEqual(await compact(), { compacted: true, ...(nativeCompact ? { native: true } : {}) });
+  assert.equal(requests.at(-1)[0], nativeCompact ? 'session/compact' : 'session/prompt');
+  if (!nativeCompact) {
+    stopReason = 'cancelled';
+    assert.equal((await compact()).stopReason, 'cancelled');
+    stopReason = 'max_tokens';
+    assert.equal((await compact()).compacted, false);
+  }
+}

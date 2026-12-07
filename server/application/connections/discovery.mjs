@@ -1,10 +1,11 @@
+import { agentFeatureMethod, agentSessionCapability } from '../../../shared/policies/agent-features.js';
+
 export function createSessionDiscovery({ instances, initializations, rpc }) {
 function operation(id, name) {
-  return instances.get(id)?.provider && instances.get(id)?.provider !== 'kiro' ? ({ compact: 'session/compact', context: 'session/context', usage: 'account/usage' }[name]) : ({ compact: '_kiro/session/compact', context: '_kiro/session/context', usage: '_kiro/account/getUsage' }[name]);
+  return agentFeatureMethod(initializations.get(id), name, instances.get(id)?.provider);
 }
 function requireSessionCapability(id, name) {
-  const caps = initializations.get(id)?.agentCapabilities;
-  if (!(name === 'load' ? caps?.loadSession : caps?.sessionCapabilities?.[name])) throw new Error(`当前 CLI 不支持会话 ${name}`);
+  if (!agentSessionCapability(initializations.get(id), name)) throw new Error(`当前 CLI 不支持会话 ${name}`);
 }
 async function listSavedSessions(id) {
   requireSessionCapability(id, 'list');

@@ -1,3 +1,4 @@
+import { loadComponentStyle } from '../components/view-slots.js';
 import { initPromptEditor } from './prompt-editor.js';
 import { bindUserInputFiles } from './user-input.js';
 import { createStorybookViewport } from './storybook-viewport.js';
@@ -14,20 +15,23 @@ import { renderMarkdown } from '../output.js';
 import { latestFlow, normalizeFlow } from './flow-data.js';
 import { positionHoverCard } from './hover-cards.js';
 
-export function createFlowPanel({ selected = () => null, annotations, storybook = false } = {}) {
+export function createFlowPanel({ selected = () => null, annotations, realtime = true, storybook = false, liveOnly = false } = {}) {
+  loadComponentStyle(new URL('../ui/flow.css', import.meta.url));
+  if (storybook) loadComponentStyle(new URL('../ui/storybook.css', import.meta.url));
   if (!annotations) {
     const drafts = new Map(); // Standalone views; the app injects durable session resources.
     annotations = createAnnotationDrafts({ get: key => drafts.get(key) || {}, set: (key, patch) => drafts.set(key, { ...drafts.get(key), ...patch }) });
   }
   const normalize = storybook ? normalizeStorybook : normalizeFlow;
-  const label = storybook ? '故事板' : '框图';
+  const label = liveOnly ? 'Fox Live' : storybook ? '故事板' : '框图';
   const body = document.querySelector('.chat-body'),
-    toggle = document.querySelector(storybook ? '#storybook-toggle' : '#flow-toggle');
+    toggle = document.querySelector(liveOnly ? '#fox-live-toggle' : storybook ? '#storybook-toggle' : '#flow-toggle');
   const panel = document.createElement('aside');
   panel.className = 'flow-panel hidden' + (storybook ? ' storybook-panel' : '');
-  panel.setAttribute('aria-label', '会话框图');
+  panel.setAttribute('aria-label', liveOnly ? 'Fox Live' : '会话框图');
   panel.innerHTML =
     '<header><b>框图</b><div class="flow-toolbar"><label class="flow-realtime"><input type="checkbox" role="switch" data-realtime>实时</label><button type="button" class="tool-button" data-example aria-pressed="false">示例</button><button type="button" class="tool-button" data-instruction="plan">注入规划</button><button type="button" class="tool-button" data-instruction="analysis">注入分析</button><button type="button" class="tool-button flow-clear" data-clear title="清空当前框图" aria-label="清空当前框图"><svg class="lucide" aria-hidden="true"><use href="/icons.svg#brush-cleaning"></use></svg></button></div></header><p class="flow-note" role="status"></p><div class="flow-scroll"><div class="flow-canvas"></div></div>';
+  if (liveOnly) panel.querySelector('[data-example]').classList.add('hidden');
   if (storybook) {
     panel.setAttribute('aria-label', '故事板');
     createStorybookViewport(panel, lines);
@@ -62,14 +66,14 @@ export function createFlowPanel({ selected = () => null, annotations, storybook 
   }
   const workspace = body.querySelector('.workspace-bento') || document.createElement('div');
   workspace.className = 'workspace-bento';
-  body.append(workspace);
-  workspace.append(panel);
+  if (!workspace.isConnected) body.append(workspace);
   const queue = body.querySelector('.prompt-queue');
-  if (queue) workspace.append(queue);
+  if (queue && queue.parentElement !== workspace) workspace.append(queue);
+  workspace.insertBefore(panel, queue);
   const canvas = panel.querySelector('.flow-canvas'),
     note = panel.querySelector('.flow-note');
   const prompt = document.querySelector('#prompt-input');
-  let owner = '',
+  let owner = '', viewRevision = 0,
     record = { graph: null, open: false, dismissed: false, source: '' },
     signature = '',
     renderedGraph = null;
@@ -81,14 +85,15 @@ export function createFlowPanel({ selected = () => null, annotations, storybook 
   let showingExample = false;
   let liveState = null,
     liveOwner = '';
-  const live = createFlowLiveClient({
-    selected: () => ({ ...selected(), key: owner }),
+  panel.querySelector('.flow-realtime').classList.toggle('hidden', !realtime || liveOnly);
+  const live = realtime ? createFlowLiveClient({
+    selected: () => ({ ...selected(), key: owner, viewRevision }),
     receive: receiveLive,
     kind: storybook ? 'storybook' : 'flow',
     reportError(error, key) {
       if (owner === key) note.textContent = `实时${label}读取失败：${error.message}`;
     }
-  });
+  }) : null;
   function receiveLive(data, key = owner) {
     if (owner !== key || (liveOwner === key && liveState && data.revision < liveState.revision)) return;
     liveOwner = key;
@@ -101,7 +106,7 @@ export function createFlowPanel({ selected = () => null, annotations, storybook 
   }
   const displayedGraph = () => (showingExample ? (storybook ? storybookExample : flowExample) : record.graph);
   const records = new Map();
-  const storageKey = (key) => `${storybook ? 'fox-storybook' : 'fox-flow'}:${key}`;
+  const storageKey = (key) => `${liveOnly ? 'fox-live' : storybook ? 'fox-storybook' : 'fox-flow'}:${key}`;
   let citeHoverAnchor = null,
     citeHoverTimer;
   function save() {
@@ -682,7 +687,7 @@ export function createFlowPanel({ selected = () => null, annotations, storybook 
     requestAnimationFrame(lines);
   }
   document.addEventListener('click', (event) => {
-    const history = event.target.closest(storybook ? '[data-storybook-json]' : '[data-flow-json]');
+    const history = !liveOnly && event.target.closest(storybook ? '[data-storybook-json]' : '[data-flow-json]');
     if (history) {
       try {
         record.dismissed = false;
@@ -708,18 +713,18 @@ export function createFlowPanel({ selected = () => null, annotations, storybook 
   const instructionButtons = [...panel.querySelectorAll('[data-instruction]')];
   async function injectInstruction(event) {
     const item = selected(),
-      key = owner,
+      revision = viewRevision,
       button = event.currentTarget;
     if (!item?.sessionId) return;
     const mode = storybook
-      ? storybookInstructionRequest(button.dataset.instruction, record.realtime)
-      : flowInstructionRequest(button.dataset.instruction, record.realtime);
+      ? storybookInstructionRequest(button.dataset.instruction, realtime && (liveOnly || record.realtime))
+      : flowInstructionRequest(button.dataset.instruction, realtime && (liveOnly || record.realtime));
     instructionButtons.forEach((entry) => {
       entry.disabled = true;
     });
     try {
       const instruction = mode.live ? (await live.instruction(item)).instruction : '';
-      if (owner !== key) return;
+      if (viewRevision !== revision) return;
       record.graphMode = mode.live ? 'live' : 'offline';
       save();
       const token = flowInstructionToken({ protocol: storybook ? 'fox-storybook' : 'fox-flow', mode: button.dataset.instruction, live: mode.live, text: `${instruction ? instruction + '\n' : ''}${mode.text}` });
@@ -728,9 +733,9 @@ export function createFlowPanel({ selected = () => null, annotations, storybook 
       prompt.focus();
       note.textContent = `${mode.label}指令已放入输入框，可编辑后发送。`;
     } catch (error) {
-      if (owner === key) note.textContent = `读取指令失败：${error.message}`;
+      if (viewRevision === revision) note.textContent = `读取指令失败：${error.message}`;
     } finally {
-      instructionButtons.forEach((entry) => {
+      if (viewRevision === revision) instructionButtons.forEach((entry) => {
         entry.disabled = false;
       });
     }
@@ -745,11 +750,13 @@ export function createFlowPanel({ selected = () => null, annotations, storybook 
         finishEditing();
         showingExample = false;
         owner = key;
+        viewRevision++;
+        instructionButtons.forEach(button => { button.disabled = false; });
         signature = '';
         renderedGraph = null;
         liveState = null;
         liveOwner = '';
-        queueMicrotask(live.load);
+        if (live) queueMicrotask(live.load);
         record = records.get(key);
         if (!record) {
           try {
@@ -768,7 +775,7 @@ export function createFlowPanel({ selected = () => null, annotations, storybook 
       }
       renderNotes();
       renderAnnotationCards();
-      const graph = storybook ? latestStorybook(messages) : latestFlow(messages);
+      const graph = liveOnly ? null : storybook ? latestStorybook(messages) : latestFlow(messages);
       if ((record.graphMode === 'offline' || !(storybook ? liveState?.storybook : liveState?.graph)) && graph && JSON.stringify(graph) !== record.source) {
         record.source = JSON.stringify(graph);
         accept(graph, true);

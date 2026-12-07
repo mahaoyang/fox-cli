@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createSessionDiscovery } from '../server/application/connections/discovery.mjs';
 import { createLiveDelivery } from '../server/application/live/delivery.mjs';
 
 const entry = {};
@@ -13,7 +14,7 @@ const deliver = createLiveDelivery({
   cancellingPrompts,
   lifecycle: { isLocked: () => locked },
   runner: { list: () => (task ? [task] : []) },
-  initializations: new Map([['p', capabilities]]),
+  operation: createSessionDiscovery({ instances: new Map(), initializations: new Map([['p', capabilities]]) }).operation,
   rpc: async () => {
     steers++;
     return { queued };

@@ -1,6 +1,5 @@
 import { hashOrder, exhausted, nextAccount, promote, family, usable } from '../../modules/account-pool.js';
 import { chooseTransferTarget } from '../../modules/session-transfer.js';
-import { usageFor } from '../../modules/profile-quota.js';
 import { providerFor, providers } from '../../../shared/policies/providers.js';
 import { $, esc, toast } from '../../modules/ui.js';
 import { api } from '../../modules/api.js';
@@ -8,7 +7,7 @@ import { reconcileProfiles } from '../../modules/profile-state.js';
 import { browserPreference, rememberBrowserPreference } from '../../modules/preferences.js';
 
 // Account pool order, session migration between accounts (the account switch) and the composer CLI / account pickers.
-export function createAccountSwitching({ state, selected, activityFor, composerDefaults, conversationScope, resources, focusPromptInput, loadSession, renderList, renderSessions, selectInstance, tabKey, tabOrder, saveTabOrder, carryNewDraft, clearChatWork }) {
+export function createAccountSwitching({ renderAccountUsage, readAccountUsage = () => undefined, state, selected, activityFor, composerDefaults, conversationScope, resources, focusPromptInput, loadSession, renderList, renderSessions, selectInstance, tabKey, tabOrder, saveTabOrder, carryNewDraft, clearChatWork }) {
   // Pool order is the account list order; promoting persists it like a manual drag.
   let orderSeq = 0, orderInflight = 0, orderConfirmed = [];
   function applyAccountOrder(ids) {
@@ -70,7 +69,7 @@ export function createAccountSwitching({ state, selected, activityFor, composerD
     const targets = state.instances.filter(profile => profile.id !== item.id && usable(profile));
     if (!targets.length) return toast('请先添加另一份配置');
     const isCurrent = conversationScope.capture();
-    const targetId = await chooseTransferTarget(targets);
+    const targetId = await chooseTransferTarget(targets, renderAccountUsage);
     if (!targetId || !isCurrent()) return;
     // A manual pick moves the account to the front of the pool.
     if (await transferSession(item, sessionId, targetId, isCurrent)) void saveAccountOrder(promote(state.instances.map(x => x.id), targetId));
@@ -80,7 +79,7 @@ export function createAccountSwitching({ state, selected, activityFor, composerD
   let pending = null, pendingTimer = null; // { itemId, sessionId, targetId, kind }
   let switching = null;
   const idle = () => !state.busy && !state.queueDraining && !state.replyPending && !state.compacting && !transferring;
-  const unavailable = profile => profile.proxyConfigured && profile.proxyEnabled === false ? '代理已暂停' : exhausted(profile, usageFor(profile.id)) ? '额度用尽' : '';
+  const unavailable = profile => profile.proxyConfigured && profile.proxyEnabled === false ? '代理已暂停' : exhausted(profile, readAccountUsage(profile.id)) ? '额度用尽' : '';
   function clearPending() { pending = null; clearInterval(pendingTimer); pendingTimer = null; renderChatTarget(); }
   function settlePending() {
     if (!pending) return;
@@ -168,9 +167,9 @@ export function createAccountSwitching({ state, selected, activityFor, composerD
   const failedSwitch = new Set(); // `${profile}:${session}>${target}` pairs that already failed
   async function maybeAutoSwitch(item) {
     if (autoSwitching || transferring || !poolAuto() || item.id !== state.selected || !item.sessionId || state.busy || state.queueDraining || state.replyPending) return;
-    if (!exhausted(item, usageFor(item.id))) return;
+    if (!exhausted(item, readAccountUsage(item.id))) return;
     const key = `${item.id}:${item.sessionId}`;
-    const target = nextAccount(state.instances.filter(p => !failedSwitch.has(`${key}>${p.id}`)), item, usageFor);
+    const target = nextAccount(state.instances.filter(p => !failedSwitch.has(`${key}>${p.id}`)), item, readAccountUsage);
     if (!target) return;
     autoSwitching = true;
     try {

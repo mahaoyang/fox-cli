@@ -6,10 +6,10 @@ import { DatabaseSync } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
 import { normalizeDirectory } from './paths.mjs';
 import { readJson, writeJson } from '../persistence/json.mjs';
-import { agentEnv, agentDirectories } from '../processes/agent-env.mjs';
+import { agentEnv as defaultAgentEnv, agentDirectories } from '../processes/agent-env.mjs';
 
 // All destructive workspace operations share this sandbox boundary.
-export function createProfileStore(DATA, importingProfiles) {
+export function createProfileStore(DATA, importingProfiles, agentEnv = defaultAgentEnv) {
   function instanceHome(id) { return path.join(DATA, 'profiles', id); }
   // Session directories live in one shared root, so switching a session to another
   // account never moves files: only the account that serves the session changes.

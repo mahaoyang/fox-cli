@@ -3,7 +3,6 @@ import { createModeService } from '../tasks/mode.mjs';
 import { appendHistory } from '../../domain/history.mjs';
 import { randomUUID } from 'node:crypto';
 import { ApplicationError, RESULT_UNCONFIRMED } from '../../../shared/contracts/errors.js';
-import { extensions } from '../../../shared/policies/providers.js';
 import { readContextUpdate } from '../../../shared/policies/context-usage/index.js';
 import { cliCommands } from '../../../shared/policies/commands.js';
 
@@ -21,7 +20,7 @@ function recordResult(work, command, status, error, task) {
 }
 
 // Queue execution has one owner on the server. No browser callback consumes entries.
-export function createQueueService({ runner, instances, conversations, lifecycle, modelService, compactService, promptService, sessionService, rpc, operation, initializations, saveConversations, publish, reconnectSession, startAcp, modeService = createModeService({ runner, conversations, lifecycle, reconnectSession, rpc }) }) {
+export function createQueueService({ runner, instances, conversations, lifecycle, modelService, compactService, promptService, sessionService, rpc, operation = () => undefined, saveConversations, publish, reconnectSession, startAcp, modeService = createModeService({ runner, conversations, lifecycle, reconnectSession, rpc }) }) {
   const controllers = new Map(), versions = new Map(), profiles = new Map();
   const generation = randomUUID();
   let revision = 0;
@@ -123,7 +122,7 @@ export function createQueueService({ runner, instances, conversations, lifecycle
     if (!item || !entry || entry.archivedAt || !work?.autoCompact) return false;
     const control = state(task.profileId, task.sessionId);
     if (control.lastEvaluatedAutoCompactTaskId === task.taskId) return false;
-    if (!extensions(initializations.get(item.id)).includes(operation(item.id, 'compact'))) return false;
+    if (!operation(item.id, 'compact')) return false;
     const model = entry.session?.configOptions?.find(option => option.id === 'model')?.currentValue;
     const events = entry.events || [];
     let context;
@@ -184,7 +183,7 @@ export function createQueueService({ runner, instances, conversations, lifecycle
     }
     // A CLI terminal result is not a user stop. Only the explicit stop action
     // records that intent; all other results hand off to the next pending item.
-    if (!control?.enabled || control.draining) return;
+    if (!control?.enabled || control.draining || !get(task.profileId, task.sessionId)?.workState?.queue?.length) return;
     queueMicrotask(() => { void drain(task.profileId, task.sessionId); });
   }
   async function applyPending(item, sid, entry) {
@@ -226,7 +225,7 @@ export function createQueueService({ runner, instances, conversations, lifecycle
     }
     if (command.text === '/help') {
       accepted();
-      const commands = cliCommands({ provider: item.provider, compact: extensions(initializations.get(item.id)).includes(operation(item.id, 'compact')), modes: entry.session?.modes?.availableModes || [] });
+      const commands = cliCommands({ provider: item.provider, compact: Boolean(operation(item.id, 'compact')), modes: entry.session?.modes?.availableModes || [] });
       const packets = [
         { sessionId: sid, update: { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: '/help' } } },
         { sessionId: sid, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: `快捷命令\n${commands.map(command => `${command.name}  ${command.description}`).join('\n')}` } } },

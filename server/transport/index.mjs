@@ -1,4 +1,3 @@
-import { createLiveRoutes } from './live.mjs';
 import { createPromptHistoryRoutes } from './prompt-history.mjs';
 import { checkAccess } from './access.mjs';
 import { createStaticHandler } from './static.mjs';
@@ -7,7 +6,6 @@ import { createSessionsRoutes } from './sessions.mjs';
 import { createTasksRoutes } from './tasks.mjs';
 import { createProfilesRoutes } from './profiles.mjs';
 import { createApplicationRoutes } from './application.mjs';
-import { createChannelsRoutes } from './channels.mjs';
 import { createToolsRoutes } from './tools.mjs';
 
 export function createHttpHandler(deps) {
@@ -15,9 +13,9 @@ export function createHttpHandler(deps) {
   const promptHistoryRoutes = createPromptHistoryRoutes({ execute: deps.promptHistory });
   const serveStatic = createStaticHandler(ROOT);
   const applicationRoutes = createApplicationRoutes({ execute: deps.actions?.application });
-  const channelsRoutes = createChannelsRoutes({ channelBridge: deps.channelBridge });
-  const toolsRoutes = createToolsRoutes({ toolsService: deps.toolsService });
-  const profileRoutes = [createLiveRoutes({ execute: deps.live }), createSessionsRoutes({ execute: deps.actions?.sessions }), createTasksRoutes({ execute: deps.actions?.tasks }), createProfilesRoutes({ execute: deps.actions?.profiles })];
+  const componentRoutes = deps.componentRoutes ?? [];
+  const toolsRoutes = createToolsRoutes(deps);
+  const profileRoutes = [...(deps.componentProfileRoutes ?? []), createSessionsRoutes({ execute: deps.actions?.sessions }), createTasksRoutes({ execute: deps.actions?.tasks }), createProfilesRoutes({ execute: deps.actions?.profiles })];
 return async (req, res) => {
   try {
   const denied = checkAccess(req, deps.accessToken);
@@ -32,8 +30,9 @@ return async (req, res) => {
       return sendJson(res, 200, { ok: true });
     } catch (error) { return sendJson(res, 400, { error: error.message || String(error) }); }
   }
-  if (req.method === 'GET' && url.pathname === '/api/codex-prices' && deps.codexPrices) {
-    return sendJson(res, 200, await deps.codexPrices(url.searchParams.getAll('model')));
+  if (req.method === 'GET' && url.pathname === '/api/components') {
+    res.setHeader('Cache-Control', 'no-store');
+    return sendJson(res, 200, deps.componentAvailability?.() ?? {});
   }
   if (req.method === 'GET' && url.pathname === '/api/state') return sendJson(res, 200, queries.state());
   if (req.method === 'GET' && url.pathname.startsWith('/api/events/')) {
@@ -43,8 +42,10 @@ return async (req, res) => {
   }
   await promptHistoryRoutes({ req, res, url });
   if (res.headersSent) return;
-  await channelsRoutes({ req, res, url });
-  if (res.headersSent) return;
+  for (const route of componentRoutes) {
+    await route({ req, res, url });
+    if (res.headersSent) return;
+  }
   await toolsRoutes({ req, res, url });
   if (res.headersSent) return;
   const match = url.pathname.match(/^\/api\/instances\/([^/]+)(?:\/(.*))?$/);

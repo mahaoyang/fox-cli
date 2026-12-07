@@ -5,13 +5,20 @@ const endpoint = ({ id, sessionId }) =>
 
 // Keep transport and document subscriptions outside the graph renderer.
 export function createFlowLiveClient({ selected, receive, reportError, kind = 'flow' }) {
+  let loadRevision = 0;
   async function load() {
     const item = selected();
     if (!item?.sessionId) return;
+    const revision = ++loadRevision;
+    const current = () => {
+      const target = selected();
+      return revision === loadRevision && target?.key === item.key && target.viewRevision === item.viewRevision;
+    };
     try {
-      receive(await api(endpoint(item)), item.key);
+      const snapshot = await api(endpoint(item));
+      if (current()) receive(snapshot, item.key);
     } catch (error) {
-      reportError(error, item.key);
+      if (current()) reportError(error, item.key);
     }
   }
   function update(event) {

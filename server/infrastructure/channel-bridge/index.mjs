@@ -1142,219 +1142,114 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null }) {
     '.html': 'text/plain; charset=utf-8',
   };
 
-  const ASSET_TREE_IGNORED = new Set([
-    'node_modules',
-    '.git',
-    '__pycache__',
-    '.DS_Store',
-    'Thumbs.db',
-    '.venv',
-    'venv',
-  ]);
+  const ASSET_TREE_IGNORED = new Set(['node_modules', '__pycache__', 'Thumbs.db', 'venv']);
+  const visibleAssetName = name => !name.startsWith('.') && !ASSET_TREE_IGNORED.has(name);
+  const invalidAssetPath = () => Object.assign(new Error('非法素材路径'), { status: 400 });
 
-  const ASSET_TEXT_EXTS = new Set([
-    '.md', '.txt', '.json', '.yaml', '.yml', '.py', '.sh', '.js', '.mjs', '.ts', '.css', '.html', '.csv', '.ini', '.toml',
-  ]);
-
-  function resolveSafeAssetPath(relPath = '') {
-    const assetsDir = path.resolve(path.join(dataDir, 'assets'));
-    const cleaned = String(relPath || '').replace(/\\/g, '/').replace(/^\/+/, '');
-    const target = cleaned ? path.resolve(assetsDir, cleaned) : assetsDir;
-    const rel = path.relative(assetsDir, target);
-    if (rel.startsWith('..') || path.isAbsolute(rel)) {
-      throw Object.assign(new Error('非法路径'), { status: 400 });
+  async function resolveAssetTreePath(relPath = '', { create = false } = {}) {
+    if (typeof relPath !== 'string') throw invalidAssetPath();
+    const parts = relPath ? relPath.split('/') : [];
+    if (parts.some(part => !part || !visibleAssetName(part) || /[\\:\x00]/.test(part) || /[. ]$/.test(part))) {
+      throw invalidAssetPath();
     }
-    return { assetsDir, target, rel: rel.replace(/\\/g, '/') };
-  }
-
-  async function scanAssetDir(dirPath, assetsDir, depth, maxDepth, stats) {
-    let entries;
-    try {
-      entries = await fs.readdir(dirPath, { withFileTypes: true });
-    } catch {
-      return [];
+    let target = path.resolve(dataDir, 'assets');
+    // Check each component before descending, including Windows directory junctions.
+    for (const part of ['', ...parts]) {
+      target = path.join(target, part);
+      if (create) await fs.mkdir(target).catch(error => { if (error.code !== 'EEXIST') throw error; });
+      const stat = await fs.lstat(target);
+      if (stat.isSymbolicLink()) throw invalidAssetPath();
+      if (create && !stat.isDirectory()) throw invalidAssetPath();
     }
-    entries.sort((a, b) => {
-      if (a.isDirectory() !== b.isDirectory()) return a.isDirectory() ? -1 : 1;
-      return a.name.localeCompare(b.name, 'zh-CN');
-    });
-    const nodes = [];
-    for (const ent of entries) {
-      if (!ent.name || ent.name.startsWith('.') || ASSET_TREE_IGNORED.has(ent.name)) continue;
-      if (ent.isSymbolicLink()) continue;
-      const fullPath = path.join(dirPath, ent.name);
-      const relPath = path.relative(assetsDir, fullPath).replace(/\\/g, '/');
-      if (ent.isDirectory()) {
-        stats.dirCount += 1;
-        const children = depth < maxDepth
-          ? await scanAssetDir(fullPath, assetsDir, depth + 1, maxDepth, stats)
-          : [];
-        nodes.push({
-          name: ent.name,
-          relPath,
-          type: 'dir',
-          children,
-          truncated: depth >= maxDepth,
-        });
-      } else if (ent.isFile()) {
-        stats.fileCount += 1;
-        let size = 0;
-        let mtimeMs = 0;
-        try {
-          const st = await fs.stat(fullPath);
-          size = st.size;
-          mtimeMs = st.mtimeMs;
-        } catch {
-          // ignore stat errors
-        }
-        const ext = path.extname(ent.name).toLowerCase();
-        nodes.push({
-          name: ent.name,
-          relPath,
-          type: 'file',
-          size,
-          mtimeMs,
-          ext,
-          isText: ASSET_TEXT_EXTS.has(ext),
-          mime: ASSET_MIME_MAP[ext] || 'application/octet-stream',
-        });
-      }
-    }
-    return nodes;
+    return target;
   }
 
   async function listAssetTree({ scope = '', channel = '', maxDepth = 6 } = {}) {
-    const assetsDir = path.resolve(path.join(dataDir, 'assets'));
-    await fs.mkdir(assetsDir, { recursive: true });
+    await fs.mkdir(dataDir, { recursive: true });
+    const assetsDir = await resolveAssetTreePath('', { create: true });
     const safeDepth = Math.max(1, Math.min(8, Number(maxDepth) || 6));
-    const stats = { dirCount: 0, fileCount: 0 };
-    const roots = [];
+    const stats = { dirCount: 0, fileCount: 0, truncated: false };
+    const limit = 2000;
+    const atLimit = () => stats.dirCount + stats.fileCount >= limit;
 
-    const scopeVal = String(scope || '').trim();
-    const channelId = String(channel || '').trim()
-      || (scopeVal.startsWith('channel:') ? scopeVal.slice('channel:'.length).trim() : '');
-
-    async function pushRoot(label, relSubDir, scopeKey) {
-      const target = path.join(assetsDir, relSubDir);
-      let exists = false;
-      try {
-        const st = await fs.stat(target);
-        exists = st.isDirectory();
-      } catch {
-        exists = false;
-      }
-      const children = exists ? await scanAssetDir(target, assetsDir, 0, safeDepth, stats) : [];
-      roots.push({
-        label,
-        scope: scopeKey,
-        relPath: relSubDir.replace(/\\/g, '/'),
-        absPath: target,
-        exists,
-        children,
-      });
+    async function readEntries(target) {
+      const entries = await fs.readdir(target, { withFileTypes: true });
+      return entries.filter(entry => visibleAssetName(entry.name))
+        .sort((a, b) => Number(b.isDirectory()) - Number(a.isDirectory()) || a.name.localeCompare(b.name, 'zh-CN'));
     }
 
-    if (scopeVal === 'shared') {
-      await pushRoot('全局共享 (shared)', 'shared', 'shared');
-    } else if (channelId) {
-      await pushRoot(`频道专属 (${channelId})`, path.join('channels', channelId), `channel:${channelId}`);
-    } else {
-      await pushRoot('全局共享 (shared)', 'shared', 'shared');
-      const channelsDir = path.join(assetsDir, 'channels');
-      let chEntries = [];
-      try {
-        chEntries = await fs.readdir(channelsDir, { withFileTypes: true });
-      } catch {
-        chEntries = [];
-      }
-      chEntries
-        .filter((e) => e.isDirectory() && !e.name.startsWith('.'))
-        .sort((a, b) => a.name.localeCompare(b.name, 'zh-CN'))
-        .forEach((e) => {
-          roots.push({ _pendingChannel: e.name });
+    async function scan(dir, depth, exclude = new Set()) {
+      const nodes = [];
+      for (const entry of await readEntries(dir)) {
+        if (exclude.has(entry.name) || entry.isSymbolicLink()) continue;
+        if (atLimit()) { stats.truncated = true; break; }
+        const fullPath = path.join(dir, entry.name);
+        const relPath = path.relative(assetsDir, fullPath).split(path.sep).join('/');
+        const stat = await fs.lstat(fullPath).catch(error => {
+          if (error.code !== 'ENOENT') throw error;
         });
-      for (let i = 0; i < roots.length; i += 1) {
-        if (roots[i]._pendingChannel) {
-          const cid = roots[i]._pendingChannel;
-          const target = path.join(channelsDir, cid);
-          const children = await scanAssetDir(target, assetsDir, 0, safeDepth, stats);
-          roots[i] = {
-            label: `频道专属 (${cid})`,
-            scope: `channel:${cid}`,
-            channelId: cid,
-            relPath: `channels/${cid}`,
-            absPath: target,
-            exists: true,
-            children,
-          };
+        if (stat?.isDirectory()) {
+          stats.dirCount++;
+          const truncated = depth >= safeDepth;
+          stats.truncated ||= truncated;
+          nodes.push({ name: entry.name, relPath, type: 'dir', truncated,
+            children: truncated ? [] : await scan(fullPath, depth + 1) });
+        } else if (stat?.isFile()) {
+          stats.fileCount++;
+          const ext = path.extname(entry.name).toLowerCase();
+          nodes.push({ name: entry.name, relPath, type: 'file', size: stat.size, mtimeMs: stat.mtimeMs,
+            ext, mime: ASSET_MIME_MAP[ext] || 'application/octet-stream' });
         }
       }
-      // 兜底自动发现 assets/ 根目录下除 shared/ 与 channels/ 外的其他目录或文件
-      try {
-        const topEntries = await fs.readdir(assetsDir, { withFileTypes: true });
-        const extraNodes = [];
-        for (const ent of topEntries) {
-          if (!ent.name || ent.name.startsWith('.') || ASSET_TREE_IGNORED.has(ent.name)) continue;
-          if (ent.name === 'shared' || ent.name === 'channels') continue;
-          if (ent.isSymbolicLink()) continue;
-          const fullPath = path.join(assetsDir, ent.name);
-          const relPath = ent.name;
-          if (ent.isDirectory()) {
-            stats.dirCount += 1;
-            const children = await scanAssetDir(fullPath, assetsDir, 1, safeDepth, stats);
-            extraNodes.push({ name: ent.name, relPath, type: 'dir', children, truncated: false });
-          } else if (ent.isFile()) {
-            stats.fileCount += 1;
-            let size = 0;
-            let mtimeMs = 0;
-            try {
-              const st = await fs.stat(fullPath);
-              size = st.size;
-              mtimeMs = st.mtimeMs;
-            } catch {}
-            const ext = path.extname(ent.name).toLowerCase();
-            extraNodes.push({
-              name: ent.name,
-              relPath,
-              type: 'file',
-              size,
-              mtimeMs,
-              ext,
-              isText: ASSET_TEXT_EXTS.has(ext),
-              mime: ASSET_MIME_MAP[ext] || 'application/octet-stream',
-            });
-          }
-        }
-        if (extraNodes.length) {
-          roots.push({
-            label: '其他托管目录',
-            scope: 'other',
-            relPath: '',
-            absPath: assetsDir,
-            exists: true,
-            children: extraNodes,
-          });
-        }
-      } catch {
-        // ignore
-      }
+      return nodes;
     }
 
-    return {
-      ok: true,
-      assetsDir,
-      roots,
-      dirCount: stats.dirCount,
-      fileCount: stats.fileCount,
-    };
+    const roots = [];
+    async function addRoot(label, relPath, scope, channelId) {
+      let exists = false;
+      let children = [];
+      try {
+        const target = await resolveAssetTreePath(relPath);
+        exists = (await fs.lstat(target)).isDirectory();
+        if (exists) children = await scan(target, 1);
+      } catch (error) {
+        if (error.code !== 'ENOENT') throw error;
+      }
+      roots.push({ label, scope, channelId, relPath, exists, children });
+    }
+
+    const channelId = channel || (scope.startsWith('channel:') ? scope.slice(8) : '');
+    if (channelId && !/^[A-Za-z0-9_-]+$/.test(channelId)) throw invalidAssetPath();
+    if (scope === 'shared') {
+      await addRoot('共享目录', 'shared', 'shared');
+    } else if (channelId) {
+      await addRoot(`频道目录 (${channelId})`, `channels/${channelId}`, `channel:${channelId}`, channelId);
+    } else {
+      await addRoot('共享目录', 'shared', 'shared');
+      let channelEntries = [];
+      try {
+        channelEntries = await readEntries(await resolveAssetTreePath('channels'));
+      } catch (error) {
+        if (error.code !== 'ENOENT') throw error;
+      }
+      for (const entry of channelEntries) {
+        if (!entry.isDirectory() || !/^[A-Za-z0-9_-]+$/.test(entry.name)) continue;
+        if (atLimit() || roots.length >= limit) { stats.truncated = true; break; }
+        await addRoot(`频道目录 (${entry.name})`, `channels/${entry.name}`, `channel:${entry.name}`, entry.name);
+      }
+      const children = await scan(assetsDir, 1, new Set(['shared', 'channels']));
+      if (children.length) roots.push({ label: '其他素材目录', scope: 'other', relPath: '', exists: true, children });
+    }
+    return { ok: true, assetsDir, roots, ...stats };
   }
 
   async function getAssetTreeFile(relPath) {
-    const { target } = resolveSafeAssetPath(relPath);
-    let stat;
+    let target, stat;
     try {
-      stat = await fs.stat(target);
-    } catch {
+      target = await resolveAssetTreePath(relPath);
+      stat = await fs.lstat(target);
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
       throw Object.assign(new Error('文件不存在'), { status: 404 });
     }
     if (!stat.isFile()) throw Object.assign(new Error('目标不是文件'), { status: 400 });
@@ -1462,8 +1357,8 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null }) {
   }
 
   async function openAssetsDir(relPath = '') {
-    const { target } = resolveSafeAssetPath(relPath);
-    await fs.mkdir(target, { recursive: true });
+    await fs.mkdir(dataDir, { recursive: true });
+    const target = await resolveAssetTreePath(relPath, { create: true });
     await openInFileManager(target, { cwd: homeDir });
     return { ok: true, path: target };
   }

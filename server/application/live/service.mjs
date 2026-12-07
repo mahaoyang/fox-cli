@@ -9,6 +9,7 @@ export function createLiveService({
   conversations,
   publish,
   deliver = async () => 'pending',
+  liveEnabled = () => true,
   intervalMs = 1000
 }) {
   const store = createLiveStore(DATA);
@@ -160,6 +161,7 @@ export function createLiveService({
     }
   }
   const timer = setInterval(() => {
+    if (!liveEnabled()) return;
     for (const binding of bindings.values()) {
       try {
         scan(binding);

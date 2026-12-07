@@ -5,13 +5,10 @@ import { createProjectStorage } from '../infrastructure/files/projects.mjs';
 import { createProxyConfigStorage, findLoopbackPort } from '../infrastructure/network/proxy-config-storage.mjs';
 import { createCodexLoginStorage } from '../infrastructure/providers/codex-login-storage.mjs';
 import { createKiroLoginStorage } from '../infrastructure/providers/kiro-login-storage.mjs';
-import { readLiveObservation } from '../infrastructure/files/live-observation.mjs';
-import { createLiveStore, liveRequestDigest } from '../infrastructure/persistence/live.mjs';
 import { waitForPort } from '../infrastructure/network/proxy.mjs';
 import { createProxyDiagnostics } from '../infrastructure/network/proxy-diagnostics.mjs';
 import { antigravityEnv, deleteAntigravityConversation, readAntigravityUsage, resolveAntigravity } from '../infrastructure/providers/antigravity.mjs';
 import { resolveSystemBinary } from '../infrastructure/processes/installed-binary.mjs';
-import { realUserHome, systemAgentEnv } from '../infrastructure/processes/agent-env.mjs';
 import { restorePendingKiroCredentials } from '../infrastructure/providers/kiro-credentials.mjs';
 import { createSimulation } from '../infrastructure/providers/simulation.mjs';
 import { createCcrModelDiscovery } from '../infrastructure/providers/codex-ccr-models.mjs';
@@ -25,15 +22,12 @@ import { claudeEnv, claudeSystemEnv, resolveClaude } from '../infrastructure/pro
 import { cachedCcrModels } from '../infrastructure/providers/ccr-model-cache.mjs';
 import { createCcrClientAdapter, getCcrUsage } from '../infrastructure/providers/ccr.mjs';
 import { createCodexAdapter } from '../infrastructure/providers/codex.mjs';
-import { agentEnv, agentDirectories, initializeAgentDirectories, executableSearchPath } from '../infrastructure/processes/agent-env.mjs';
+import { realUserHome, agentDirectories, executableSearchPath } from '../infrastructure/processes/agent-env.mjs';
 import { listAttachments } from '../infrastructure/files/attachment-library.mjs';
 import { collectAttachments, promptBlocks } from '../infrastructure/files/attachments.mjs';
 import { createProviderSessionProtocol } from '../infrastructure/providers/session-protocol.mjs';
 import { normalizeDirectory, ensureWorkspace, discardEmptyWorkspace, referencePathExists } from '../infrastructure/files/paths.mjs';
 import { createEventPackets } from '../transport/event-packet.mjs';
-import { createCodexPriceCache } from '../infrastructure/codex-pricing.mjs';
-import { createLiveService } from '../application/live/service.mjs';
-import { createLiveDelivery } from '../application/live/delivery.mjs';
 import { createPromptHistoryStore } from '../infrastructure/persistence/prompt-history.mjs';
 import { createPromptHistoryActions } from '../application/management/prompt-history.mjs';
 import { createProcessControl } from '../infrastructure/processes/control.mjs';
@@ -60,8 +54,10 @@ import { createCompactService } from '../application/tasks/compact.mjs';
 import { createSessionRunner } from '../foundation/task-runner.mjs';
 import { createPromptService } from '../application/tasks/prompt.mjs';
 import { createHttpHandler } from '../transport/index.mjs';
-import { createChannelBridgeService } from '../infrastructure/channel-bridge/index.mjs';
-import { createToolsService } from '../infrastructure/tools/index.mjs';
+import { createComponentAgentEnvironment, registerComponents } from './components.mjs';
+import { registerSessionComponents } from './session-components.mjs';
+import { sessionComponentPreferences } from '../../shared/policies/session-components.js';
+import { componentEnabled } from './optional-component.mjs';
 import { createCompactionManager } from '../application/tasks/compaction-jobs.mjs';
 import { createCodexLogin } from '../application/accounts/codex-login.mjs';
 import { lockStore } from '../infrastructure/persistence/lock.mjs';
@@ -86,6 +82,7 @@ export async function startBackend({ ROOT }) {
 // The desktop app keeps the established store path so upgrades retain user data.
 // Running the backend directly (tests, tooling) requires an explicit data directory.
 if (process.env.FOX_DESKTOP !== '1' && !process.env.FOX_DATA_DIR) { console.error('FOX_DATA_DIR is required outside the desktop app'); process.exit(1); }
+const { agentEnv, systemAgentEnv, initializeAgentDirectories, local } = await createComponentAgentEnvironment();
 const DATA = process.env.FOX_DATA_DIR || path.join(os.homedir(), '.fox-cli-manager');
 lockStore(DATA);
 const processes = createProcessManager(DATA);
@@ -133,12 +130,12 @@ const proxyDefaults = new Map();
 const kiroModels = new Map();
 const kiroModelRefreshes = new Map();
 const importingProfiles = new Set();
-const { profileFiles, instanceHome, sharedWorkspace, newWorkspace, ensureProfile, importProfile, sessionRegistry, saveSessionRegistry, managedWorkspace, cleanupWorkspace } = createProfileStore(DATA, importingProfiles);
+const { profileFiles, instanceHome, sharedWorkspace, newWorkspace, ensureProfile, importProfile, sessionRegistry, saveSessionRegistry, managedWorkspace, cleanupWorkspace } = createProfileStore(DATA, importingProfiles, agentEnv);
 const { rememberSession, markDisconnected } = createConversationCatalog({ conversationState, conversations, sessions, instances, changed: id => { checkpointConversations(); publish(id, 'conversations', sanitize(instances.get(id))); }, checkpoint: () => checkpointConversations() });
 const { rpc, notify, answerPermission, handleAcpLine, rejectPending, settleCancelledPrompt } = createAcpTransport({ acpProcesses, permissionRequests, cancellingPrompts, compactWaiters, conversations, publish, logRuntime, contextChanged: (id, sid) => queueService?.contextChanged(id, sid) });
 const { stopChild, stopAndWait: stopAcpAndWait } = createProcessControl({ defaultGroup: acpProcesses, onStop: (group, id) => { if (group === acpProcesses) rejectPending(id, new Error('Kiro ACP 已断开')); } });
 const { operation, requireSessionCapability, listSavedSessions } = createSessionDiscovery({ instances, initializations, rpc });
-const providerSessions = createProviderSessionProtocol({ rpc, acpProcesses, kiroModels, kiroModelRefreshes });
+const providerSessions = createProviderSessionProtocol({ rpc, acpProcesses, kiroModels, kiroModelRefreshes, refreshKiroModels: (...args) => refreshKiroModels(...args) });
 const compaction = createCompactionManager({ waiters: compactWaiters, rpc, operation });
 
 const { checkProxyConfig, startProxy, applyProxy, assertProxy, proxyDiagnostics, forgetProxyDiagnostics } = createProxyManager({ createProxyDiagnostics, parseProxy, waitForPort, findLoopbackPort, configStorage: createProxyConfigStorage(DATA), runtimes, spawn, ensureProfile, proxyProcesses, proxyDefaults, publish, logRuntime,
@@ -198,6 +195,7 @@ function publish(id, event, data) {
 }
 const { profile: sanitize } = createProfileQueries({ runtimes, instanceHome, loginProcesses, acpProcesses, sessions, activeSessionIds, runner, queues: () => queueService, conversations, managedWorkspace });
 const promptHistoryStore = createPromptHistoryStore(path.join(DATA, 'prompt-history.json'));
+let sessionComponents;
 const lifecycle = createSessionLifecycle({ projectStorage: createProjectStorage(DATA), listAttachments, readJson, writeJson,
   acquire: id => runtimeResources.acquire(id),
   conversationState, DATA, instances, conversations, sessions, acpProcesses, initializations,
@@ -208,21 +206,21 @@ const lifecycle = createSessionLifecycle({ projectStorage: createProjectStorage(
   managedWorkspace, cleanupWorkspace, sessionRegistry, saveSessionRegistry,
   retention: () => appSettings.historyRetention,
   onArchived: (id, sid) => queueService?.pause(id, sid),
-  onRemoved: (id, sid) => { queueService?.forget(id, sid); promptHistoryStore.remove(id, undefined, sid); live.remove(id, sid); },
+  onRemoved: (id, sid) => { queueService?.forget(id, sid); promptHistoryStore.remove(id, undefined, sid); sessionComponents?.onRemoved?.(id, sid); },
 });
-const toolsService = createToolsService({ ROOT, DATA });
-const sessionService = createSessionService({ newWorkspace, normalizeDirectory, ensureWorkspace, discardEmptyWorkspace, lifecycle, startAcp, providerSessions, conversations, sessions, sessionRegistry, saveSessionRegistry, rememberSession, saveConversations, publish, toolsService });
+const { toolsService, toolSettings, toolCatalogFields, mountContexts, componentRoutes, availability } = await registerComponents({ ROOT, DATA, runtimes, local });
+const sessionService = createSessionService({ newWorkspace, normalizeDirectory, ensureWorkspace, discardEmptyWorkspace, lifecycle, startAcp, providerSessions, conversations, sessions, sessionRegistry, saveSessionRegistry, rememberSession, saveConversations, publish, saveProfile: save, getDefaultTools: toolsService.getDefaultTools });
 const modeService = createModeService({ runner, conversations, lifecycle, reconnectSession, rpc });
 const modelService = createModelService({ runner, conversations, providerSessions, save, publish, lifecycle, reconnectSession, saveConversations });
 const transferReferences = createTransferReferenceResolver(referencePathExists);
 const transferContextPlan = createTransferContextPlanner({ transferReferences, readCompactedRollout });
-const compactService = createCompactService({ transferReferences, runner, conversations, lifecycle, reconnectSession, initializations, operation, compaction, saveConversations, publish });
-const deliverLive = createLiveDelivery({
-  conversations, cancellingPrompts, lifecycle, runner, initializations, rpc,
+const compactService = createCompactService({ transferReferences, runner, conversations, lifecycle, reconnectSession, operation, compaction, saveConversations, publish });
+sessionComponents = await registerSessionComponents({
+  DATA, conversations, publish, cancellingPrompts, lifecycle, runner, rpc, operation, queryAntigravityUsage,
+  liveEnabled: () => appSettings.sessionComponents?.['fox-live'] === true,
 });
-const live = createLiveService({ createLiveStore, liveRequestDigest, readLiveObservation, DATA, conversations, publish, deliver: deliverLive });
-const promptService = createPromptService({ transferReferences, runner, promptBlocks, conversations, lifecycle, initializations, reconnectSession, rpc, saveConversations, checkpointConversations, cancellingPrompts, publish, toolsService });
-queueService = createQueueService({ runner, instances, conversations, lifecycle, modelService, compactService, promptService, sessionService, modeService, operation, initializations, saveConversations, publish, reconnectSession, startAcp });
+const promptService = createPromptService({ transferReferences, runner, promptBlocks, conversations, lifecycle, initializations, reconnectSession, rpc, saveConversations, checkpointConversations, cancellingPrompts, publish, listTools: toolsService.list, mountContexts });
+queueService = createQueueService({ runner, instances, conversations, lifecycle, modelService, compactService, promptService, sessionService, modeService, operation, saveConversations, publish, reconnectSession, startAcp });
 const maintenance = createMaintenance({ collectAttachments, DATA, conversations, saveConversations, lifecycle, runtimes, appSettings });
 const cleanupAttachments = maintenance.cleanupAttachments;
 const runtimeResources = createRuntimeResources({
@@ -243,14 +241,30 @@ const runtimeResources = createRuntimeResources({
 const accessToken = process.env.FOX_DESKTOP === '1' ? randomBytes(32).toString('hex') : null;
 const backendDependencies = {
   accessToken, conversationState, profileState,
-  ROOT, DATA, profileFiles, transferReferences, transferContextPlan, sharedWorkspace, newWorkspace, instances, streams, loginProcesses, proxyProcesses, acpProcesses, activeSessionIds, formDefaults, importingProfiles, instanceHome, ensureProfile, initializeKiroCredentials, save, appSettings, SETTINGS_STORE, lifecycle, runtimeResources, runtimes, prepareKiro, applyProxy, cleanupAttachments, importProfile, conversations, sessions, saveConversations, sanitize, startAcp, abortStart, kiroModelRefreshes, kiroModels, rpc, rejectPending, hasActivePrompt, markDisconnected, publish, rememberSession, sessionRegistry, saveSessionRegistry, stopAcpAndWait, compactWaiters, starts, codexLogin, checkProxyConfig, startLogin, stopChild, initializations, reconnectSession, operation, promptKey, cancellingPrompts, notify, settleCancelledPrompt, permissionRequests, answerPermission, compaction, refreshKiroModels, queryAntigravityUsage, diagnostics, proxyDefaults, startProxy, managedWorkspace, cleanupWorkspace, runner, promptBlocks, promptService, modelService, modeService, compactService, sessionService, queueService, proxyDiagnostics, forgetProxyDiagnostics
+  ROOT, DATA, profileFiles, transferReferences, transferContextPlan, sharedWorkspace, newWorkspace, instances, streams, loginProcesses, proxyProcesses, acpProcesses, activeSessionIds, formDefaults, importingProfiles, instanceHome, ensureProfile, initializeKiroCredentials, save, appSettings, SETTINGS_STORE, lifecycle, runtimeResources, runtimes, prepareKiro, applyProxy, cleanupAttachments, importProfile, conversations, sessions, saveConversations, sanitize, startAcp, abortStart, kiroModelRefreshes, kiroModels, rpc, rejectPending, hasActivePrompt, markDisconnected, publish, rememberSession, sessionRegistry, saveSessionRegistry, stopAcpAndWait, compactWaiters, starts, codexLogin, checkProxyConfig, startLogin, stopChild, initializations, reconnectSession, operation, promptKey, cancellingPrompts, notify, settleCancelledPrompt, permissionRequests, answerPermission, compaction, diagnostics, proxyDefaults, startProxy, managedWorkspace, cleanupWorkspace, runner, promptBlocks, promptService, modelService, modeService, compactService, sessionService, providerSessions, queueService, proxyDiagnostics, forgetProxyDiagnostics
 };
 const eventStreams = createEventStreams({ streams, runtimeResources, eventPackets, exists: id => instances.has(id) });
-const actions = createBackendActions({ ...backendDependencies, closeStreams: eventStreams.close });
+const actions = createBackendActions({ ...backendDependencies, mountContexts, agentEnv, closeStreams: eventStreams.close });
 const queries = createBackendQueries({ ...backendDependencies, defaultImportPath: os.homedir(), machineId: machineSeed() });
 const promptHistory = createPromptHistoryActions({ store: promptHistoryStore, instances });
-const channelBridge = createChannelBridgeService({ ROOT, DATA, runtimes });
-const server = http.createServer(createHttpHandler({ codexPrices: createCodexPriceCache(DATA), channelBridge, toolsService, live, ROOT, accessToken, promptHistory, actions, queries, eventStreams, orderProfiles: ids => { profileState.reorder(ids); save(); } }));
+const server = http.createServer(createHttpHandler({
+  componentRoutes: [...componentRoutes, ...sessionComponents.routes],
+  componentProfileRoutes: sessionComponents.profileRoutes,
+  componentAvailability: () => {
+    const preferences = sessionComponentPreferences(appSettings.sessionComponents);
+    const panels = componentEnabled('session-panels');
+    return {
+      ...availability, ...sessionComponents.availability,
+      'session-panels': panels && (preferences.storybook || preferences.flow),
+      storybook: panels && componentEnabled('storybook') && preferences.storybook,
+      flow: panels && componentEnabled('flow') && preferences.flow,
+      'fox-live': sessionComponents.availability['fox-live'] && preferences['fox-live'],
+    };
+  },
+  toolsService, toolSettings, toolCatalogFields,
+  ROOT, accessToken, promptHistory, actions, queries, eventStreams,
+  orderProfiles: ids => { profileState.reorder(ids); save(); },
+}));
 const HOST = process.env.HOST || '127.0.0.1';
 server.listen(PORT, HOST, () => {
   console.log(`FOX_READY:${server.address().port}${accessToken ? `:${accessToken}` : ''}`);
@@ -265,7 +279,7 @@ const shutdown = createShutdown({
   onError: (name, error) => console.error(`退出清理失败 (${name})：`, error),
   stages: [
     ['stop-accepting', () => { server.close(); runtimeResources.dispose(); for (const id of instances.keys()) queueService.forget(id); }],
-    ['live', () => live.dispose()],
+    ['session-components', () => sessionComponents.dispose?.()],
     ['maintenance', () => maintenance.dispose()],
     ['children', async () => {
       for (const map of [acpProcesses, proxyProcesses, loginProcesses]) for (const id of map.keys()) stopChild(map, id);

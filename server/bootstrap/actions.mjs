@@ -1,8 +1,9 @@
+import { createProviderTaskProtocol } from '../infrastructure/providers/task-protocol.mjs';
 import { ensureWorkspace } from '../infrastructure/files/paths.mjs';
 import { proxyNodes, exitInfo } from '../infrastructure/network/proxy-tools.mjs';
 import { waitForPort } from '../infrastructure/network/proxy.mjs';
+import { agentEnv as defaultAgentEnv } from '../infrastructure/processes/agent-env.mjs';
 import { resolveSystemBinary } from '../infrastructure/processes/installed-binary.mjs';
-import { agentEnv } from '../infrastructure/processes/agent-env.mjs';
 import { claudeEnv, claudeTerminalUnset, resolveClaude } from '../infrastructure/providers/claude-runtime.mjs';
 import { antigravityEnv, resolveAntigravity } from '../infrastructure/providers/antigravity.mjs';
 import { writeJson } from '../infrastructure/persistence/json.mjs';
@@ -23,7 +24,7 @@ import { createProfileActions } from '../application/profiles/actions.mjs';
 export function createBackendActions(deps) {
   const application = createApplicationActions({
     ensureWorkspace, profileFiles: deps.profileFiles,
-    antigravityEnv, resolveAntigravity, claudeEnv, claudeTerminalUnset, resolveClaude, agentEnv, resolveSystemBinary,
+    antigravityEnv, resolveAntigravity, claudeEnv, claudeTerminalUnset, resolveClaude, agentEnv: deps.agentEnv ?? defaultAgentEnv, resolveSystemBinary,
     writeJson,
     ccrOrigin, saveDeepseekCredentials, exportProfile, validateProfileBundleHeader, validateProfileEntry, restoreProfile, parseProxy,
     listAttachments, deleteAttachments, previewFile, openInFileManager,
@@ -56,6 +57,7 @@ export function createBackendActions(deps) {
     publish: deps.publish,
   });
   const profiles = [createSessionActions({
+    mountContexts: deps.mountContexts,
     transferReferences: deps.transferReferences,
     transferContextPlan: deps.transferContextPlan,
     openInFileManager, addFile, searchFiles, previewFile,
@@ -73,9 +75,7 @@ export function createBackendActions(deps) {
     saveConversations: deps.saveConversations,
     sanitize: deps.sanitize,
     startAcp: deps.startAcp,
-    kiroModelRefreshes: deps.kiroModelRefreshes,
-    kiroModels: deps.kiroModels,
-    rpc: deps.rpc,
+    providerSessions: deps.providerSessions,
     hasActivePrompt: deps.hasActivePrompt,
     publish: deps.publish,
     rememberSession: deps.rememberSession,
@@ -95,8 +95,7 @@ export function createBackendActions(deps) {
     acpProcesses: deps.acpProcesses,
     conversations: deps.conversations,
     sessions: deps.sessions,
-    kiroModelRefreshes: deps.kiroModelRefreshes,
-    kiroModels: deps.kiroModels,
+    providerSessions: deps.providerSessions,
     rpc: deps.rpc,
     initializations: deps.initializations,
     reconnectSession: deps.reconnectSession,
@@ -104,13 +103,11 @@ export function createBackendActions(deps) {
     hasActivePrompt: deps.hasActivePrompt,
     promptKey: deps.promptKey,
     cancellingPrompts: deps.cancellingPrompts,
-    notify: deps.notify,
+    providerTasks: createProviderTaskProtocol(deps),
     settleCancelledPrompt: deps.settleCancelledPrompt,
     modeService: deps.modeService,
     permissionRequests: deps.permissionRequests,
     answerPermission: deps.answerPermission,
-    refreshKiroModels: deps.refreshKiroModels,
-    queryAntigravityUsage: deps.queryAntigravityUsage,
   }), createProfileActions({
     waitForPort, proxyNodes, exitInfo, profileFiles: deps.profileFiles,
     listAttachments, ccrOrigin, saveDeepseekCredentials, parseProxy,

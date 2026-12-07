@@ -1,0 +1,11 @@
+#compshare-note:empty,
+#xiangongyun-note:empty { display: none; }
+#cloud-providers-section .settings-action { gap: var(--space-8); }
+.cloud-provider-list { display: flex; flex-direction: column; gap: var(--space-12); }
+.cloud-provider-item { display: flex; flex-direction: column; gap: var(--space-6); }
+.cloud-provider-item + .cloud-provider-item { padding-top: var(--space-10); border-top: 1px dashed var(--line); }
+.cloud-provider-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-12); font-size: var(--font-size-12); font-weight: 500; }
+.cloud-provider-head > span { display: inline-flex; align-items: baseline; gap: var(--space-8); min-width: 0px; }
+.cloud-provider-bar { display: flex; align-items: center; gap: var(--space-8); }
+.cloud-provider-bar input { flex: 1 1 0%; min-width: 0px; background: transparent; color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; font-size: var(--font-size-12); min-height: 30px; }
+.cloud-provider-bar button { flex: 0 0 auto; }

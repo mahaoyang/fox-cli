@@ -1,8 +1,11 @@
+import { createProviderTaskProtocol } from '../server/infrastructure/providers/task-protocol.mjs';
 import { promptBlocks } from '../server/infrastructure/files/attachments.mjs';
 import assert from 'node:assert/strict';
 import { createQueueClient } from '../public/core/queue-client.js';
-import { createTaskControlActions } from '../server/application/tasks/control-actions.mjs';
+import { createTaskControlActions as createControl } from '../server/application/tasks/control-actions.mjs';
 import { acceptTaskActivity } from '../public/modules/session-activity.js';
+
+const createTaskControlActions = deps => createControl({ ...deps, providerTasks: createProviderTaskProtocol(deps) });
 
 const item = { id: 'p' }, actions = [], reports = [];
 let releaseSave;

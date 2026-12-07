@@ -1,3 +1,4 @@
+import { sessionComponentPreferences } from '../../../shared/policies/session-components.js';
 import { providers } from '../../../shared/policies/providers.js';
 import { actionResult } from '../result.mjs';
 import { refreshSessionDefaults } from '../../domain/session-defaults.mjs';
@@ -25,7 +26,8 @@ export function createSettingsActions({ writeJson, instances, formDefaults, save
           if (!providers[provider]) throw new Error('不支持的 CLI 类型');
           tools[provider] = copySettings(tools[provider], patch);
         }
-        const next = { ...appSettings, tools, cleanup, ...(historyRetention ? { historyRetention } : {}) };
+        const sessionComponents = sessionComponentPreferences(appSettings.sessionComponents, data.sessionComponents);
+        const next = { ...appSettings, tools, cleanup, sessionComponents, ...(historyRetention ? { historyRetention } : {}) };
         writeJson(SETTINGS_STORE, next);
         Object.assign(appSettings, next);
         if (data.tools) {

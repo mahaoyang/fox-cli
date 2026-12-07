@@ -1,10 +1,9 @@
 import { appendHistory } from '../../domain/history.mjs';
 import { ApplicationError } from '../../../shared/contracts/errors.js';
-import { extensions } from '../../../shared/policies/providers.js';
 import { buildTransferContext } from '../sessions/transfer-context.mjs';
 import { resetEntryMounts } from '../../domain/session-mounts.mjs';
 
-export function createCompactService({ transferReferences, runner, conversations, lifecycle, reconnectSession, initializations, operation, compaction, saveConversations, publish = () => {} }) {
+export function createCompactService({ transferReferences, runner, conversations, lifecycle, reconnectSession, operation, compaction, saveConversations, publish = () => {} }) {
   async function run(item, sessionId, data = {}) {
     const id = item.id, entry = conversations.get(id)?.get(sessionId);
     if (!entry || entry.archivedAt) throw new ApplicationError('请先选择可用会话');
@@ -19,8 +18,8 @@ export function createCompactService({ transferReferences, runner, conversations
           catch (error) { if (compaction.isCancelling?.(id, sessionId)) return { status: 'cancelled' }; throw error; }
         }
         if (compaction.isCancelling?.(id, sessionId)) return { status: 'cancelled' };
-        if (!extensions(initializations.get(id)).includes(operation(id, 'compact'))) throw new ApplicationError('当前 CLI 未提供压缩功能');
         await saveConversations();
+        if (!operation(id, 'compact')) throw new ApplicationError('当前 CLI 未提供压缩功能');
         const outcome = await compaction.prepare(id, sessionId)();
         if (outcome.status === 'completed') {
           const references = await transferReferences(entry);

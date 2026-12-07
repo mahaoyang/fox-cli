@@ -1,16 +1,14 @@
-import { antigravityQuotaGroups } from '../../modules/antigravity-usage.js';
 import { exhausted, usable } from '../../modules/account-pool.js';
 import { profileRow } from '../../modules/navigation-view.js';
-import { usageFor, quotaValues } from '../../modules/profile-quota.js';
 import { $, esc, toast } from '../../modules/ui.js';
 import { api } from '../../modules/api.js';
 // Settings > Accounts: the account list, the selected account's header and summary, and in-place renaming.
-export function createAccountPanel({ state, focused, focusAccount, accountScope, refreshProxyExit, renderAccountStatus, refreshCredits, render }) {
+export function createAccountPanel({ accountUsage, state, focused, focusAccount, accountScope, refreshProxyExit, renderAccountStatus, refreshCredits, render }) {
   function renderList() {
     const list = $('#instance-list');
     if (list.querySelector('.sortable-chosen')) return;
     let rank = 0; // paused-proxy and archived accounts are outside the pool
-    list.innerHTML = state.instances.map(item => profileRow(item, item.id === focused()?.id, { rank: usable(item) ? ++rank : 0, exhausted: exhausted(item, usageFor(item.id)) })).join('');
+    list.innerHTML = state.instances.map(item => profileRow(item, item.id === focused()?.id, { rank: usable(item) ? ++rank : 0, exhausted: exhausted(item, accountUsage?.read(item.id)), usage: accountUsage?.row(item), refreshUsage: !!accountUsage })).join('');
     document.querySelectorAll('#instance-list .profile-select').forEach(b => b.onclick = () => focusAccount(b.dataset.id));
     document.querySelectorAll('#instance-list .profile-refresh').forEach(button => button.onclick = async () => {
       const item = state.instances.find(row => row.id === button.dataset.id);
@@ -30,14 +28,7 @@ export function createAccountPanel({ state, focused, focusAccount, accountScope,
   }
   function renderAccountStats(item = focused()) {
     const box = $('#account-stats'); if (!box || !item) return;
-    const usage = usageFor(item.id);
-    const quota = quotaValues(item.provider, usage);
-    const groups = item.provider === 'antigravity' ? antigravityQuotaGroups(usage) : [];
-    const cells = [];
-    if (item.provider === 'codex') cells.push(['5 小时剩余', quota.top], ['每周剩余', quota.bottom]);
-    else if (item.provider === 'antigravity') {
-      if (!groups.length) cells.push(['额度', '—']);
-    } else cells.push([item.provider === 'deepseek' ? '可用余额' : '剩余积分', quota.bottom]);
+    const { cells, groups } = accountUsage?.summary(item) ?? { cells: [], groups: [] };
     const pool = state.instances.filter(usable);
     const rank = usable(item) ? pool.findIndex(p => p.id === item.id) + 1 : 0;
     const open = (item.conversations || []).filter(c => !c.archivedAt).length;

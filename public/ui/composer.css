@@ -104,7 +104,7 @@
 #credit-usage { min-block-size: 20px; line-height: 20px; }
 #context-usage { min-block-size: 20px; line-height: 20px; }
 #credit-usage[aria-busy="true"] { opacity: 1; }
-#credit-usage:is([data-provider="codex"], [data-provider="antigravity"]) { text-align: start; white-space: nowrap; }
+#credit-usage:is([data-provider="codex"], [data-provider="claude"], [data-provider="antigravity"]) { text-align: start; white-space: nowrap; }
 .credit-window { display: inline-flex; gap: 0.45em; align-items: baseline; white-space: nowrap; }
 }
 @layer paper {

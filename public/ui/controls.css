@@ -195,3 +195,77 @@ input[role="switch"]::after { transition: none; }
 }
 
 #profiles-transfer.drag-active { background: color-mix(in oklch, var(--green) 12%, var(--bg)); outline: 2px dashed var(--green); outline-offset: -2px; border-radius: 8px; }
+
+.inline-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text);
+  cursor: pointer;
+  user-select: none;
+}
+
+/* Badges */
+.status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 500;
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--channel-overlay-text) 3%, transparent);
+  color: var(--muted);
+}
+
+.status-badge.ok {
+  color: var(--channel-connected-text);
+  border-color: var(--channel-connected-border);
+  background: var(--channel-connected-background);
+}
+
+.status-badge.warn {
+  color: var(--channel-warning-text);
+  border-color: var(--channel-warning-border);
+  background: var(--channel-warning-background);
+}
+
+.compact-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--channel-overlay-text) 4%, transparent);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.compact-action:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--channel-overlay-text) 9%, transparent);
+  border-color: var(--border-strong, var(--border));
+}
+
+.compact-action:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.compact-action.danger {
+  color: var(--muted);
+}
+
+.compact-action.danger:hover:not(:disabled) {
+  color: var(--channel-error-text);
+  border-color: var(--channel-error-border);
+  background: var(--channel-error-background);
+}

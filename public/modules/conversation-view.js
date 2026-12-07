@@ -1,14 +1,11 @@
-import { createFlowPanel } from './flow-panel.js';
 import { createTranscriptWindow } from './transcript-window.js';
 import { createTranscriptRenderer } from './transcript-renderer.js';
 import { createTranscriptViewport } from './transcript-viewport.js';
 import { $ } from './ui.js';
 
 // Own transcript rendering and scroll-window behavior; message data stays in the app state.
-export function createConversationView({ annotations, quiet = () => false, state, selected, renderQueue, isCompacting, compactElapsed, aiMarker, icon, esc }) {
+export function createConversationView({ syncConversationExtensions, renderSessionUsage, quiet = () => false, state, selected, renderQueue, isCompacting, compactElapsed, aiMarker, icon, esc }) {
   const transcriptWindow = createTranscriptWindow();
-  const flowPanel = createFlowPanel({ selected, annotations });
-  const storybookPanel = createFlowPanel({ selected, annotations, storybook: true });
   let replayingHistory = false;
   let loadingEarlier = null, historyRequest = null, owner, source;
   let messageRenderFrame, earlierTimer;
@@ -164,26 +161,18 @@ export function createConversationView({ annotations, quiet = () => false, state
     syncSource();
     renderQueue();
     const key = currentOwner();
-    const syncPanels = () => {
-      panelOwner = key;
-      lastPanelSyncAt = Date.now();
-      if (panelSyncTimer) { clearTimeout(panelSyncTimer); panelSyncTimer = null; }
-      flowPanel.sync(key, state.messages);
-      storybookPanel.sync(key, state.messages);
-    };
-    if (panelOwner !== key || !state.busy || Date.now() - lastPanelSyncAt >= 250) syncPanels();
-    else if (!panelSyncTimer) panelSyncTimer = setTimeout(syncPanels, 250);
-    const item = selected();
-
-    const sessionCredits = $('#session-credits');
-    const showCredits = item?.provider === 'kiro' && !!item.sessionId;
-    sessionCredits.classList.toggle('hidden', !showCredits);
-    if (showCredits) {
-      const counted = state.messages.filter(message => ['assistant', 'status'].includes(message.role) && !message.historyOnly && Number.isFinite(message.credits));
-      const total = counted.reduce((sum, message) => sum + message.credits, 0), estimated = counted.some(message => message.creditsEstimated);
-      sessionCredits.textContent = `已用 ${estimated ? '约 ' : ''}${total.toFixed(2)} 积分`;
-      sessionCredits.title = estimated ? '当前会话累计积分。含中断回复和压缩的估算值，按账户已用积分的变化推算，同账户其他任务同时运行时不估算' : '当前会话累计积分，以 CLI 已上报的用量为准';
+    if (syncConversationExtensions) {
+      const syncPanels = () => {
+        panelOwner = key;
+        lastPanelSyncAt = Date.now();
+        if (panelSyncTimer) { clearTimeout(panelSyncTimer); panelSyncTimer = null; }
+        syncConversationExtensions(key, state.messages);
+      };
+      if (panelOwner !== key || !state.busy || Date.now() - lastPanelSyncAt >= 250) syncPanels();
+      else if (!panelSyncTimer) panelSyncTimer = setTimeout(syncPanels, 250);
     }
+    const item = selected();
+    renderSessionUsage?.(item, state.messages);
 
     const box = $('#messages');
     const historyStart = transcriptWindow.range(state.messages, box.clientHeight, box.clientWidth, currentOwner(), position?.key);

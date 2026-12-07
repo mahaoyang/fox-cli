@@ -15,13 +15,14 @@ export function createCompactionManager({ waiters, rpc, operation }) {
   function clearCancel(id, sessionId) { cancelling.delete(keyFor(id, sessionId)); }
   function prepare(id, sessionId) {
     const key = keyFor(id, sessionId);
+    const method = operation(id, 'compact');
     let settle, timer;
     const terminal = new Promise(resolve => { settle = resolve; });
     waiters.set(key, settle);
     return async () => {
       try {
         if (cancelling.has(key)) { settle({ status: 'cancelled' }); return await terminal; }
-        const request = Promise.resolve().then(() => rpc(id, operation(id, 'compact'), { sessionId }));
+        const request = Promise.resolve().then(() => rpc(id, method, { sessionId }));
         const first = await Promise.race([
           request.then(result => ({ result }), error => ({ error })),
           terminal.then(outcome => ({ outcome })),

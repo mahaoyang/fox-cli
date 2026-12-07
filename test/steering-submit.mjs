@@ -1,3 +1,4 @@
+import { agentFeatureMethod } from '../shared/policies/agent-features.js';
 import { createAnnotationDrafts } from '../public/modules/annotation-drafts.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -11,17 +12,18 @@ const queuedMessages = [];
 const input = { value: '补充要求', style: {} }, notices = [];
 const work = new Map();
 const annotations = createAnnotationDrafts({ get: key => work.get(key) || {}, set: (key, patch) => work.set(key, { ...work.get(key), ...patch }) });
+const initialize = extensionMethods => ({ agentCapabilities: { _meta: { fox: { extensionMethods } } } });
 const context = vm.createContext({
   annotations,
   prepareSnapshot: () => annotations.snapshot(`${current.id}:${current.sessionId}`, input.value),
   consumeSnapshot: sent => { annotations.consume(sent); if (sent.key === `${current.id}:${current.sessionId}` && input.value === sent.body) { input.value = ''; drafts++; } },
   promptHistory: { record: async () => {} },
-  state: { replyPending: true, cancelRequested: false, initialized: {} }, compacting: false,
+  state: { replyPending: true, cancelRequested: false, initialized: initialize(['_session/steer']) }, compacting: false,
   activityFor: () => activity,
   addPromptToQueue: (text, target = current, options = {}) => { queuedMessages.push({ text, target: { ...target }, options }); if (target.id === current.id && target.sessionId === current.sessionId && input.value.trim() === text) input.value = ''; },
   hasPendingAttachments: () => false, stagingQueue: { has: () => false },
   shouldResumeQueue: () => activity.lastTaskStatus !== 'cancelled',
-  selected: () => current, $: () => input, extensions: () => ['_session/steer'],
+  selected: () => current, $: () => input, agentFeatureMethod,
   api: async (_url, _method, body) => { calls++; assert.equal(body.sessionId, 'one'); return new Promise((resolve, reject) => { finish = { resolve, reject }; }); },
   saveDraft: () => drafts++, toast: text => notices.push(text)
 });
@@ -41,7 +43,7 @@ input.value = '压缩时保留'; context.state.compacting = true; await submit()
 context.state.compacting = false; context.state.cancelRequested = true; input.value = '停止期间'; await submit(); assert.equal(calls, 3); assert.equal(queuedMessages.at(-1).text, '停止期间');
 console.log('PASS: steering deduplication, session isolation, failure recovery, silent acceptance and busy guards');
 context.state.cancelRequested = false;
-context.extensions = () => [];
+context.state.initialized = initialize([]);
 let queued = '';
 context.addPromptToQueue = text => { queued = text; input.value = ''; };
 input.value = '协议不支持时排队';
@@ -52,7 +54,7 @@ assert.equal(calls, 3, 'unsupported steering must not call RPC');
 assert.equal(notices.length, 1, 'queue fallback must not show a notice');
 
 context.addPromptToQueue = (text, target, options) => queuedMessages.push({ text, target, options });
-context.extensions = () => ['_session/steer'];
+context.state.initialized = initialize(['_session/steer']);
 input.value = 'CLI 明确拒绝';
 const rejected = submit();
 current = { id: 'b', sessionId: 'two' };

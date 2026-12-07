@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import { createLiveService } from '../../server/application/live/service.mjs';
+import { createLiveRoutes } from '../../server/transport/live.mjs';
 import { createHttpHandler } from '../../server/transport/index.mjs';
 import { createEventPublisher } from '../../server/infrastructure/events/hub.mjs';
 import { createEventStreams } from '../../server/transport/events.mjs';
@@ -24,7 +25,7 @@ const live = createLiveService({ createLiveStore, liveRequestDigest, readLiveObs
 const server = http.createServer(
   createHttpHandler({
     ROOT: process.cwd(),
-    live,
+    componentProfileRoutes: [createLiveRoutes({ execute: live })],
     queries: { profile: () => ({ id: 'p' }), ready: () => ({}) },
     eventStreams: createEventStreams({
       streams, eventPackets,

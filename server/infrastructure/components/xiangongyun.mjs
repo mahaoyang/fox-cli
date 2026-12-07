@@ -163,3 +163,16 @@ export function getBuiltinXiangongyunTool({ ROOT = '', DATA }) {
     builtin: true,
   };
 }
+
+export function createXiangongyunComponent(paths) {
+  return {
+    describe: () => getBuiltinXiangongyunTool(paths),
+    settings: {
+      key: 'xiangongyun-config',
+      read: getXiangongyunConfig,
+      save: saveXiangongyunConfig,
+      import: importXiangongyunConfig,
+      clear: clearXiangongyunConfig,
+    },
+  };
+}

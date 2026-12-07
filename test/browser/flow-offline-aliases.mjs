@@ -14,8 +14,9 @@ try {
   const page = await browser.newPage();
   await page.goto('http://127.0.0.1:' + String(ready).match(/FOX_READY:(\d+)/)[1]);
   const result = await page.evaluate(async () => {
-    const { renderMarkdown } = await import('/output.js');
+    const { registerMarkdownExtension, renderMarkdown } = await import('/output.js');
     const { createFlowPanel } = await import('/modules/flow-panel.js');
+    registerMarkdownExtension((await import('/components/panel-markdown.js')).panelMarkdown({ flow: true }));
     document.body.innerHTML = '<button id="flow-toggle"></button><div class="chat-body"><textarea id="prompt-input"></textarea></div>';
     const panel = createFlowPanel();
     const text = '```fox-flow\n' + JSON.stringify({ title: '升级回溯', nodes: [{ id: 'install', title: '安装', status: 'done' }, { id: 'effective', title: '验证生效', status: 'waiting' }], edges: [{ source: 'install', target: 'effective' }] }) + '\n```';

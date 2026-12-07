@@ -1,14 +1,19 @@
 import { body, sendJson } from './http.mjs';
 
-export function createToolsRoutes({ toolsService }) {
+export function createToolsRoutes({ toolsService, toolSettings = new Map(), toolCatalogFields = {} }) {
   return async ({ req, res, url }) => {
     if (!toolsService || !url.pathname.startsWith('/api/tools')) return;
 
     if (req.method === 'GET' && url.pathname === '/api/tools') {
+      const tools = toolsService.list();
+      const metadata = Object.entries(toolCatalogFields).map(([key, read]) => {
+        try { return [key, read()]; }
+        catch { return [key, null]; }
+      });
       return sendJson(res, 200, {
-        tools: toolsService.list(),
-        defaultTools: toolsService.getDefaultTools(),
-        channelBridge: toolsService.getChannelBridge(),
+        ...Object.fromEntries(metadata),
+        tools,
+        defaultTools: toolsService.getDefaultTools(tools),
       });
     }
 
@@ -17,40 +22,15 @@ export function createToolsRoutes({ toolsService }) {
       return sendJson(res, 200, toolsService.setDefaultTools(payload || {}));
     }
 
-    if (req.method === 'GET' && url.pathname === '/api/tools/compshare-config') {
-      return sendJson(res, 200, toolsService.getCompshareConfig());
-    }
-
-    if (req.method === 'PUT' && url.pathname === '/api/tools/compshare-config') {
-      const payload = await body(req);
-      return sendJson(res, 200, toolsService.saveCompshareConfig(payload || {}));
-    }
-
-    if (req.method === 'POST' && url.pathname === '/api/tools/compshare-config/import') {
-      const payload = await body(req);
-      return sendJson(res, 200, toolsService.importCompshareConfig(payload || {}));
-    }
-
-    if (req.method === 'DELETE' && url.pathname === '/api/tools/compshare-config') {
-      return sendJson(res, 200, toolsService.clearCompshareConfig());
-    }
-
-    if (req.method === 'GET' && url.pathname === '/api/tools/xiangongyun-config') {
-      return sendJson(res, 200, toolsService.getXiangongyunConfig());
-    }
-
-    if (req.method === 'PUT' && url.pathname === '/api/tools/xiangongyun-config') {
-      const payload = await body(req);
-      return sendJson(res, 200, toolsService.saveXiangongyunConfig(payload || {}));
-    }
-
-    if (req.method === 'POST' && url.pathname === '/api/tools/xiangongyun-config/import') {
-      const payload = await body(req);
-      return sendJson(res, 200, toolsService.importXiangongyunConfig(payload || {}));
-    }
-
-    if (req.method === 'DELETE' && url.pathname === '/api/tools/xiangongyun-config') {
-      return sendJson(res, 200, toolsService.clearXiangongyunConfig());
+    const settingsMatch = /^\/api\/tools\/([^/]+)(\/import)?$/.exec(url.pathname);
+    const settings = settingsMatch && toolSettings.get(settingsMatch[1]);
+    if (settings) {
+      const importing = Boolean(settingsMatch[2]);
+      if (importing && req.method === 'POST') return sendJson(res, 200, await settings.import(await body(req) || {}));
+      if (!importing && req.method === 'GET') return sendJson(res, 200, await settings.read());
+      if (!importing && req.method === 'PUT') return sendJson(res, 200, await settings.save(await body(req) || {}));
+      if (!importing && req.method === 'DELETE') return sendJson(res, 200, await settings.clear());
+      return sendJson(res, 405, { error: '操作不受支持' });
     }
 
     if (req.method === 'POST' && url.pathname === '/api/tools') {

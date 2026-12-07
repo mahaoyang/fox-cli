@@ -56,10 +56,11 @@ try {
     const response = await intercepted.fetch({ postData: JSON.stringify({ ...intercepted.request().postDataJSON(), queued: true }) });
     await replyHold; await intercepted.fulfill({ response });
   });
+  const compactionFinished = page.waitForResponse(response => response.url().endsWith('/compact'));
+  releaseCompact();
   await page.locator('#prompt-input').fill('第二会话保持运行');
   await page.locator('#prompt-input').press('Enter');
   await page.locator('#cancel-reply').waitFor({ state: 'visible' });
-  releaseCompact();
   await page.locator(`[data-tab-session="${first.sessionId}"]`).click();
   await page.locator('[data-live-status=compacting]').waitFor();
   await page.locator(`[data-tab-session="${second}"]`).click();
@@ -68,7 +69,7 @@ try {
     const { instances } = await (await fetch('/api/state')).json();
     return instances[0].sessionId === sid;
   }, second);
-  await page.waitForTimeout(5000);
+  assert((await compactionFinished).ok(), 'the background compaction finished successfully');
   assert.equal(await page.locator('#cancel-reply').isVisible(), true, 'compression completion cannot clear another running reply');
   releaseReply();
   await page.locator('#cancel-reply').waitFor({ state: 'hidden' });

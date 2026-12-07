@@ -1,0 +1,25 @@
+import { createFlowPanel } from '../modules/flow-panel.js';
+import { insertComponent } from './view-slots.js';
+import { panelMarkdown } from './panel-markdown.js';
+
+export { panelMarkdown };
+
+export function mountPanels({ selected, annotations, realtime, flow, storybook }) {
+  const views = [
+    ...(storybook ? [{ id: 'storybook-toggle', label: '故事板', icon: 'book-open', storybook: true }] : []),
+    ...(flow ? [{ id: 'flow-toggle', label: '框图', icon: 'network' }] : []),
+    ...(realtime && !flow ? [{ id: 'fox-live-toggle', label: 'Fox Live', icon: 'network', liveOnly: true }] : []),
+  ];
+  insertComponent('conversation-tools', views.map(({ id, label, icon }) =>
+    `<button id="${id}" class="directory-shortcut" type="button" title="${label}" aria-label="${label}" aria-expanded="false"><svg class="lucide" aria-hidden="true"><use href="/icons.svg#${icon}"></use></svg></button>`
+  ).join(''), 'session-panels');
+  const panels = views.map(({ storybook, liveOnly }) => createFlowPanel({ selected, annotations, storybook, liveOnly, realtime }));
+  return (key, messages) => {
+    for (const panel of panels) panel.sync(key, messages);
+  };
+}
+
+export function bindConversationEvents(item, onEvent) {
+  onEvent('fox-live', event => document.dispatchEvent(new CustomEvent('fox-live', { detail: { id: item.id, ...event } })));
+  onEvent('ready', () => document.dispatchEvent(new Event('fox-live-reconnect')));
+}

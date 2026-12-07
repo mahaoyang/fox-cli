@@ -1,3 +1,4 @@
+import { createProviderSessionProtocol } from '../server/infrastructure/providers/session-protocol.mjs';
 import { antigravityEnv, deleteAntigravityConversation, readAntigravityUsage, resolveAntigravity } from '../server/infrastructure/providers/antigravity.mjs';
 import { resolveSystemBinary } from '../server/infrastructure/processes/installed-binary.mjs';
 import { initializeAgentDirectories, executableSearchPath, realUserHome, systemAgentEnv } from '../server/infrastructure/processes/agent-env.mjs';
@@ -67,7 +68,10 @@ await runtime.refreshKiroModels(item, {}, processRef);
 assert.equal(kiroModels.get('p').configOptions[1].currentValue, 'low');
 assert.equal(conversations.size, 0, 'discovery creates no conversation');
 assert.equal(published.at(-1)[1], 'model-options');
-const route = createTasksRoutes({ execute: createTaskActions({ acpProcesses, conversations, kiroModels, kiroModelRefreshes, rpc, initializations }) });
+const providerSessions = createProviderSessionProtocol({
+  acpProcesses, kiroModels, kiroModelRefreshes, rpc, refreshKiroModels: runtime.refreshKiroModels,
+});
+const route = createTasksRoutes({ execute: createTaskActions({ conversations, providerSessions }) });
 let response;
 await route({ req: { method: 'GET' }, res: { writeHead() {}, end(body) { response = JSON.parse(body); } },
   url: new URL('http://localhost/model-options?model=reasoner&reasoningEffort=high'), id: 'p', action: 'model-options', item });
@@ -111,3 +115,22 @@ for (const [value, effort, label, disabled] of [['auto', '', null, null], ['reas
   }
 }
 console.log('PASS: empty-session composer shows manual effort for supported models and hides it for auto');
+
+
+let catalog = { configOptions: [
+  { id: 'reasoning_effort', options: [] },
+  { id: 'model', options: [{ options: [{ value: 'reasoner' }] }] },
+] };
+const isolated = createProviderSessionProtocol({
+  acpProcesses: new Map([['p', {}]]), kiroModels: new Map(), kiroModelRefreshes: new Map(),
+  rpc: async (_id, method) => { assert.equal(method, 'fox/modelOptions'); return catalog; },
+  refreshKiroModels: () => assert.fail('non-Kiro provider must not query Kiro discovery'),
+});
+assert.deepEqual(await isolated.modelOptions({ ...item, provider: 'antigravity' }, {}), { configOptions: [] });
+assert.equal((await isolated.changeDefaultModel({ ...item, provider: 'claude' }, 'reasoner')).model, 'reasoner');
+const retained = [{ id: 'model', currentValue: 'reasoner' }];
+const entry = { sessionId: 's', session: { configOptions: retained } };
+catalog = { configOptions: [{ id: 'other' }] };
+await isolated.refreshModelOptions({ ...item, provider: 'ccr' }, entry, 'reasoner');
+assert.deepEqual(entry.session.configOptions, retained);
+await assert.rejects(isolated.changeDefaultModel({ ...item, provider: 'claude' }, 'reasoner'), { code: 'invalid_input', status: 400 });

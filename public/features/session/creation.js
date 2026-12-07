@@ -2,11 +2,12 @@ import { $ } from '../../modules/ui.js';
 import { api } from '../../modules/api.js';
 import { sessionCreationSettings } from '../../../shared/policies/settings.js';
 
-export function bindSessionCreation({ selected, conversationScope, sessionDialogScope, disconnectProfile, composerDefaults, ensureConnected, applyCreatedSession, focusPromptInput }) {
+export function bindSessionCreation({ selected, conversationScope, sessionDialogScope, disconnectProfile, composerDefaults, ensureConnected, applyCreatedSession, focusPromptInput, sessionTools }) {
   $('#session-create').onclick = async () => {
     const button = $('#session-create');
     if (button.disabled) return;
     const item = selected(), isCurrent = conversationScope.capture(), dialogCurrent = sessionDialogScope.capture(), label = button.textContent;
+    const sourceSessionId = item?.sessionId || null;
     button.disabled = true;
     $('#session-modal').classList.add('hidden');
     const panel = document.querySelector('.chat-body');
@@ -32,9 +33,12 @@ export function bindSessionCreation({ selected, conversationScope, sessionDialog
       const close = document.createElement('button'); close.className = 'text-button'; close.textContent = '返回会话'; close.onclick = () => overlay.remove();
       content.append(reason, close); overlay.append(content);
     };
-    try { await composerDefaults.flush(item); } catch (error) { failCreation(error); button.disabled = false; return; }
+    try {
+      await composerDefaults.flush(item);
+      await sessionTools.flushMounts(item.id, sourceSessionId);
+    } catch (error) { failCreation(error); button.disabled = false; return; }
     if (!isCurrent() || !dialogCurrent()) { releaseCreation(); button.disabled = false; return; }
-    const request = { settings: sessionCreationSettings(item.settings, { autoResize: $('#session-resize').checked, autoCompact: $('#session-auto').checked, threshold: Number($('#session-threshold').value), trustAllTools: $('#session-trust-tools').checked }), cwd: $('#session-cwd').value.trim() };
+    const request = { sourceSessionId, settings: sessionCreationSettings(item.settings, { autoResize: $('#session-resize').checked, autoCompact: $('#session-auto').checked, threshold: Number($('#session-threshold').value), trustAllTools: $('#session-trust-tools').checked }), cwd: $('#session-cwd').value.trim() };
     button.disabled = true; button.textContent = '创建中…'; $('#session-error').classList.add('hidden');
     try {
       if (!await ensureConnected(item)) throw new Error($('#connection-error').textContent || '连接 CLI 失败');

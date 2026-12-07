@@ -1,4 +1,5 @@
 import { api } from './api.js';
+import { mountChannelDialogs } from '../components/channel-view.js';
 import { confirmAction } from './ui.js';
 import { extractChannelProxyNodes, parseChannelProxy } from '../../shared/policies/proxy-config.js';
 
@@ -36,6 +37,7 @@ const ASSET_CATEGORY_LABELS = {
 };
 
 export function setupChannels({ $, toast }) {
+  mountChannelDialogs();
   const modal = $('#channels-modal');
   const openBtn = $('#channels-open');
   const closeBtn = $('#channels-close');
@@ -142,6 +144,8 @@ export function setupChannels({ $, toast }) {
   };
 
   const closeModal = () => {
+    statusRevision++;
+    assetRefreshRevision++;
     modal.classList.add('hidden');
     clearAllPolls();
   };
@@ -315,9 +319,9 @@ export function setupChannels({ $, toast }) {
             <div class="channel-card-info">
               <div class="channel-card-title">
                 <b>${escapeHtml(k.name)}</b>
-                <span class="channel-badge">${escapeHtml(platLabel)}</span>
-                <span class="channel-badge">${escapeHtml(kindLabel)}</span>
-                ${k.active ? '<span class="channel-badge ok">当前启用</span>' : ''}
+                <span class="status-badge">${escapeHtml(platLabel)}</span>
+                <span class="status-badge">${escapeHtml(kindLabel)}</span>
+                ${k.active ? '<span class="status-badge ok">当前启用</span>' : ''}
               </div>
               <div class="channel-card-meta platform-key-preview">
                 ${escapeHtml(k.preview || '已配置')}
@@ -325,9 +329,9 @@ export function setupChannels({ $, toast }) {
               </div>
             </div>
             <div class="channel-card-actions">
-              ${!k.active ? `<button class="channel-btn" data-key-action="activate" data-id="${escapeHtml(k.id)}">启用</button>` : ''}
-              <button class="channel-btn" data-key-action="copy" data-id="${escapeHtml(k.id)}">复制</button>
-              <button class="channel-btn danger" data-key-action="delete" data-id="${escapeHtml(k.id)}">删除</button>
+              ${!k.active ? `<button class="compact-action" data-key-action="activate" data-id="${escapeHtml(k.id)}">启用</button>` : ''}
+              <button class="compact-action" data-key-action="copy" data-id="${escapeHtml(k.id)}">复制</button>
+              <button class="compact-action danger" data-key-action="delete" data-id="${escapeHtml(k.id)}">删除</button>
             </div>
           </div>
         </div>
@@ -348,8 +352,8 @@ export function setupChannels({ $, toast }) {
     }
 
     credsBadges.innerHTML = [
-      `<span class="channel-badge ${credentials?.youtubeApiKeyConfigured ? 'ok' : 'warn'}">YouTube API Key ${credentials?.youtubeApiKeyConfigured ? '已启用' : '未配置'}</span>`,
-      `<span class="channel-badge ${credentials?.youtubeClientSecretConfigured ? 'ok' : 'warn'}">OAuth Secret ${credentials?.youtubeClientSecretConfigured ? '已启用' : '未配置'}</span>`,
+      `<span class="status-badge ${credentials?.youtubeApiKeyConfigured ? 'ok' : 'warn'}">YouTube API Key ${credentials?.youtubeApiKeyConfigured ? '已启用' : '未配置'}</span>`,
+      `<span class="status-badge ${credentials?.youtubeClientSecretConfigured ? 'ok' : 'warn'}">OAuth Secret ${credentials?.youtubeClientSecretConfigured ? '已启用' : '未配置'}</span>`,
     ].join(' ');
 
     renderKeys(credentials?.platformKeys || []);
@@ -376,25 +380,25 @@ export function setupChannels({ $, toast }) {
             <div class="channel-card-info">
               <div class="channel-card-title">
                 <b>${escapeHtml(ch.name || id)}</b>
-                <span class="channel-badge">${escapeHtml(PLATFORM_LABELS[ch.platform] || ch.platform || 'YouTube')}</span>
-                <span class="channel-badge ${ch.authorized ? 'ok' : 'warn'}">${ch.status === 'archived' ? '已归档' : ch.status === 'disconnected' ? '已失联' : ch.authorized ? '已授权' : '未授权'}</span>
-                ${proxy?.configured ? `<span class="channel-badge ${proxy.enabled ? 'ok' : 'warn'}" title="${escapeHtml(proxy.label || '')}">代理${proxy.enabled ? '已开' : '已停'}</span>` : ''}
+                <span class="status-badge">${escapeHtml(PLATFORM_LABELS[ch.platform] || ch.platform || 'YouTube')}</span>
+                <span class="status-badge ${ch.authorized ? 'ok' : 'warn'}">${ch.status === 'archived' ? '已归档' : ch.status === 'disconnected' ? '已失联' : ch.authorized ? '已授权' : '未授权'}</span>
+                ${proxy?.configured ? `<span class="status-badge ${proxy.enabled ? 'ok' : 'warn'}" title="${escapeHtml(proxy.label || '')}">代理${proxy.enabled ? '已开' : '已停'}</span>` : ''}
               </div>
               <div class="channel-card-meta" title="${escapeHtml(id)}">
                 <code>${escapeHtml(id)}</code>${ch.youtube_channel_id && ch.youtube_channel_id !== id ? ` · <code>${escapeHtml(ch.youtube_channel_id)}</code>` : ''}${ch.language ? ` · ${escapeHtml(ch.language)}` : ''}
               </div>
             </div>
             <div class="channel-card-actions">
-              ${ch.authorized ? `<button class="channel-btn" data-action="sync" data-id="${escapeHtml(id)}" title="同步往期视频">同步</button>` : ''}
-              <button class="channel-btn" data-action="episodes" data-id="${escapeHtml(id)}" title="查看已同步的往期视频记忆">${episodes ? '收起' : '记忆'}</button>
-              ${ch.authorized ? `<button class="channel-btn" data-action="playlists" data-id="${escapeHtml(id)}" title="管理频道播放列表">${playlists ? '收起列表' : '播放列表'}</button>` : ''}
-              <button class="channel-btn" data-action="goto-assets" data-id="${escapeHtml(id)}" title="查看该频道 IP 素材">素材</button>
-              <button class="channel-btn" data-action="proxy-toggle" data-id="${escapeHtml(id)}" title="配置频道代理">代理</button>
-              <button class="channel-btn" data-action="auth" data-id="${escapeHtml(id)}" title="${ch.authorized ? '重新进行 OAuth 授权' : '进行 OAuth 授权登录'}">${ch.authorized ? '重授' : '授权'}</button>
-              ${ch.authorized ? `<button class="channel-btn" data-action="verify" data-id="${escapeHtml(id)}">检查授权</button>` : ''}
+              ${ch.authorized ? `<button class="compact-action" data-action="sync" data-id="${escapeHtml(id)}" title="同步往期视频">同步</button>` : ''}
+              <button class="compact-action" data-action="episodes" data-id="${escapeHtml(id)}" title="查看已同步的往期视频记忆">${episodes ? '收起' : '记忆'}</button>
+              ${ch.authorized ? `<button class="compact-action" data-action="playlists" data-id="${escapeHtml(id)}" title="管理频道播放列表">${playlists ? '收起列表' : '播放列表'}</button>` : ''}
+              <button class="compact-action" data-action="goto-assets" data-id="${escapeHtml(id)}" title="查看该频道 IP 素材">素材</button>
+              <button class="compact-action" data-action="proxy-toggle" data-id="${escapeHtml(id)}" title="配置频道代理">代理</button>
+              <button class="compact-action" data-action="auth" data-id="${escapeHtml(id)}" title="${ch.authorized ? '重新进行 OAuth 授权' : '进行 OAuth 授权登录'}">${ch.authorized ? '重授' : '授权'}</button>
+              ${ch.authorized ? `<button class="compact-action" data-action="verify" data-id="${escapeHtml(id)}">检查授权</button>` : ''}
               ${ch.status === 'archived'
-                ? `<button class="channel-btn danger" data-action="purge" data-id="${escapeHtml(id)}">永久清理</button>`
-                : `<button class="channel-btn" data-action="delete" data-id="${escapeHtml(id)}">解绑并归档</button>`}
+                ? `<button class="compact-action danger" data-action="purge" data-id="${escapeHtml(id)}">永久清理</button>`
+                : `<button class="compact-action" data-action="delete" data-id="${escapeHtml(id)}">解绑并归档</button>`}
             </div>
           </div>
           ${playlists ? `
@@ -406,15 +410,15 @@ export function setupChannels({ $, toast }) {
                   <option value="unlisted">不公开列出</option>
                   <option value="private">私享</option>
                 </select>
-                <button class="channel-btn" data-action="playlist-create" data-id="${escapeHtml(id)}">新建</button>
-                <button class="channel-btn" data-action="playlist-refresh" data-id="${escapeHtml(id)}" title="从 YouTube 重新拉取播放列表并更新缓存">刷新</button>
+                <button class="compact-action" data-action="playlist-create" data-id="${escapeHtml(id)}">新建</button>
+                <button class="compact-action" data-action="playlist-refresh" data-id="${escapeHtml(id)}" title="从 YouTube 重新拉取播放列表并更新缓存">刷新</button>
               </div>
               ${playlists.length ? playlists.map(pl => `
                 <div class="channel-episode-item">
                   <span><b>${escapeHtml(pl.title)}</b>${(pl.is_podcast || pl.podcast_status === 'enabled') ? ' <span class="playlist-kind-badge">播客</span>' : ''} · <code>${escapeHtml(pl.id)}</code> · ${pl.item_count ?? 0} 个视频</span>
                   <span style="display:inline-flex;gap:6px;flex-shrink:0">
-                    <button class="channel-btn" data-action="playlist-copy" data-id="${escapeHtml(id)}" data-playlist-id="${escapeHtml(pl.id)}">复制ID</button>
-                    <button class="channel-btn danger" data-action="playlist-delete" data-id="${escapeHtml(id)}" data-playlist-id="${escapeHtml(pl.id)}">删除</button>
+                    <button class="compact-action" data-action="playlist-copy" data-id="${escapeHtml(id)}" data-playlist-id="${escapeHtml(pl.id)}">复制ID</button>
+                    <button class="compact-action danger" data-action="playlist-delete" data-id="${escapeHtml(id)}" data-playlist-id="${escapeHtml(pl.id)}">删除</button>
                   </span>
                 </div>
               `).join('') : '<p class="settings-note" style="margin:4px 0">该频道还没有播放列表。</p>'}
@@ -428,7 +432,7 @@ export function setupChannels({ $, toast }) {
               <select data-proxy-nodes="${escapeHtml(id)}" class="channel-inline-select hidden" style="margin-top:6px;width:100%" aria-label="选择代理节点"></select>
               <div class="channel-proxy-row" style="margin-top:6px">
                 <button type="button" class="outline-button small" data-action="proxy-import-file" data-id="${escapeHtml(id)}">导入 JSON</button>
-                <label class="checkbox-label channel-switch-label"><input type="checkbox" role="switch" data-proxy-enabled="${escapeHtml(id)}" ${proxy?.enabled !== false ? 'checked' : ''} /> 启用</label>
+                <label class="checkbox-label inline-switch"><input type="checkbox" role="switch" data-proxy-enabled="${escapeHtml(id)}" ${proxy?.enabled !== false ? 'checked' : ''} /> 启用</label>
                 <button class="primary-button small" data-action="proxy-save" data-id="${escapeHtml(id)}">保存代理</button>
                 ${proxy?.configured ? `<button class="outline-button small" data-action="proxy-clear" data-id="${escapeHtml(id)}">清除</button>` : ''}
               </div>
@@ -468,7 +472,7 @@ export function setupChannels({ $, toast }) {
                       <div class="channel-episode-main">
                         <b>${escapeHtml(ep.title || ep.youtube_video_id || '(无标题)')}</b>
                         ${ep.summary || ep.description ? `<div class="channel-episode-desc">${escapeHtml(String(ep.summary || ep.description).slice(0, 140))}</div>` : ''}
-                        ${tags.length ? `<div class="channel-episode-tags">${tags.slice(0, 6).map(t => `<span class="channel-badge">${escapeHtml(t)}</span>`).join('')}</div>` : ''}
+                        ${tags.length ? `<div class="channel-episode-tags">${tags.slice(0, 6).map(t => `<span class="status-badge">${escapeHtml(t)}</span>`).join('')}</div>` : ''}
                       </div>
                       <span class="channel-episode-meta">${escapeHtml(metaParts.join(' · '))}</span>
                     </div>
@@ -1089,7 +1093,7 @@ export function setupChannels({ $, toast }) {
         `;
       }
       const url = `/api/channels/assets/tree-file?path=${encodeURIComponent(node.relPath)}`;
-      const icon = node.isText ? '📄' : (ASSET_IMG_EXT_RE.test(node.name) ? '🖼️' : (ASSET_VID_EXT_RE.test(node.name) ? '🎬' : (ASSET_AUD_EXT_RE.test(node.name) ? '🎵' : '📎')));
+      const icon = /^(text\/|application\/json)/.test(node.mime) ? '📄' : (ASSET_IMG_EXT_RE.test(node.name) ? '🖼️' : (ASSET_VID_EXT_RE.test(node.name) ? '🎬' : (ASSET_AUD_EXT_RE.test(node.name) ? '🎵' : '📎')));
       return `
         <a class="asset-tree-file" href="${url}" target="_blank" rel="noopener" title="${escapeHtml(node.relPath)}">
           <span class="asset-tree-name">${icon} ${escapeHtml(node.name)}</span>
@@ -1113,7 +1117,7 @@ export function setupChannels({ $, toast }) {
       const roots = Array.isArray(data?.roots) ? data.roots : [];
       if (assetsTreeCountEl) {
         assetsTreeCountEl.textContent = data?.fileCount || data?.dirCount
-          ? `（${data.dirCount || 0} 目录 · ${data.fileCount || 0} 文件）`
+          ? `（${data.dirCount || 0} 目录 · ${data.fileCount || 0} 文件${data.truncated ? '，仅显示部分' : ''}）`
           : '（空）';
       }
       if (!roots.length) {
@@ -1152,7 +1156,7 @@ export function setupChannels({ $, toast }) {
     try {
       await api('/api/channels/assets/open-dir', 'POST', { relPath });
     } catch (error) {
-      toast(error.message || '打开目录失败', true);
+      toast(error);
     }
   });
 
@@ -1219,11 +1223,11 @@ export function setupChannels({ $, toast }) {
       }
       const catSummary = ASSET_QUICK_CATS
         .filter(([k]) => counts[k])
-        .map(([k, label]) => `<span class="channel-badge">${label} ${counts[k]}</span>`)
+        .map(([k, label]) => `<span class="status-badge">${label} ${counts[k]}</span>`)
         .join('');
       assetsSummaryEl.innerHTML = `
         <span class="settings-note">共 <b>${items.length}</b> 个素材</span>
-        ${reviewItems.length ? `<span class="channel-badge warn">待归类 ${reviewItems.length}</span>` : ''}
+        ${reviewItems.length ? `<span class="status-badge warn">待归类 ${reviewItems.length}</span>` : ''}
         ${catSummary}
       `;
     }
@@ -1245,13 +1249,13 @@ export function setupChannels({ $, toast }) {
                 <div class="asset-review-name">
                   ${renderAssetThumb(a, true)}
                   <b>${escapeHtml(a.name)}</b>
-                  <span class="channel-badge">${a.scope === 'shared' ? '全局共享' : `频道: ${escapeHtml(a.channel_id)}`}</span>
+                  <span class="status-badge">${a.scope === 'shared' ? '全局共享' : `频道: ${escapeHtml(a.channel_id)}`}</span>
                 </div>
                 <div class="asset-review-cats">
                   ${ASSET_QUICK_CATS.map(([cat, label]) => `
-                    <button type="button" class="channel-btn" data-asset-classify="${escapeHtml(a.id)}" data-cat="${cat}">${label}</button>
+                    <button type="button" class="compact-action" data-asset-classify="${escapeHtml(a.id)}" data-cat="${cat}">${label}</button>
                   `).join('')}
-                  <button type="button" class="channel-btn danger" data-asset-delete="${escapeHtml(a.id)}" data-managed="${a.storage_mode === 'managed' ? '1' : '0'}">删除</button>
+                  <button type="button" class="compact-action danger" data-asset-delete="${escapeHtml(a.id)}" data-managed="${a.storage_mode === 'managed' ? '1' : '0'}">删除</button>
                 </div>
               </div>
             `).join('')}
@@ -1685,6 +1689,11 @@ export function setupChannels({ $, toast }) {
   openBtn.addEventListener('click', () => {
     modal.classList.remove('hidden');
     refreshStatus();
+  });
+  window.addEventListener('fox:video-tools-changed', ({ detail }) => {
+    if (detail.enabled) return;
+    closeModal();
+    if (assetAddModal && !assetAddModal.classList.contains('hidden')) closeAssetModal();
   });
   closeBtn.onclick = closeModal;
   modal.querySelector('.modal-backdrop').onclick = closeModal;

@@ -9,7 +9,13 @@ export const providers = Object.freeze({
 });
 export const providerOrder = Object.freeze(['claude', 'codex', 'antigravity', 'kiro', 'ccr', 'deepseek']);
 export const providerFor = item => providers[item?.provider || 'kiro'] || providers.kiro;
-export const extensions = init => init?.agentCapabilities?._meta?.fox?.extensionMethods || init?.agentCapabilities?._meta?.kiro?.extensionMethods || [];
+export function extensions(init) {
+  const meta = init?.agentCapabilities?._meta;
+  return [meta?.fox?.extensionMethods, meta?.kiro?.extensionMethods]
+    .filter(Array.isArray)
+    .flat()
+    .filter(method => typeof method === 'string');
+}
 export const updateMetadata = update => update?._meta?.fox || update?._meta?.kiro || {};
 
 // Kiro reports actual per-turn billing separately from account quota.

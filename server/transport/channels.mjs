@@ -1,5 +1,5 @@
-import { createReadStream } from 'node:fs';
 import { sendJson, body } from './http.mjs';
+import { streamAsset } from './asset-stream.mjs';
 
 export function createChannelsRoutes({ channelBridge }) {
   return async ({ req, res, url }) => {
@@ -52,8 +52,8 @@ export function createChannelsRoutes({ channelBridge }) {
     }
 
     if (url.pathname === '/api/channels/assets/open-dir' && req.method === 'POST') {
-      const payload = await body(req).catch(() => ({}));
-      return sendJson(res, 200, await channelBridge.openAssetsDir(payload?.relPath || ''));
+      const payload = await body(req);
+      return sendJson(res, 200, await channelBridge.openAssetsDir(payload?.relPath ?? ''));
     }
 
     if (url.pathname === '/api/channels/assets/tree' && req.method === 'GET') {
@@ -65,34 +65,7 @@ export function createChannelsRoutes({ channelBridge }) {
 
     if (url.pathname === '/api/channels/assets/tree-file' && req.method === 'GET') {
       const relPath = url.searchParams.get('path') || '';
-      const { filePath, size, mime } = await channelBridge.getAssetTreeFile(relPath);
-      const range = req.headers.range;
-      if (range && typeof range === 'string') {
-        const m = range.match(/bytes=(\d*)-(\d*)/);
-        if (m) {
-          const start = m[1] ? Number.parseInt(m[1], 10) : 0;
-          const end = m[2] ? Math.min(Number.parseInt(m[2], 10), size - 1) : size - 1;
-          if (!Number.isNaN(start) && !Number.isNaN(end) && start <= end && start < size) {
-            res.writeHead(206, {
-              'Content-Type': mime,
-              'Content-Range': `bytes ${start}-${end}/${size}`,
-              'Accept-Ranges': 'bytes',
-              'Content-Length': String(end - start + 1),
-              'Cache-Control': 'private, max-age=60',
-            });
-            createReadStream(filePath, { start, end }).pipe(res);
-            return;
-          }
-        }
-      }
-      res.writeHead(200, {
-        'Content-Type': mime,
-        'Content-Length': String(size),
-        'Accept-Ranges': 'bytes',
-        'Cache-Control': 'private, max-age=60',
-      });
-      createReadStream(filePath).pipe(res);
-      return;
+      return streamAsset(req, res, await channelBridge.getAssetTreeFile(relPath), 60);
     }
 
     if (url.pathname === '/api/channels/assets/audit' && req.method === 'GET') {
@@ -162,34 +135,7 @@ export function createChannelsRoutes({ channelBridge }) {
     const assetFileMatch = url.pathname.match(/^\/api\/channels\/assets\/([^/]+)\/file$/);
     if (assetFileMatch && req.method === 'GET') {
       const assetId = decodeURIComponent(assetFileMatch[1]);
-      const { filePath, size, mime } = await channelBridge.getAssetFile(assetId);
-      const range = req.headers.range;
-      if (range && typeof range === 'string') {
-        const m = range.match(/bytes=(\d*)-(\d*)/);
-        if (m) {
-          const start = m[1] ? Number.parseInt(m[1], 10) : 0;
-          const end = m[2] ? Math.min(Number.parseInt(m[2], 10), size - 1) : size - 1;
-          if (!Number.isNaN(start) && !Number.isNaN(end) && start <= end && start < size) {
-            res.writeHead(206, {
-              'Content-Type': mime,
-              'Content-Range': `bytes ${start}-${end}/${size}`,
-              'Accept-Ranges': 'bytes',
-              'Content-Length': String(end - start + 1),
-              'Cache-Control': 'private, max-age=300',
-            });
-            createReadStream(filePath, { start, end }).pipe(res);
-            return;
-          }
-        }
-      }
-      res.writeHead(200, {
-        'Content-Type': mime,
-        'Content-Length': String(size),
-        'Accept-Ranges': 'bytes',
-        'Cache-Control': 'private, max-age=300',
-      });
-      createReadStream(filePath).pipe(res);
-      return;
+      return streamAsset(req, res, await channelBridge.getAssetFile(assetId), 300);
     }
 
     const assetItemMatch = url.pathname.match(/^\/api\/channels\/assets\/([^/]+)$/);
@@ -239,7 +185,7 @@ export function createChannelsRoutes({ channelBridge }) {
     }
 
     if (action === 'sync' && req.method === 'POST') {
-      const payload = await body(req).catch(() => ({}));
+      const payload = await body(req);
       return sendJson(res, 200, await channelBridge.syncChannel(channelId, payload || {}));
     }
 

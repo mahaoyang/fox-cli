@@ -1,60 +1,75 @@
-// Session-level context mounts (tools + channel/playlist) normalization and lifecycle helpers.
+import { readLegacyMountContexts } from './legacy-session-mounts.mjs';
 
-export function normalizeChannelMount(raw) {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-  const channelId = typeof raw.channelId === 'string' ? raw.channelId.trim().slice(0, 256) : '';
-  if (!channelId) return null;
-  const channelName = typeof raw.channelName === 'string' ? raw.channelName.trim().slice(0, 256) : '';
-  const playlistId = typeof raw.playlistId === 'string' ? raw.playlistId.trim().slice(0, 256) : '';
-  const playlistTitle = typeof raw.playlistTitle === 'string' ? raw.playlistTitle.trim().slice(0, 256) : '';
-  return {
-    channelId,
-    channelName: channelName || channelId,
-    playlistId,
-    playlistTitle,
-  };
+const record = value => value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+const validKey = key => /^[a-z][a-z0-9-]{0,63}$/.test(key);
+
+function toolIds(values) {
+  if (!Array.isArray(values)) return [];
+  const ids = new Set();
+  for (const value of values) {
+    if (typeof value !== 'string') continue;
+    const id = value.trim().slice(0, 256);
+    if (id) ids.add(id);
+    if (ids.size >= 100) break;
+  }
+  return [...ids];
 }
 
-export function normalizeMountsPatch(raw, existing = null) {
-  const prev = existing && typeof existing === 'object' ? existing : {};
-  const next = {
-    selectedTools: Array.isArray(prev.selectedTools) ? [...prev.selectedTools] : [],
-    channel: normalizeChannelMount(prev.channel),
-    injectedTools: Array.isArray(prev.injectedTools) ? [...prev.injectedTools] : [],
-    injectedChannelSig: typeof prev.injectedChannelSig === 'string' ? prev.injectedChannelSig : '',
-  };
-  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
-    if (Array.isArray(raw.selectedTools)) {
-      const seen = new Set();
-      next.selectedTools = [];
-      for (const id of raw.selectedTools) {
-        if (typeof id !== 'string') continue;
-        const clean = id.trim().slice(0, 256);
-        if (clean && !seen.has(clean)) {
-          seen.add(clean);
-          next.selectedTools.push(clean);
-        }
-        if (next.selectedTools.length >= 100) break;
-      }
+function mergeContexts(target, source, normalize) {
+  for (const [id, value] of Object.entries(record(source))) {
+    if (!validKey(id)) continue;
+    const context = normalize(id, value);
+    if (context) {
+      if (Object.hasOwn(target, id) || Object.keys(target).length < 32) target[id] = context;
+    } else {
+      delete target[id];
     }
-    if ('channel' in raw) {
-      next.channel = normalizeChannelMount(raw.channel);
-    }
+  }
+}
+
+function contextRecord(_id, value) {
+  const fields = Object.entries(record(value))
+    .filter(([key, text]) => /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(key) && typeof text === 'string')
+    .slice(0, 16)
+    .map(([key, text]) => [key, text.trim().slice(0, 256)]);
+  return fields.length ? Object.fromEntries(fields) : null;
+}
+
+export function readMounts(raw) {
+  const value = record(raw);
+  const legacy = readLegacyMountContexts(value);
+  const contexts = {};
+  mergeContexts(contexts, legacy.contexts, contextRecord);
+  mergeContexts(contexts, value.contexts, contextRecord);
+  const injectedContexts = Object.fromEntries(
+    Object.entries({ ...legacy.injectedContexts, ...record(value.injectedContexts) })
+      .filter(([id, signature]) => validKey(id) && typeof signature === 'string' && signature.length > 0)
+      .slice(0, 32)
+      .map(([id, signature]) => [id, signature.slice(0, 1024)]),
+  );
+  return { selectedTools: toolIds(value.selectedTools), contexts, injectedTools: toolIds(value.injectedTools), injectedContexts };
+}
+
+export function normalizeMountsPatch(raw, existing, adapters = new Map()) {
+  const next = readMounts(existing);
+  const patch = record(raw);
+  if (Array.isArray(patch.selectedTools)) next.selectedTools = toolIds(patch.selectedTools);
+  const { contexts: legacyContexts } = readLegacyMountContexts(patch);
+  // Only registered components can change a context via a client patch.
+  const contexts = { ...legacyContexts, ...record(patch.contexts) };
+  for (const [id, adapter] of adapters) {
+    if (!Object.hasOwn(contexts, id)) continue;
+    mergeContexts(next.contexts, { [id]: contexts[id] }, (key, value) =>
+      contextRecord(key, adapter.normalize(value)));
   }
   return next;
 }
 
 export function resetInjectedMounts(mounts) {
   if (!mounts || typeof mounts !== 'object') return null;
-  const selectedTools = Array.isArray(mounts.selectedTools) ? [...mounts.selectedTools] : [];
-  const channel = normalizeChannelMount(mounts.channel);
-  if (!selectedTools.length && !channel) return null;
-  return {
-    selectedTools,
-    channel,
-    injectedTools: [],
-    injectedChannelSig: '',
-  };
+  const reset = readMounts(mounts);
+  if (!Array.isArray(mounts.selectedTools) && !Object.keys(reset.contexts).length) return null;
+  return { ...reset, injectedTools: [], injectedContexts: {} };
 }
 
 // Reset injected state on an entry after compaction; bumps the epoch so in-flight prompt commits are discarded.
@@ -64,9 +79,4 @@ export function resetEntryMounts(entry) {
   if (reset) entry.workState.mounts = reset;
   else delete entry.workState.mounts;
   entry._mountsResetEpoch = (entry._mountsResetEpoch || 0) + 1;
-}
-
-export function channelMountSig(channel) {
-  if (!channel?.channelId) return '';
-  return `${channel.channelId}|${channel.playlistId || ''}`;
 }

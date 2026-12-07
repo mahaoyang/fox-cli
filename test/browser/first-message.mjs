@@ -74,7 +74,7 @@ try {
   await page.locator('#session-tab-new').click();
   await page.locator('#session-create').click();
   await page.waitForFunction(() => document.querySelector('#session-modal').classList.contains('hidden'));
-  assert.deepEqual(creation, automaticRequest);
+  assert.deepEqual(creation, { ...automaticRequest, sourceSessionId: entry.sessionId });
   let current = await (await fetch(`${base}/api/state`)).json();
   assert.deepEqual(current.instances[0].conversations[1].settings, entry.settings);
 
@@ -96,7 +96,7 @@ try {
   await page.locator('#session-tab-new').click();
   await page.locator('#session-create').click();
   await page.waitForFunction(() => document.querySelector('#session-modal').classList.contains('hidden'));
-  assert.deepEqual(creation, defaultAutomatic);
+  assert.deepEqual(creation, { ...defaultAutomatic, sourceSessionId: prompts.at(-1).sessionId });
   current = await (await fetch(`${base}/api/state`)).json();
   const defaults = current.instances.find(item => item.id === other.id).conversations;
   assert.deepEqual(defaults[0].settings, defaults[1].settings);

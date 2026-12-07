@@ -201,10 +201,8 @@ export function initSettings({ onProfilesImported = () => {} } = {}) {
     const on = Boolean(enabled);
     document.documentElement.dataset.videoTools = on ? 'on' : 'off';
     if (videoToolsToggle) videoToolsToggle.checked = on;
-    if (!on) {
-      $('#channels-modal')?.classList.add('hidden');
-      $('#session-tools-modal')?.classList.add('hidden');
-    }
+    if (!on) $('#session-tools-modal')?.classList.add('hidden');
+    window.dispatchEvent(new CustomEvent('fox:video-tools-changed', { detail: { enabled: on } }));
   }
   applyVideoTools(browserPreference('video-tools', '0') === '1');
   videoToolsToggle?.addEventListener('change', () => {
@@ -234,9 +232,37 @@ export function initSettings({ onProfilesImported = () => {} } = {}) {
   }
   let retention = { enabled: false, days: 30 };
   let settingsLoadPromise = null;
+  const componentSwitches = [...document.querySelectorAll('[data-session-component]')];
+  const componentReload = $('#session-components-reload');
+  if (componentReload) componentReload.onclick = () => window.location.reload();
+  function renderComponentSettings(settings) {
+    for (const input of componentSwitches) {
+      if (input.dataset.saving) continue;
+      input.checked = settings?.[input.dataset.sessionComponent] === true;
+      input.disabled = false;
+    }
+  }
+  for (const input of componentSwitches) {
+    input.onchange = async () => {
+      const checked = input.checked;
+      input.disabled = true;
+      input.dataset.saving = 'true';
+      try {
+        await api('/api/settings', 'PATCH', { sessionComponents: { [input.dataset.sessionComponent]: checked } });
+        componentReload.classList.remove('hidden');
+      } catch (error) {
+        input.checked = !checked;
+        settingsNotice(error);
+      } finally {
+        delete input.dataset.saving;
+        input.disabled = false;
+      }
+    };
+  }
   function ensureSettingsLoaded(forceRefresh = false) {
     if (settingsLoadPromise && !forceRefresh) return settingsLoadPromise;
     const task = api('/api/settings').then(({ settings }) => {
+      renderComponentSettings(settings.sessionComponents);
       retention = { ...retention, ...settings.historyRetention };
       renderRetention();
       for (const item of cleanupItems) {

@@ -5,7 +5,7 @@ import { api } from '../../modules/api.js';
 import { $ } from '../../modules/ui.js';
 
 // The per-account server-sent event stream: tasks, activity, queue, status and ACP updates for the selected account.
-export function createSessionEvents({ acceptUsage, acceptInit, acceptQueueSnapshot, acceptSession, activityFor, applyCreatedSession, composerDefaults, conversationScope, focused, handleUpdate, hasSessionLoad, loginInfo, openModels, queueKey, rebuildCommands, refreshCredits, refreshProfileModels, rememberActiveTab, renderCancelReply, renderCreditPlaceholder, renderList, renderMessages, renderQueue, renderSessions, replayHistory, resetLogin, resources, sessionActivity, setConfigOptions, setContextUsage, setStatus, showExternalUrl, showLogin, showPermission, state }) {
+export function createSessionEvents({ bindProfileExtensions, acceptInit, acceptQueueSnapshot, acceptSession, activityFor, applyCreatedSession, composerDefaults, conversationScope, focused, handleUpdate, hasSessionLoad, loginInfo, openModels, queueKey, rebuildCommands, refreshProfileModels, rememberActiveTab, renderCancelReply, renderCreditPlaceholder, renderList, renderMessages, renderQueue, renderSessions, replayHistory, resetLogin, resources, sessionActivity, setConfigOptions, setContextUsage, setStatus, showExternalUrl, showLogin, showPermission, state }) {
   function connectEvents(item) {
     const { source, on: onEvent } = connectProfileEvents(item.id, source => state.source === source && state.selected === item.id);
     state.source = source;
@@ -43,23 +43,16 @@ export function createSessionEvents({ acceptUsage, acceptInit, acceptQueueSnapsh
         if (current() && recovery === request) request.packets.forEach(applyUpdate);
       }).finally(() => { if (recovery === request) recovery = null; });
     }
-    onEvent('fox-live', e => document.dispatchEvent(new CustomEvent('fox-live', { detail: { id: item.id, ...e } })));
     onEvent('ready', () => {
       if (connected) recoverTranscript();
       connected = true;
-      document.dispatchEvent(new Event('fox-live-reconnect'));
     });
     onEvent('session-defaults', data => composerDefaults.accept(item, data));
-    onEvent('account-usage', data => acceptUsage(item, data));
     onEvent('queue', data => acceptQueueSnapshot(item, data));
     onEvent('queue-attention', data => { activityFor(`${item.id}:${data.sessionId}`).queueAttention = data.message; if (data.sessionId === item.sessionId) renderQueue(); });
     onEvent('session-created', data => { applyCreatedSession(item, data, item.sessionId === data.previousSessionId); });
-    onEvent('task', task => {
-      acceptTaskSnapshot(item, task);
-      if (item.provider === 'ccr' && task.kind === 'prompt' && task.finishedAt) {
-        void refreshCredits(true, item, true, true);
-      }
-    });
+    onEvent('task', task => acceptTaskSnapshot(item, task));
+    bindProfileExtensions?.(item, onEvent);
     onEvent('activity', ({ sessionId, running }) => {
       item.activeSessionIds = (item.activeSessionIds || []).filter(id => id !== sessionId);
       if (running) item.activeSessionIds.push(sessionId);

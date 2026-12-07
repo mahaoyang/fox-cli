@@ -108,5 +108,31 @@ const historyBlocks=transferHistoryBlocks({continuation:portable.context,cwd:'/n
 assert.equal(historyBlocks.length,1);
 assert.equal(historyBlocks[0].type,'text');
 assert.ok(historyBlocks[0].text.endsWith('<history>\n'+portable.context+'\n</history>'));
-assert.match(historyBlocks[0].text,/当前目录 \/new，原目录为 \/old/);
+assert.match(historyBlocks[0].text,/当前目录 \/new，来源会话目录 \/old/);
 console.log('PASS: shared transfer contract version, budget and historical prompt envelope');
+
+const emptyPlan = buildTransferContext({ events: [] });
+const emptyEntry = {
+  sessionId: 'empty', cwd: '/work', events: [], continuation: emptyPlan.context,
+  continuationVersion: TRANSFER_PROTOCOL_VERSION, transferSeed: emptyPlan.seed,
+  workState: { mounts: { selectedTools: ['local-test'] } },
+};
+const emptyService = createPromptService({
+  transferReferences, promptBlocks,
+  runner: { start: (_id, _sid, _kind, run) => ({ promise: run() }) },
+  conversations: new Map([['p', new Map([['empty', emptyEntry]])]]),
+  lifecycle: { isLocked: () => false }, initializations: new Map(), saveConversations() {},
+  cancellingPrompts: new Set(), publish() {},
+  listTools: () => [{ id: 'local-test', displayName: '本机工具', exists: true, path: '/tool/path' }],
+  rpc: async (_id, _method, params) => {
+    outgoing = params.prompt;
+    return { stopReason: emptyEntry.workState.mounts.injectedTools ? 'end_turn' : 'cancelled' };
+  },
+});
+await emptyService.start({ id: 'p', provider: 'claude' }, 'empty', { text: 'hi' }).promise;
+assert.equal(outgoing.length, 2);
+assert.match(outgoing[0].text, /<session_capabilities>[\s\S]*本机工具/);
+assert.equal(outgoing[1].text, 'hi');
+assert.equal(emptyEntry.workState.mounts.injectedTools, undefined);
+assert(emptyEntry.continuation);
+console.log('PASS: empty migration metadata stays out of prompts, mounts stay separate from user text and cancellation retains pending context');

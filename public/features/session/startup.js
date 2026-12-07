@@ -1,12 +1,11 @@
 import { reconcileProfiles } from '../../modules/profile-state.js';
-import { usageFor } from '../../modules/profile-quota.js';
 import { exhausted, family, usable } from '../../modules/account-pool.js';
 import { api } from '../../modules/api.js';
 import { toast } from '../../modules/ui.js';
 import { loadFormDefaults } from '../../modules/preferences.js';
 
 // Loading the account list from the server, restoring the last open session and warming CLI processes in the background.
-export function createStartup({ acceptInit, activityFor, conversationScope, loadSession, rememberActiveTab, render, renderAccount, renderList, resources, restoreActiveTab, selected, state, syncFocusEvents }) {
+export function createStartup({ readAccountUsage = () => undefined, acceptInit, activityFor, conversationScope, loadSession, rememberActiveTab, render, renderAccount, renderList, resources, restoreActiveTab, selected, state, syncFocusEvents }) {
   let refreshRevision = 0;
   async function refresh({ onHistoryReady } = {}) {
     const revision = ++refreshRevision;
@@ -63,7 +62,7 @@ export function createStartup({ acceptInit, activityFor, conversationScope, load
     for (const items of groups.values()) {
       if (items.some(item => item.status === 'running') || (first?.status === 'running' && family(first) === family(items[0]))) continue;
       for (const item of items) {
-        if (!usable(item) || exhausted(item, usageFor(item.id))) continue;
+        if (!usable(item) || exhausted(item, readAccountUsage(item.id))) continue;
         try {
           const current = conversationScope.capture();
           const data = await api(`/api/instances/${item.id}/start`, 'POST', { sessionId: item.sessionId || undefined });

@@ -6,7 +6,7 @@ import { createQueueClient } from '../../core/queue-client.js';
 import { restoreRunningTask } from '../../modules/session-activity.js';
 import { runCompaction } from '../../modules/compaction.js';
 import { sessionCreationSettings, sessionImageResize } from '../../../shared/policies/settings.js';
-import { extensions } from '../../../shared/policies/providers.js';
+import { agentFeatureMethod } from '../../../shared/policies/agent-features.js';
 import { createChatStorage } from '../../modules/chat-storage.js';
 import { captureUserInput } from '../../modules/user-input.js';
 import { hasPendingAttachments, resolvePendingAttachments, stripPendingTokens } from '../../modules/pending-attachments.js';
@@ -286,7 +286,9 @@ export function createPrompting({ annotations, state, selected, activityFor, res
     activity.busy = true; input.disabled = true;
     let activated = false;
     try {
-      const data = await api(`/api/instances/${item.id}/sessions`, 'POST', { cwd: '', settings: creationSettings });
+      await sessionTools.flushMounts(item.id, null);
+      if (!isCurrent()) return false;
+      const data = await api(`/api/instances/${item.id}/sessions`, 'POST', { cwd: '', settings: creationSettings, sourceSessionId: null });
       activated = isCurrent();
       applyCreatedSession(item, data, activated);
       return activated;
@@ -353,7 +355,7 @@ export function createPrompting({ annotations, state, selected, activityFor, res
       if (steeringRequests.get(key) !== text) addPromptToQueue(text, selected(), { sent });
       return;
     }
-    if (!extensions(state.initialized).includes('_session/steer')) return addPromptToQueue(text, selected(), { sent });
+    if (!agentFeatureMethod(state.initialized, 'steer', item.provider)) return addPromptToQueue(text, selected(), { sent });
     const activity = activityFor(key);
     if (!annotations.begin(sent)) return;
     steeringRequests.set(key, text);

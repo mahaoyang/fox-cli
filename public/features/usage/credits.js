@@ -1,12 +1,42 @@
-import { antigravityQuotaForModel } from '../../modules/antigravity-usage.js';
+import { antigravityQuotaForModel, antigravityQuotaGroups } from '../../modules/antigravity-usage.js';
 import { codexLimits, codexRemaining } from '../../modules/codex-usage.js';
-import { storeProfileUsage, usageFor, quotaValues, formatCcrPoints } from '../../modules/profile-quota.js';
+import { storeProfileUsage, usageFor, quotaValues, profileQuota, formatCcrPoints } from '../../modules/profile-quota.js';
 import { resetCountdown, billingResetCountdown } from '../../modules/usage.js';
 import { loadingRegion } from '../../modules/loading.js';
 import { $ } from '../../modules/ui.js';
 import { api } from '../../modules/api.js';
-// Refresh active Codex/DeepSeek conversations at most once a minute; Kiro reuses the cache.
+export const accountUsage = {
+  read: usageFor,
+  row: profileQuota,
+  summary(item) {
+    const usage = usageFor(item.id);
+    const quota = quotaValues(item.provider, usage);
+    const groups = item.provider === 'antigravity' ? antigravityQuotaGroups(usage) : [];
+    const cells = [];
+    if (['codex', 'claude'].includes(item.provider)) cells.push(['5 小时剩余', quota.top], ['每周剩余', quota.bottom]);
+    else if (item.provider === 'antigravity') {
+      if (!groups.length) cells.push(['额度', '—']);
+    } else cells.push([item.provider === 'deepseek' ? '可用余额' : '剩余积分', quota.bottom]);
+    return { cells, groups };
+  },
+};
+
+// Keep usage refreshes out of the prompt path. Kiro reuses the last snapshot.
 export function createCredits({ state, selected, currentModel, activityFor, focused, renderList, renderAccountStats, maybeAutoSwitch }) {
+  function renderSessionUsage(item, messages) {
+    const element = $('#session-credits');
+    const visible = item?.provider === 'kiro' && !!item.sessionId;
+    element.classList.toggle('hidden', !visible);
+    if (!visible) return;
+    const counted = messages.filter(message => ['assistant', 'status'].includes(message.role) && !message.historyOnly && Number.isFinite(message.credits));
+    const total = counted.reduce((sum, message) => sum + message.credits, 0);
+    const estimated = counted.some(message => message.creditsEstimated);
+    element.textContent = `已用 ${estimated ? '约 ' : ''}${total.toFixed(2)} 积分`;
+    element.title = estimated ? '当前会话累计积分。含中断回复和压缩的估算值，按账户已用积分的变化推算，同账户其他任务同时运行时不估算' : '当前会话累计积分，以 CLI 已上报的用量为准';
+  }
+  function syncSelectedUsage() {
+    if ($('#credit-usage').dataset.profile !== (state.selected || '')) renderCreditPlaceholder();
+  }
   function renderCreditPlaceholder() {
     const provider = selected()?.provider;
     const codex = provider === 'codex';
@@ -19,13 +49,19 @@ export function createCredits({ state, selected, currentModel, activityFor, focu
       renderAntigravityCredit(button, usageFor(state.selected), cached?.error);
       return;
     }
+    if (provider === 'claude') {
+      renderQuotaWindows(button, claudeWindows(codexLimits(usageFor(state.selected))));
+      button.title = cached?.title || '刷新额度';
+      return;
+    }
     if (cached?.html) button.innerHTML = cached.html;
-    else if (codex) renderCodexCredit(button);
+    else if (codex) renderQuotaWindows(button);
     else button.textContent = cached?.text || (selected()?.provider === 'ccr' ? '剩余积分 —' : selected()?.provider === 'deepseek' ? '余额 —' : selected() ? '积分 —' : '—');
     button.title = cached?.title || (codex ? '刷新额度' : selected()?.provider === 'ccr' ? '刷新积分' : selected()?.provider === 'deepseek' ? '刷新余额' : selected() ? '刷新积分' : '选择配置后显示用量');
   }
   const creditRefreshes = new Map();
-  function renderCodexCredit(button, windows = []) {
+  const claudeWindows = limits => [limits?.primary || { windowDurationMins: 300 }, limits?.secondary || { windowDurationMins: 10080 }];
+  function renderQuotaWindows(button, windows = []) {
     const slots = windows.length ? windows : [{ windowDurationMins: 300 }, { windowDurationMins: 10080 }];
     renderCreditWindows(button, slots.map(w => ({
       label: w.windowDurationMins === 300 ? '5H' : w.windowDurationMins === 10080 ? '周' : w.windowDurationMins >= 1440 ? Math.floor(w.windowDurationMins / 1440) + '天' : (w.windowDurationMins || '') + '分钟',
@@ -63,11 +99,13 @@ export function createCredits({ state, selected, currentModel, activityFor, focu
   }
   function applyUsage(item, usage, button, cached) {
       storeProfileUsage(item, usage); renderList(); if (item.id === focused()?.id) renderAccountStats(item); void maybeAutoSwitch(item);
-      if (['codex'].includes(usage.provider)) {
+      if (['codex', 'claude'].includes(usage.provider)) {
         const limits = codexLimits(usage);
-        const windows = [limits?.primary, limits?.secondary, limits?.monthly].filter(w => w && Number.isFinite(w.usedPercent));
+        const windows = usage.provider === 'claude'
+          ? claudeWindows(limits)
+          : [limits?.primary, limits?.secondary, limits?.monthly].filter(w => w && Number.isFinite(w.usedPercent));
         if (windows.length || !cached?.html) {
-          renderCodexCredit(button, windows);
+          renderQuotaWindows(button, windows);
           button.title = [limits?.planType ? `套餐 ${limits.planType}` : '套餐未知', ...windows.map(w => w.resetsAt ? '重置 ' + new Date(w.resetsAt * 1000).toLocaleString('zh-CN') : ''), '点击刷新'].filter(Boolean).join('\n');
         }
         return;
@@ -109,9 +147,9 @@ export function createCredits({ state, selected, currentModel, activityFor, focu
   async function refreshCredits(force = false, item = selected(), silent = false, afterTurn = false) {
     if (!item || item.status !== 'running') return;
     if (!force) {
-      if (state.selected === item.id) renderCreditPlaceholder();
+      if (state.selected === item.id && !silent) renderCreditPlaceholder();
       const cached = creditRefreshes.get(item.id);
-      if (!['ccr', 'antigravity'].includes(item.provider) || cached?.pending || Date.now() - (cached?.checkedAt || 0) < 60000) return;
+      if (!['ccr', 'antigravity', 'claude'].includes(item.provider) || cached?.pending || Date.now() - (cached?.checkedAt || 0) < 60000) return;
     }
     const id = item.id;
     const button = document.createElement('button');
@@ -152,6 +190,11 @@ export function createCredits({ state, selected, currentModel, activityFor, focu
   }
   setInterval(() => {
     const item = selected();
+    if (item?.provider === 'claude') {
+      if ($('#credit-usage').dataset.profile === item.id) renderCreditPlaceholder();
+      if (item.status === 'running') void refreshCredits(false, item, true);
+      return;
+    }
     if (!item?.sessionId || item.status !== 'running' || !['codex', 'ccr', 'deepseek'].includes(item.provider)) return;
     const now = Date.now(), activity = activityFor(`${item.id}:${item.sessionId}`);
     if (activity.replyPending) activity.lastDialogueAt = now;
@@ -161,5 +204,11 @@ export function createCredits({ state, selected, currentModel, activityFor, focu
     void refreshCredits(true, item, true);
   }, 5000)?.unref?.();
   $('#credit-usage').onclick = () => refreshCredits(true);
-  return { renderCreditPlaceholder, refreshCredits, acceptUsage };
+  function bindEvents(item, onEvent) {
+    onEvent('account-usage', usage => acceptUsage(item, usage));
+    if (item.provider === 'ccr') onEvent('task', task => {
+      if (task.kind === 'prompt' && task.finishedAt) void refreshCredits(true, item, true, true);
+    });
+  }
+  return { bindEvents, syncSelectedUsage, renderSessionUsage, renderCreditPlaceholder, refreshCredits, acceptUsage };
 }

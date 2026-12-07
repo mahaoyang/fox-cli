@@ -1,13 +1,10 @@
-import { extensions } from '../../../shared/policies/providers.js';
-
 export function createLiveDelivery({
   conversations,
   cancellingPrompts,
   lifecycle,
   runner,
-  initializations,
+  operation,
   rpc,
-  instances,
 }) {
   return async (id, sid, event) => {
     const entry = conversations.get(id)?.get(sid);
@@ -16,8 +13,9 @@ export function createLiveDelivery({
     if (event.delivery === 'unconfirmed') return 'unconfirmed';
     const text = `实时框图事件 #${event.seq}：${JSON.stringify({ type: event.type, payload: event.payload })}。请读取实时信箱，应用调整后 events.ack 确认。`;
     const task = runner.list(id).find((t) => t.sessionId === sid);
-    if (task?.kind === 'prompt' && extensions(initializations.get(id)).includes('_session/steer')) {
-      const result = await rpc(id, '_session/steer', {
+    const method = task?.kind === 'prompt' && operation(id, 'steer');
+    if (method) {
+      const result = await rpc(id, method, {
         sessionId: sid,
         message: text,
         prompt: [{ type: 'text', text }],

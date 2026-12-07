@@ -5,10 +5,19 @@ import { copySettings } from '../../domain/creation-settings.mjs';
 import { resetInjectedMounts } from '../../domain/session-mounts.mjs';
 import { randomUUID } from 'node:crypto';
 
-export function createSessionService({ newWorkspace, normalizeDirectory, ensureWorkspace, discardEmptyWorkspace, lifecycle, startAcp, providerSessions, conversations, sessions, sessionRegistry, saveSessionRegistry, rememberSession, saveConversations, publish, toolsService }) {
+export function createSessionService({ newWorkspace, normalizeDirectory, ensureWorkspace, discardEmptyWorkspace, lifecycle, startAcp, providerSessions, conversations, sessions, sessionRegistry, saveSessionRegistry, rememberSession, saveConversations, publish, saveProfile = () => {}, getDefaultTools = () => [] }) {
   async function create(item, data, { clear = false, sessionId } = {}) {
     const id = item.id, action = clear ? 'clear' : 'sessions';
     const previousId = clear ? sessionId || sessions.get(id) : undefined;
+    const sourceId = Object.hasOwn(data, 'sourceSessionId') ? data.sourceSessionId : sessions.get(id);
+    const sourceMounts = conversations.get(id)?.get(sourceId)?.workState?.mounts;
+    const draftMounts = !sourceId ? item.workState?.mounts : null;
+    const selectedTools = !clear && !draftMounts
+      ? sourceMounts?.selectedTools ?? getDefaultTools()
+      : [];
+    const initialMounts = resetInjectedMounts(draftMounts ?? (
+      selectedTools.length || Array.isArray(sourceMounts?.selectedTools) ? { selectedTools } : null
+    ));
     return await lifecycle.exclusive(id, async () => {
         await startAcp(item);
         const previous = conversations.get(id)?.get(previousId);
@@ -42,22 +51,10 @@ export function createSessionService({ newWorkspace, normalizeDirectory, ensureW
         // Clearing really clears: the old conversation is deleted (not archived) and the new one takes its title.
         let retirement = {};
         if (action === 'clear' && previous) { entry.title = previous.title || entry.title; retirement = await lifecycle.retireTransferred(id, previous, { keepCwd: true }); }
-        let inheritedMounts = action === 'clear' && previous
-          ? resetInjectedMounts(previous.workState?.mounts)
-          : resetInjectedMounts(item.workState?.mounts);
-        if (action !== 'clear' && item.workState?.mounts) delete item.workState.mounts;
-        if (action !== 'clear' && !inheritedMounts) {
-          const activeSession = conversations.get(id)?.get(sessions.get(id));
-          if (activeSession?.workState?.mounts && typeof activeSession.workState.mounts === 'object') {
-            inheritedMounts = resetInjectedMounts({
-              selectedTools: activeSession.workState.mounts.selectedTools || [],
-            });
-          } else if (toolsService) {
-            const defaultTools = toolsService.getDefaultTools();
-            if (defaultTools.length) {
-              inheritedMounts = resetInjectedMounts({ selectedTools: defaultTools });
-            }
-          }
+        const inheritedMounts = clear ? resetInjectedMounts(previous.workState?.mounts) : initialMounts;
+        if (!clear && draftMounts && item.workState?.mounts === draftMounts) {
+          delete item.workState.mounts;
+          saveProfile();
         }
         entry.settings = sessionSettings;
         entry.workState = { ...sessionWorkSettings(sessionSettings), ...(inheritedMounts ? { mounts: inheritedMounts } : {}) };

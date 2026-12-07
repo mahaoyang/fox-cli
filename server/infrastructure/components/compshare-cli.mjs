@@ -203,3 +203,16 @@ export function getBuiltinCompshareCliTool({ ROOT = '', DATA }) {
     builtin: true,
   };
 }
+
+export function createCompshareComponent(paths) {
+  return {
+    describe: () => getBuiltinCompshareCliTool(paths),
+    settings: {
+      key: 'compshare-config',
+      read: getCompshareConfig,
+      save: saveCompshareConfig,
+      import: importCompshareConfig,
+      clear: clearCompshareConfig,
+    },
+  };
+}

@@ -20,6 +20,7 @@ let browser;
 try {
   const [ready] = await once(server.stdout, 'data');
   const base = 'http://127.0.0.1:' + String(ready).match(/FOX_READY:(\d+)/)[1];
+  assert.ok((await fetch(base + '/api/settings', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sessionComponents: { flow: true, storybook: true } }) })).ok);
   browser = await chromium.launch({
     executablePath: process.env.FOX_CHROMIUM_PATH,
     args: ['--no-sandbox']
@@ -30,6 +31,7 @@ try {
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.goto(base);
+  await page.locator('#storybook-toggle').waitFor();
   const markdown = await page.evaluate(async () => {
     const { renderMarkdown } = await import('/output.js');
     const body = JSON.stringify({ title: '协议验证', shots: [{ id: 's1', title: '镜头' }] });

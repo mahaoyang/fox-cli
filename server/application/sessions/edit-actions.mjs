@@ -5,7 +5,7 @@ import { actionResult } from '../result.mjs';
 import { copySettings } from '../../domain/creation-settings.mjs';
 import { normalizeMountsPatch } from '../../domain/session-mounts.mjs';
 
-export function createSessionEditActions({ save, lifecycle, conversations, saveConversations, sanitize, publish, queueService }) {
+export function createSessionEditActions({ mountContexts, save, lifecycle, conversations, saveConversations, sanitize, publish, queueService }) {
   return async ({ operation: command, input = {}, query = new URLSearchParams(), id, variant, item }) => {
       if (command === 'session-title') {
         const data = input, entry = conversations.get(id)?.get(data.sessionId);
@@ -52,7 +52,7 @@ export function createSessionEditActions({ save, lifecycle, conversations, saveC
           }
         }
         if (value.mounts && typeof value.mounts === 'object' && !Array.isArray(value.mounts)) {
-          clean.mounts = normalizeMountsPatch(value.mounts, target.workState?.mounts);
+          clean.mounts = normalizeMountsPatch(value.mounts, target.workState?.mounts, mountContexts);
         }
         target.workState = { ...target.workState, ...clean, revision: (target.workState?.revision || 0) + 1 };
         if (sessionId !== '@new') target.settings = copySettings(target.settings, {

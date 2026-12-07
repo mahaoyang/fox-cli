@@ -12,6 +12,7 @@ let browser;
 try {
   const [ready] = await once(server.stdout, 'data');
   const base = 'http://127.0.0.1:' + String(ready).match(/FOX_READY:(\d+)/)[1];
+  assert.ok((await fetch(base + '/api/settings', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sessionComponents: { flow: true } }) })).ok);
   const post = async (route, data) => {
     const response = await fetch(base + route, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) });
     assert.ok(response.ok);
@@ -162,7 +163,8 @@ try {
   assert.equal(await page.locator('.flow-saved-note').count(), 0, 'sending/clearing draft clears card notes');
 
   await page.evaluate(async () => {
-    const { renderMarkdown } = await import('/output.js');
+    const { registerMarkdownExtension, renderMarkdown } = await import('/output.js');
+    registerMarkdownExtension((await import('/components/panel-markdown.js')).panelMarkdown({ flow: true }));
     const output = document.createElement('div'); output.id = 'history-flow';
     output.innerHTML = renderMarkdown('```json\n' + JSON.stringify({ title: '历史图', nodes: [{ id: 'old', title: '历史步骤' }] }) + '\n```'); document.body.append(output);
   });

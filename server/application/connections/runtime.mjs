@@ -1,3 +1,4 @@
+import { agentFeatureMethod } from '../../../shared/policies/agent-features.js';
 import { sessionTrustAllTools } from '../../../shared/policies/settings.js';
 import { mergeKiroModelCatalog, kiroModelOptions } from '../../../shared/policies/kiro-model-options.js';
 import { createSessionRecovery } from './session-recovery.mjs';
@@ -134,27 +135,24 @@ async function startAcpOnce(item, { signal, checkAborted = () => {} } = {}) {
     },
   });
   p.modelEnvironment = env; p.spawnfile = binary;
-  if (antigravity) {
-    const rawCall = p.call.bind(p);
-    p.call = async (method, params = {}) => {
-      if (method === 'session/compact') {
-        const result = await rawCall('session/prompt', { sessionId: params.sessionId, prompt: [{ type: 'text', text: '/compact' }] });
-        if (result?.stopReason === 'cancelled') return { compacted: false, stopReason: 'cancelled' };
-        return { compacted: true };
-      }
-      return rawCall(method, params);
-    };
-  }
   acpProcesses.set(item.id, p);
   try {
     const init = await rpc(item.id, 'initialize', initialize);
     checkAborted();
-    if (antigravity) {
+    if (antigravity && !agentFeatureMethod(init, 'compact', item.provider)) {
+      const rawCall = p.call.bind(p);
+      p.call = async (method, params = {}) => {
+        if (method !== 'session/compact') return rawCall(method, params);
+        const result = await rawCall('session/prompt', { sessionId: params.sessionId, prompt: [{ type: 'text', text: '/compact' }] });
+        if (result?.stopReason === 'end_turn') return { compacted: true };
+        if (result?.stopReason === 'cancelled') return { stopReason: 'cancelled' };
+        return { compacted: false, error: 'Antigravity 未正常结束压缩命令' };
+      };
       const caps = init.agentCapabilities ||= {};
       const meta = caps._meta ||= {};
       const fox = meta.fox ||= {};
       const methods = Array.isArray(fox.extensionMethods) ? fox.extensionMethods : [];
-      if (!methods.includes('session/compact')) fox.extensionMethods = [...methods, 'session/compact'];
+      fox.extensionMethods = [...methods, 'session/compact'];
     }
     initializations.set(item.id, init);
     publish(item.id, 'initialized', init);
@@ -256,6 +254,7 @@ async function startClaude(item, env, { checkAborted = () => {}, home: profileHo
     directory: path.join(home, 'claude-sessions'),
     configDirectory: item.systemMode ? (isolated.CLAUDE_CONFIG_DIR || path.join(realUserHome(), '.claude')) : isolated.CLAUDE_CONFIG_DIR,
     defaultModel: () => item.settings.model,
+    controlCwd: home,
     emit: packet => handleAcpLine(item.id, JSON.stringify({ method: 'session/update', params: packet })),
     redact: text => text,
     resolve: () => binary,
@@ -275,13 +274,20 @@ async function startClaude(item, env, { checkAborted = () => {}, home: profileHo
   });
   try {
     const init = await adapter.call('initialize');
-    const catalog = await adapter.call('fox/modelOptions');
     checkAborted();
     initializations.set(item.id, init);
-    rememberModelCatalog('claude', catalog);
-    publish(item.id, 'model-options', catalog);
     publish(item.id, 'initialized', init);
     publish(item.id, 'status', { status: 'running', init });
+    const requested = { model: item.settings.model, reasoningEffort: item.settings.reasoningEffort };
+    void adapter.call('fox/modelOptions', requested).then(catalog => {
+      if (acpProcesses.get(item.id) !== adapter) return;
+      rememberModelCatalog('claude', catalog);
+      if (item.settings.model === requested.model && item.settings.reasoningEffort === requested.reasoningEffort) {
+        publish(item.id, 'model-options', catalog);
+      }
+    }).catch(error => {
+      if (acpProcesses.get(item.id) === adapter) logRuntime({ source: 'claude', profileId: item.id, event: 'catalog-error', error: error.message });
+    });
     return { init };
   } catch (error) { stopChild(acpProcesses, item.id); throw error; }
 }

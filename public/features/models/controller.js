@@ -1,30 +1,13 @@
-import { usageFor } from '../../modules/profile-quota.js';
 import { restoreRunningTask } from '../../modules/session-activity.js';
 import { $, esc, toast } from '../../modules/ui.js';
 import { api } from '../../modules/api.js';
 import { effortNames, effortChoices, effortOption } from '../../../shared/policies/reasoning.js';
-import { codexModelRate, codexModelPrice, antigravityModelRate, antigravityModelPrice, formatDollarPrice, refreshMissingCodexPrices } from '../../modules/model-pricing.js';
 import { bindModelKeyboard } from './keyboard.js';
 
-export function createModelsController({ state, selected, conversationScope, resources, queueKey, activityFor, renderUsage, setConfigOptions, rebuildCommands, modelChoices, refreshProfileModels, refreshCredits, ensureSession, rememberDefaults }) {
+export function createModelsController({ state, selected, conversationScope, resources, queueKey, activityFor, renderUsage, setConfigOptions, rebuildCommands, modelChoices, refreshProfileModels, refreshCredits, pricing, ensureSession, rememberDefaults }) {
   let modelDialogRevision = 0;
   bindModelKeyboard($('#model-modal'));
-  function modelPrice(model) {
-    if (!model?.value) return null;
-    const item = selected();
-    if (item?.provider === 'antigravity') return antigravityModelPrice(model);
-    return item?.provider === 'ccr'
-      ? usageFor(item.id)?.model_reference_prices?.[model.value] || codexModelPrice(model)
-      : codexModelPrice(model);
-  }
-  function modelRate(model) {
-    if (selected()?.provider === 'antigravity') return antigravityModelRate(model, modelChoices());
-    if (selected()?.provider === 'codex') return codexModelRate(model, modelChoices());
-    if (selected()?.provider === 'ccr') return codexModelRate(model, modelChoices(), modelPrice);
-    if (selected()?.provider === 'deepseek') return '按 token 计费';
-    const rate = model?._meta?.kiro?.rateMultiplier;
-    return typeof rate === 'number' && Number.isFinite(rate) && rate >= 0 ? `${rate}×` : '倍率未知';
-  }
+  const modelRate = model => pricing?.modelRate(selected(), model, modelChoices()) || '';
 
   function pendingModelOptions() { const key = queueKey(); return key ? resources.get(key).pendingModelOptions || null : null; }
   async function applyPendingModelOptions() {
@@ -83,29 +66,30 @@ export function createModelsController({ state, selected, conversationScope, res
     const dialogCurrent = () => conversationCurrent() && modelDialogRevision === revision && !modal.classList.contains('hidden');
     if (opening && item) {
       void refreshProfileModels(item);
-      if (item.provider === 'ccr') void refreshCredits(true, item, true).then(() => {
+      if (pricing?.hasReferenceQuota(item) && refreshCredits) void refreshCredits(true, item, true).then(() => {
         if (dialogCurrent()) openModels();
       });
     }
     const option = state.configOptions.find(o => o.id === 'model');
     const pending = pendingModelOptions();
-    const codex = selected()?.provider === 'codex';
-    const antigravity = selected()?.provider === 'antigravity';
-    const showPrices = codex || antigravity || selected()?.provider === 'ccr';
-    $('#model-price-note').classList.toggle('hidden', !showPrices);
+    const showPrices = !!pricing?.hasPrices(item);
     $('#model-options').classList.add('model-grid');
     $('#model-options').classList.toggle('model-price-grid', showPrices);
-    const formatPrice = (codex || antigravity) ? formatDollarPrice : value => Number.isFinite(value) ? String(value) : '—';
-    const showRate = true;
+    const formatPrice = (value, model) => pricing.formatPrice(item, value, model);
+    const showRate = !!pricing && pricing.hasRate?.(item) !== false;
+    $('#model-price-note').classList.toggle('hidden', !showPrices || !showRate);
+    $('#model-options').classList.toggle('model-price-without-rate', showPrices && !showRate);
     $('#model-options').classList.toggle('model-name-grid', !showRate);
-    const header = !showRate ? '' : showPrices ? '<div class="model-grid-row model-grid-head"><span></span><span>倍率</span><span>输入</span><span>输出</span><span>缓存输入</span></div>' : '<div class="model-grid-row model-grid-head"><span></span><span>倍率</span></div>';
+    const rateHeading = showRate ? '<span>倍率</span>' : '';
+    const priceHeadings = showPrices ? '<span>输入</span><span>输出</span><span>缓存输入</span>' : '';
+    const header = showRate || showPrices ? `<div class="model-grid-row model-grid-head"><span></span>${rateHeading}${priceHeadings}</div>` : '';
     const rows = modelChoices().map(o => {
       const current = o.value === (pending?.model || (!selected()?.sessionId ? selected()?.settings?.model : '') || option?.currentValue);
       const name = `${current ? '<svg class="model-current-dot" viewBox="0 0 8 8" aria-hidden="true"><circle cx="4" cy="4" r="3"/></svg>' : ''}${esc(o.name || o.value)}${o.isDefault === true ? '<span class="model-default-badge" role="img" aria-label="CLI 默认" title="CLI 默认">◇</span>' : ''}`;
-      const cells = showPrices ? `<span class="model-name">${name}</span><span>${esc(modelRate(o))}</span>${[0, 1, 2].map(i => `<span>${formatPrice(modelPrice(o)?.[i])}</span>`).join('')}` : `<span class="model-name">${name}</span>${showRate ? `<span>${esc(modelRate(o))}</span>` : ''}`;
+      const cells = showPrices ? `<span class="model-name">${name}</span>${showRate ? `<span>${esc(modelRate(o))}</span>` : ''}${[0, 1, 2].map(i => `<span>${formatPrice(pricing.modelPrice(item, o)?.[i], o)}</span>`).join('')}` : `<span class="model-name">${name}</span>${showRate ? `<span>${esc(modelRate(o))}</span>` : ''}`;
       return `<button class="command-option model-grid-row" data-model="${esc(o.value)}" aria-pressed="${current}">${cells}</button>`;
     }).join('');
-    $('#model-options').innerHTML = rows ? `${showPrices ? '<div class="model-price-unit" title="标准速度、短上下文 API 单价；不代表套餐额度消耗，不含长上下文及加速加价。">官方参考价 · USD / 百万 token</div>' : ''}${header}${rows}` : '<p>当前 CLI 未提供模型列表</p>';
+    $('#model-options').innerHTML = rows ? `${showPrices ? '<div class="model-price-unit" title="标准 API 参考价。账户额度另计，长上下文和加速档价格以供应商为准。">官方参考价 · USD / 百万 token</div>' : ''}${header}${rows}` : '<p>当前 CLI 未提供模型列表</p>';
     const depthOptions = pending?.model && pending.model !== option?.currentValue ? [] : state.configOptions.filter(o => o.id !== 'model' && o.type === 'select' && (o.category === 'thought_level' || /effort|thinking|reasoning|思考|深度/i.test(o.id + ' ' + o.name)));
     if (selected()?.provider === 'kiro' && (pending?.model || (!selected()?.sessionId ? selected()?.settings?.model : '') || option?.currentValue) === 'auto') $('#model-options').insertAdjacentHTML('beforeend', '<p class="settings-note">思考强度：自动。Kiro auto 不支持手动设置；请选择具体模型以查看其支持的档位。</p>');
     $('#model-options').insertAdjacentHTML('beforeend', depthOptions.map(o => `<div class="effort-options"><span>思考程度</span><div>${effortButtons(o, 'data-effort')}</div></div>`).join(''));
@@ -114,19 +98,15 @@ export function createModelsController({ state, selected, conversationScope, res
     document.querySelectorAll('[data-effort]').forEach(b => b.onclick = () => changeModel(b.dataset.effort, b.dataset.effortConfig));
     $('#model-error').classList.add('hidden'); $('#model-modal').classList.remove('hidden');
     document.querySelectorAll('[data-model]').forEach(b => b.onclick = () => changeModel(b.dataset.model));
-    if (codex) void refreshMissingCodexPrices(modelChoices(), missing => {
-      const query = new URLSearchParams(missing.map(model => ['model', model.value.toLowerCase()]));
-      return api(`/api/codex-prices?${query}`, 'GET', undefined, { retry: false });
-    }).then(updated => {
+    if (showPrices) void pricing.refresh(item, modelChoices()).then(updated => {
       if (!updated || !dialogCurrent()) return;
-      const choices = modelChoices();
-      const models = new Map(choices.map(model => [model.value, model]));
+      const models = new Map(modelChoices().map(model => [model.value, model]));
       for (const button of $('#model-options').querySelectorAll('[data-model]')) {
         const model = models.get(button.dataset.model);
         if (!model) continue;
-        button.children[1].textContent = codexModelRate(model, choices);
-        const price = codexModelPrice(model);
-        for (let i = 0; i < 3; i++) button.children[i + 2].textContent = formatDollarPrice(price?.[i]);
+        if (showRate) button.children[1].textContent = modelRate(model);
+        const price = pricing.modelPrice(item, model);
+        for (let i = 0; i < 3; i++) button.children[i + (showRate ? 2 : 1)].textContent = formatPrice(price?.[i], model);
       }
     });
   }
@@ -137,7 +117,7 @@ export function createModelsController({ state, selected, conversationScope, res
     let effortId;
     const patch = configId === 'model' ? { model: value } : { reasoningEffort: value };
     try {
-      if (configId === 'model' && item && !item.simulation && (item.provider === 'codex' || !sessionId)) {
+      if (configId === 'model' && item && !item.simulation && (['codex', 'claude'].includes(item.provider) || !sessionId)) {
         const preview = await api(`/api/instances/${item.id}/model-options?model=${encodeURIComponent(value)}&reasoningEffort=`);
         if (!current()) return;
         const depth = effortOption(preview.configOptions);

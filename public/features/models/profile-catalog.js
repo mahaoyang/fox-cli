@@ -38,7 +38,7 @@ export function createProfileModelCatalog({ state, conversationScope, setConfigO
     return configModelChoices(state.configOptions).map(o => defaultModel && o.isDefault === undefined && o.value === defaultModel ? { ...o, isDefault: true } : o);
   }
   async function refreshCliDefault(item) {
-    if (!item || item.simulation || item.provider === 'codex' || item.status !== 'running') return;
+    if (!item || item.simulation || ['codex', 'claude'].includes(item.provider) || item.status !== 'running') return;
     const current = conversationScope.latest('cli-model-default');
     try {
       const data = await api(`/api/instances/${item.id}/model-options?model=${encodeURIComponent(item.settings.model || '')}`);

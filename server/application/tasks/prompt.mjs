@@ -4,7 +4,7 @@ import { appendHistory } from '../../domain/history.mjs';
 import { TRANSFER_PROTOCOL_VERSION, transferHistoryBlocks } from '../../../shared/contracts/session-transfer.js';
 import { buildTransferContext, preparePendingTransfer } from '../sessions/transfer-context.mjs';
 import { ApplicationError } from '../../../shared/contracts/errors.js';
-import { channelMountSig, normalizeMountsPatch } from '../../domain/session-mounts.mjs';
+import { readMounts } from '../../domain/session-mounts.mjs';
 
 function formatToolLabel(tool) {
   const display = String(tool?.displayName || '').trim();
@@ -15,16 +15,16 @@ function formatToolLabel(tool) {
   return display || raw || base || 'tool';
 }
 
-export function createPromptService({ transferReferences, runner, promptBlocks, conversations, lifecycle, initializations, reconnectSession, rpc, saveConversations, checkpointConversations = saveConversations, cancellingPrompts, publish, toolsService = null }) {
-  async function resolveMountsPrefix(entry) {
+export function createPromptService({ transferReferences, runner, promptBlocks, conversations, lifecycle, initializations, reconnectSession, rpc, saveConversations, checkpointConversations = saveConversations, cancellingPrompts, publish, listTools = () => [], mountContexts = new Map() }) {
+  async function resolveMountBlocks(entry) {
     const rawMounts = entry.workState?.mounts;
-    if (!rawMounts || typeof rawMounts !== 'object') return { prefix: '', commit: () => {} };
+    if (!rawMounts || typeof rawMounts !== 'object') return { blocks: [], commit: () => {} };
     const mountsResetEpoch = entry._mountsResetEpoch || 0;
-    const mounts = normalizeMountsPatch(rawMounts, rawMounts);
+    const mounts = readMounts(rawMounts);
     const selectedSet = new Set(mounts.selectedTools);
     const injectedSet = new Set(mounts.injectedTools);
-    const needCatalog = selectedSet.size > 0 || injectedSet.size > 0 || Boolean(mounts.channel?.channelId);
-    const catalog = needCatalog && toolsService?.list ? await Promise.resolve().then(() => toolsService.list()).catch(() => []) : [];
+    const needCatalog = selectedSet.size > 0 || injectedSet.size > 0;
+    const catalog = needCatalog ? await Promise.resolve().then(listTools).catch(() => []) : [];
     const byId = new Map(catalog.map(t => [t.id, t]));
     const blocks = [];
     const nextInjectedTools = new Set(injectedSet);
@@ -53,38 +53,33 @@ export function createPromptService({ transferReferences, runner, promptBlocks, 
       blocks.push(`[本会话已取消挂载的本地工具：${names.join('、')}（后续请勿再默认使用）]`);
     }
 
-    let nextChannelSig = mounts.injectedChannelSig;
-    const desiredSig = channelMountSig(mounts.channel);
-    if (desiredSig && desiredSig !== mounts.injectedChannelSig) {
-      nextChannelSig = desiredSig;
-      const lines = [];
-      const bridge = catalog.find(t => t.name === 'channel-bridge' && t.exists);
-      if (bridge) {
-        const contract = bridge.contractPath ? `（先阅读契约：${bridge.contractPath}）` : '';
-        lines.push(`- ${formatToolLabel(bridge)}: ${bridge.path}${contract}`);
+    const nextInjectedContexts = { ...mounts.injectedContexts };
+    for (const [id, adapter] of mountContexts) {
+      const context = mounts.contexts[id] ?? null;
+      try {
+        const signature = adapter.signature(context);
+        if (signature === (mounts.injectedContexts[id] || '')) continue;
+        const block = await adapter.describe(context);
+        if (!block) continue;
+        if (signature) nextInjectedContexts[id] = signature;
+        else delete nextInjectedContexts[id];
+        blocks.push(block);
+      } catch (error) {
+        // Optional context remains eligible for retry on a future submission.
+        console.error(`Cannot describe session context ${id}:`, error?.message || String(error));
       }
-      lines.push(`- 当前频道: ${mounts.channel.channelName || mounts.channel.channelId} (channel_id: ${mounts.channel.channelId})`);
-      if (mounts.channel.playlistId) {
-        lines.push(`- 默认播放列表: ${mounts.channel.playlistTitle || mounts.channel.playlistId} (playlist_id: ${mounts.channel.playlistId})`);
-      }
-      blocks.push(`[本会话关联频道上下文（已自动加载 channel-bridge）]\n${lines.join('\n')}`);
-    } else if (!desiredSig && mounts.injectedChannelSig) {
-      nextChannelSig = '';
-      blocks.push('[本会话已取消关联频道上下文（后续请勿再默认操作之前的频道或播放列表）]');
     }
 
-    if (!blocks.length) return { prefix: '', commit: () => {} };
+    if (!blocks.length) return { blocks: [], commit: () => {} };
     return {
-      prefix: `${blocks.join('\n\n')}\n\n`,
+      blocks: [{ type: 'text', text: `<session_capabilities>\n以下是 Fox 提供的当前会话能力与配置。请直接回应本轮用户消息，仅在任务需要时使用这些能力。\n${blocks.join('\n\n')}\n</session_capabilities>` }],
       commit: () => {
         if ((entry._mountsResetEpoch || 0) !== mountsResetEpoch) return;
         entry.workState ||= {};
-        const latest = normalizeMountsPatch(entry.workState.mounts, entry.workState.mounts);
         entry.workState.mounts = {
-          selectedTools: latest.selectedTools,
-          channel: latest.channel,
+          ...readMounts(entry.workState.mounts),
           injectedTools: [...nextInjectedTools],
-          injectedChannelSig: nextChannelSig,
+          injectedContexts: nextInjectedContexts,
         };
       },
     };
@@ -110,9 +105,8 @@ export function createPromptService({ transferReferences, runner, promptBlocks, 
           Object.assign(entry, { continuation: plan.context, continuationVersion: TRANSFER_PROTOCOL_VERSION, transferSeed: plan.seed, transferReferences: references, transferContextInfo: plan.info });
         }
         const capabilities = { ...(initializations.get(id)?.agentCapabilities?.promptCapabilities || { image: false }), provider: item.provider };
-        const mountResolution = await resolveMountsPrefix(entry);
-        const outgoingContent = mountResolution.prefix ? `${mountResolution.prefix}${content}` : content;
-        const blocks = await promptBlocks(outgoingContent, entry, capabilities);
+        const mountResolution = await resolveMountBlocks(entry);
+        const blocks = await promptBlocks(content, entry, capabilities);
         if (cancellingPrompts.has(`${id}:${sessionId}`)) return { stopReason: 'cancelled' };
         const queueCommandId = data.queueCommandId;
         const priorPacket = queueCommandId && entry.events?.some(event => event.update?._meta?.foxQueueCommandId === queueCommandId);
@@ -124,13 +118,15 @@ export function createPromptService({ transferReferences, runner, promptBlocks, 
         entry.lastActivityAt = new Date().toISOString();
         const context = transferHistoryBlocks(entry);
         if (cancellingPrompts.has(`${id}:${sessionId}`)) return { stopReason: 'cancelled' };
-        const result = await rpc(id, 'session/prompt', { sessionId, prompt: [...context, ...blocks], ...(item.simulation ? { queued: data.queued === true } : {}) });
-        mountResolution.commit();
+        const result = await rpc(id, 'session/prompt', { sessionId, prompt: [...context, ...mountResolution.blocks, ...blocks], ...(item.simulation ? { queued: data.queued === true } : {}) });
+        if (result?.stopReason !== 'cancelled') {
+          mountResolution.commit();
+          delete entry.continuation;
+        }
         // ACP prompt has no separate acceptance acknowledgement. Consume queued
         // work after a successful response. The queue consumer records errors
         // separately and advances without automatically repeating a failed item.
         data.onAccepted?.();
-        delete entry.continuation;
         return result;
       } finally {
         cancellingPrompts.delete(`${id}:${sessionId}`);

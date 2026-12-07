@@ -49,14 +49,17 @@ export function initAppUpdate() {
     finally { check.disabled = false; }
   };
   install.onclick = async () => {
-    if (!release) return;
+    if (check.disabled || install.disabled || !release) return;
     if (!installable || !release.installer) { window.open(release.url, '_blank', 'noopener,noreferrer'); return; }
-    if (!await confirmAction({ title: `升级至 v${release.latest}`, confirmLabel: '下载并升级', body: `<p>下载校验后将退出并安装 v${esc(release.latest)}，账号与历史数据保留。</p>` })) return;
-    installing = true;
+    const target = release;
     check.disabled = install.disabled = true;
-    note.textContent = '正在下载 0%';
-    try { await desktop.install(); note.textContent = '正在启动安装…'; }
-    catch (error) { note.textContent = error.message; }
+    try {
+      if (!await confirmAction({ title: `升级至 v${target.latest}`, confirmLabel: '下载并升级', body: `<p>下载校验后将退出并安装 v${esc(target.latest)}，账号与历史数据保留。</p><p>请先等待当前任务完成。</p>` })) return;
+      installing = true;
+      note.textContent = '正在准备安装包…';
+      await desktop.install();
+      note.textContent = '正在启动安装…';
+    } catch (error) { note.textContent = error.message; }
     finally { installing = false; check.disabled = install.disabled = false; }
   };
 }

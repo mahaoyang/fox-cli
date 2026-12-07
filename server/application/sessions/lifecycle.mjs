@@ -1,3 +1,4 @@
+import { agentSessionCapability } from '../../../shared/policies/agent-features.js';
 import { validateRetention } from '../../domain/retention.mjs';
 export { validateRetention } from '../../domain/retention.mjs';
 import { createConversationState } from '../state/catalog.mjs';
@@ -68,7 +69,7 @@ export function createSessionLifecycle(deps) {
     return e.source === 'project' || (!e.source && Object.hasOwn(sessionRegistry(), e.sessionId));
   }
   function supports(id, method) {
-    return !!initializations?.get(id)?.agentCapabilities?.sessionCapabilities?.[method];
+    return agentSessionCapability(initializations?.get(id), method);
   }
   async function closeRuntime(id, e) {
     if (!e || e.disconnected || !acpProcesses?.has(id) || !supports(id, 'close')) return;

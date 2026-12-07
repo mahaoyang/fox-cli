@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { contextSnapshot, count } from '../../../shared/policies/context-usage/common.js';
+import { claudeControl, claudeUsage } from './claude-control.mjs';
 import { readLines } from '../rpc/read-lines.mjs';
 
 // Effort starts at Haiku 5.5, Sonnet 4.6, and Opus 4.5.
@@ -16,41 +17,54 @@ function effortChoices(model) {
     ? ['auto', 'low', 'medium', 'high'] : [];
 }
 
-export function claudeModelOptions(model, effort) {
-  const choices = effortChoices(model);
+const nativeSessionIdPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const effortLabels = { auto: '自动', low: '低', medium: '中', high: '高', xhigh: '极高', max: '最高' };
+
+export function claudeModelOptions(model, effort, advertised) {
+  const choices = advertised ?? effortChoices(model);
   return choices.length ? [{
     id: 'reasoning_effort', category: 'thought_level', name: '思考深度', type: 'select',
     currentValue: choices.includes(effort) ? effort : 'auto',
-    options: choices.map((value, index) => ({ value, name: ['自动', '低', '中', '高'][index] })),
+    options: choices.map(value => ({ value, name: effortLabels[value] || value })),
   }] : [];
 }
 
-export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, configDirectory, emit, redact, defaultModel }) {
+export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, configDirectory, emit, redact, defaultModel, controlCwd }) {
   const sessions = new Map();
   const active = new Map();
+  const controls = new AbortController();
   mkdirSync(directory, { recursive: true, mode: 0o700 });
 
-  function removeSessionFiles(nativeId) {
-    if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(nativeId)) return false;
-    const marker = path.join(directory, nativeId);
-    let found = existsSync(marker);
+  function* projectFolders() {
     const projects = path.join(configDirectory, 'projects');
     for (const parent of [directory, configDirectory, projects]) {
       if (lstatSync(parent, { throwIfNoEntry: false })?.isSymbolicLink()) {
         throw new Error('Claude Code 会话目录路径已改变');
       }
     }
-    if (existsSync(projects)) {
-      for (const project of readdirSync(projects, { withFileTypes: true })) {
-        if (!project.isDirectory()) continue;
-        const folder = path.join(projects, project.name);
-        for (const name of [`${nativeId}.jsonl`, nativeId]) {
-          const target = path.join(folder, name);
-          const entry = lstatSync(target, { throwIfNoEntry: false });
-          if (!entry) continue;
-          rmSync(target, { recursive: name === nativeId, force: true });
-          found = true;
-        }
+    if (!existsSync(projects)) return;
+    for (const project of readdirSync(projects, { withFileTypes: true })) {
+      if (project.isDirectory()) yield path.join(projects, project.name);
+    }
+  }
+
+  function hasNativeTranscript(nativeId) {
+    for (const folder of projectFolders()) {
+      if (lstatSync(path.join(folder, `${nativeId}.jsonl`), { throwIfNoEntry: false })?.isFile()) return true;
+    }
+    return false;
+  }
+
+  function removeSessionFiles(nativeId) {
+    if (!nativeSessionIdPattern.test(nativeId)) return false;
+    const marker = path.join(directory, nativeId);
+    let found = existsSync(marker);
+    for (const folder of projectFolders()) {
+      for (const name of [`${nativeId}.jsonl`, nativeId]) {
+        const target = path.join(folder, name);
+        if (!lstatSync(target, { throwIfNoEntry: false })) continue;
+        rmSync(target, { recursive: name === nativeId, force: true });
+        found = true;
       }
     }
     rmSync(marker, { force: true });
@@ -83,29 +97,42 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
     } });
   }
 
+  const controlArgs = ['--print', '--verbose', '--input-format', 'stream-json', '--output-format', 'stream-json', '--strict-mcp-config', '--setting-sources', ''];
+  async function control(subtype) {
+    const binary = await resolveBinary();
+    if (closed) throw new Error('Claude Code 已断开');
+    return claudeControl(spawn(binary, [...controlArgs, '--no-session-persistence'], controlCwd), subtype, controls.signal);
+  }
+
   function prompt(id, state, blocks, compact = false) {
     if (active.has(id)) throw new Error('会话已有运行任务');
     const marker = path.join(directory, state.nativeId);
-    if (compact && !existsSync(marker)) return { compacted: false, error: '当前 Claude Code 会话还没有可压缩的消息' };
+    const resume = lstatSync(marker, { throwIfNoEntry: false })?.isFile() ||
+      (state.recoverNative && hasNativeTranscript(state.nativeId));
+    if (compact && !resume) return { compacted: false, error: '当前 Claude Code 会话还没有可压缩的消息' };
     const args = [
-      '--print', '--verbose', '--input-format', 'stream-json', '--output-format', 'stream-json', '--include-partial-messages',
-      ...(effortChoices(state.model).includes(state.effort) && state.effort !== 'auto' ? ['--effort', state.effort] : []),
-      ...(state.model === 'default' ? [] : ['--model', state.model]), '--strict-mcp-config', '--setting-sources', '',
+      ...controlArgs, '--include-partial-messages',
+      ...(choicesFor(state.model).includes(state.effort) && state.effort !== 'auto' ? ['--effort', state.effort] : []),
+      ...(state.model === 'default' ? [] : ['--model', state.model]),
       '--permission-mode', state.trusted ? 'bypassPermissions' : 'dontAsk',
-      existsSync(marker) ? '--resume' : '--session-id', state.nativeId,
+      resume ? '--resume' : '--session-id', state.nativeId,
     ];
-    const child = spawn(state.binary, args, state.cwd);
-    const task = { child, cancelled: false, compact, stdinClosed: compact };
-    active.set(id, task);
     const content = blocks.map(block => block.type === 'image'
       ? { type: 'image', source: { type: 'base64', media_type: block.mimeType, data: block.data } }
       : { type: 'text', text: block.type === 'resource' ? block.resource.text : block.text });
+    const child = spawn(state.binary, args, state.cwd);
+    state.recoverNative = true;
+    const task = { child, cancelled: false };
+    active.set(id, task);
     return new Promise((resolve, reject) => {
-      let result, error, lastUsage, stdoutMessage, stderr = '', settled = false;
+      let result, error, lastUsage, stdoutMessage, activeBlock, stderr = '', settled = false;
       let compacted = false, compactError;
       const done = (fn, value) => { if (settled) return; settled = true; active.delete(id); fn(value); };
       task.settle = cause => done(cause ? reject : resolve, cause || (compact ? { compacted: false, stopReason: 'cancelled' } : { stopReason: 'cancelled' }));
       const streamed = new Map();
+      const completed = new Set();
+      const assistantEvents = new Set();
+      const toolsSeen = new Set();
       const update = value => emit({ sessionId: id, update: value });
       const fail = cause => { error ||= cause; child.kill(); };
       child.once('error', cause => { error ||= cause; });
@@ -117,7 +144,7 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
           const event = JSON.parse(line);
           if (event.type === 'result') {
             result = event;
-            if (!task.stdinClosed) { task.stdinClosed = true; child.stdin.end(); }
+            if (!child.stdin.writableEnded) child.stdin.end();
             return;
           }
           if (compact) {
@@ -129,12 +156,14 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
           }
           if (event.type === 'stream_event') {
             const stream = event.event;
-            if (stream?.type === 'message_start') stdoutMessage = stream.message?.id;
+            if (event.parent_tool_use_id) return;
+            if (stream?.type === 'message_start') { stdoutMessage = stream.message?.id; activeBlock = undefined; }
+            if (stream?.type === 'content_block_start') activeBlock = { index: stream.index, type: stream.content_block?.type };
             if (stream?.type === 'content_block_delta' && stdoutMessage) {
               const messageId = `${stdoutMessage}:${stream.index}`;
               const text = stream.delta?.text || stream.delta?.thinking;
-              if (text) {
-                streamed.set(messageId, (streamed.get(messageId) || 0) + text.length);
+              if (text && !completed.has(messageId)) {
+                streamed.set(messageId, (streamed.get(messageId) || '') + text);
                 update({
                   sessionUpdate: stream.delta.type === 'thinking_delta' ? 'agent_thought_chunk' : 'agent_message_chunk',
                   messageId, content: { type: 'text', text },
@@ -143,22 +172,36 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
             }
           }
           if (event.type === 'assistant') {
+            if (event.uuid && assistantEvents.has(event.uuid)) return;
+            if (event.uuid) assistantEvents.add(event.uuid);
             const usage = event.message?.usage;
-            if (!event.isSynthetic && count(usage?.input_tokens) != null && count(usage?.output_tokens) != null) {
+            if (!event.parent_tool_use_id && !event.isSynthetic && count(usage?.input_tokens) != null && count(usage?.output_tokens) != null) {
               lastUsage = { usage, model: event.message.model };
             }
             for (const [index, block] of (event.message?.content || []).entries()) {
-              const messageId = `${event.message.id || event.uuid || randomUUID()}:${index}`;
-              if (block.type === 'text' || block.type === 'thinking') {
-                const text = (block.text || block.thinking || '').slice(streamed.get(messageId) || 0);
+              // Claude emits single-block assistant envelopes even when the
+              // corresponding stream block is at a higher index.
+              const streamIndex = event.message.content.length === 1 && event.message.id === stdoutMessage && activeBlock?.type === block.type
+                ? activeBlock.index : index;
+              const messageId = `${event.message.id || event.uuid || randomUUID()}:${streamIndex}`;
+              if (!event.parent_tool_use_id && (block.type === 'text' || block.type === 'thinking')) {
+                const snapshot = block.text || block.thinking || '';
+                const previous = streamed.get(messageId) || '';
+                const replace = !!previous && !snapshot.startsWith(previous) && !!snapshot;
+                const text = replace ? snapshot : snapshot.slice(previous.length);
+                if (completed.has(messageId)) continue;
+                completed.add(messageId);
                 streamed.delete(messageId);
                 if (text) update({
                   sessionUpdate: block.type === 'text' ? 'agent_message_chunk' : 'agent_thought_chunk',
-                  messageId, content: { type: 'text', text },
+                  messageId, content: { type: 'text', text }, ...(replace ? { replace } : {}),
                 });
                 update({ sessionUpdate: 'session_info_update', _meta: { fox: { kind: 'message_completed', messageId } } });
               }
-              if (block.type === 'tool_use') update({ sessionUpdate: 'tool_call', toolCallId: block.id, title: block.name, status: 'in_progress', rawInput: block.input });
+              if (block.type === 'tool_use' && !toolsSeen.has(block.id)) {
+                toolsSeen.add(block.id);
+                update({ sessionUpdate: 'tool_call', toolCallId: block.id, title: block.name, status: 'in_progress', rawInput: block.input });
+              }
             }
           }
           if (event.type === 'user' && Array.isArray(event.message?.content)) {
@@ -171,7 +214,8 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
       child.once('close', code => {
         if (settled) return;
         if (result?.session_id === state.nativeId && !result.is_error) {
-          try { writeFileSync(marker, '', { mode: 0o600 }); } catch (cause) { error ||= cause; }
+          // The native transcript is the fallback if the local marker cannot be written.
+          try { writeFileSync(marker, '', { mode: 0o600, flag: 'wx' }); } catch {}
         }
         if (task.cancelled && !result) return done(resolve, compact ? { compacted: false, stopReason: 'cancelled' } : { stopReason: 'cancelled' });
         if (error || code !== 0 || result?.subtype !== 'success' || result.is_error) {
@@ -215,44 +259,88 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
   adapter.kill = () => {
     if (closed) return;
     closed = true;
+    controls.abort();
     for (const id of [...active.keys()]) forceStop(id, new Error('Claude Code 已断开'));
     sessions.clear();
     adapter.emit('exit');
   };
   adapter.settleCancelledPrompt = sessionId => forceStop(sessionId, new Error('提供商未确认停止'));
-  const models = [
+  let models = [
     { value: 'default', name: 'Claude Code 默认模型' },
     { value: 'sonnet', name: 'Claude Sonnet' },
     { value: 'opus', name: 'Claude Opus' },
     { value: 'haiku', name: 'Claude Haiku' },
   ];
+  let catalog, retryCatalogAt = 0;
+  function modelName(model) {
+    const label = model.displayName || model.value;
+    if (typeof model.resolvedModel !== 'string' || !model.resolvedModel) return label;
+    const [, family, major, minor] = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2})(?:-|$))?/i.exec(model.resolvedModel) || [];
+    const version = major && [major, minor].filter(Boolean).join('.');
+    const resolved = family ? `${family[0].toUpperCase()}${family.slice(1)} ${version}` : model.resolvedModel;
+    if (model.value === 'default') return `Claude Code 默认 · ${resolved}`;
+    if (version && !/\d+(?:[.-]\d+)?/.test(label)) return resolved;
+    return label;
+  }
+  function discoverModels() {
+    if (Date.now() < retryCatalogAt) return;
+    catalog ||= control('initialize').then(data => {
+      if (!Array.isArray(data?.models)) throw new Error('Claude Code 未提供模型列表');
+      const choices = data.models.filter(model => typeof model?.value === 'string' && model.value).map(model => ({
+        value: model.value,
+        name: modelName(model),
+        resolvedModel: model.resolvedModel,
+        isDefault: model.value === 'default',
+        efforts: model.supportsEffort
+          ? ['auto', ...(Array.isArray(model.supportedEffortLevels) ? model.supportedEffortLevels : []).filter(value => value !== 'auto' && Object.hasOwn(effortLabels, value))]
+          : [],
+      }));
+      if (!choices.length) throw new Error('Claude Code 未提供模型列表');
+      models = choices;
+    }).catch(() => { catalog = undefined; retryCatalogAt = Date.now() + 60000; });
+    return catalog;
+  }
+  function choicesFor(model) {
+    return defaultModel ? models.find(option => option.value === model)?.efforts ?? [] : effortChoices(model);
+  }
   function configOptions(model, effort) {
-    const options = claudeModelOptions(model, effort);
+    const options = claudeModelOptions(model, effort, choicesFor(model));
     if (defaultModel) options.unshift({ id: 'model', name: '模型', type: 'select', currentValue: model, options: models });
     return options;
   }
+  let usageRequest;
   adapter.call = async (method, params = {}) => {
     if (closed) throw new Error('Claude Code 已断开');
     const { sessionId, nativeSessionId, cwd } = params;
+    if (defaultModel && method === 'account/usage') {
+      usageRequest ||= control('get_usage').then(claudeUsage).finally(() => { usageRequest = undefined; });
+      const data = await usageRequest;
+      return data ? { success: true, data } : { success: false, message: 'Claude Code 未提供订阅额度' };
+    }
+    if (defaultModel && ['fox/modelOptions', 'session/new', 'session/load'].includes(method)) {
+      await discoverModels();
+      if (closed) throw new Error('Claude Code 已断开');
+    }
+    const savedModel = method === 'session/load' && typeof params.model === 'string' && params.model;
     const model = defaultModel
-      ? [params.model, defaultModel(), 'default'].find(value => models.some(option => option.value === value))
+      ? savedModel || [params.model, defaultModel(), 'default'].find(value => models.some(option => option.value === value)) || models[0].value
       : params.model;
     if (defaultModel && method === 'initialize') return {
       protocolVersion: 1, agentInfo: { name: 'Claude Code', protocol: 'Stream JSON' },
       agentCapabilities: {
         loadSession: true, promptCapabilities: { image: true }, sessionCapabilities: { close: {}, delete: {} },
-        _meta: { fox: { extensionMethods: ['session/context', 'session/compact', '_session/steer'] } },
+        _meta: { fox: { extensionMethods: ['session/context', 'session/compact', 'account/usage'] } },
       },
     };
     if (defaultModel && method === 'fox/modelOptions') return { configOptions: configOptions(model, params.reasoningEffort) };
     if (method === 'session/new' || method === 'session/load') {
-      if (method === 'session/load' && !nativeSessionId && !params.allowEmpty) throw new Error('旧 CCR 直连会话请通过新会话继续');
+      if (method === 'session/load' && !nativeSessionId && !params.allowEmpty) throw new Error(defaultModel ? '此会话缺少 Claude Code 原生会话 ID，请迁移到新会话继续' : '旧 CCR 直连会话请通过新会话继续');
       const nativeId = nativeSessionId || randomUUID();
-      if (!/^[0-9a-f-]{36}$/i.test(nativeId)) throw new Error('Claude Code 会话 ID 无效');
+      if (!nativeSessionIdPattern.test(nativeId)) throw new Error('Claude Code 会话 ID 无效');
       const id = sessionId || nativeId;
       const binary = await resolveBinary();
       if (closed) throw new Error('Claude Code 已断开');
-      sessions.set(id, { binary, nativeId, cwd, model, effort: params.reasoningEffort, trusted: params._meta?.kiro?.policyPreset?.includes('allow-all') === true });
+      sessions.set(id, { binary, nativeId, cwd, model, recoverNative: method === 'session/load', effort: params.reasoningEffort, trusted: params._meta?.kiro?.policyPreset?.includes('allow-all') === true });
       return { sessionId: id, nativeSessionId: nativeId, cwd, configOptions: configOptions(model, params.reasoningEffort) };
     }
     const state = sessions.get(sessionId);
@@ -273,31 +361,17 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
       if (params.configId === 'model') {
         if (defaultModel && !models.some(option => option.value === params.value)) throw Object.assign(new Error('模型不在当前可用列表中'), { rpcRejected: true });
         if (state.model !== params.value) {
+          state.effort = 'auto';
           state.context = undefined;
           publishContext(sessionId, null);
         }
         state.model = params.value;
       }
-      else if (params.configId === 'reasoning_effort' && effortChoices(state.model).includes(params.value)) state.effort = params.value;
+      else if (params.configId === 'reasoning_effort' && choicesFor(state.model).includes(params.value)) state.effort = params.value;
       else throw Object.assign(new Error('此 Claude 模型不支持该思考档位'), { rpcRejected: true });
       return { configOptions: configOptions(state.model, state.effort) };
     }
     if (method === 'session/prompt') return prompt(sessionId, state, params.prompt);
-    if (method === '_session/steer') {
-      const task = active.get(sessionId);
-      if (!task || task.compact || task.cancelled || task.stdinClosed || !task.child.stdin?.writable) {
-        return { queued: false, dropped: '当前没有可插话的运行任务' };
-      }
-      const blocks = Array.isArray(params.prompt) && params.prompt.length
-        ? params.prompt
-        : [{ type: 'text', text: String(params.message || '') }];
-      const content = blocks.map(block => block.type === 'image'
-        ? { type: 'image', source: { type: 'base64', media_type: block.mimeType, data: block.data } }
-        : { type: 'text', text: block.type === 'resource' ? block.resource.text : block.text });
-      task.child.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null }) + '\n');
-      emit({ sessionId, update: { sessionUpdate: 'session_info_update', _meta: { fox: { kind: 'steering_injected', messageId: params.messageId } } } });
-      return { queued: true };
-    }
     if (method === 'session/compact') return prompt(sessionId, state, [{ type: 'text', text: '/compact' }], true);
     throw new Error(`Claude Code 不支持操作 ${method}`);
   };

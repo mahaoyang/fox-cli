@@ -1,3 +1,5 @@
+import { createSessionDiscovery } from '../server/application/connections/discovery.mjs';
+import { createTaskQueryActions } from '../server/application/queries/task-actions.mjs';
 import { referencePathExists } from '../server/infrastructure/files/paths.mjs';
 import { createTransferReferenceResolver } from '../server/application/sessions/transfer-references.mjs';
 const transferReferences = createTransferReferenceResolver(referencePathExists);
@@ -10,7 +12,7 @@ let saved = 0;
 const service = createCompactService({ transferReferences,
   runner: { start: (_id, _sid, _kind, execute) => ({ promise: execute() }) },
   conversations: new Map([['p', new Map([['s', entry]])]]),
-  lifecycle: { isLocked: () => false }, initializations: new Map([['p', { agentCapabilities: { _meta: { fox: { extensionMethods: ['session/compact'] } } } }]]),
+  lifecycle: { isLocked: () => false },
   operation: () => 'session/compact', compaction: { get: () => null, prepare: () => async () => ({ status: 'completed' }) },
   saveConversations: () => saved++, publish: (...args) => published.push(args),
 });
@@ -32,7 +34,6 @@ for (const provider of ['codex', 'deepseek', 'kiro']) {
       runner: { start: (_id, _sid, _kind, execute) => ({ promise: execute() }) },
       conversations: new Map([['p', new Map([['s', { events: [] }]])]]),
       lifecycle: { isLocked: () => false },
-      initializations: new Map([['p', { agentCapabilities: { _meta: { fox: { extensionMethods: methods } } } }]]),
       operation: (_id, feature) => ({ compact: methods[0], context: methods[1], usage: methods[2] })[feature],
       compaction: { get: () => null, prepare: () => async () => ({ status }) },
       rpc: async (_id, method, params) => {
@@ -48,3 +49,33 @@ for (const provider of ['codex', 'deepseek', 'kiro']) {
   }
 }
 console.log('PASS: compaction does not query context or account usage for any provider');
+
+
+// Capability negotiation honors advertised aliases and sends the matching arguments.
+const instances = new Map([['p', { provider: 'claude' }]]);
+const initializations = new Map();
+const calls = [];
+const rpc = async (_id, method, params) => { calls.push([method, params]); return {}; };
+const { operation } = createSessionDiscovery({ instances, initializations, rpc });
+const context = createTaskQueryActions({ conversations: new Map([['p', new Map([['s', {}]])]]), rpc, operation });
+const input = { operation: 'context', id: 'p', input: { sessionId: 's' } };
+assert.equal((await context(input)).status, 409);
+assert.equal(calls.length, 0);
+initializations.set('p', { agentCapabilities: { _meta: { fox: { extensionMethods: 'session/context' } } } });
+assert.equal((await context(input)).status, 409);
+initializations.set('p', { agentCapabilities: { _meta: { kiro: { extensionMethods: ['_kiro/session/context'] } } } });
+assert.equal((await context(input)).status, 200);
+assert.deepEqual(calls.pop(), ['_kiro/session/context', { sessionId: 's', subcommand: 'show' }]);
+initializations.set('p', { agentCapabilities: { _meta: { fox: { extensionMethods: ['session/context', '_kiro/session/context'] } } } });
+assert.equal((await context(input)).status, 200);
+assert.deepEqual(calls.pop(), ['session/context', { sessionId: 's' }]);
+console.log('PASS: Fox negotiates the actual context capability and matches the request shape to the selected method');
+
+instances.get('p').provider = 'kiro';
+const mixed = { fox: { extensionMethods: ['session/context'] }, kiro: { extensionMethods: ['_kiro/session/context'] } };
+initializations.set('p', { agentCapabilities: { _meta: mixed } });
+assert.equal((await context(input)).status, 200);
+assert.deepEqual(calls.pop(), ['_kiro/session/context', { sessionId: 's', subcommand: 'show' }]);
+mixed.fox.extensionMethods = 'malformed';
+assert.equal((await context(input)).status, 200);
+assert.deepEqual(calls.pop(), ['_kiro/session/context', { sessionId: 's', subcommand: 'show' }]);

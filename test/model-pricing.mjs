@@ -79,6 +79,7 @@ try {
 }
 console.log('PASS: backend price persistence and Standard short-context parsing');
 
+const { pricing } = await import('../public/components/model-pricing.js');
 const { createModelsController } = await import('../public/features/models/controller.js');
 const { storeProfileUsage } = await import('../public/modules/profile-quota.js');
 const profile = { id: 'ccr-profile', provider: 'ccr' };
@@ -95,6 +96,7 @@ try {
   };
   storeProfileUsage(profile, { model_reference_prices: { 'claude-test': [1, 3, null] } });
   const { modelRate } = createModelsController({
+    pricing,
     selected: () => profile,
     modelChoices: () => choices,
   });
@@ -154,6 +156,7 @@ try {
   };
   const requests = [];
   const { openModels } = createModelsController({
+    pricing,
     state: { configOptions: [] }, selected: () => profile,
     conversationScope: createViewScope(() => profile.id),
     queueKey: () => null, modelChoices: () => choices,

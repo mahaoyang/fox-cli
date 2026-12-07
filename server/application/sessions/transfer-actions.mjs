@@ -5,7 +5,7 @@ import { transferSettings, applyTransferSettings, transferredWorkState } from '.
 import { moveTransferFiles } from './transfer-files.mjs';
 import { actionResult } from '../result.mjs';
 
-export function createSessionTransferActions({ transferReferences, transferContextPlan, conversationState, DATA, instances, instanceHome, lifecycle, conversations, sessions, saveConversations, sanitize, startAcp, kiroModelRefreshes, kiroModels, rpc, hasActivePrompt, publish, rememberSession, sessionRegistry, saveSessionRegistry }) {
+export function createSessionTransferActions({ transferReferences, transferContextPlan, conversationState, DATA, instances, instanceHome, lifecycle, conversations, sessions, saveConversations, sanitize, startAcp, providerSessions, hasActivePrompt, publish, rememberSession, sessionRegistry, saveSessionRegistry }) {
   return async ({ operation: command, input = {}, query = new URLSearchParams(), id, variant, item }) => {
       if (command === 'transfer') {
         const data = input, target = instances.get(data.targetId);
@@ -18,7 +18,7 @@ export function createSessionTransferActions({ transferReferences, transferConte
           const original = conversations.get(id)?.get(data.sessionId);
           if (!original || original.archivedAt) throw new Error('当前会话不可迁移');
           await startAcp(target);
-          if ((!target.provider || target.provider === 'kiro') && !target.simulation) await kiroModelRefreshes.get(target.id);
+          await providerSessions.prepareCreate(target, target.settings.model, { transfer: true });
           let settings = transferSettings(item, target, original);
           const cwd = original.cwd;
           let created, entry, transfer, committed = false;
@@ -26,9 +26,13 @@ export function createSessionTransferActions({ transferReferences, transferConte
             if (hasActivePrompt(id, data.sessionId)) throw new Error('请先停止回复，再迁移会话');
             await lifecycle.closeRuntime(id, original);
             transfer = await moveTransferFiles(original, DATA);
-            created = { ...await rpc(target.id, 'session/new', { cwd, model: ['codex', 'deepseek', 'ccr', 'claude'].includes(target.provider) ? target.settings.model || undefined : undefined, mcpServers: [], ...({ _meta: { kiro: { ...(settings.trustAllTools ? { policyPreset: ['allow-all'] } : {}), ...(target.provider !== 'codex' && kiroModels.get(target.id)?.configOptions?.find(o => o.id === 'model')?.options?.some(o => o.value === target.settings.model) ? { modelId: target.settings.model } : {}) } } }) }), cwd };
+            created = await providerSessions.create(target, cwd, { model: target.settings.model, trustAllTools: settings.trustAllTools });
             const files = await transfer.finalize(created.sessionId);
-            settings = await applyTransferSettings(created, settings, target.settings, (configId, value) => rpc(target.id, 'session/set_config_option', { sessionId: created.sessionId, configId, value }));
+            const targetSession = { sessionId: created.sessionId, session: created, settings, trustAllTools: settings.trustAllTools };
+            settings = await applyTransferSettings(created, settings, target.settings, async (configId, value) => {
+              const { result } = await providerSessions.setOption(target, targetSession, configId, value);
+              return result;
+            });
             const references = await transferReferences(original, files, cwd);
             const formatter = referenceFormatter(references);
             const contextPlan = await transferContextPlan(original, instanceHome(id), item.provider, references);

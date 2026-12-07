@@ -7,7 +7,6 @@ export function createTasksRoutes({ execute }) {
     if (req.method === 'POST' && action === 'queue') operation = 'control-queue';
     if (req.method === 'GET' && action === 'model-options') operation = 'model-options';
     if (req.method === 'POST' && action === 'context') operation = 'context';
-    if (req.method === 'POST' && action === 'usage') operation = 'usage';
     if (req.method === 'POST' && action === 'cancel') operation = 'cancel';
     if (req.method === 'POST' && action === 'steer') operation = 'steer';
     if (req.method === 'POST' && action === 'prompt') operation = 'prompt';

@@ -72,7 +72,7 @@ try{
    rememberBrowserPreference('active-tab', JSON.stringify({ instanceId: id, sessionId: null }));
  }, c.id);
  await page.reload();
- await page.waitForFunction(()=>document.querySelector('#top-instance').textContent==='C'&&!document.querySelector('#current-model').disabled);
+ await page.waitForFunction(()=>document.querySelector('#top-instance').textContent==='C'&&document.querySelector('#current-model').textContent.includes('Model A'));
  assert.ok((await page.locator('#current-model').textContent()).includes('Model A'));
  assert.ok((await page.locator('#current-effort').textContent()).includes('高'));
  assert.equal(await page.locator('#composer-defaults').isEnabled(),true);
@@ -96,8 +96,9 @@ try{
  await page.waitForFunction(()=>document.querySelector('#model-modal').classList.contains('hidden')&&document.querySelector('#current-effort').textContent.includes('低'));
  account=(await api('/api/state')).instances.find(item=>item.id===c.id);
  assert.equal(account.conversations.length,0);assert.equal(account.settings.model,'model-b');assert.equal(account.settings.reasoningEffort,'low');
+ const created = page.waitForResponse(response => response.url().endsWith(`/api/instances/${c.id}/sessions`) && response.ok());
  await page.locator('#session-tab-new').click();await page.locator('#session-create').click();
- await page.waitForFunction(()=>document.querySelector('#session-modal').classList.contains('hidden'));
+ await created;
  account=(await api('/api/state')).instances.find(item=>item.id===c.id);
  assert.equal(account.conversations[0].settings.model,'model-b');assert.equal(account.conversations[0].settings.reasoningEffort,'low');
  assert.deepEqual(errors,[]);
