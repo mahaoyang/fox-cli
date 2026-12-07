@@ -14,6 +14,7 @@ function createDesktopUpdates({
   let enabled = !fs.existsSync(disabled);
   let inflight;
   let applying = false;
+  let downloadProgress = null;
   let startupCheck;
   let retryCheck;
   let scheduled = false;
@@ -30,7 +31,13 @@ function createDesktopUpdates({
   }
 
   function info() {
-    return { current, installable, autoUpdate: installable && enabled, pendingVersion: installable ? pending()?.version ?? null : null };
+    return {
+      current,
+      installable,
+      autoUpdate: installable && enabled,
+      pendingVersion: installable ? pending()?.version ?? null : null,
+      downloadProgress,
+    };
   }
 
   function setEnabled(value) {
@@ -90,7 +97,14 @@ function createDesktopUpdates({
       }
       if (!release.available || !release.installer) return null;
       if (previous?.version === release.latest && previous.digest === release.installer.digest && await verified(previous)) return previous;
-      const file = await source.downloadInstaller(release.installer, directory, undefined, signal);
+      let lastPercent = -1;
+      const onProgress = progress => {
+        if (progress.percent === lastPercent) return;
+        lastPercent = progress.percent;
+        downloadProgress = progress;
+        try { report(info()); } catch {}
+      };
+      const file = await source.downloadInstaller(release.installer, directory, undefined, signal, onProgress);
       const value = { folder: path.basename(path.dirname(file)), version: release.latest, digest: release.installer.digest, size: release.installer.size };
       try {
         signal.throwIfAborted();
@@ -104,9 +118,16 @@ function createDesktopUpdates({
         throw error;
       }
       if (previous) await removePackage(previous.file);
+      downloadProgress = null;
       try { report(info()); } catch {}
       return { ...value, file };
-    })().finally(() => { inflight = null; });
+    })().finally(() => {
+      inflight = null;
+      if (downloadProgress) {
+        downloadProgress = null;
+        try { report(info()); } catch {}
+      }
+    });
     inflight = { task, controller, automatic };
     return task;
   }

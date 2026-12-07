@@ -13,6 +13,7 @@ const FRIENDLY_TOOL_NAMES = {
   'assets-downloader': '素材下载',
   'demo-recorder': '录屏演示',
   'media-postprocess': '媒体后处理',
+  'compshare-cli': '优云智算',
 };
 
 function displayToolName(tool) {
@@ -540,9 +541,92 @@ export function createSessionTools({ $, toast, selected }) {
     }
   });
 
+  // CompShare AccessKey configuration
+  const csStatus = $('#compshare-status');
+  const csPubInput = $('#compshare-public-key');
+  const csPrivInput = $('#compshare-private-key');
+  const csSaveBtn = $('#compshare-save-btn');
+  const csImportBtn = $('#compshare-import-btn');
+  const csImportFile = $('#compshare-import-file');
+  const csClearBtn = $('#compshare-clear-btn');
+  const csNote = $('#compshare-note');
+
+  function renderCompshareStatus(cfg) {
+    if (!csStatus) return;
+    if (cfg?.configured) {
+      csStatus.textContent = `已配置 · ${cfg.publicKeyMasked || cfg.currentProfile || 'default'}`;
+      csClearBtn?.classList.toggle('hidden', cfg.source !== 'file');
+    } else {
+      csStatus.textContent = '未配置';
+      csClearBtn?.classList.add('hidden');
+    }
+  }
+
+  async function loadCompshareConfig() {
+    if (!csStatus) return;
+    try {
+      renderCompshareStatus(await api('/api/tools/compshare-config'));
+    } catch {
+      // ignore initial load error
+    }
+  }
+
+  csSaveBtn?.addEventListener('click', async () => {
+    const publicKey = (csPubInput?.value || '').trim();
+    const privateKey = (csPrivInput?.value || '').trim();
+    if (!publicKey || !privateKey) {
+      if (csNote) csNote.textContent = '请填写 Public Key 和 Private Key';
+      return;
+    }
+    csSaveBtn.disabled = true;
+    try {
+      const cfg = await api('/api/tools/compshare-config', 'PUT', { publicKey, privateKey });
+      renderCompshareStatus(cfg);
+      if (csPubInput) csPubInput.value = '';
+      if (csPrivInput) csPrivInput.value = '';
+      if (csNote) csNote.textContent = `已写入 ${cfg.configPath}`;
+    } catch (err) {
+      if (csNote) csNote.textContent = err?.message || '保存失败';
+    } finally {
+      csSaveBtn.disabled = false;
+    }
+  });
+
+  csImportBtn?.addEventListener('click', () => {
+    csImportFile?.click();
+  });
+
+  csImportFile?.addEventListener('change', async () => {
+    const file = csImportFile.files?.[0];
+    csImportFile.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const cfg = await api('/api/tools/compshare-config/import', 'POST', { text });
+      renderCompshareStatus(cfg);
+      if (csNote) csNote.textContent = `已导入并写入 ${cfg.configPath}`;
+    } catch (err) {
+      if (csNote) csNote.textContent = err?.message || '导入失败';
+    }
+  });
+
+  csClearBtn?.addEventListener('click', async () => {
+    csClearBtn.disabled = true;
+    try {
+      const cfg = await api('/api/tools/compshare-config', 'DELETE');
+      renderCompshareStatus(cfg);
+      if (csNote) csNote.textContent = '已清除配置';
+    } catch (err) {
+      if (csNote) csNote.textContent = err?.message || '清除失败';
+    } finally {
+      csClearBtn.disabled = false;
+    }
+  });
+
   // Initial background load so chips/button work immediately
   void loadCatalog(false);
   void loadChannelsCatalog();
+  void loadCompshareConfig();
 
   return {
     syncSession: () => {

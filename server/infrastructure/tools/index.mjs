@@ -3,6 +3,13 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import {
+  clearCompshareConfig,
+  getBuiltinCompshareCliTool,
+  getCompshareConfig,
+  importCompshareConfig,
+  saveCompshareConfig,
+} from './compshare-cli.mjs';
 
 const execFileAsync = promisify(execFile);
 const IS_WIN = process.platform === 'win32';
@@ -21,6 +28,7 @@ const FRIENDLY_TOOL_NAMES = {
   'demo-recorder': '录屏演示',
   'media-postprocess': '媒体后处理',
   'channel-bridge': '频道管理',
+  'compshare-cli': '优云智算',
 };
 
 function buildChannelBridgeContract(homeDir, binPath) {
@@ -386,7 +394,8 @@ export function createToolsService({ ROOT = '', DATA }) {
     if (!mediaTool.exists && mediaPostprocessWheelDir) {
       ensureMediaPostprocessInstalled();
     }
-    return [mediaTool, ...loadRaw().map(hydrateTool)];
+    const compshareTool = getBuiltinCompshareCliTool({ ROOT, DATA });
+    return [compshareTool, mediaTool, ...loadRaw().map(hydrateTool)];
   };
   const getChannelBridge = () => getBuiltinChannelBridgeTool(DATA);
 
@@ -427,5 +436,15 @@ export function createToolsService({ ROOT = '', DATA }) {
     return { ok: true, tools: list() };
   };
 
-  return { list, getChannelBridge, ensureMediaPostprocessInstalled, add, remove };
+  return {
+    list,
+    getChannelBridge,
+    ensureMediaPostprocessInstalled,
+    add,
+    remove,
+    getCompshareConfig,
+    saveCompshareConfig,
+    importCompshareConfig,
+    clearCompshareConfig,
+  };
 }

@@ -48,7 +48,7 @@ async function cleanupPartialDownloads(directory, installer) {
     .map(name => fs.rm(path.join(directory, name), { force: true })));
 }
 
-async function downloadInstaller(installer, directory, request = fetch, signal) {
+async function downloadInstaller(installer, directory, request = fetch, signal, onProgress) {
   const name = partialName(installer);
   if (!name) throw new Error('安装包校验信息无效');
   await fs.mkdir(directory, { recursive: true });
@@ -62,6 +62,11 @@ async function downloadInstaller(installer, directory, request = fetch, signal) 
     await fs.rm(partial, { force: true });
     offset = 0;
   }
+  const emitProgress = () => {
+    if (typeof onProgress !== 'function') return;
+    const percent = Math.min(100, Math.floor((offset / installer.size) * 100));
+    try { onProgress({ downloaded: offset, total: installer.size, percent }); } catch {}
+  };
 
   const idle = new AbortController();
   const idleTimer = setTimeout(() => idle.abort(new Error('安装包下载超时，请重试')), 30000);
@@ -69,6 +74,7 @@ async function downloadInstaller(installer, directory, request = fetch, signal) 
   const downloadSignal = timeoutSignal(600000, signal ? AbortSignal.any([signal, idle.signal]) : idle.signal);
   let invalid = false;
   try {
+    emitProgress();
     if (offset < installer.size) {
       const get = start => request(installer.url, {
         signal: downloadSignal,
@@ -89,6 +95,7 @@ async function downloadInstaller(installer, directory, request = fetch, signal) 
         throw new Error(`安装包下载失败（${response.status}）`);
       }
       if (!response.body) throw new Error('安装包下载内容为空');
+      emitProgress();
       const handle = await fs.open(partial, offset ? 'a' : 'w');
       try {
         for await (const chunk of response.body) {
@@ -99,6 +106,7 @@ async function downloadInstaller(installer, directory, request = fetch, signal) 
             throw new Error('安装包校验失败，请重新检查更新');
           }
           await handle.writeFile(chunk);
+          emitProgress();
         }
       } finally { await handle.close(); }
       if (offset !== installer.size) throw new Error('安装包下载未完成，下次将继续下载');

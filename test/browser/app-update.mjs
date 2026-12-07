@@ -26,7 +26,7 @@ try {
   await page.waitForFunction(() => document.querySelector('#app-update-note').textContent.includes('发现新版本'));
   assert.equal(await page.locator('#app-update-install').innerText(), '前往发布页');
   mode = 'same'; await page.locator('#app-update-check').click();
-  await page.waitForFunction(() => document.querySelector('#app-update-note').textContent.includes('最新正式版本'));
+  await page.waitForFunction(() => document.querySelector('#app-update-note').textContent.includes('已是最新版本'));
   assert(await page.locator('#app-update-install').isHidden());
   mode = 'error'; await page.locator('#app-update-check').click();
   await page.waitForFunction(() => document.querySelector('#app-update-note').textContent.includes('失败'));

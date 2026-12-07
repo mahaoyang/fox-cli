@@ -253,12 +253,28 @@ html[data-glass="on"] .modal-card {
   min-height: 32px;
   height: 32px;
 }
+.modal-card .primary-button {
+  border-radius: 8px;
+  box-shadow: none;
+}
 .modal-card .secondary-button {
   border: 0;
   background: color-mix(in oklch, var(--text) 7%, transparent);
   box-shadow: none;
   border-radius: 8px;
   transition: background var(--motion-fast), color var(--motion-fast);
+}
+.modal-card .primary-button.small,
+.modal-card .secondary-button.small {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 30px;
+  min-height: 30px;
+  padding: 0 12px;
+  font-size: var(--font-size-12);
+  line-height: 1;
+  white-space: nowrap;
 }
 .modal-card .secondary-button:hover:not(:disabled) {
   border: 0;

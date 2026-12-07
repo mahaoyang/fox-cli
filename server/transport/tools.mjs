@@ -11,6 +11,24 @@ export function createToolsRoutes({ toolsService }) {
       });
     }
 
+    if (req.method === 'GET' && url.pathname === '/api/tools/compshare-config') {
+      return sendJson(res, 200, toolsService.getCompshareConfig());
+    }
+
+    if (req.method === 'PUT' && url.pathname === '/api/tools/compshare-config') {
+      const payload = await body(req);
+      return sendJson(res, 200, toolsService.saveCompshareConfig(payload || {}));
+    }
+
+    if (req.method === 'POST' && url.pathname === '/api/tools/compshare-config/import') {
+      const payload = await body(req);
+      return sendJson(res, 200, toolsService.importCompshareConfig(payload || {}));
+    }
+
+    if (req.method === 'DELETE' && url.pathname === '/api/tools/compshare-config') {
+      return sendJson(res, 200, toolsService.clearCompshareConfig());
+    }
+
     if (req.method === 'POST' && url.pathname === '/api/tools') {
       const payload = await body(req);
       return sendJson(res, 200, toolsService.add(payload || {}));
