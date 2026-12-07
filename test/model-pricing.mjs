@@ -132,3 +132,46 @@ assert.equal(antigravityModelRate(agyChoices[3], agyChoices), '价格未知');
 assert.equal(antigravityModelRate(agyChoices[6], agyChoices), '1×');
 assert.equal(antigravityModelRate(agyChoices[7], agyChoices), '0.5×');
 console.log('PASS: Antigravity static reference prices and Orchestrator unknown pricing');
+
+const { createViewScope } = await import('../public/modules/view-scope.js');
+try {
+  const controls = new Map();
+  let renders = 0;
+  globalThis.document = {
+    addEventListener() {},
+    querySelectorAll: () => [],
+    querySelector(selector) {
+      if (!controls.has(selector)) {
+        const classes = new Set(['hidden']);
+        controls.set(selector, {
+          classList: { contains: name => classes.has(name), add: name => classes.add(name), remove: name => classes.delete(name), toggle() {} },
+          set innerHTML(_html) { renders++; },
+          insertAdjacentHTML() {},
+        });
+      }
+      return controls.get(selector);
+    },
+  };
+  const requests = [];
+  const { openModels } = createModelsController({
+    state: { configOptions: [] }, selected: () => profile,
+    conversationScope: createViewScope(() => profile.id),
+    queueKey: () => null, modelChoices: () => choices,
+    refreshProfileModels() {},
+    refreshCredits: () => new Promise(resolve => requests.push(resolve)),
+  });
+  openModels();
+  document.querySelector('#model-close').onclick();
+  openModels();
+  assert.equal(renders, 2);
+  requests[0]();
+  await Promise.resolve();
+  assert.equal(renders, 2, 'a closed dialog cannot update the reopened dialog');
+  requests[1]();
+  await Promise.resolve();
+  assert.equal(renders, 3, 'the current dialog can refresh its pricing');
+} finally {
+  if (originalDocument === undefined) delete globalThis.document;
+  else globalThis.document = originalDocument;
+}
+console.log('PASS: reopening the model dialog isolates delayed pricing feedback');

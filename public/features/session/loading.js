@@ -105,7 +105,20 @@ export function createSessionLoading({ acceptInit, acceptSession, applyPendingMo
     if (previousId && previousId !== id) void api('/api/release', 'POST', { id: previousId }).catch(() => {});
     state.selected = id; state.messages = []; state.commands = []; state.modes = []; state.advertisedCommands = []; closeSlashSearch(); state.initialized = null; setConfigOptions([]); setContextUsage(null);
     renderCreditPlaceholder(); renderUsage();
-    rememberActiveTab(); if (!state.focus) { resetLogin(); restoreLogin(); } if (state.focus === id) state.focus = null; syncFocusEvents(); const item = selected(); if (item) { loadSession(item.sessionId, { onHistoryReady: () => { if (state.selected === id && !state.source) connectEvents(selected()); } }).then(() => { if (state.selected === id) void refreshCredits(); }).catch(e => toast(e)); } render();
+    rememberActiveTab();
+    if (!state.focus) { resetLogin(); restoreLogin(); }
+    if (state.focus === id) state.focus = null;
+    syncFocusEvents();
+    const item = selected();
+    if (item) {
+      const loading = loadSession(item.sessionId, {
+        onHistoryReady: () => { if (state.selected === id && !state.source) connectEvents(selected()); },
+      });
+      const current = conversationScope.capture();
+      void loading.then(() => { if (current()) void refreshCredits(); })
+        .catch(error => { if (current()) toast(error); });
+    }
+    render();
   }
   return { sessionLoads, hasSessionLoad, loadSession, selectInstance, invalidateSession, messageCache };
 }

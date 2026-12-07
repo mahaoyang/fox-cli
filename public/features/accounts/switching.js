@@ -31,7 +31,7 @@ export function createAccountSwitching({ state, selected, activityFor, composerD
   }
   const poolAuto = () => browserPreference('pool-auto', '1') !== '0';
   let transferring = false;
-  async function transferSession(item, sessionId, targetId, isCurrent) {
+  async function transferSession(item, sessionId, targetId, isCurrent, onActivate) {
     if (transferring) return false;
     transferring = true;
     const activity = activityFor(`${item.id}:${sessionId}`);
@@ -48,17 +48,19 @@ export function createAccountSwitching({ state, selected, activityFor, composerD
       const snapshot = await api('/api/state'), activate = isCurrent();
       state.instances = reconcileProfiles(state.instances, snapshot.instances); resources.hydrate();
       const sourceRemoved = item.sessionId === sessionId;
+      const viewingRemoved = sourceRemoved && selected()?.id === item.id && selected()?.sessionId === sessionId;
       if (sourceRemoved) item.sessionId = snapshot.instances.find(profile => profile.id === item.id)?.sessionId || null;
       activity.busy = false;
       if (activate) {
         const target = state.instances.find(profile => profile.id === result.targetId);
         if (target) target.sessionId = result.sessionId;
         selectInstance(result.targetId);
+        focusPromptInput();
+        onActivate?.();
       }
-      else if (sourceRemoved && state.selected === item.id) await loadSession(item.sessionId);
-      focusPromptInput();
+      else if (viewingRemoved) await loadSession(item.sessionId);
       return true;
-    } catch (error) { toast(error, { prefix: '切换账号失败：', suffix: '' }); return false; }
+    } catch (error) { if (isCurrent()) toast(error, { prefix: '切换账号失败：', suffix: '' }); return false; }
     finally { transferring = false; activity.busy = false; button.textContent = '切换账号'; renderSessions(); }
   }
   $('#transfer-chat').onclick = async () => {
@@ -76,7 +78,7 @@ export function createAccountSwitching({ state, selected, activityFor, composerD
   // Composer CLI / account pickers. Picking an account is the account switch: with a session it migrates, without one it only changes the chat account.
   // The pickers never block: while the session is busy a pick is remembered and applied as soon as it goes idle.
   let pending = null, pendingTimer = null; // { itemId, sessionId, targetId, kind }
-  let switchingKind = null, switchingTarget = null; // 'cli' | 'account' and the picked profile while a switch is in flight
+  let switching = null;
   const idle = () => !state.busy && !state.queueDraining && !state.replyPending && !state.compacting && !transferring;
   const unavailable = profile => profile.proxyConfigured && profile.proxyEnabled === false ? '代理已暂停' : exhausted(profile, usageFor(profile.id)) ? '额度用尽' : '';
   function clearPending() { pending = null; clearInterval(pendingTimer); pendingTimer = null; renderChatTarget(); }
@@ -84,7 +86,7 @@ export function createAccountSwitching({ state, selected, activityFor, composerD
     if (!pending) return;
     const item = selected(), target = state.instances.find(profile => profile.id === pending.targetId);
     // Dropped silently when the user moved on to another session or the target stopped being usable.
-    if (!item || item.id !== pending.itemId || item.sessionId !== pending.sessionId || !target || unavailable(target)) return clearPending();
+    if (!pending.current() || !item || item.id !== pending.itemId || item.sessionId !== pending.sessionId || !target || unavailable(target)) return clearPending();
     if (!idle()) return;
     const sessionId = pending.sessionId;
     clearPending();
@@ -97,7 +99,7 @@ export function createAccountSwitching({ state, selected, activityFor, composerD
     const sessionId = item.sessionId;
     if (!sessionId) { carryNewDraft(target.id); selectInstance(target.id); void saveAccountOrder(promote(state.instances.map(x => x.id), target.id)); return; }
     if (!idle()) {
-      pending = { itemId: item.id, sessionId, targetId: target.id, kind };
+      pending = { itemId: item.id, sessionId, targetId: target.id, kind, current: conversationScope.capture() };
       clearInterval(pendingTimer); pendingTimer = setInterval(settlePending, 400);
       renderChatTarget();
       return;
@@ -108,10 +110,11 @@ export function createAccountSwitching({ state, selected, activityFor, composerD
   }
   function renderChatTarget() {
     const item = selected();
-    const shown = item && switchingTarget && switchingKind ? switchingTarget : null; // show the picked result at once
+    const activeSwitch = switching?.current() ? switching : null;
+    const shown = activeSwitch?.target;
     const cli = providerFor(shown || item || {});
-    const target = pending && item && pending.itemId === item.id ? state.instances.find(profile => profile.id === pending.targetId) : null;
-    const busyKind = kind => switchingKind === kind || (target && pending.kind === kind);
+    const target = pending?.current() && item && pending.itemId === item.id ? state.instances.find(profile => profile.id === pending.targetId) : null;
+    const busyKind = kind => activeSwitch?.kind === kind || (target && pending.kind === kind);
     const swap = '<svg class="lucide switch-icon" aria-hidden="true"><use href="/icons.svg#arrow-right-left"></use></svg>';
     $('#cli-select').innerHTML = item ? `<img class="provider-icon ${esc(cli.id)}-icon" src="${esc(cli.icon)}" alt="${esc(cli.name)}">${busyKind('cli') ? swap : ''}` : '—';
     $('#cli-select').classList.toggle('is-switching', !!item && busyKind('cli'));
@@ -137,7 +140,7 @@ export function createAccountSwitching({ state, selected, activityFor, composerD
       });
     } else {
       rows = all.filter(p => family(p) === family(item)).map(p => {
-        const mine = p.id === item.id, reason = mine ? '' : unavailable(p), queued = pending?.targetId === p.id;
+        const mine = p.id === item.id, reason = mine ? '' : unavailable(p), queued = pending?.current() && pending.targetId === p.id;
         return { label: p.name, target: p, active: mine, hint: queued ? '完成后切换' : reason, disabled: !!reason, pick: () => switchChatAccount(p) };
       });
     }
@@ -148,8 +151,11 @@ export function createAccountSwitching({ state, selected, activityFor, composerD
       menu.classList.add('hidden');
       const row = rows[+b.dataset.row];
       if (row.active) return void row.pick();
-      switchingKind = kind; switchingTarget = row.target; renderChatTarget();
-      void Promise.resolve(row.pick()).finally(() => { switchingKind = null; switchingTarget = null; renderChatTarget(); });
+      const choice = { kind, target: row.target, current: conversationScope.capture() };
+      switching = choice; renderChatTarget();
+      void Promise.resolve(row.pick()).finally(() => {
+        if (switching === choice) { switching = null; renderChatTarget(); }
+      });
     });
     menu.classList.remove('hidden');
   }
@@ -169,8 +175,9 @@ export function createAccountSwitching({ state, selected, activityFor, composerD
     autoSwitching = true;
     try {
       const isCurrent = conversationScope.capture();
-      if (await transferSession(item, item.sessionId, target.id, isCurrent)) toast(`${item.name} 额度已用尽，已切换到 ${target.name}`);
-      else failedSwitch.add(`${key}>${target.id}`);
+      const transferred = await transferSession(item, item.sessionId, target.id, isCurrent,
+        () => toast(`${item.name} 额度已用尽，已切换到 ${target.name}`));
+      if (!transferred && isCurrent()) failedSwitch.add(`${key}>${target.id}`);
     } finally { autoSwitching = false; }
   }
   $('#pool-sort').onclick = () => {

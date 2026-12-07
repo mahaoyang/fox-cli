@@ -19,6 +19,7 @@ export function createPromptService({ transferReferences, runner, promptBlocks, 
   async function resolveMountsPrefix(entry) {
     const rawMounts = entry.workState?.mounts;
     if (!rawMounts || typeof rawMounts !== 'object') return { prefix: '', commit: () => {} };
+    const mountsResetEpoch = entry._mountsResetEpoch || 0;
     const mounts = normalizeMountsPatch(rawMounts, rawMounts);
     const selectedSet = new Set(mounts.selectedTools);
     const injectedSet = new Set(mounts.injectedTools);
@@ -73,7 +74,6 @@ export function createPromptService({ transferReferences, runner, promptBlocks, 
     }
 
     if (!blocks.length) return { prefix: '', commit: () => {} };
-    const mountsResetEpoch = entry._mountsResetEpoch || 0;
     return {
       prefix: `${blocks.join('\n\n')}\n\n`,
       commit: () => {

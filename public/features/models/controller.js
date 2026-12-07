@@ -7,6 +7,7 @@ import { codexModelRate, codexModelPrice, antigravityModelRate, antigravityModel
 import { bindModelKeyboard } from './keyboard.js';
 
 export function createModelsController({ state, selected, conversationScope, resources, queueKey, activityFor, renderUsage, setConfigOptions, rebuildCommands, modelChoices, refreshProfileModels, refreshCredits, ensureSession, rememberDefaults }) {
+  let modelDialogRevision = 0;
   bindModelKeyboard($('#model-modal'));
   function modelPrice(model) {
     if (!model?.value) return null;
@@ -74,14 +75,18 @@ export function createModelsController({ state, selected, conversationScope, res
     }).join('');
   }
   function openModels() {
-    const item = selected();
-    if ($('#model-modal').classList.contains('hidden') && item) {
+    if (state.busy && !state.replyPending && !state.compacting) return toast('请等待当前操作完成');
+    const item = selected(), modal = $('#model-modal');
+    const opening = modal.classList.contains('hidden');
+    if (opening) modelDialogRevision++;
+    const revision = modelDialogRevision, conversationCurrent = conversationScope.capture();
+    const dialogCurrent = () => conversationCurrent() && modelDialogRevision === revision && !modal.classList.contains('hidden');
+    if (opening && item) {
       void refreshProfileModels(item);
       if (item.provider === 'ccr') void refreshCredits(true, item, true).then(() => {
-        if (selected() === item && !$('#model-modal').classList.contains('hidden')) openModels();
+        if (dialogCurrent()) openModels();
       });
     }
-    if (state.busy && !state.replyPending && !state.compacting) return toast('请等待当前操作完成');
     const option = state.configOptions.find(o => o.id === 'model');
     const pending = pendingModelOptions();
     const codex = selected()?.provider === 'codex';
@@ -113,7 +118,7 @@ export function createModelsController({ state, selected, conversationScope, res
       const query = new URLSearchParams(missing.map(model => ['model', model.value.toLowerCase()]));
       return api(`/api/codex-prices?${query}`, 'GET', undefined, { retry: false });
     }).then(updated => {
-      if (!updated || selected()?.provider !== 'codex' || $('#model-modal').classList.contains('hidden')) return;
+      if (!updated || !dialogCurrent()) return;
       const choices = modelChoices();
       const models = new Map(choices.map(model => [model.value, model]));
       for (const button of $('#model-options').querySelectorAll('[data-model]')) {

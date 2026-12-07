@@ -16,6 +16,7 @@ async function api(route, body) {
 try {
   await once(server.stdout, 'data');
   const { instance } = await api('instances', { name: '导航竞态', simulation: true });
+  await api('instances', { name: '迁移目标', simulation: true });
   const route = `instances/${instance.id}`;
   const a = await api(route + '/sessions', {});
   await api(route + '/prompt', { sessionId: a.sessionId, text: 'session A history' });
@@ -74,6 +75,26 @@ try {
   await rejectedRename;
   await page.waitForTimeout(150);
   assert.ok(!(await page.locator('#toast').textContent()).includes('OBSOLETE RENAME ERROR'));
+  let transferStarted;
+  const transferring = new Promise(resolve => { transferStarted = resolve; });
+  const transferHold = new Promise(resolve => { release = resolve; });
+  await page.route('**/transfer', async intercepted => {
+    transferStarted();
+    await transferHold;
+    await intercepted.fulfill({ status: 409, json: { error: 'OBSOLETE TRANSFER ERROR' } });
+  });
+  await page.locator('#account-select').click();
+  await page.locator('#target-menu').getByRole('button', { name: '迁移目标' }).click();
+  await transferring;
+  await page.locator(`[data-tab-session="${b.sessionId}"]`).click();
+  await originalTab.click();
+  await page.waitForFunction(() => document.querySelector('#messages').textContent.includes('session A history'));
+  const rejectedTransfer = page.waitForResponse(response => response.url().endsWith('/transfer'));
+  release();
+  await rejectedTransfer;
+  await page.waitForFunction(() => !document.querySelector('#account-select').classList.contains('is-switching'));
+  assert.ok(!(await page.locator('#toast').textContent()).includes('OBSOLETE TRANSFER ERROR'));
+
   // Closing/reopening the creation dialog must not let the previous request
   // close the new dialog or activate a session the user left behind.
   let createStarted;
@@ -113,6 +134,29 @@ try {
   release();
   await page.waitForTimeout(300);
   assert.equal(await page.locator('.session-tab.active').getAttribute('data-tab-session'), b.sessionId, 'late archive restore cannot steal selection');
+  await page.unroute('**/transfer');
+  let successStarted;
+  const successPending = new Promise(resolve => { successStarted = resolve; });
+  const successHold = new Promise(resolve => { release = resolve; });
+  await page.route('**/transfer', async intercepted => {
+    successStarted();
+    await successHold;
+    await intercepted.continue();
+  });
+  await originalTab.click();
+  await page.waitForFunction(() => document.querySelector('#messages').textContent.includes('session A history'));
+  await page.locator('#account-select').click();
+  await page.locator('#target-menu').getByRole('button', { name: '迁移目标' }).click();
+  await successPending;
+  await page.locator(`[data-tab-session="${b.sessionId}"]`).click();
+  await page.locator('.empty-chat').waitFor();
+  await page.locator('#current-model').focus();
+  const completedTransfer = page.waitForResponse(response => response.url().endsWith('/transfer'));
+  release();
+  assert.ok((await completedTransfer).ok(), 'the server completes the background transfer');
+  await originalTab.waitFor({ state: 'detached' });
+  assert.equal(await page.locator('.session-tab.active').getAttribute('data-tab-session'), b.sessionId);
+  assert.ok(await page.locator('#current-model').evaluate(button => document.activeElement === button), 'background transfer keeps focus in the current view');
   assert.deepEqual(errors, []);
   console.log('PASS browser: A → B → A stale responses and rename errors, reopened creation dialog and archive restore selection isolation');
 } finally {
