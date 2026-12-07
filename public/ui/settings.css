@@ -130,7 +130,6 @@
 /* Video tools suite: hidden by default until explicitly enabled in Settings. */
 :root:not([data-video-tools="on"]) #channels-open,
 :root:not([data-video-tools="on"]) #session-tools-btn,
-:root:not([data-video-tools="on"]) #session-tools-chips,
 :root:not([data-video-tools="on"]) .session-channel-controls,
 :root:not([data-video-tools="on"]) #global-tools-section { display: none !important; }
 .settings-section { min-width: 0px; }

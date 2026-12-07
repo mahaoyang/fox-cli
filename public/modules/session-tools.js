@@ -31,7 +31,6 @@ export function createSessionTools({ $, toast, selected }) {
   let activeMenuKind = ''; // '' | 'channel' | 'playlist'
   let channelsLoaded = false;
   let channelsUnavailable = false;
-  const chipsEl = $('#session-tools-chips');
   const modal = $('#session-tools-modal');
   const closeBtn = $('#session-tools-close');
   const manageBtn = $('#session-tools-manage');
@@ -141,7 +140,7 @@ export function createSessionTools({ $, toast, selected }) {
     } catch (err) {
       if (force) toast(err);
     }
-    renderButtonAndChips();
+    renderButton();
     renderModalList();
     renderGlobalList();
     return catalog;
@@ -263,7 +262,18 @@ export function createSessionTools({ $, toast, selected }) {
     channelMenu.classList.remove('hidden');
   }
 
-  function renderButtonAndChips() {
+  function formatToolsTooltip(activeTools) {
+    if (!activeTools.length) {
+      return ['会话工具 · 未启用', '点击选择要挂载的本地工具'].join('\n');
+    }
+    return [
+      `已启用工具（${activeTools.length}）`,
+      ...activeTools.map(t => `· ${displayToolName(t)}`),
+      '点击管理当前会话工具',
+    ].join('\n');
+  }
+
+  function renderButton() {
     const key = currentKey();
     const set = getSelectedSet(key);
     const availableTools = catalog.filter(t => t.exists !== false);
@@ -272,29 +282,12 @@ export function createSessionTools({ $, toast, selected }) {
     if (openBtn) {
       openBtn.classList.toggle('hidden', availableTools.length === 0);
       openBtn.classList.toggle('is-active', activeTools.length > 0);
+      openBtn.title = formatToolsTooltip(activeTools);
     }
     if (countEl) {
       countEl.textContent = activeTools.length ? String(activeTools.length) : '';
       countEl.classList.toggle('hidden', !activeTools.length);
     }
-
-    if (!chipsEl) return;
-    if (!activeTools.length) {
-      chipsEl.classList.add('hidden');
-      chipsEl.innerHTML = '';
-      return;
-    }
-
-    chipsEl.classList.remove('hidden');
-    chipsEl.innerHTML = activeTools.map(t => {
-      const label = displayToolName(t);
-      return `
-      <span class="session-tool-chip" title="${escapeHtml(t.path)}">
-        <span class="session-tool-chip-name">${escapeHtml(label)}</span>
-        <button type="button" class="session-tool-chip-remove" data-remove-tool="${escapeHtml(t.id)}" aria-label="移除 ${escapeHtml(label)}"><svg class="lucide" aria-hidden="true"><use href="/icons.svg#x"></use></svg></button>
-      </span>
-    `;
-    }).join('');
   }
 
   function renderModalList() {
@@ -359,7 +352,7 @@ export function createSessionTools({ $, toast, selected }) {
     const set = getSelectedSet(key, true);
     if (enabled) set.add(toolId);
     else set.delete(toolId);
-    renderButtonAndChips();
+    renderButton();
     void persistCurrentMounts();
   }
 
@@ -378,7 +371,7 @@ export function createSessionTools({ $, toast, selected }) {
       channelCtxBySession.delete(fromKey);
     }
     hydrateCurrentSession();
-    renderButtonAndChips();
+    renderButton();
     renderChannelSelectors();
   }
 
@@ -410,13 +403,6 @@ export function createSessionTools({ $, toast, selected }) {
     void loadCatalog(true);
   });
 
-  chipsEl?.addEventListener('click', (e) => {
-    const btn = e.target.closest('button[data-remove-tool]');
-    if (!btn) return;
-    toggleTool(btn.dataset.removeTool, false);
-    renderModalList();
-  });
-
   listEl?.addEventListener('change', (e) => {
     const input = e.target.closest('input[data-toggle-tool]');
     if (!input) return;
@@ -432,7 +418,7 @@ export function createSessionTools({ $, toast, selected }) {
       const res = await api(`/api/tools/${encodeURIComponent(id)}`, 'DELETE');
       catalog = Array.isArray(res?.tools) ? res.tools : catalog.filter(t => t.id !== id);
       for (const set of selectedBySession.values()) set.delete(id);
-      renderButtonAndChips();
+      renderButton();
       renderModalList();
       renderGlobalList();
     } catch (err) {
@@ -455,7 +441,7 @@ export function createSessionTools({ $, toast, selected }) {
       catalog = Array.isArray(res?.tools) ? res.tools : catalog;
       if (pathInput) pathInput.value = '';
       if (nameInput) nameInput.value = '';
-      renderButtonAndChips();
+      renderButton();
       renderModalList();
       renderGlobalList();
       toast(`已添加到全局工具库：${res?.tool?.name || toolPath}`);
@@ -559,7 +545,7 @@ export function createSessionTools({ $, toast, selected }) {
   return {
     syncSession: () => {
       hydrateCurrentSession();
-      renderButtonAndChips();
+      renderButton();
       renderChannelSelectors();
       if (modal && !modal.classList.contains('hidden')) renderModalList();
     },
