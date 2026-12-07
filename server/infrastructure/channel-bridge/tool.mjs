@@ -98,6 +98,7 @@ function buildChannelBridgeContract(homeDir, entry) {
 - 已有归档目录时用 \`memory link <channel_id> --video-id <id> --dir <归档目录>\` 挂接
 - 查重结果里的 \`performance\` 是该期实际表现
 - \`video {upload,publish,schedule,update,delete}\`：上传、按清单发布、定时发布、更新或删除视频
+  - 已发布的视频可直接修改，不要为此重新上传：\`video update <channel_id> --video-id <id>\` 支持 \`--title --description(-file) --tags --thumbnail --category-id --privacy --localizations <json> --caption 语言=文件 --playlists\`，只传要改的项
 - \`analytics {sync,sync-reach,report,list}\`：回流与查看视频表现数据（播放、完播、CTR 等）
 - \`jobs list\`：查看上传/定时/删除任务记录
 
