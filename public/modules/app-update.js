@@ -5,17 +5,24 @@ export function initAppUpdate() {
   const check = $('#app-update-check'), install = $('#app-update-install'), note = $('#app-update-note');
   const desktop = window.foxDesktop?.update;
   const automatic = $('#app-update-auto'), autoNote = $('#app-update-auto-note');
+  let pendingVersion;
   let release, installable = false, installing = false;
   function renderAutomatic(info) {
     $('#app-update-auto-settings').classList.toggle('hidden', !info.installable || !desktop?.setAuto);
     automatic.checked = info.autoUpdate === true;
+    pendingVersion = info.pendingVersion;
+    if (pendingVersion && !installing) {
+      install.textContent = `安装 v${pendingVersion}`;
+      install.classList.remove('hidden');
+    }
+    if (info.installFailure && !installing) note.textContent = info.installFailure;
     const pct = info.downloadProgress?.percent;
     if (installing && typeof pct === 'number') {
       note.textContent = pct >= 100 ? '正在校验安装包…' : `正在下载 ${pct}%`;
     }
     autoNote.textContent = !installing && info.autoUpdate && typeof pct === 'number'
       ? `正在后台下载 ${pct}%`
-      : info.autoUpdate && info.pendingVersion
+      : info.autoUpdate && info.pendingVersion && !info.installFailure
         ? `v${info.pendingVersion} 已就绪，下次启动安装`
         : '';
   }
@@ -34,6 +41,10 @@ export function initAppUpdate() {
       await ready;
       release = desktop ? await desktop.check() : await api('/api/app-update/check', 'POST', {});
       const canInstall = release.available && installable && release.installer;
+      if (pendingVersion) {
+        renderAutomatic(await desktop.info());
+        return;
+      }
       note.textContent = !release.published
         ? '未找到正式版本'
         : canInstall
@@ -49,12 +60,12 @@ export function initAppUpdate() {
     finally { check.disabled = false; }
   };
   install.onclick = async () => {
-    if (check.disabled || install.disabled || !release) return;
-    if (!installable || !release.installer) { window.open(release.url, '_blank', 'noopener,noreferrer'); return; }
-    const target = release;
+    if (check.disabled || install.disabled || (!pendingVersion && !release)) return;
+    if (!pendingVersion && (!installable || !release.installer)) { window.open(release.url, '_blank', 'noopener,noreferrer'); return; }
+    const target = pendingVersion || release.latest;
     check.disabled = install.disabled = true;
     try {
-      if (!await confirmAction({ title: `升级至 v${target.latest}`, confirmLabel: '下载并升级', body: `<p>下载校验后将退出并安装 v${esc(target.latest)}，账号与历史数据保留。</p><p>请先等待当前任务完成。</p>` })) return;
+      if (!await confirmAction({ title: `升级至 v${target}`, confirmLabel: pendingVersion ? '退出并安装' : '下载并升级', body: `<p>下载校验后将退出并安装 v${esc(target)}，账号与历史数据保留。</p><p>请先等待当前任务完成。</p>` })) return;
       installing = true;
       note.textContent = '正在准备安装包…';
       await desktop.install();

@@ -67,12 +67,16 @@ const { createDesktopUpdates } = require('../electron/app-update.cjs');
       spawn(_command, args, options) {
         launches++;
         assert.equal(args[2], '-EncodedCommand');
-        assert.ok(Buffer.from(args[3], 'base64').toString('utf16le').includes("'/S', '--updated'"));
+        const bootstrap = Buffer.from(args[3], 'base64').toString('utf16le');
+        assert.match(bootstrap, /Start-Process/);
+        const encoded = bootstrap.match(/'-EncodedCommand', '([^']+)'/)[1];
+        assert.ok(Buffer.from(encoded, 'base64').toString('utf16le').includes("'/S', '--updated'"));
         assert.equal(options.env.FOX_UPDATE_APP, 'Fox CLI.exe');
-        assert.ok(options.detached);
+        assert.equal(options.detached, undefined);
+        assert.equal(options.windowsHide, true);
         const child = new EventEmitter();
-        child.unref = () => {};
-        process.nextTick(() => child.emit('spawn'));
+        require('node:fs').writeFileSync(options.env.FOX_UPDATE_WORKER, String(process.pid));
+        process.nextTick(() => child.emit('exit', 0));
         return child;
       },
       source: {
@@ -96,18 +100,28 @@ const { createDesktopUpdates } = require('../electron/app-update.cjs');
     const restarted = createDesktopUpdates(config);
     assert.equal(await restarted.applyOnStartup(), true);
     assert.equal(launches, 1);
-    assert.equal(await createDesktopUpdates(config).applyOnStartup(), false, 'staging is consumed before handing off');
-    assert.equal((await fs.readdir(path.join(userData, 'app-updates'))).length, 0, 'the next app startup removes an orphaned installer');
+    await fs.rm(path.join(userData, 'app-updates', 'installing.pid'));
+    const failedInstall = createDesktopUpdates(config);
+    assert.equal(await failedInstall.applyOnStartup(), false, 'failed handoff is not retried in a restart loop');
+    assert.equal(failedInstall.info().pendingVersion, '0.3.0', 'failed handoff keeps the verified package');
+    assert.ok(failedInstall.info().installFailure);
+    let quits = 0;
+    const manual = createDesktopUpdates({
+      ...config, quit: () => quits++,
+      source: { ...config.source, checkUpdate: () => assert.fail('manual retry can reuse the package offline') },
+    });
+    assert.equal(await manual.install(), true);
+    assert.equal(launches, 2);
+    assert.equal(quits, 1);
 
-    const restaged = once(events, 'status');
+    await fs.rm(path.join(userData, 'app-updates', 'installing.pid'));
     const restored = createDesktopUpdates(config);
-    restored.setEnabled(true);
-    await restaged;
+    await fs.rm(path.join(userData, 'app-updates', 'attempt.json'));
     const folder = path.join(userData, 'app-updates');
     const manifest = JSON.parse(await fs.readFile(path.join(folder, 'pending.json'), 'utf8'));
     await fs.writeFile(path.join(folder, manifest.folder, 'Fox-CLI-Setup.exe'), Buffer.alloc(data.length));
     assert.equal(await createDesktopUpdates(config).applyOnStartup(), false, 'tampered installer never launches');
-    assert.equal(launches, 1);
+    assert.equal(launches, 2);
 
     const obsoleteStatus = once(events, 'status');
     restored.setEnabled(true);

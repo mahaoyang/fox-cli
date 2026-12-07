@@ -37,8 +37,11 @@ const applyWindowAppearance = (tone = currentTone()) => {
   }
 };
 const runtimeFile = () => path.join(app.getPath('userData'), 'runtime.json');
-function showMainWindow() {
-  if (!window || window.isDestroyed()) return;
+let desktopUpdates;
+async function showMainWindow() {
+  if (quitting || !window || window.isDestroyed()) return;
+  if (windowRevealed && !window.isVisible() && await desktopUpdates?.applyPending()) { app.quit(); return; }
+  if (quitting || window.isDestroyed()) return;
   if (window.isMinimized()) window.restore();
   window.show();
   window.focus();
@@ -167,9 +170,9 @@ else {
   });
   const updates = require('../server/infrastructure/system/app-update.cjs');
   const { createDesktopUpdates } = require('./app-update.cjs');
-  const desktopUpdates = createDesktopUpdates({
+  desktopUpdates = createDesktopUpdates({
     current: app.getVersion(), installable: app.isPackaged && process.platform === 'win32' && process.arch === 'x64',
-    userData: app.getPath('userData'), executable: process.execPath, spawn, openInstaller: file => shell.openPath(file),
+    userData: app.getPath('userData'), executable: process.execPath, spawn,
     quit: () => app.quit(), log: logStartup,
     report: status => { if (window && !window.isDestroyed()) window.webContents.send('update:status', status); },
   });

@@ -5,11 +5,14 @@ const { createHash } = require('node:crypto');
 const updates = require('../server/infrastructure/system/app-update.cjs');
 
 function createDesktopUpdates({
-  current, installable, userData, executable, spawn, openInstaller, quit,
+  current, installable, userData, executable, spawn, quit,
   report = () => {}, log = () => {}, source = updates,
 }) {
   const directory = path.join(userData, 'app-updates');
   const manifest = path.join(directory, 'pending.json');
+  const attempt = path.join(directory, 'attempt.json');
+  const workerFile = path.join(directory, 'installing.pid');
+  const resultFile = path.join(directory, 'install-result.txt');
   const disabled = path.join(directory, 'disabled');
   let enabled = !fs.existsSync(disabled);
   let inflight;
@@ -30,12 +33,34 @@ function createDesktopUpdates({
     } catch { return null; }
   }
 
+  function attempted(value) {
+    try { return JSON.parse(fs.readFileSync(attempt, 'utf8')).folder === value?.folder; }
+    catch { return false; }
+  }
+
+  function workerRunning() {
+    try {
+      const pid = Number(fs.readFileSync(workerFile, 'utf8'));
+      if (!Number.isSafeInteger(pid) || pid < 1) return false;
+      process.kill(pid, 0);
+      return true;
+    } catch { return false; }
+  }
+
+  function installFailure(value) {
+    if (!attempted(value)) return null;
+    try { return fs.readFileSync(resultFile, 'utf8').trim() || '上次安装未完成，可手动重试'; }
+    catch { return '上次安装未完成，可手动重试'; }
+  }
+
   function info() {
+    const value = installable ? pending() : null;
     return {
       current,
       installable,
       autoUpdate: installable && enabled,
-      pendingVersion: installable ? pending()?.version ?? null : null,
+      pendingVersion: value?.version ?? null,
+      installFailure: installFailure(value),
       downloadProgress,
     };
   }
@@ -145,55 +170,95 @@ function createDesktopUpdates({
     }
   }
 
+  async function launch(value) {
+    const script = fs.readFileSync(path.join(__dirname, 'install-update.ps1'), 'utf8');
+    fs.rmSync(resultFile, { force: true });
+    fs.writeFileSync(attempt, JSON.stringify({ folder: value.folder }));
+    let helperLog;
+    try {
+      helperLog = fs.openSync(path.join(directory, 'helper.log'), 'w');
+      const system = process.env.SystemRoot || 'C:\\Windows';
+      const powershell = path.join(system, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+      const worker = Buffer.from(script, 'utf16le').toString('base64');
+      // Launch the worker independently of the Electron process's console and stdio.
+      const bootstrap = `
+        $ErrorActionPreference = 'Stop'
+        $worker = Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -WindowStyle Hidden -PassThru -ArgumentList '-NoProfile', '-NonInteractive', '-EncodedCommand', '${worker}'
+        [IO.File]::WriteAllText($env:FOX_UPDATE_WORKER, [string]$worker.Id)
+      `;
+      const child = spawn(powershell, [
+        '-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(bootstrap, 'utf16le').toString('base64'),
+      ], {
+        cwd: directory, windowsHide: true, stdio: ['ignore', helperLog, helperLog],
+        env: { ...process.env, FOX_UPDATE_PARENT: String(process.pid), FOX_UPDATE_INSTALLER: value.file,
+          FOX_UPDATE_APP: executable, FOX_UPDATE_LOG: path.join(directory, 'install.log'), FOX_UPDATE_RESULT: resultFile, FOX_UPDATE_WORKER: workerFile },
+      });
+      await new Promise((resolve, reject) => {
+        child.once('error', reject);
+        child.once('exit', code => {
+          if (code === 0 && workerRunning()) resolve();
+          else reject(new Error(`安装助手未启动（${code ?? '无退出码'}）`));
+        });
+      });
+      log(`handed off update ${value.version}`);
+      return true;
+    } catch (error) {
+      fs.writeFileSync(resultFile, `无法启动安装器：${error.message}`);
+      throw error;
+    } finally {
+      if (helperLog !== undefined) fs.closeSync(helperLog);
+    }
+  }
+
   async function install() {
     if (!installable) throw new Error('请从发布页下载安装');
-    if (applying) throw new Error('升级正在进行');
+    if (applying || workerRunning()) throw new Error('升级正在进行');
     applying = true;
     try {
-      const value = await stage(false);
+      const saved = pending();
+      const value = await verified(saved) ? saved : await stage(false);
       if (!value) throw new Error('没有可校验的新版安装包');
-      const error = await openInstaller(value.file);
-      if (error) throw new Error(error);
+      await launch(value);
       quit();
       return true;
-    } finally { applying = false; }
+    } catch (error) {
+      applying = false;
+      throw error;
+    }
+  }
+
+  async function applyPending() {
+    if (!installable || !enabled || applying || inflight) return false;
+    const value = pending();
+    if (!value || attempted(value)) return false;
+    applying = true;
+    let launched = false;
+    try {
+      if (!await verified(value)) {
+        await fsp.rm(manifest, { force: true }).catch(() => {});
+        await removePackage(value.file);
+        log('staged update failed integrity verification');
+        return false;
+      }
+      launched = await launch(value);
+      return launched;
+    } catch (error) {
+      log(`could not start staged update: ${error.message}`);
+      return false;
+    } finally {
+      if (!launched) applying = false;
+    }
   }
 
   async function applyOnStartup() {
     if (!installable) return false;
+    if (workerRunning()) return true;
     const value = pending();
     await source.cleanupInstallers(directory, value?.folder).catch(() => {});
-    if (!value) await fsp.rm(manifest, { force: true }).catch(() => {});
-    if (!enabled || !value) return false;
-    if (!await verified(value)) {
-      await fsp.rm(manifest, { force: true }).catch(() => {});
-      await removePackage(value.file);
-      log('staged update failed integrity verification');
-      return false;
+    if (!value) {
+      await Promise.all([manifest, attempt, resultFile, workerFile].map(file => fsp.rm(file, { force: true }).catch(() => {})));
     }
-    // Consume before launching so a failed installer can reopen the old version once.
-    try {
-      const script = fs.readFileSync(path.join(__dirname, 'install-update.ps1'), 'utf8');
-      fs.rmSync(manifest, { force: true });
-      const system = process.env.SystemRoot || 'C:\\Windows';
-      const child = spawn(path.join(system, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), [
-        '-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64'),
-      ], {
-        detached: true, windowsHide: true, stdio: 'ignore',
-        env: { ...process.env, FOX_UPDATE_PARENT: String(process.pid), FOX_UPDATE_INSTALLER: value.file,
-          FOX_UPDATE_APP: executable, FOX_UPDATE_LOG: path.join(directory, 'install.log') },
-      });
-      await new Promise((resolve, reject) => {
-        child.once('spawn', resolve);
-        child.once('error', reject);
-      });
-      child.unref();
-      return true;
-    } catch (error) {
-      log(`could not start staged update: ${error.message}`);
-      await removePackage(value.file);
-      return false;
-    }
+    return applyPending();
   }
 
   function start() {
@@ -218,7 +283,7 @@ function createDesktopUpdates({
     startupCheck.unref();
   }
 
-  return { info, setEnabled, applyOnStartup, start, startupReady, install };
+  return { info, setEnabled, applyOnStartup, applyPending, start, startupReady, install };
 }
 
 module.exports = { createDesktopUpdates };
