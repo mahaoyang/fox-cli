@@ -86,6 +86,7 @@ assert.deepEqual(requests.filter(r=>r.method==='turn/start').at(-1).params.input
 assert.equal(requests.filter(r=>r.method==='turn/start').at(-1).params.input[1].url,'data:image/png;base64,aGVsbG8=');
 send('item/agentMessage/delta', { threadId: 'thread-1', itemId: 'msg-a', delta: '# Hello\n' });
 send('item/agentMessage/delta', { threadId: 'thread-1', itemId: 'msg-a', delta: '**stream**' });
+assert.ok(updates.some(p => p.update._meta?.fox?.kind === 'output_progress' && p.update._meta.fox.tokens > 0), 'streamed text reports live output tokens');
 send('item/completed', { threadId: 'thread-1', item: { id: 'msg-a', type: 'agentMessage', text: '# Hello\n**stream**' } });
 send('item/completed', { threadId: 'thread-1', item: { id: 'msg-a', type: 'agentMessage', text: '# Hello\n**stream**' } });
 send('item/completed', { threadId: 'thread-1', item: { id: 'msg-b', type: 'agentMessage', text: 'second message' } });

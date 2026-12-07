@@ -255,6 +255,7 @@ async function startClaude(item, env, { checkAborted = () => {}, home: profileHo
     configDirectory: item.systemMode ? (isolated.CLAUDE_CONFIG_DIR || path.join(realUserHome(), '.claude')) : isolated.CLAUDE_CONFIG_DIR,
     defaultModel: () => item.settings.model,
     controlCwd: home,
+    log: event => logRuntime({ ...event, instanceId: item.id }),
     emit: packet => handleAcpLine(item.id, JSON.stringify({ method: 'session/update', params: packet })),
     redact: text => text,
     resolve: () => binary,

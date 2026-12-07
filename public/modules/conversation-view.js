@@ -1,3 +1,4 @@
+import { createTokenTicker } from './token-ticker.js';
 import { createTranscriptWindow } from './transcript-window.js';
 import { createTranscriptRenderer } from './transcript-renderer.js';
 import { createTranscriptViewport } from './transcript-viewport.js';
@@ -10,6 +11,8 @@ export function createConversationView({ syncConversationExtensions, renderSessi
   let loadingEarlier = null, historyRequest = null, owner, source;
   let messageRenderFrame, earlierTimer;
   let liveStartedAt = 0, liveTimer = null, liveOwner = null;
+  let tokenTimer = null;
+  const ticker = createTokenTicker();
   let panelOwner, lastPanelSyncAt = 0, panelSyncTimer = null;
   const viewport = createTranscriptViewport($('#messages'));
 
@@ -24,29 +27,33 @@ export function createConversationView({ syncConversationExtensions, renderSessi
     const cjk = (text.match(/[\u3000-\u9fff\uf900-\ufaff\uff00-\uffef]/g) || []).length;
     return Math.max(1, Math.round(cjk * 0.65 + (text.length - cjk) * 0.25));
   }
-  function formatTokens(n) {
-    return n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(Math.round(n));
-  }
   function currentTurnTokens(messages) {
     let total = 0;
     for (let i = messages.length - 1; i >= 0; i--) {
       const m = messages[i];
-      if (m.role === 'user') break;
+      if (m.role === 'user') return { turn: m, tokens: m.liveTokens ?? total };
       if (m.historyOnly) continue;
       if (m.role === 'assistant' || m.role === 'thought') {
         total += Number.isFinite(m.outputTokens) && m.outputTokens > 0 ? m.outputTokens : estimateTokens(m.text);
       }
+      // Tool arguments are model output too; ACP agents report them only on the tool card.
+      if (m.role === 'tool') total += estimateTokens(m.input);
     }
-    return total;
+    return { tokens: total };
   }
   function syncLiveTimer(active) {
     if (!active) {
       if (liveTimer) { clearInterval(liveTimer); liveTimer = null; }
       liveStartedAt = 0; liveOwner = null;
+      clearInterval(tokenTimer); tokenTimer = null; ticker.reset();
       return;
     }
     const key = currentOwner();
-    if (liveOwner !== key || !liveStartedAt) { liveOwner = key; liveStartedAt = Date.now(); }
+    if (liveOwner !== key || !liveStartedAt) { liveOwner = key; liveStartedAt = Date.now(); ticker.reset(); }
+    tokenTimer ||= setInterval(() => {
+      const el = document.querySelector('#live-tokens');
+      if (el && state.busy) el.textContent = ticker.tick(['waiting', 'receiving'].includes(el.closest('[data-live-status]')?.dataset.liveStatus));
+    }, 100);
     if (liveTimer) return;
     liveTimer = setInterval(() => {
       const el = document.querySelector('#live-elapsed');
@@ -217,8 +224,9 @@ export function createConversationView({ syncConversationExtensions, renderSessi
           ? esc(tail.length > 180 ? '…' + tail.slice(-180).join('') : latestLine)
           : '';
     const elapsedBadge = status === 'compacting' ? '' : `<span id="live-elapsed">${elapsedText}</span>`;
-    const turnTokens = currentTurnTokens(state.messages);
-    const tokensBadge = turnTokens > 0 ? `<span id="live-tokens"> · ↓ ${formatTokens(turnTokens)} tokens</span>` : '';
+    const { tokens, turn } = currentTurnTokens(state.messages);
+    ticker.aim(tokens, turn);
+    const tokensBadge = `<span id="live-tokens">${ticker.text()}</span>`;
     const activity = `<div class="message assistant receiving-preview" data-live-status="${status}" role="status" aria-live="off" aria-label="${label}">${aiMarker('activity')}<div class="reply-activity"><span class="reply-activity-label">${label}${elapsedBadge}${tokensBadge}</span><span class="receiving-text" dir="auto"><span class="reply-tail">${detail}</span></span></div></div>`;
     updateTranscript(box, state.messages, historyStart, {
       busy: state.busy, owner: currentOwner(), quiet: quiet(),

@@ -88,6 +88,7 @@
 .usage-status > #credit-usage::before, .usage-status > #context-usage::before, .usage-status > .auto-compact-controls::before { content: ""; position: absolute; left: 0; top: 50%; width: 1px; height: 12px; transform: translateY(-50%); background: var(--line); }
 #credit-usage .credit-countdown { opacity: .6; }
 #credit-usage .credit-percent { color: var(--text); }
+#credit-usage[data-stale] .credit-window { opacity: .45; }
 
 /* Internal popups / modals: tonal elevation instead of hard lines, acrylic glass support, smooth motion. */
 @keyframes modal-backdrop-in {

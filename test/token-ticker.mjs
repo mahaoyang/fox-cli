@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import { createTokenTicker } from '../public/modules/token-ticker.js';
+const ticker = createTokenTicker();
+const value = () => Number(ticker.text().match(/≈([\d,]+)/)?.[1].replaceAll(',', '') || 0);
+const run = (n, idle) => { for (let i = 0; i < n; i++) { const before = value(); ticker.tick(idle); assert.ok(value() >= before); } };
+ticker.aim(500, 'a'); ticker.tick(false);
+assert.ok(value() > 0 && value() < 500, 'climbs instead of jumping');
+run(100, false); assert.equal(value(), 500, 'holds at the estimate while a tool runs');
+run(5000, true); assert.ok(value() > 520 && value() <= 580, 'idle creep stays bounded');
+const crept = value(); ticker.aim(480, 'a'); assert.equal(value(), crept, 'never steps back within a turn');
+ticker.aim(10, 'b'); assert.equal(value(), 0, 'a new turn restarts');
+ticker.reset(); assert.equal(ticker.text(), '');
+console.log('PASS: smooth, monotonic and bounded live token display');

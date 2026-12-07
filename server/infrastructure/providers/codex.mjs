@@ -1,3 +1,4 @@
+import { createOutputProgress, estimateOutputTokens } from '../../../shared/policies/output-progress.js';
 import appInfo from '../../../shared/app-info.cjs';
 import { codexContext } from '../../../shared/policies/context-usage/codex.js';
 import { EventEmitter } from 'node:events';
@@ -94,6 +95,11 @@ export function createCodexAdapter(child, { emit, permission, trustSession = () 
     else { if (complete) { title = item.type; output = JSON.stringify(item, null, 2); } else return; }
     update(id, { sessionUpdate: 'tool_call_update', toolCallId: item.id, title, status: ['failed','declined'].includes(item.status) ? 'failed' : complete ? 'completed' : 'in_progress', content: [textContent(output)] });
   }
+  function progressFor(id) {
+    const task = turns.get(id);
+    if (!task || task.compact) return;
+    return task.progress ||= createOutputProgress(tokens => info(id, 'output_progress', { tokens }));
+  }
   const wire = createJsonLines(child, msg => {
     const p = msg.params || {}, id = reverseAliases.get(p.threadId) || p.threadId;
     if (msg.id != null) {
@@ -116,6 +122,7 @@ export function createCodexAdapter(child, { emit, permission, trustSession = () 
       return;
     }
     if (msg.method === 'error') { if (turns.get(id)) turns.get(id).error = p.error?.message; log(p.error?.message || 'Codex 错误'); return; }
+    if (['item/agentMessage/delta', 'item/reasoning/summaryTextDelta', 'item/reasoning/textDelta'].includes(msg.method)) progressFor(id)?.add(estimateOutputTokens(p.delta));
     if (msg.method === 'item/agentMessage/delta') return messageChunk(id, p.itemId, 'agent_message_chunk', p.delta || '');
     if (['item/reasoning/summaryTextDelta', 'item/reasoning/textDelta'].includes(msg.method)) return messageChunk(id, p.itemId, 'agent_thought_chunk', p.delta || '');
     if (msg.method === 'item/commandExecution/outputDelta') {
@@ -125,6 +132,8 @@ export function createCodexAdapter(child, { emit, permission, trustSession = () 
     if (msg.method === 'item/started' || msg.method === 'item/completed') { if (msg.method === 'item/completed' || !['agentMessage','reasoning'].includes(p.item?.type)) itemEvent(id, p.item, msg.method === 'item/completed'); return; }
     if (msg.method === 'thread/tokenUsage/updated') {
       const usage = p.tokenUsage;
+      // A repeated snapshot of the same model call must not be counted twice.
+      if (usage?.total?.totalTokens !== contextByThread.get(p.threadId)?.total?.totalTokens && Number.isFinite(usage?.last?.outputTokens)) progressFor(id)?.finish(usage.last.outputTokens);
       contextByThread.set(p.threadId, usage);
       if (states.has(id)) { states.get(id).usage = usage; publishContext(id); }
     }

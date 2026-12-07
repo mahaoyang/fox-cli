@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import { createOutputProgress, estimateOutputTokens } from '../shared/policies/output-progress.js';
+const seen = [];
+const progress = createOutputProgress(tokens => seen.push(tokens));
+progress.add(estimateOutputTokens('abcdefgh'));
+progress.add(0);
+progress.finish(10);
+progress.add(5);
+progress.finish(undefined);
+assert.deepEqual(seen, [2, 10, 15, 15], 'actual counts replace estimates; a missing count keeps the estimate');
+console.log('PASS: live output token accumulation');

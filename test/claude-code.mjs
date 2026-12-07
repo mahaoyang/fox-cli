@@ -17,6 +17,7 @@ const models = [
   { value: 'haiku', resolvedModel: 'claude-haiku-5-5', supportsEffort: true, supportedEffortLevels: ['low', 'high', 'xhigh'] },
   { value: 'claude-haiku-4-5-20251001', supportsEffort: false },
 ];
+let emptyUsage = 0;
 function spawn(_binary, args) {
   invocations.push(args);
   const child = Object.assign(new EventEmitter(), {
@@ -27,7 +28,7 @@ function spawn(_binary, args) {
   child.stdin.once('data', chunk => {
     const payload = JSON.parse(chunk);
     if (payload.type === 'control_request') {
-      const response = payload.request.subtype === 'initialize' ? { models } : {
+      const response = payload.request.subtype === 'initialize' ? { models } : emptyUsage-- > 0 ? { rate_limits_available: true } : {
         subscription_type: 'pro', rate_limits_available: true, rate_limits: {
           five_hour: { utilization: 0, resets_at: '2026-12-07T13:40:00Z' },
           seven_day: { utilization: 61, resets_at: '2026-12-08T21:00:00Z' },
@@ -46,6 +47,9 @@ function spawn(_binary, args) {
       stream({ type: 'content_block_start', index: 1, content_block: { type: 'text' } });
       stream({ type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text: 'Fox ' } });
       snapshot(id + '-text', { type: 'text', text: 'Fox reply' });
+      stream({ type: 'content_block_delta', index: 2, delta: { type: 'thinking_delta', thinking: '', estimated_tokens: 50 } });
+      stream({ type: 'content_block_delta', index: 3, delta: { type: 'input_json_delta', partial_json: '{"path":"abc"}' } });
+      stream({ type: 'message_delta', usage: { output_tokens: 70 } });
       stream({ type: 'content_block_stop', index: 1 });
       snapshot(id + '-text', { type: 'text', text: 'Fox reply' });
       send({ type: 'result', subtype: 'success', session_id: nativeId, is_error: false });
@@ -57,7 +61,7 @@ function spawn(_binary, args) {
 }
 const adapter = createClaudeAdapter({
   spawn, resolve: () => 'fixture', defaultModel: () => 'haiku', directory,
-  configDirectory: directory, emit: packet => packets.push(packet), redact: value => value,
+  configDirectory: directory, emit: packet => packets.push(packet), redact: value => value, usageRetryMs: 0,
 });
 try {
   const { configOptions: [catalog, effort] } = await adapter.call('fox/modelOptions');
@@ -68,12 +72,18 @@ try {
   const { data } = await adapter.call('account/usage');
   assert.deepEqual(quotaValues('claude', data), { top: '100%', bottom: '39%' });
   assert.equal(data.rateLimits.secondary.resetsAt, Date.parse('2026-12-08T21:00:00Z') / 1000);
+  emptyUsage = 1;
+  assert.equal((await adapter.call('account/usage')).success, true, 'one empty reply is retried');
+  emptyUsage = 2;
+  assert.match((await adapter.call('account/usage')).message, /额度字段为空/);
   assert(!extensions(await adapter.call('initialize')).includes('_session/steer'));
   const session = await adapter.call('session/new', { cwd: directory, reasoningEffort: 'xhigh' });
   const { sessionId, nativeSessionId } = session;
   const prompt = { sessionId, prompt: [{ type: 'text', text: 'Hello' }] };
   await adapter.call('session/prompt', prompt);
   assert.equal(invocations.at(-1)[invocations.at(-1).indexOf('--effort') + 1], 'xhigh');
+  const progress = packets.map(p => p.update._meta?.fox).filter(m => m?.kind === 'output_progress').map(m => m.tokens);
+  assert.deepEqual(progress, [1, 51, 55, 70], 'text, thinking and tool input estimates, then the actual count');
 
   // A native log can survive a restart without Fox's successful-turn marker.
   const project = path.join(directory, 'projects', 'project');

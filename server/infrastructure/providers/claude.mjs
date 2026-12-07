@@ -1,3 +1,4 @@
+import { createOutputProgress, estimateOutputTokens } from '../../../shared/policies/output-progress.js';
 import { UnconfirmedResultError } from '../../../shared/contracts/errors.js';
 import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
@@ -29,7 +30,7 @@ export function claudeModelOptions(model, effort, advertised) {
   }] : [];
 }
 
-export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, configDirectory, emit, redact, defaultModel, controlCwd }) {
+export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, configDirectory, emit, redact, defaultModel, controlCwd, log = () => {}, usageRetryMs = 2000 }) {
   const sessions = new Map();
   const active = new Map();
   const controls = new AbortController();
@@ -134,6 +135,8 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
       const assistantEvents = new Set();
       const toolsSeen = new Set();
       const update = value => emit({ sessionId: id, update: value });
+      const progress = createOutputProgress(tokens => update({ sessionUpdate: 'session_info_update',
+        _meta: { fox: { kind: 'output_progress', tokens } } }));
       const fail = cause => { error ||= cause; child.kill(); };
       child.once('error', cause => { error ||= cause; });
       child.stdin.on('error', cause => { error ||= cause; });
@@ -157,7 +160,14 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
           if (event.type === 'stream_event') {
             const stream = event.event;
             if (event.parent_tool_use_id) return;
-            if (stream?.type === 'message_start') { stdoutMessage = stream.message?.id; activeBlock = undefined; }
+            if (stream?.type === 'message_start') { stdoutMessage = stream.message?.id; activeBlock = undefined; progress.start(); }
+            if (stream?.type === 'content_block_delta') {
+              const { estimated_tokens: estimate, text, thinking, partial_json: json } = stream.delta || {};
+              progress.add(count(estimate) ?? estimateOutputTokens(text || thinking || json));
+            }
+            if (stream?.type === 'message_delta' && count(stream.usage?.output_tokens) != null) {
+              progress.finish(stream.usage.output_tokens);
+            }
             if (stream?.type === 'content_block_start') activeBlock = { index: stream.index, type: stream.content_block?.type };
             if (stream?.type === 'content_block_delta' && stdoutMessage) {
               const messageId = `${stdoutMessage}:${stream.index}`;
@@ -309,13 +319,28 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
     return options;
   }
   let usageRequest;
+  // The usage query occasionally comes back empty; retry once and record why.
+  async function readUsage() {
+    for (let attempt = 1; ; attempt++) {
+      let reason;
+      try {
+        const response = await control('get_usage');
+        const data = claudeUsage(response);
+        if (data) return data;
+        reason = response?.rate_limits_available !== true ? '订阅额度不可用' : '额度字段为空';
+      } catch (error) { reason = error.message; }
+      log({ source: 'claude', event: 'usage-unavailable', attempt, reason });
+      if (attempt === 2 || closed) return { reason };
+      await new Promise(resolve => setTimeout(resolve, usageRetryMs));
+    }
+  }
   adapter.call = async (method, params = {}) => {
     if (closed) throw new Error('Claude Code 已断开');
     const { sessionId, nativeSessionId, cwd } = params;
     if (defaultModel && method === 'account/usage') {
-      usageRequest ||= control('get_usage').then(claudeUsage).finally(() => { usageRequest = undefined; });
+      usageRequest ||= readUsage().finally(() => { usageRequest = undefined; });
       const data = await usageRequest;
-      return data ? { success: true, data } : { success: false, message: 'Claude Code 未提供订阅额度' };
+      return data.reason ? { success: false, message: `Claude Code 本次未返回订阅额度（${data.reason}）` } : { success: true, data };
     }
     if (defaultModel && ['fox/modelOptions', 'session/new', 'session/load'].includes(method)) {
       await discoverModels();

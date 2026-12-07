@@ -45,13 +45,19 @@ export function createCredits({ state, selected, currentModel, activityFor, focu
     const button = $('#credit-usage');
     button.dataset.profile = state.selected || '';
     button.dataset.provider = selected()?.provider || 'kiro';
+    delete button.dataset.stale;
     if (provider === 'antigravity') {
       renderAntigravityCredit(button, usageFor(state.selected), cached?.error);
       return;
     }
     if (provider === 'claude') {
-      renderQuotaWindows(button, claudeWindows(codexLimits(usageFor(state.selected))));
-      button.title = cached?.title || '刷新额度';
+      const usage = usageFor(state.selected);
+      renderQuotaWindows(button, claudeWindows(codexLimits(usage)));
+      if (cached?.failed) {
+        button.dataset.stale = '';
+        const at = usage?.fetchedAt ? new Date(usage.fetchedAt).toLocaleString('zh-CN') : '时间未知';
+        button.title = `数据更新于 ${at}，本次刷新失败\n${cached.failed}\n点击重试`;
+      } else button.title = cached?.title || '刷新额度';
       return;
     }
     if (cached?.html) button.innerHTML = cached.html;
@@ -98,7 +104,7 @@ export function createCredits({ state, selected, currentModel, activityFor, focu
     ].filter(Boolean).join('\n');
   }
   function applyUsage(item, usage, button, cached) {
-      storeProfileUsage(item, usage); renderList(); if (item.id === focused()?.id) renderAccountStats(item); void maybeAutoSwitch(item);
+      storeProfileUsage(item, { ...usage, fetchedAt: Date.now() }); renderList(); if (item.id === focused()?.id) renderAccountStats(item); void maybeAutoSwitch(item);
       if (['codex', 'claude'].includes(usage.provider)) {
         const limits = codexLimits(usage);
         const windows = usage.provider === 'claude'
@@ -160,7 +166,7 @@ export function createCredits({ state, selected, currentModel, activityFor, focu
       if (state.selected === id && item.provider !== 'antigravity' && cached.html) { $('#credit-usage').innerHTML = cached.html; $('#credit-usage').title = cached.title; }
       return;
     }
-    const refresh = { ...cached, pending: true, refreshAfterTurn: false, checkedAt: Date.now(), error: '' };
+    const refresh = { ...cached, pending: true, refreshAfterTurn: false, checkedAt: Date.now(), error: '', failed: '' };
     creditRefreshes.set(id, refresh);
     let failed = false;
     const done = loadingRegion(button);
@@ -168,6 +174,7 @@ export function createCredits({ state, selected, currentModel, activityFor, focu
       const { usage } = await api(`/api/instances/${id}/usage`, 'POST', {}, { retry: false });
       if (creditRefreshes.get(id) === refresh) applyUsage(item, usage, button, cached);
     } catch (e) {
+      if (item.provider === 'claude') refresh.failed = e.message;
       if (silent) { failed = true; return; }
       button.title = e.message + ' · 点击重试';
       if (item.provider === 'antigravity') refresh.error = button.title;
@@ -176,14 +183,17 @@ export function createCredits({ state, selected, currentModel, activityFor, focu
       done();
       refresh.pending = false;
       if (refresh.refreshAfterTurn) queueMicrotask(() => refreshCredits(true, item, true));
-      if (failed) return;
+      if (failed) {
+        if (refresh.failed && state.selected === id) renderCreditPlaceholder();
+        return;
+      }
       if (creditRefreshes.get(id) !== refresh) { creditRefreshes.get(id).pending = false; return; }
       refresh.text = button.textContent; refresh.html = button.innerHTML; refresh.title = button.title;
       document.querySelectorAll('#instance-list .profile-refresh').forEach(control => {
         if (control.dataset.id === id) control.title = refresh.title || '查询额度';
       });
       if (state.selected === id) {
-        if (item.provider === 'antigravity') renderCreditPlaceholder();
+        if (['antigravity', 'claude'].includes(item.provider)) renderCreditPlaceholder();
         else { $('#credit-usage').innerHTML = refresh.html; $('#credit-usage').title = refresh.title; }
       }
     }

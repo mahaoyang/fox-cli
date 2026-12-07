@@ -26,6 +26,11 @@ export function createNotificationHandler({ permissionRequests, cancellingPrompt
       }
       const entry = conversations.get(id)?.get(packet.sessionId);
       if (!entry || entry.archivedAt) return true;
+      // Live progress is only for open views; it is never stored in history.
+      if (meta?.kind === 'output_progress') {
+        if (!entry.restoring) publish(id, 'acp-update', packet);
+        return true;
+      }
       if (compactionStatus === 'completed') resetEntryMounts(entry);
       editHistory(entry, events => appendStoredAcpEvent(events, packet));
       if (!meta?.replay) contextChanged(id, packet.sessionId);

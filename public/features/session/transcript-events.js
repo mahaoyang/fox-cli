@@ -52,6 +52,10 @@ export function createTranscriptEventHandler({ state, selected, currentModel, co
       }
       scheduleMessageRender();
     }
+    if (kind === 'session_info_update' && updateMetadata(u).kind === 'output_progress' && !packet.historyOnly && !isReplayingHistory()) {
+      const turn = [...state.messages].reverse().find(m => m.role === 'user');
+      if (turn) { turn.liveTokens = updateMetadata(u).tokens; scheduleMessageRender(); }
+    }
     if (kind === 'session_info_update' && updateMetadata(u).kind === 'message_completed') {
       const message = state.messages.find(m => m.messageId === updateMetadata(u).messageId && m.historyOrigin === packet.historyOrigin);
       if (message) { message.final = true; if (!packet.historyOnly && !isReplayingHistory()) updateTokenRate(message, { final: true }); }

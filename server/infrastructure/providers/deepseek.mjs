@@ -1,3 +1,4 @@
+import { createOutputProgress, estimateOutputTokens } from '../../../shared/policies/output-progress.js';
 import { UnconfirmedResultError } from '../../../shared/contracts/errors.js';
 import { contextSnapshot } from '../../../shared/policies/context-usage/common.js';
 import { EventEmitter } from 'node:events';
@@ -74,7 +75,7 @@ export function createDeepseekAdapter({ apiKey, directory, proxy, emit, permissi
       permission({ id: requestId, params: { sessionId: id, toolCall: { title: `${call.function.name}: ${call.function.arguments}` }, options: [{ optionId: 'accept', name: '允许一次', kind: 'allow_once' }, { optionId: 'decline', name: '拒绝', kind: 'reject_once' }] } });
     });
   }
-  async function completion(s, messages, signal, onDelta, tools = true) {
+  async function completion(s, messages, signal, onDelta, tools = true, progress) {
     const response = await transport.request('/chat/completions', {
       model: s.model, messages, stream: true, stream_options: { include_usage: true }, reasoning_effort: s.effort,
       ...(tools ? { tools: deepseekTools } : {}),
@@ -85,6 +86,7 @@ export function createDeepseekAdapter({ apiKey, directory, proxy, emit, permissi
       if (event.error) throw new Error(event.error.message || 'DeepSeek 流式响应失败');
       usage = event.usage || usage;
       const choice = event.choices?.[0], delta = choice?.delta || {};
+      progress?.add(estimateOutputTokens([delta.content, delta.reasoning_content, ...(delta.tool_calls || []).map(call => call.function?.arguments)].join('')));
       if (delta.content) { message.content += delta.content; onDelta?.('agent_message_chunk', delta.content); }
       if (delta.reasoning_content) { message.reasoning_content += delta.reasoning_content; onDelta?.('agent_thought_chunk', delta.reasoning_content); }
       for (const fragment of delta.tool_calls || []) {
@@ -124,10 +126,12 @@ export function createDeepseekAdapter({ apiKey, directory, proxy, emit, permissi
       s.pendingInput = inputKey; save(id);
       // Continue tool results until the model finishes or the user stops.
       let outputTokens = 0, hasOutputTokens = false;
+      const progress = createOutputProgress(tokens => info(id, 'output_progress', { tokens }));
       while (true) {
         signal.throwIfAborted();
         const messageId = randomUUID();
-        const { message, usage, finish } = await completion(s, s.messages, signal, (kind, value) => update(id, { sessionUpdate: kind, messageId: kind === 'agent_thought_chunk' ? `${messageId}:thought` : messageId, content: text(value) }));
+        const { message, usage, finish } = await completion(s, s.messages, signal, (kind, value) => update(id, { sessionUpdate: kind, messageId: kind === 'agent_thought_chunk' ? `${messageId}:thought` : messageId, content: text(value) }), true, progress);
+        progress.finish(usage?.completion_tokens);
         if (Number.isFinite(usage?.completion_tokens) && usage.completion_tokens >= 0) { outputTokens += usage.completion_tokens; hasOutputTokens = true; }
         // Latest request only: total includes this request's input (including cache hits)
         // and output, never the sum of earlier tool rounds or turns.
