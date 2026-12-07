@@ -35,4 +35,6 @@ npm run build:win
 
 默认命令 `npm run build`（等同于 `npm run build:win`）生成 Windows x64 安装包。项目可放在本地盘符或 WSL 文件系统中；从 WSL 启动时脚本通过 `wslpath` 识别 UNC 路径，并在当前发行版准备 Linux 后端文件。两种方式都需要 WSL 中可用的 Linux Node.js、`strip` 和 `ffmpeg`。
 
+Windows 安装包默认使用 7-Zip LZMA2 快速压缩（级别 1），压缩线程随可用逻辑核心数调整，最多 16 个。可通过 `ELECTRON_BUILDER_COMPRESSION_LEVEL` 临时调整级别（0 为仅存储，9 为最高压缩）。从 WSL 调用时，通过 `WSLENV` 的 `ELECTRON_BUILDER_COMPRESSION_LEVEL/w` 条目将变量传给 Windows Node.js。
+
 构建成功以脚本退出码 `0` 及资源校验通过为准。Windows 安装包位于 `release/windows/`；项目忽略此目录中的构建产物。若需分发，按 README 的发布流程上传对应版本的 Setup 安装包。

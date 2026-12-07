@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs/promises';
+import { availableParallelism } from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 
@@ -45,12 +46,30 @@ const checksums = Object.fromEntries(manifest.trim().split(/\r?\n/).map(line => 
 }));
 if (!checksums[`electron-v${version}-win32-x64.zip`]) throw new Error('官方清单缺少 Windows x64 校验值');
 
-await build({
-  targets:Platform.WINDOWS.createTarget(['nsis'], Arch.x64),
-  config:{
-    electronDownload:{checksums},
-    win:{icon:windowsIcon},
-    nsis:{installerIcon:windowsIcon, uninstallerIcon:windowsIcon, installerHeaderIcon:windowsIcon}
+const compressionThreads = Math.min(availableParallelism(), 16);
+// The fast LZMA2 preset keeps packaging time close to the previous store-only build.
+process.env.ELECTRON_BUILDER_COMPRESSION_LEVEL ??= '1';
+// electron-builder has no 7-Zip thread option. Scope the override to its NSIS payload.
+const builderUtil = require('builder-util');
+const builderExec = builderUtil.exec;
+builderUtil.exec = function (file, args, ...options) {
+  if (/^7za\.exe$/i.test(path.basename(file)) && args?.[0] === 'a'
+    && args.some(arg => arg.endsWith('.nsis.7z')) && args.includes('-mf=BCJ')) {
+    console.log(`Windows 安装包压缩级别 ${process.env.ELECTRON_BUILDER_COMPRESSION_LEVEL}，最多 ${compressionThreads} 个线程`);
+    args = [...args, `-mmt=${compressionThreads}`];
   }
-});
+  return builderExec.call(this, file, args, ...options);
+};
+try {
+  await build({
+    targets:Platform.WINDOWS.createTarget(['nsis'], Arch.x64),
+    config:{
+      electronDownload:{checksums},
+      win:{icon:windowsIcon},
+      nsis:{installerIcon:windowsIcon, uninstallerIcon:windowsIcon, installerHeaderIcon:windowsIcon}
+    }
+  });
+} finally {
+  builderUtil.exec = builderExec;
+}
 await import('./verify-desktop.mjs');

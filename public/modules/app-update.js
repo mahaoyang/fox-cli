@@ -4,9 +4,24 @@ import { api } from './api.js';
 export function initAppUpdate() {
   const check = $('#app-update-check'), install = $('#app-update-install'), note = $('#app-update-note');
   const desktop = window.foxDesktop?.update;
+  const automatic = $('#app-update-auto'), autoNote = $('#app-update-auto-note');
   let release, installable = false;
+  function renderAutomatic(info) {
+    $('#app-update-auto-settings').classList.toggle('hidden', !info.installable || !desktop?.setAuto);
+    automatic.checked = info.autoUpdate === true;
+    autoNote.textContent = info.autoUpdate && info.pendingVersion
+      ? `v${info.pendingVersion} 已就绪，下次启动时安装。`
+      : '后台下载，下次启动时安装。';
+  }
+  desktop?.onStatus?.(renderAutomatic);
+  automatic.onchange = async () => {
+    automatic.disabled = true;
+    try { renderAutomatic(await desktop.setAuto(automatic.checked)); }
+    catch (error) { automatic.checked = !automatic.checked; autoNote.textContent = error.message; }
+    finally { automatic.disabled = false; }
+  };
   const info = desktop ? desktop.info() : api('/api/app-update');
-  const ready = info.then(value => { $('#app-version').textContent = `v${value.current}`; installable = value.installable === true; }).catch(error => { note.textContent = error.message; });
+  const ready = info.then(value => { $('#app-version').textContent = `v${value.current}`; installable = value.installable === true; renderAutomatic(value); }).catch(error => { note.textContent = error.message; });
   check.onclick = async () => {
     check.disabled = true; install.classList.add('hidden'); note.textContent = '正在检查 GitHub Release…';
     try {

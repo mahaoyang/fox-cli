@@ -166,26 +166,18 @@ else {
     else if (action === 'close') window.close();
   });
   const updates = require('../server/infrastructure/system/app-update.cjs');
-  const updateDir = path.join(app.getPath('temp'), 'fox-cli-updates');
-  updates.cleanupInstallers(updateDir).catch(() => {});
-  let updateBusy = false;
-  const updateSender = event => { if (event.sender !== window?.webContents || event.senderFrame?.url !== origin + '/') throw new Error('无效请求'); };
-  ipcMain.handle('update:info', event => { updateSender(event); return { current: app.getVersion(), installable: app.isPackaged && process.platform === 'win32' && process.arch === 'x64' }; });
-  ipcMain.handle('update:check', event => { updateSender(event); return updates.checkUpdate(app.getVersion()); });
-  ipcMain.handle('update:install', async event => {
-    updateSender(event);
-    if (updateBusy) throw new Error('升级正在进行');
-    if (!app.isPackaged || process.platform !== 'win32' || process.arch !== 'x64') throw new Error('请从发布页下载安装');
-    updateBusy = true;
-    try {
-      const release = await updates.checkUpdate(app.getVersion());
-      if (!release.available || !release.installer) throw new Error('没有可校验的新版安装包');
-      const file = await updates.downloadInstaller(release.installer, updateDir);
-      const error = await shell.openPath(file);
-      if (error) throw new Error(error);
-      app.quit(); return true;
-    } finally { updateBusy = false; }
+  const { createDesktopUpdates } = require('./app-update.cjs');
+  const desktopUpdates = createDesktopUpdates({
+    current: app.getVersion(), installable: app.isPackaged && process.platform === 'win32' && process.arch === 'x64',
+    userData: app.getPath('userData'), executable: process.execPath, spawn, openInstaller: file => shell.openPath(file),
+    quit: () => app.quit(), log: logStartup,
+    report: status => { if (window && !window.isDestroyed()) window.webContents.send('update:status', status); },
   });
+  const updateSender = event => { if (event.sender !== window?.webContents || event.senderFrame?.url !== origin + '/') throw new Error('无效请求'); };
+  ipcMain.handle('update:info', event => { updateSender(event); return desktopUpdates.info(); });
+  ipcMain.handle('update:check', event => { updateSender(event); return updates.checkUpdate(app.getVersion()); });
+  ipcMain.handle('update:auto', (event, value) => { updateSender(event); return desktopUpdates.setEnabled(value); });
+  ipcMain.handle('update:install', event => { updateSender(event); return desktopUpdates.install(); });
   ipcMain.handle('runtime:get', event => {
     if (event.sender !== window?.webContents) throw new Error('无效请求');
     return { ...runtimeInfo, supported: process.platform === 'win32' };
@@ -235,7 +227,12 @@ else {
     const result = await dialog.showOpenDialog(window, { properties: ['openDirectory'] });
     return result.canceled ? null : result.filePaths[0];
   });
-  app.whenReady().then(startBackend).catch(error => { logStartup(`failed ${error.stack || error.message}`); dialog.showErrorBox('无法启动 Fox CLI', error.message); app.quit(); });
+  app.whenReady().then(async () => {
+    if (await desktopUpdates.applyOnStartup()) { app.quit(); return; }
+    await startBackend();
+    desktopUpdates.start();
+    void updates.cleanupInstallers(path.join(app.getPath('temp'), 'fox-cli-updates')).catch(() => {});
+  }).catch(error => { logStartup(`failed ${error.stack || error.message}`); dialog.showErrorBox('无法启动 Fox CLI', error.message); app.quit(); });
   app.on('before-quit', event => {
     if (quitting) return;
     if (!backend || backend.exitCode !== null) { quitting = true; destroyTray(); return; }

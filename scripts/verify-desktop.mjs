@@ -56,7 +56,9 @@ for (const file of ['backend', 'node_modules', 'test', '.git']) {
 }
 const files = listPackage(path.join(root, 'app.asar')).map(file => file.replaceAll('\\', '/'));
 assert.ok(files.includes('/electron/main.cjs'));
-assert.ok(files.includes('/electron/runtime.cjs'));
+for (const file of ['runtime.cjs', 'app-update.cjs', 'install-update.ps1']) {
+  assert.ok(files.includes(`/electron/${file}`), `应用归档缺少 ${file}`);
+}
 for (const file of ['shared/app-info.cjs', 'server/infrastructure/system/app-update.cjs']) {
   assert.ok(files.includes(`/${file}`), `应用归档缺少 ${file}`);
   await fs.access(path.join(backend, file));

@@ -30,5 +30,26 @@ try {
   mode = 'error'; await page.locator('#app-update-check').click();
   await page.waitForFunction(() => document.querySelector('#app-update-note').textContent.includes('失败'));
   assert(await page.locator('#app-update-check').isEnabled());
+  assert.equal(await page.locator('#app-update-auto').isVisible(), false);
+  await page.reload();
+  await page.evaluate(async () => {
+    const state = { current: '1.0.2', installable: true, autoUpdate: true };
+    window.foxDesktop = { update: {
+      info: async () => state,
+      setAuto: async autoUpdate => Object.assign(state, { autoUpdate }),
+      onStatus: callback => { window.deliverUpdateStatus = callback; },
+    } };
+    const { initAppUpdate } = await import('/modules/app-update.js');
+    initAppUpdate();
+    document.querySelector('#runtime-modal').classList.remove('hidden');
+  });
+  const auto = page.getByRole('switch', { name: '自动更新' });
+  await auto.waitFor();
+  assert.equal(await auto.isChecked(), true);
+  await page.evaluate(() => window.deliverUpdateStatus({ installable: true, autoUpdate: true, pendingVersion: '1.0.3' }));
+  assert.match(await page.locator('#app-update-auto-note').innerText(), /v1.0.3 已就绪/);
+  await auto.uncheck();
+  assert.equal(await auto.isChecked(), false);
+  await page.waitForFunction(() => !document.querySelector('#app-update-auto-note').textContent.includes('已就绪'));
   console.log('app-update browser: passed');
 } finally { await browser.close(); }

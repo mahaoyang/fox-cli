@@ -10,8 +10,12 @@ function newer(target, current) {
   for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] > b[i];
   return false;
 }
-async function checkUpdate(current, request = fetch) {
-  const response = await request(API, { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Fox-CLI' }, signal: AbortSignal.timeout(20000) });
+function timeoutSignal(ms, signal) {
+  const timeout = AbortSignal.timeout(ms);
+  return signal ? AbortSignal.any([signal, timeout]) : timeout;
+}
+async function checkUpdate(current, request = fetch, signal) {
+  const response = await request(API, { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Fox-CLI' }, signal: timeoutSignal(20000, signal) });
   if (response.status === 404) return { current, available: false, published: false, url: RELEASES };
   if (!response.ok) throw new Error(`检查更新失败（GitHub ${response.status}）`);
   const release = await response.json();
@@ -23,14 +27,14 @@ async function checkUpdate(current, request = fetch) {
   return { current, latest: release.tag_name.replace(/^v/, ''), available: newer(release.tag_name, current), published: true, url: `${RELEASES}/tag/${encodeURIComponent(release.tag_name)}`,
     installer: trusted && /^sha256:[a-f0-9]{64}$/i.test(asset.digest || '') ? { url, digest: asset.digest.slice(7).toLowerCase(), size: asset.size } : null };
 }
-async function downloadInstaller(installer, directory, request = fetch) {
+async function downloadInstaller(installer, directory, request = fetch, signal) {
   const fs = require('node:fs/promises'), path = require('node:path');
   const { createHash } = require('node:crypto');
   await fs.mkdir(directory, { recursive: true });
   const folder = await fs.mkdtemp(path.join(directory, 'fox-update-'));
   const file = path.join(folder, 'Fox-CLI-Setup.exe');
   try {
-    const response = await request(installer.url, { signal: AbortSignal.timeout(600000) });
+    const response = await request(installer.url, { signal: timeoutSignal(600000, signal) });
     if (!response.ok || !response.body) throw new Error(`安装包下载失败（${response.status}）`);
     const handle = await fs.open(file, 'wx');
     const hash = createHash('sha256'); let size = 0;
@@ -45,13 +49,13 @@ async function downloadInstaller(installer, directory, request = fetch) {
     return file;
   } catch (error) { await fs.rm(folder, { recursive: true, force: true }); throw error; }
 }
-async function cleanupInstallers(directory) {
+async function cleanupInstallers(directory, keep) {
   const fs = require('node:fs/promises'), path = require('node:path');
   let entries;
   try { entries = await fs.readdir(directory); } catch { return 0; }
   let cleaned = 0;
   for (const entry of entries) {
-    if (!entry.startsWith('fox-update-')) continue;
+    if (!entry.startsWith('fox-update-') || entry === keep) continue;
     try { await fs.rm(path.join(directory, entry), { recursive: true, force: true }); cleaned++; } catch {}
   }
   return cleaned;

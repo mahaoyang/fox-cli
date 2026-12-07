@@ -4,7 +4,8 @@ contextBridge.exposeInMainWorld('foxDesktop', {
   themePreference: ipcRenderer.sendSync('window:get-tone'),
   appearance: ipcRenderer.sendSync('window:get-appearance'),
   setAppearance: value => ipcRenderer.send('window:set-appearance', value),
-  update: { info: () => ipcRenderer.invoke('update:info'), check: () => ipcRenderer.invoke('update:check'), install: () => ipcRenderer.invoke('update:install') },
+  update: { info: () => ipcRenderer.invoke('update:info'), check: () => ipcRenderer.invoke('update:check'), setAuto: value => ipcRenderer.invoke('update:auto', value),
+    onStatus: callback => { ipcRenderer.on('update:status', (_event, status) => callback(status)); }, install: () => ipcRenderer.invoke('update:install') },
   runtime: () => ipcRenderer.invoke('runtime:get'),
   setRuntime: value => ipcRenderer.invoke('runtime:set', value),
   setWindowTone: (tone, preference) => {

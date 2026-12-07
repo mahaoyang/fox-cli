@@ -4,6 +4,8 @@ const { createHash } = require('node:crypto');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
+const { EventEmitter, once } = require('node:events');
+const { createDesktopUpdates } = require('../electron/app-update.cjs');
 (async () => {
   assert(newer('v0.10.0', '0.2.0'));
   assert(!newer('v0.2.0', '0.2.0'));
@@ -34,5 +36,70 @@ const path = require('node:path');
     assert.equal((await fs.readdir(directory)).length, 0);
     assert.equal(await cleanupInstallers(path.join(directory, 'missing')), 0);
   } finally { await fs.rm(directory, { recursive: true, force: true }); }
+  const userData = await fs.mkdtemp(path.join(os.tmpdir(), 'fox-desktop-update-test-'));
+  try {
+    const events = new EventEmitter();
+    let launches = 0;
+    const config = {
+      current: '0.2.0', installable: true, userData, executable: 'Fox CLI.exe',
+      report: status => events.emit('status', status),
+      spawn(_command, args, options) {
+        launches++;
+        assert.equal(args[2], '-EncodedCommand');
+        assert.ok(Buffer.from(args[3], 'base64').toString('utf16le').includes("'/S', '--updated'"));
+        assert.equal(options.env.FOX_UPDATE_APP, 'Fox CLI.exe');
+        assert.ok(options.detached);
+        const child = new EventEmitter();
+        child.unref = () => {};
+        process.nextTick(() => child.emit('spawn'));
+        return child;
+      },
+      source: {
+        newer, cleanupInstallers,
+        checkUpdate: async () => release,
+        downloadInstaller: (installer, directory, _request, signal) => downloadInstaller(installer, directory, async () => new Response(data), signal),
+      },
+    };
+    let desktop = createDesktopUpdates(config);
+    assert.equal(desktop.info().autoUpdate, true);
+    assert.equal(await desktop.applyOnStartup(), false);
+    const staged = once(events, 'status');
+    desktop.setEnabled(true);
+    assert.equal((await staged)[0].pendingVersion, '0.3.0');
+    assert.equal(launches, 0, 'background update only stages the installer');
+    desktop.setEnabled(false);
+    desktop = createDesktopUpdates(config);
+    assert.equal(desktop.info().autoUpdate, false);
+    assert.equal(await desktop.applyOnStartup(), false, 'disabled setting persists and blocks staged installation');
+    await fs.rm(path.join(userData, 'app-updates', 'disabled'));
+    const restarted = createDesktopUpdates(config);
+    assert.equal(await restarted.applyOnStartup(), true);
+    assert.equal(launches, 1);
+    assert.equal(await createDesktopUpdates(config).applyOnStartup(), false, 'staging is consumed before handing off');
+
+    const restaged = once(events, 'status');
+    const restored = createDesktopUpdates(config);
+    restored.setEnabled(true);
+    await restaged;
+    const folder = path.join(userData, 'app-updates');
+    const manifest = JSON.parse(await fs.readFile(path.join(folder, 'pending.json'), 'utf8'));
+    await fs.writeFile(path.join(folder, manifest.folder, 'Fox-CLI-Setup.exe'), Buffer.alloc(data.length));
+    assert.equal(await createDesktopUpdates(config).applyOnStartup(), false, 'tampered installer never launches');
+    assert.equal(launches, 1);
+
+    const checking = once(events, 'checking');
+    const cancellable = createDesktopUpdates({ ...config, source: {
+      ...config.source,
+      checkUpdate: async (_current, _request, signal) => {
+        events.emit('checking', signal);
+        await once(signal, 'abort').catch(() => {});
+        signal.throwIfAborted();
+      },
+    } });
+    cancellable.setEnabled(true);
+    const [signal] = await checking;
+    cancellable.setEnabled(false);
+    assert.equal(signal.aborted, true, 'disabling automatic updates cancels an ongoing check');
+  } finally { await fs.rm(userData, { recursive: true, force: true }); }
   console.log('app-update: passed');
 })().catch(error => { console.error(error); process.exitCode = 1; });
