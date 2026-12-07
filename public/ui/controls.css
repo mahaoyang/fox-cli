@@ -111,10 +111,10 @@ button:focus-visible { outline-color: var(--green); }
 .checkbox-label { align-items: center; cursor: pointer; }
 .checkbox-label.is-disabled { opacity: 0.5; cursor: not-allowed; }
 .checkbox-label input:disabled { cursor: not-allowed; }
-input[role="switch"] { --switch-width: 28px; --switch-height: 16px; --switch-thumb-scale: 0.75; appearance: none; display: inline-flex; align-items: center; box-sizing: border-box; flex: 0 0 auto; width: var(--switch-width); height: var(--switch-height); min-height: var(--switch-height); padding: 0px; margin: 0px; border: 0px; border-radius: var(--radius-999); background: var(--line); cursor: pointer; vertical-align: middle; transition: background 180ms cubic-bezier(0.22, 1, 0.36, 1); }
-input[role="switch"]::after { content: ""; display: block; flex: 0 0 auto; width: var(--switch-height); height: var(--switch-height); border: 0px; border-radius: var(--radius-999); background: var(--muted); transform: translateX(0px) scale(var(--switch-thumb-scale)); transform-origin: center; transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), background 180ms ease; }
+input[role="switch"] { --switch-width: 28px; --switch-height: 16px; --switch-inset: 2px; position: relative; appearance: none; display: inline-block; box-sizing: border-box; flex: 0 0 auto; width: var(--switch-width); height: var(--switch-height); min-height: var(--switch-height); padding: 0px; margin: 0px; border: 0px; border-radius: var(--radius-999); background: var(--line); cursor: pointer; vertical-align: middle; transition: background 180ms cubic-bezier(0.22, 1, 0.36, 1); }
+input[role="switch"]::after { content: ""; position: absolute; top: var(--switch-inset); bottom: var(--switch-inset); left: var(--switch-inset); aspect-ratio: 1; border: 0px; border-radius: var(--radius-999); background: var(--muted); transform: translateX(0px); transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), background 180ms ease; }
 input[role="switch"]:checked { background: var(--green); }
-input[role="switch"]:checked::after { transform: translateX(calc(var(--switch-width) - var(--switch-height))) scale(var(--switch-thumb-scale)); background: var(--panel); }
+input[role="switch"]:checked::after { transform: translateX(calc(var(--switch-width) - var(--switch-height))); background: var(--panel); }
 input[role="switch"]:focus-visible { outline: 2px solid var(--green); outline-offset: 3px; }
 input[role="switch"]:disabled { cursor: not-allowed; opacity: 0.5; }
 @media (prefers-reduced-motion: reduce) {
