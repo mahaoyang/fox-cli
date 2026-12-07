@@ -29,6 +29,24 @@ export function createToolsRoutes({ toolsService }) {
       return sendJson(res, 200, toolsService.clearCompshareConfig());
     }
 
+    if (req.method === 'GET' && url.pathname === '/api/tools/xiangongyun-config') {
+      return sendJson(res, 200, toolsService.getXiangongyunConfig());
+    }
+
+    if (req.method === 'PUT' && url.pathname === '/api/tools/xiangongyun-config') {
+      const payload = await body(req);
+      return sendJson(res, 200, toolsService.saveXiangongyunConfig(payload || {}));
+    }
+
+    if (req.method === 'POST' && url.pathname === '/api/tools/xiangongyun-config/import') {
+      const payload = await body(req);
+      return sendJson(res, 200, toolsService.importXiangongyunConfig(payload || {}));
+    }
+
+    if (req.method === 'DELETE' && url.pathname === '/api/tools/xiangongyun-config') {
+      return sendJson(res, 200, toolsService.clearXiangongyunConfig());
+    }
+
     if (req.method === 'POST' && url.pathname === '/api/tools') {
       const payload = await body(req);
       return sendJson(res, 200, toolsService.add(payload || {}));

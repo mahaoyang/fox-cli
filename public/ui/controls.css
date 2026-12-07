@@ -22,7 +22,7 @@ button { color: inherit; cursor: pointer; }
 .live-dot { width: 6px; height: 6px; }
 .tool-button { background: transparent; color: var(--palette-neutral-32); border: 1px solid var(--palette-neutral-52); border-radius: var(--radius-6); padding: var(--space-6) 9px; font-size: var(--font-size-9); }
 .tool-button:hover { color: var(--green); border-color: var(--palette-olive-102); }
-.checkbox-label { align-items: center; display: flex !important; grid-template-columns: auto 1fr !important; gap: var(--space-8) !important; }
+.checkbox-label { align-items: center; display: flex !important; grid-template-columns: auto 1fr !important; gap: var(--space-8) !important; line-height: 1; }
 .checkbox-label input:not([role="switch"]) { width: 13px; height: 13px; accent-color: var(--green); }
 .form-error { font-size: var(--font-size-10); color: var(--palette-red-10); background: var(--palette-red-11); border-radius: var(--radius-6); padding: var(--space-8); }
 /* Notices sit in the title bar, between the window title (left) and the title-bar buttons (right). The container ignores the pointer so the bar stays draggable; only the action button takes clicks. */

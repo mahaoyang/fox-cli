@@ -10,6 +10,13 @@ import {
   importCompshareConfig,
   saveCompshareConfig,
 } from './compshare-cli.mjs';
+import {
+  clearXiangongyunConfig,
+  getBuiltinXiangongyunTool,
+  getXiangongyunConfig,
+  importXiangongyunConfig,
+  saveXiangongyunConfig,
+} from './xiangongyun.mjs';
 
 const execFileAsync = promisify(execFile);
 const IS_WIN = process.platform === 'win32';
@@ -29,6 +36,7 @@ const FRIENDLY_TOOL_NAMES = {
   'media-postprocess': '媒体后处理',
   'channel-bridge': '频道管理',
   'compshare-cli': '优云智算',
+  'xiangongyun': '仙宫云',
 };
 
 function buildChannelBridgeContract(homeDir, binPath) {
@@ -395,7 +403,8 @@ export function createToolsService({ ROOT = '', DATA }) {
       ensureMediaPostprocessInstalled();
     }
     const compshareTool = getBuiltinCompshareCliTool({ ROOT, DATA });
-    return [compshareTool, mediaTool, ...loadRaw().map(hydrateTool)];
+    const xiangongyunTool = getBuiltinXiangongyunTool({ ROOT, DATA });
+    return [compshareTool, xiangongyunTool, mediaTool, ...loadRaw().map(hydrateTool)];
   };
   const getChannelBridge = () => getBuiltinChannelBridgeTool(DATA);
 
@@ -446,5 +455,9 @@ export function createToolsService({ ROOT = '', DATA }) {
     saveCompshareConfig,
     importCompshareConfig,
     clearCompshareConfig,
+    getXiangongyunConfig,
+    saveXiangongyunConfig,
+    importXiangongyunConfig,
+    clearXiangongyunConfig,
   };
 }

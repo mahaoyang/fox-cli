@@ -14,6 +14,7 @@ const FRIENDLY_TOOL_NAMES = {
   'demo-recorder': '录屏演示',
   'media-postprocess': '媒体后处理',
   'compshare-cli': '优云智算',
+  'xiangongyun': '仙宫云',
 };
 
 function displayToolName(tool) {
@@ -623,10 +624,90 @@ export function createSessionTools({ $, toast, selected }) {
     }
   });
 
+  // Xiangongyun API Key configuration
+  const xgyStatus = $('#xiangongyun-status');
+  const xgyKeyInput = $('#xiangongyun-api-key');
+  const xgySaveBtn = $('#xiangongyun-save-btn');
+  const xgyImportBtn = $('#xiangongyun-import-btn');
+  const xgyImportFile = $('#xiangongyun-import-file');
+  const xgyClearBtn = $('#xiangongyun-clear-btn');
+  const xgyNote = $('#xiangongyun-note');
+
+  function renderXiangongyunStatus(cfg) {
+    if (!xgyStatus) return;
+    if (cfg?.configured) {
+      xgyStatus.textContent = `已配置 · ${cfg.apiKeyMasked || 'API Key'}`;
+      xgyClearBtn?.classList.toggle('hidden', cfg.source !== 'file');
+    } else {
+      xgyStatus.textContent = '未配置';
+      xgyClearBtn?.classList.add('hidden');
+    }
+  }
+
+  async function loadXiangongyunConfig() {
+    if (!xgyStatus) return;
+    try {
+      renderXiangongyunStatus(await api('/api/tools/xiangongyun-config'));
+    } catch {
+      // ignore initial load error
+    }
+  }
+
+  xgySaveBtn?.addEventListener('click', async () => {
+    const apiKey = (xgyKeyInput?.value || '').trim();
+    if (!apiKey) {
+      if (xgyNote) xgyNote.textContent = '请填写仙宫云 API Key';
+      return;
+    }
+    xgySaveBtn.disabled = true;
+    try {
+      const cfg = await api('/api/tools/xiangongyun-config', 'PUT', { apiKey });
+      renderXiangongyunStatus(cfg);
+      if (xgyKeyInput) xgyKeyInput.value = '';
+      if (xgyNote) xgyNote.textContent = `已写入 ${cfg.configPath}`;
+    } catch (err) {
+      if (xgyNote) xgyNote.textContent = err?.message || '保存失败';
+    } finally {
+      xgySaveBtn.disabled = false;
+    }
+  });
+
+  xgyImportBtn?.addEventListener('click', () => {
+    xgyImportFile?.click();
+  });
+
+  xgyImportFile?.addEventListener('change', async () => {
+    const file = xgyImportFile.files?.[0];
+    xgyImportFile.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const cfg = await api('/api/tools/xiangongyun-config/import', 'POST', { text });
+      renderXiangongyunStatus(cfg);
+      if (xgyNote) xgyNote.textContent = `已导入并写入 ${cfg.configPath}`;
+    } catch (err) {
+      if (xgyNote) xgyNote.textContent = err?.message || '导入失败';
+    }
+  });
+
+  xgyClearBtn?.addEventListener('click', async () => {
+    xgyClearBtn.disabled = true;
+    try {
+      const cfg = await api('/api/tools/xiangongyun-config', 'DELETE');
+      renderXiangongyunStatus(cfg);
+      if (xgyNote) xgyNote.textContent = '已清除配置';
+    } catch (err) {
+      if (xgyNote) xgyNote.textContent = err?.message || '清除失败';
+    } finally {
+      xgyClearBtn.disabled = false;
+    }
+  });
+
   // Initial background load so chips/button work immediately
   void loadCatalog(false);
   void loadChannelsCatalog();
   void loadCompshareConfig();
+  void loadXiangongyunConfig();
 
   return {
     syncSession: () => {
