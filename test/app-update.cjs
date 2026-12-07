@@ -61,8 +61,10 @@ const { createDesktopUpdates } = require('../electron/app-update.cjs');
   try {
     const events = new EventEmitter();
     let launches = 0;
+    let time = Date.now();
+    const week = 7 * 24 * 60 * 60 * 1000;
     const config = {
-      current: '0.2.0', installable: true, userData, executable: 'Fox CLI.exe',
+      current: '0.2.0', installable: true, userData, executable: 'Fox CLI.exe', now: () => time,
       report: status => events.emit('status', status),
       spawn(_command, args, options) {
         launches++;
@@ -88,6 +90,12 @@ const { createDesktopUpdates } = require('../electron/app-update.cjs');
     let desktop = createDesktopUpdates(config);
     assert.equal(desktop.info().autoUpdate, true);
     assert.equal(await desktop.applyOnStartup(), false);
+    time += week - 1;
+    const early = createDesktopUpdates({ ...config, source: {
+      ...config.source, checkUpdate: () => assert.fail('no automatic download within 7 days of the last update'),
+    } });
+    early.setEnabled(true);
+    time += 1;
     const staged = once(events, 'status');
     desktop.setEnabled(true);
     assert.equal((await staged)[0].pendingVersion, '0.3.0');
@@ -115,6 +123,7 @@ const { createDesktopUpdates } = require('../electron/app-update.cjs');
     await fs.writeFile(path.join(userData, 'app-updates', 'attempt.json'), keptAttempt);
     await fs.rm(path.join(userData, 'app-updates', 'installing.pid'), { force: true });
     const failedInstall = createDesktopUpdates(config);
+    time += week;
     assert.equal(await failedInstall.applyOnStartup(), false, 'failed handoff is not retried in a restart loop');
     assert.equal(failedInstall.info().pendingVersion, '0.3.0', 'failed handoff keeps the verified package');
     assert.ok(failedInstall.info().installFailure);

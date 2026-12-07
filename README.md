@@ -212,7 +212,7 @@ requires_openai_auth = true
 
 Codex 配置图标使用 OpenAI 结形标识（[Simple Icons v13 OpenAI SVG](https://github.com/simple-icons/simple-icons/blob/13.0.0/icons/openai.svg)），仅做主题色与透明度适配，无外部底板或边框。
 
-程序升级入口位于「设置」最顶部，与 CLI 组件升级分开。Windows x64 安装版默认开启「自动更新」，后台检查并下载，校验通过后在下次完整退出并启动时静默安装，安装完成自动重新打开。关闭开关后可继续手动升级。点击「检查更新」读取 `mahaoyang/fox-cli` 的最新正式 GitHub Release。Windows x64 安装版可下载并校验安装包，然后退出并启动覆盖安装；浏览器和开发版提供发布页入口。升级保留账号、代理、历史与运行组件数据，请先结束当前任务。
+程序升级入口位于「设置」最顶部，与 CLI 组件升级分开。Windows x64 安装版默认开启「自动更新」，后台检查并下载，校验通过后在下次完整退出并启动时自动安装，安装完成自动重新打开。距上次版本更新不足 7 天时不自动检查、下载或安装，手动升级不受限。关闭开关后可继续手动升级。点击「检查更新」读取 `mahaoyang/fox-cli` 的最新正式 GitHub Release。Windows x64 安装版可下载并校验安装包，然后退出并启动覆盖安装；浏览器和开发版提供发布页入口。升级保留账号、代理、历史与运行组件数据，请先结束当前任务。
 
 发布正式版本时，在 WSL 的 `main` 分支运行 `npm version X.Y.Z --no-git-tag-version` 更新版本，提交后执行 `bash scripts/release-windows.sh`。可传入发布说明文件作为第一个参数，并通过 `FOX_WINDOWS_NODE` 指定 Windows x64 Node.js。脚本构建并验证 Windows 安装包，推送对应提交和附注标签 `vX.Y.Z`，上传到 GitHub 草稿，核对 SHA256 和大小后标记为最新版。草稿上传中断时可以用同一提交重试，已发布版本需递增版本号。客户端依赖 GitHub 提供的 SHA256 校验安装包。
 

@@ -4,9 +4,11 @@ const path = require('node:path');
 const { createHash } = require('node:crypto');
 const updates = require('../server/infrastructure/system/app-update.cjs');
 
+const AUTO_UPDATE_INTERVAL = 7 * 24 * 60 * 60 * 1000;
+
 function createDesktopUpdates({
   current, installable, userData, executable, spawn, quit,
-  report = () => {}, log = () => {}, source = updates,
+  report = () => {}, log = () => {}, source = updates, now = Date.now,
 }) {
   const directory = path.join(userData, 'app-updates');
   const manifest = path.join(directory, 'pending.json');
@@ -14,6 +16,7 @@ function createDesktopUpdates({
   const workerFile = path.join(directory, 'installing.pid');
   const resultFile = path.join(directory, 'install-result.txt');
   const disabled = path.join(directory, 'disabled');
+  const installedFile = path.join(directory, 'installed.json');
   let enabled = !fs.existsSync(disabled);
   let inflight;
   let applying = false;
@@ -22,6 +25,25 @@ function createDesktopUpdates({
   let retryCheck;
   let scheduled = false;
   let workspaceReady = false;
+  const updatedAt = installable ? lastUpdated() : 0;
+
+  // When this version was first seen, so manual installs also restart the interval.
+  function lastUpdated() {
+    const time = now();
+    try {
+      const value = JSON.parse(fs.readFileSync(installedFile, 'utf8'));
+      if (value.version === current && value.at <= time) return value.at;
+    } catch {}
+    try {
+      fs.mkdirSync(directory, { recursive: true });
+      fs.writeFileSync(installedFile, JSON.stringify({ version: current, at: time }));
+    } catch (error) { log(`could not record update time: ${error.message}`); }
+    return time;
+  }
+
+  function coolingDown() {
+    return now() - updatedAt < AUTO_UPDATE_INTERVAL;
+  }
 
   function pending() {
     try {
@@ -158,7 +180,7 @@ function createDesktopUpdates({
   }
 
   async function background() {
-    if (!installable || !enabled || applying) return;
+    if (!installable || !enabled || applying || coolingDown()) return;
     clearTimeout(retryCheck);
     try { await stage(true); }
     catch (error) {
@@ -228,7 +250,7 @@ function createDesktopUpdates({
   }
 
   async function applyPending() {
-    if (!installable || !enabled || applying || inflight) return false;
+    if (!installable || !enabled || applying || inflight || coolingDown()) return false;
     const value = pending();
     if (!value || attempted(value)) return false;
     applying = true;
