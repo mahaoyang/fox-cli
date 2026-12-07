@@ -46,10 +46,17 @@ export function createSessionService({ newWorkspace, normalizeDirectory, ensureW
           ? resetInjectedMounts(previous.workState?.mounts)
           : resetInjectedMounts(item.workState?.mounts);
         if (action !== 'clear' && item.workState?.mounts) delete item.workState.mounts;
-        if (action !== 'clear' && !inheritedMounts && toolsService) {
-          const defaultTools = toolsService.getDefaultTools();
-          if (defaultTools.length) {
-            inheritedMounts = resetInjectedMounts({ selectedTools: defaultTools });
+        if (action !== 'clear' && !inheritedMounts) {
+          const activeSession = conversations.get(id)?.get(sessions.get(id));
+          if (activeSession?.workState?.mounts && typeof activeSession.workState.mounts === 'object') {
+            inheritedMounts = resetInjectedMounts({
+              selectedTools: activeSession.workState.mounts.selectedTools || [],
+            });
+          } else if (toolsService) {
+            const defaultTools = toolsService.getDefaultTools();
+            if (defaultTools.length) {
+              inheritedMounts = resetInjectedMounts({ selectedTools: defaultTools });
+            }
           }
         }
         entry.settings = sessionSettings;
