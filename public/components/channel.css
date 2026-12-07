@@ -287,9 +287,9 @@
 }
 
 .channel-auth-url {
-  word-break: break-all;
+  width: 100%;
+  box-sizing: border-box;
   color: var(--accent, var(--channel-accent));
-  text-decoration: underline;
 }
 
 .channel-episodes {

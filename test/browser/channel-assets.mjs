@@ -8,6 +8,16 @@ try {
   const errors = [];
   const uploads = [];
   const cleanupRequests = [];
+  const authUrl = 'https://accounts.example.test/authorize';
+  const channelRequests = [];
+  let channel, authDone = false;
+  await page.addInitScript(() => {
+    window.openedAuthWindows = [];
+    window.open = url => window.openedAuthWindows.push(url);
+    Object.defineProperty(navigator, 'clipboard', { value: {
+      writeText: async text => { window.copiedAuthUrl = text; },
+    } });
+  });
   page.on('pageerror', error => errors.push(error.message));
   let oldFilter, firstUpload;
   const heldFilter = new Promise(resolve => { oldFilter = resolve; });
@@ -18,6 +28,31 @@ try {
     if (url.pathname === '/') {
       const html = (await readPublicAsset('/index.html')).toString().replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, '');
       return route.fulfill({ contentType: 'text/html', body: html });
+    }
+    if (url.pathname === '/api/channels/status') {
+      return route.fulfill({ json: { channels: channel ? [channel] : [] } });
+    }
+    if (url.pathname === '/api/channels') {
+      channelRequests.push('create');
+      channel = { id: 'draft', name: route.request().postDataJSON().name };
+      return route.fulfill({ json: channel });
+    }
+    if (url.pathname === '/api/channels/draft/proxy') {
+      channelRequests.push('proxy');
+      channel.proxy = { configured: true, enabled: true };
+      return route.fulfill({ json: { proxy: channel.proxy } });
+    }
+    if (url.pathname === '/api/channels/draft/auth') {
+      if (route.request().method() === 'POST') {
+        channelRequests.push('authorize');
+        channel.authJob = { status: 'pending' };
+      } else if (authDone) {
+        channel.authJob = { status: 'done' };
+        channel.authorized = true;
+      } else {
+        channel.authJob = { status: 'pending', authUrl };
+      }
+      return route.fulfill({ json: { authJob: channel.authJob } });
     }
     if (url.pathname === '/api/channels/assets') {
       const category = url.searchParams.get('category');
@@ -97,6 +132,24 @@ try {
   await dialog.getByRole('button', { name: '永久清理' }).click();
   await page.waitForFunction(() => window.messages.some(message => message.includes('已清理 1')));
   assert.deepEqual(cleanupRequests, [{ confirmation: 'a'.repeat(64) }]);
+  await page.getByRole('tab', { name: '频道列表' }).click();
+  await page.getByRole('button', { name: '+ 新建频道' }).click();
+  const create = page.getByRole('dialog', { name: '新建频道' });
+  await create.getByLabel('频道名称').fill('演示频道');
+  await create.getByRole('button', { name: '创建并配置代理' }).click();
+  const card = page.locator('[data-channel-id=draft]');
+  await card.getByText('演示频道').waitFor();
+  assert.equal(await card.locator('[data-action=auth]').count(), 0);
+  await card.locator('textarea[data-proxy-uri]').fill('http://127.0.0.1:8080');
+  await card.getByRole('button', { name: '保存代理' }).click();
+  await card.getByRole('button', { name: '授权', exact: true }).click();
+  await card.getByRole('button', { name: '复制授权链接' }).click();
+  assert.equal(await card.getByLabel('授权链接').inputValue(), authUrl);
+  assert.equal(await page.evaluate(() => window.copiedAuthUrl), authUrl);
+  assert.deepEqual(await page.evaluate(() => window.openedAuthWindows), []);
+  authDone = true;
+  await card.getByText('已授权', { exact: true }).waitFor();
+  assert.deepEqual(channelRequests, ['create', 'proxy', 'authorize']);
   assert.deepEqual(errors, []);
-  console.log('PASS browser: asset filter, ordered import batches, audit and cleanup confirmation');
+  console.log('PASS browser: asset maintenance and channel creation, proxy setup, manual link copying and authorization polling');
 } finally { await browser.close(); }

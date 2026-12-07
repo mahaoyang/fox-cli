@@ -37,8 +37,9 @@ try {
     const state = { current: '1.0.2', installable: true, autoUpdate: true };
     window.foxDesktop = { update: {
       info: async () => state,
+      check: async () => ({ latest: '1.0.3', available: true, published: true, installer: {} }),
       setAuto: async autoUpdate => Object.assign(state, { autoUpdate }),
-      onStatus: callback => { window.deliverUpdateStatus = callback; },
+      onStatus: callback => { window.deliverUpdateStatus = status => callback(Object.assign(state, status)); },
     } };
     const { initAppUpdate } = await import('/modules/app-update.js');
     initAppUpdate();
@@ -49,6 +50,9 @@ try {
   assert.equal(await auto.isChecked(), true);
   await page.evaluate(() => window.deliverUpdateStatus({ installable: true, autoUpdate: true, pendingVersion: '1.0.3' }));
   assert.match(await page.locator('#app-update-auto-note').innerText(), /v1.0.3 已就绪/);
+  await page.locator('#app-update-check').click();
+  await page.waitForFunction(() => document.querySelector('#app-update-note').textContent === 'v1.0.3 已下载');
+  assert.equal(await page.locator('#app-update-install').innerText(), '安装 v1.0.3');
   await auto.uncheck();
   assert.equal(await auto.isChecked(), false);
   await page.waitForFunction(() => !document.querySelector('#app-update-auto-note').textContent.includes('已就绪'));

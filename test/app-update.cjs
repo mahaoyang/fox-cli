@@ -152,9 +152,11 @@ const { createDesktopUpdates } = require('../electron/app-update.cjs');
     const obsoletePart = path.join(folder, `partial-${'1'.repeat(64)}-${data.length}.part`);
     await fs.writeFile(obsoletePart, data.subarray(0, 4));
     const replaced = once(events, 'status');
-    const latest = createDesktopUpdates({ ...config, source: {
+    let finishReleaseCheck;
+    const releaseCheck = new Promise(resolve => { finishReleaseCheck = resolve; });
+    const latest = createDesktopUpdates({ ...config, quit: () => quits++, source: {
       ...config.source,
-      checkUpdate: async () => ({ ...release, latest: '0.4.0' }),
+      checkUpdate: () => releaseCheck,
       downloadInstaller: async (...args) => {
         await assert.rejects(fs.stat(path.join(folder, obsolete.folder)), { code: 'ENOENT' });
         await assert.rejects(fs.stat(obsoletePart), { code: 'ENOENT' });
@@ -162,9 +164,20 @@ const { createDesktopUpdates } = require('../electron/app-update.cjs');
       },
     } });
     latest.setEnabled(true);
+    const manualDuringCheck = latest.install();
+    latest.setEnabled(false);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(launches, 2, 'manual install waits while background staging can remove the saved package');
+    finishReleaseCheck({ ...release, latest: '0.4.0' });
     assert.equal((await replaced)[0].pendingVersion, null, 'the old installer stops being eligible immediately');
     const replacement = once(events, 'status');
     assert.equal((await replacement)[0].pendingVersion, '0.4.0');
+    assert.equal(await manualDuringCheck, true, 'disabling auto updates leaves the manual install running');
+    const installed = JSON.parse(await fs.readFile(path.join(folder, 'attempt.json'), 'utf8'));
+    const updated = JSON.parse(await fs.readFile(path.join(folder, 'pending.json'), 'utf8'));
+    assert.equal(installed.folder, updated.folder);
+    assert.equal(quits, 2);
+    await fs.rm(path.join(folder, 'installing.pid'));
 
     const checking = once(events, 'checking');
     const cancellable = createDesktopUpdates({ ...config, source: {

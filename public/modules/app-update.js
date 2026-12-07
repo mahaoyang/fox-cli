@@ -42,8 +42,12 @@ export function initAppUpdate() {
       release = desktop ? await desktop.check() : await api('/api/app-update/check', 'POST', {});
       const canInstall = release.available && installable && release.installer;
       if (pendingVersion) {
-        renderAutomatic(await desktop.info());
-        return;
+        const status = await desktop.info();
+        renderAutomatic(status);
+        if (pendingVersion) {
+          note.textContent = status.installFailure || `v${pendingVersion} 已下载`;
+          return;
+        }
       }
       note.textContent = !release.published
         ? '未找到正式版本'

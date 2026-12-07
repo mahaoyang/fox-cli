@@ -85,7 +85,6 @@ export function setupChannels({ $, toast }) {
 
   // Connect channel controls
   const connectBtn = $('#channel-connect-btn');
-  const connectBox = $('#channel-connect-box');
   const listEl = $('#channels-list');
 
   // Platform keys inputs
@@ -183,13 +182,16 @@ export function setupChannels({ $, toast }) {
         } else if (res.authJob?.status === 'error' || res.authJob?.status === 'cancelled') {
           clearPoll(channelId);
           await refreshStatus();
+        } else if (res.authJob?.authUrl && !currentStatus?.channels?.find(ch =>
+          (ch.channel_id || ch.id) === channelId)?.authJob?.authUrl) {
+          await refreshStatus();
         }
       } catch {
         // ignore transient poll errors
       } finally {
         checking = false;
       }
-    }, 2000);
+    }, 1000);
     pollTimers.set(channelId, timer);
   }
 
@@ -360,7 +362,7 @@ export function setupChannels({ $, toast }) {
     syncAssetChannelOptions(channels || []);
 
     if (!channels || !channels.length) {
-      listEl.innerHTML = '<p class="settings-note">还没有关联的频道。点击上方「+ 授权连接 YouTube 频道」，在浏览器完成授权后将自动拉取频道信息。</p>';
+      listEl.innerHTML = '<p class="settings-note">还没有频道。新建频道并保存代理后，即可获取授权链接。</p>';
       return;
     }
 
@@ -372,6 +374,7 @@ export function setupChannels({ $, toast }) {
       const playlists = expandedPlaylists.get(id);
       const proxyOpen = expandedProxies.has(id);
       const proxy = ch.proxy;
+      const needsProxy = !ch.oauth_token_path && (!proxy?.configured || !proxy.enabled);
       if (isPending && !pollTimers.has(id)) startAuthPoll(id);
 
       return `
@@ -393,8 +396,8 @@ export function setupChannels({ $, toast }) {
               <button class="compact-action" data-action="episodes" data-id="${escapeHtml(id)}" title="查看已同步的往期视频记忆">${episodes ? '收起' : '记忆'}</button>
               ${ch.authorized ? `<button class="compact-action" data-action="playlists" data-id="${escapeHtml(id)}" title="管理频道播放列表">${playlists ? '收起列表' : '播放列表'}</button>` : ''}
               <button class="compact-action" data-action="goto-assets" data-id="${escapeHtml(id)}" title="查看该频道 IP 素材">素材</button>
-              <button class="compact-action" data-action="proxy-toggle" data-id="${escapeHtml(id)}" title="配置频道代理">代理</button>
-              <button class="compact-action" data-action="auth" data-id="${escapeHtml(id)}" title="${ch.authorized ? '重新进行 OAuth 授权' : '进行 OAuth 授权登录'}">${ch.authorized ? '重授' : '授权'}</button>
+              <button class="compact-action" data-action="proxy-toggle" data-id="${escapeHtml(id)}" title="配置频道代理">${needsProxy ? '先配置代理' : '代理'}</button>
+              ${needsProxy || isPending ? '' : `<button class="compact-action" data-action="auth" data-id="${escapeHtml(id)}" title="${ch.authorized ? '重新进行 OAuth 授权' : '进行 OAuth 授权登录'}">${ch.authorized ? '重授' : '授权'}</button>`}
               ${ch.authorized ? `<button class="compact-action" data-action="verify" data-id="${escapeHtml(id)}">检查授权</button>` : ''}
               ${ch.status === 'archived'
                 ? `<button class="compact-action danger" data-action="purge" data-id="${escapeHtml(id)}">永久清理</button>`
@@ -426,6 +429,7 @@ export function setupChannels({ $, toast }) {
           ` : ''}
           ${proxyOpen ? `
             <div class="channel-proxy-box" data-proxy-drop="${escapeHtml(id)}">
+              <p class="settings-note">此代理仅用于该频道访问 YouTube，不影响 Agent 的网络。</p>
               ${proxy?.configured ? `<div class="settings-note" style="margin:0 0 6px">当前：<code>${escapeHtml(proxy.label || '已配置')}</code>（通过 sing-box 运行，失败或暂停均阻止直连）</div>` : ''}
               <textarea rows="2" data-proxy-uri="${escapeHtml(id)}" placeholder="${proxy?.configured ? '留空保留当前代理；粘贴 hy2://、ss:// 或拖入 sing-box JSON 替换（自动优先 hy2 > ss > 其他）' : '粘贴 hy2://、ss://、http(s)://、socks5:// 或拖入 sing-box JSON（自动优先 hy2 > ss > 其他）'}"></textarea>
               <input type="file" accept=".json,application/json" data-proxy-file="${escapeHtml(id)}" hidden />
@@ -440,8 +444,8 @@ export function setupChannels({ $, toast }) {
           ` : ''}
           ${isPending ? `
             <div class="channel-auth-box">
-              <div><b>等待浏览器完成 Google OAuth 授权…</b></div>
-              ${authJob.authUrl ? `<a class="channel-auth-url" href="${escapeHtml(authJob.authUrl)}" target="_blank" rel="noreferrer">${escapeHtml(authJob.authUrl)}</a>` : '<span class="settings-note">正在生成授权链接…</span>'}
+              <div><b>复制链接到浏览器完成授权</b></div>
+              ${authJob.authUrl ? `<input class="channel-auth-url" aria-label="授权链接" type="text" readonly value="${escapeHtml(authJob.authUrl)}">` : '<span class="settings-note">正在生成授权链接…</span>'}
               <div class="channel-actions-row" style="margin-top:0">
                 ${authJob.authUrl ? `<button class="secondary-button small" data-action="copy-auth" data-url="${escapeHtml(authJob.authUrl)}">复制授权链接</button>` : ''}
                 <button class="outline-button small" data-action="cancel-auth" data-id="${escapeHtml(id)}">取消授权</button>
@@ -534,135 +538,25 @@ export function setupChannels({ $, toast }) {
     }
   });
 
-  const renderConnectBox = (job) => {
-    if (!connectBox) return;
-    if (!job || job.status !== 'pending') {
-      connectBox.classList.add('hidden');
-      connectBox.innerHTML = '';
-      return;
-    }
-    connectBox.classList.remove('hidden');
-    connectBox.innerHTML = `
-      <div><strong>等待浏览器完成 Google OAuth 授权…</strong>（授权后将自动获取频道名称与 ID）</div>
-      ${job.authUrl ? `<a href="${escapeHtml(job.authUrl)}" target="_blank" rel="noopener">${escapeHtml(job.authUrl)}</a>` : '<span class="settings-note">正在生成授权链接…</span>'}
-      <div class="channel-actions-row" style="margin-top:4px">
-        ${job.authUrl ? `<button class="secondary-button small" type="button" data-connect-action="copy" data-url="${escapeHtml(job.authUrl)}">复制链接</button>` : ''}
-        <button class="text-button" type="button" data-connect-action="cancel">取消授权</button>
-      </div>
-    `;
-  };
-
-  const mergeConnectedChannel = (ch) => {
-    const id = ch?.channel_id || ch?.id;
-    if (!id || !currentStatus) return;
-    const list = Array.isArray(currentStatus.channels) ? [...currentStatus.channels] : [];
-    const entry = { ...ch, id, channel_id: id, platform: ch.platform || 'youtube', authorized: true };
-    const idx = list.findIndex(item => (item.channel_id || item.id) === id);
-    if (idx >= 0) list[idx] = { ...list[idx], ...entry };
-    else list.unshift(entry);
-    currentStatus = { ...currentStatus, channels: list };
-    render();
-  };
-
-  let connectFocusHandler = null;
-  const stopConnectPoll = () => {
-    clearPoll('__connect__');
-    if (connectFocusHandler) {
-      window.removeEventListener('focus', connectFocusHandler);
-      document.removeEventListener('visibilitychange', connectFocusHandler);
-      connectFocusHandler = null;
-    }
-  };
-
-  const pollConnect = () => {
-    stopConnectPoll();
-    let checking = false;
-    const check = async () => {
-      if (checking) return;
-      checking = true;
-      try {
-        const res = await api('/api/channels/connect');
-        const job = res.connectJob;
-        if (!job || job.status === 'done') {
-          stopConnectPoll();
-          renderConnectBox(null);
-          if (connectBtn) connectBtn.disabled = false;
-          const name = res.channel?.name || res.channel?.channel_id || 'YouTube 频道';
-          toast(`已授权连接频道：${name}`);
-          mergeConnectedChannel(res.channel);
-          refreshStatus();
-          return;
-        }
-        if (job.status === 'error' || job.status === 'cancelled') {
-          stopConnectPoll();
-          renderConnectBox(null);
-          if (connectBtn) connectBtn.disabled = false;
-          if (job.error) toast(job.error);
-          return;
-        }
-        renderConnectBox(job);
-      } catch {
-        stopConnectPoll();
-        renderConnectBox(null);
-        if (connectBtn) connectBtn.disabled = false;
-      } finally {
-        checking = false;
-      }
-    };
-    connectFocusHandler = () => {
-      if (document.visibilityState !== 'hidden') check();
-    };
-    window.addEventListener('focus', connectFocusHandler);
-    document.addEventListener('visibilitychange', connectFocusHandler);
-    const timer = setInterval(check, 600);
-    pollTimers.set('__connect__', timer);
-  };
-
   connectBtn?.addEventListener('click', async () => {
+    const name = await confirmAction({
+      title: '新建频道',
+      confirmLabel: '创建并配置代理',
+      body: '<p>创建本地频道后，先保存并启用代理，再进行首次授权。</p><label>频道名称 <input type="text" data-channel-name></label>',
+      collect: modal => modal.querySelector('[data-channel-name]').value.trim(),
+    });
+    if (name === false) return;
+    if (!name) { toast('请输入频道名称'); return; }
     connectBtn.disabled = true;
     try {
-      const res = await api('/api/channels/connect', 'POST');
-      if (res.authUrl) {
-        window.open(res.authUrl, '_blank', 'noopener');
-      }
-      if (res.status === 'done') {
-        renderConnectBox(null);
-        connectBtn.disabled = false;
-        const name = res.channel?.name || res.channel?.channel_id || 'YouTube 频道';
-        toast(`已授权连接频道：${name}`);
-        await refreshStatus();
-        return;
-      }
-      renderConnectBox(res);
-      pollConnect();
+      const { id: channelId } = await api('/api/channels', 'POST', { name });
+      expandedProxies.add(channelId);
+      await refreshStatus();
+      listEl.querySelector(`textarea[data-proxy-uri="${CSS.escape(channelId)}"]`)?.focus();
     } catch (error) {
-      connectBtn.disabled = false;
-      renderConnectBox(null);
       toast(error);
-    }
-  });
-
-  connectBox?.addEventListener('click', async (event) => {
-    const btn = event.target.closest('button[data-connect-action]');
-    if (!btn) return;
-    const action = btn.dataset.connectAction;
-    if (action === 'copy') {
-      try {
-        await navigator.clipboard.writeText(btn.dataset.url || '');
-        toast('授权链接已复制');
-      } catch {
-        toast('复制失败，请手动点击链接');
-      }
-      return;
-    }
-    if (action === 'cancel') {
-      stopConnectPoll();
-      try {
-        await api('/api/channels/connect', 'DELETE');
-      } catch {}
-      renderConnectBox(null);
-      if (connectBtn) connectBtn.disabled = false;
-      toast('已取消授权');
+    } finally {
+      connectBtn.disabled = false;
     }
   });
 
@@ -677,7 +571,7 @@ export function setupChannels({ $, toast }) {
         await navigator.clipboard.writeText(btn.dataset.url || '');
         toast('授权链接已复制');
       } catch {
-        toast('复制失败，请手动点击链接');
+        toast('复制失败，请在授权链接框中手动复制');
       }
       return;
     }
@@ -720,6 +614,8 @@ export function setupChannels({ $, toast }) {
     }
 
     if (action === 'proxy-clear') {
+      if (!await confirmAction({ title: '清除频道代理', confirmLabel: '清除并改为直连',
+        body: '<p>清除后，该频道的 YouTube 请求会改为直连。只想暂时停用时，请关闭「启用」并保存。</p>' })) return;
       btn.disabled = true;
       try {
         await api(`/api/channels/${encodeURIComponent(id)}/proxy`, 'PUT', { clear: true });
@@ -736,11 +632,7 @@ export function setupChannels({ $, toast }) {
     if (action === 'auth') {
       btn.disabled = true;
       try {
-        const res = await api(`/api/channels/${encodeURIComponent(id)}/auth`, 'POST');
-        if (res.authUrl) {
-          window.open(res.authUrl, '_blank', 'noopener,noreferrer');
-          toast('已生成授权链接，请在浏览器中完成登录');
-        }
+        await api(`/api/channels/${encodeURIComponent(id)}/auth`, 'POST');
         startAuthPoll(id);
         await refreshStatus();
       } catch (error) {

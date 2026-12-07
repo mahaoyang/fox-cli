@@ -3,7 +3,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { execFile, spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { promisify } from 'node:util';
 import { ensureHostEntry } from './entry.mjs';
 import { openInFileManager } from '../files/file-manager.mjs';
@@ -112,7 +112,10 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null, backgr
   }
 
   async function ensureChannelProxyUrl(channelId, proxy) {
-    if (!proxy || (!proxy.outbound && !proxy.uri)) return null;
+    if (!proxy) return null;
+    if (!proxy.outbound && !proxy.uri) {
+      throw Object.assign(new Error('频道代理配置不完整，请重新保存代理'), { status: 400 });
+    }
     if (proxy.enabled === false) {
       throw Object.assign(new Error('该频道代理已暂停，已阻止直连；如需直连请先清除代理，或启用代理后重试'), { status: 400 });
     }
@@ -174,7 +177,10 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null, backgr
   }
 
   function sanitizeProxyForUi(proxy) {
-    if (!proxy || (!proxy.outbound && !proxy.uri)) return null;
+    if (!proxy) return null;
+    if (!proxy.outbound && !proxy.uri) {
+      throw Object.assign(new Error('频道代理配置不完整，请重新保存代理'), { status: 400 });
+    }
     const ob = proxy.outbound || null;
     return {
       configured: true,
@@ -272,31 +278,15 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null, backgr
     return env;
   }
 
-  const ONLINE = { auth: null, video: null, playlist: null, channel: ['connect', 'verify'], memory: ['sync'], analytics: ['sync', 'sync-reach', 'report'] };
-  function isOnline(args) {
-    const [group, action] = args.filter(arg => !arg.startsWith('-'));
-    return Object.hasOwn(ONLINE, group) && (!ONLINE[group] || ONLINE[group].includes(action));
-  }
-
   // Pass-through for agents: long uploads, so no timeout or output buffering.
   async function runCli(args) {
-    const bin = venvBin(venvDir, 'channel-bridge');
-    if (!(await exists(bin))) throw new Error('频道工具尚未初始化，请先在 Fox 打开「频道管理」');
-    const known = Object.keys(await readChannelMeta());
-    const listed = await runBridge(['channel', 'list']);
-    known.push(...listed.map(channel => channel.id));
-    let words = args;
-    const flag = args.findIndex(arg => arg === '--manifest' || arg.startsWith('--manifest='));
-    if (flag >= 0) {
-      const file = args[flag].includes('=') ? args[flag].slice(args[flag].indexOf('=') + 1) : args[flag + 1];
-      const declared = (await fs.readFile(file, 'utf8')).match(/["']?channel_id["']?\s*:\s*["']?([^"'\s,}]+)/);
-      words = declared ? [declared[1]] : [];
+    if (!(await exists(venvBin(venvDir, 'channel-bridge')))) {
+      throw new Error('频道工具尚未初始化，请先在 Fox 打开「频道管理」');
     }
-    // A wrong guess fails closed: the bridge compares this with the real target.
-    const channelId = words.find(word => known.includes(word)) || '';
-    // Only commands that talk to YouTube take the channel's route; local ones
-    // must keep working while that proxy is paused or down.
-    const url = channelId && isOnline(args) ? await ensureChannelProxyUrl(channelId, await getChannelProxy(channelId)) : null;
+    const bin = await ensureInstalled();
+    const route = await runBridge(['--describe-host-route', ...args], { confirmed: false });
+    const channelId = route?.online ? route.channel_id : '';
+    const url = channelId ? await ensureChannelProxyUrl(channelId, await getChannelProxy(channelId)) : null;
     return new Promise((resolve, reject) => {
       const child = spawn(bin, ['--envelope', ...args], { env: bridgeEnv(url, channelId), stdio: 'inherit' });
       child.once('error', reject);
@@ -304,12 +294,14 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null, backgr
     });
   }
 
-  async function runBridge(args, { timeout = 60000, channelId = '' } = {}) {
+  async function runBridge(args, { timeout = 60000, channelId = '', confirmed = true } = {}) {
     const bin = await ensureInstalled();
     const proxy = channelId ? await getChannelProxy(channelId) : null;
     const localProxyUrl = channelId ? await ensureChannelProxyUrl(channelId, proxy) : null;
+    const env = bridgeEnv(localProxyUrl, channelId);
+    if (confirmed) env.CHANNEL_BRIDGE_USER_CONFIRMED = '1';
     return new Promise((resolve, reject) => {
-      execFile(bin, ['--envelope', ...args], { env: { ...bridgeEnv(localProxyUrl, channelId), CHANNEL_BRIDGE_USER_CONFIRMED: '1' }, timeout, maxBuffer: 10 * 1024 * 1024 }, (err, stdout, stderr) => {
+      execFile(bin, ['--envelope', ...args], { env, timeout, maxBuffer: 10 * 1024 * 1024 }, (err, stdout, stderr) => {
         const raw = (stdout || '').trim();
         if (raw) {
           try {
@@ -371,17 +363,32 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null, backgr
 
   async function readChannelMeta() {
     try {
-      const raw = await fs.readFile(channelMetaPath, 'utf8');
-      const data = JSON.parse(raw);
-      return data && typeof data === 'object' ? data : {};
-    } catch {
-      return {};
+      const meta = JSON.parse(await fs.readFile(channelMetaPath, 'utf8'));
+      if (!meta || typeof meta !== 'object' || Array.isArray(meta)) throw new Error('格式无效');
+      return meta;
+    } catch (error) {
+      if (error.code === 'ENOENT') return {};
+      throw new Error('无法读取频道配置，已停止操作，请检查频道配置文件', { cause: error });
     }
   }
 
-  async function writeChannelMeta(meta) {
-    await ensureDirs();
-    await fs.writeFile(channelMetaPath, JSON.stringify(meta, null, 2) + '\n', 'utf8');
+  let channelMetaWrites = Promise.resolve();
+  function updateChannelMeta(update) {
+    const task = channelMetaWrites.then(async () => {
+      const meta = await readChannelMeta();
+      const result = update(meta);
+      await ensureDirs();
+      const temp = channelMetaPath + '.' + randomUUID() + '.tmp';
+      try {
+        await fs.writeFile(temp, JSON.stringify(meta, null, 2) + '\n', { mode: 0o600 });
+        await fs.rename(temp, channelMetaPath);
+      } finally {
+        await fs.rm(temp, { force: true }).catch(() => {});
+      }
+      return result;
+    });
+    channelMetaWrites = task.catch(() => {});
+    return task;
   }
 
   async function getChannelProxy(channelId) {
@@ -393,43 +400,29 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null, backgr
   async function saveChannelProxy(channelId, { uri, enabled = true, clear = false } = {}) {
     const id = String(channelId || '').trim();
     if (!id) throw Object.assign(new Error('缺少频道标识'), { status: 400 });
-    const meta = await readChannelMeta();
     const trimmed = uri === undefined ? '' : String(uri || '').trim();
-    if (clear || (uri !== undefined && !trimmed && !meta[id]?.proxy)) {
-      stopChannelProxy(id);
-      if (meta[id]) delete meta[id].proxy;
-    } else if (trimmed) {
-      let outbound;
+    let outbound;
+    if (!clear && trimmed) {
       try {
         outbound = parseChannelProxy(trimmed);
       } catch (err) {
         throw Object.assign(new Error(err.message || '代理配置解析失败'), { status: 400 });
       }
       await checkChannelOutbound(outbound);
-      stopChannelProxy(id);
-      const label = `${outbound.type}${outbound.server ? ` · ${outbound.server}:${outbound.server_port || ''}` : ''}`;
-      meta[id] = {
-        ...(meta[id] || {}),
-        proxy: {
-          outbound,
-          type: outbound.type,
-          label,
-          enabled: Boolean(enabled),
-        },
-      };
-    } else if (meta[id]?.proxy) {
-      // Only toggling enabled/disabled without replacing config
-      if (!enabled) stopChannelProxy(id);
-      meta[id] = {
-        ...meta[id],
-        proxy: {
-          ...meta[id].proxy,
-          enabled: Boolean(enabled),
-        },
-      };
     }
-    await writeChannelMeta(meta);
-    return { channelId: id, proxy: sanitizeProxyForUi(meta[id]?.proxy) };
+    const proxy = await updateChannelMeta(meta => {
+      if (clear) {
+        if (meta[id]) delete meta[id].proxy;
+      } else if (outbound) {
+        const label = `${outbound.type}${outbound.server ? ` · ${outbound.server}:${outbound.server_port || ''}` : ''}`;
+        meta[id] = { ...meta[id], proxy: { outbound, type: outbound.type, label, enabled: Boolean(enabled) } };
+      } else if (meta[id]?.proxy) {
+        meta[id].proxy.enabled = Boolean(enabled);
+      }
+      return meta[id]?.proxy;
+    });
+    if (clear || outbound || !enabled) stopChannelProxy(id);
+    return { channelId: id, proxy: sanitizeProxyForUi(proxy) };
   }
 
   async function readAllPlatformKeys() {
@@ -769,7 +762,7 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null, backgr
     };
   }
 
-  async function addChannel({ channelId, name, ytChannelId = '', language = 'zh', tone = '' }) {
+  async function addChannel({ channelId = randomUUID(), name, ytChannelId = '', language = 'zh', tone = '' }) {
     const id = String(channelId || '').trim();
     const displayName = String(name || '').trim();
     if (!id) throw Object.assign(new Error('频道标识 (channel_id) 不能为空'), { status: 400 });
@@ -806,11 +799,7 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null, backgr
   async function purgeChannel(id, confirmation) {
     const res = await runBridge(['channel', 'purge', ...confirmationArg(confirmation), '--', id]);
     if (confirmation) {
-      const meta = await readChannelMeta();
-      if (Object.hasOwn(meta, id)) {
-        delete meta[id];
-        await writeChannelMeta(meta);
-      }
+      await updateChannelMeta(meta => { delete meta[id]; });
     }
     return res;
   }
@@ -850,11 +839,28 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null, backgr
   const SYNC_MAX_AGE_S = 24 * 60 * 60;
   const isStale = timestamp => (Date.now() - (Date.parse(timestamp) || 0)) / 1000 >= SYNC_MAX_AGE_S;
 
-  // Playback totals plus thumbnail reach; both need the channel's own OAuth token.
-  async function syncMetrics(channelId, maxAge) {
-    const result = await runBridge(['analytics', 'sync', channelId, '--start-date', '2020-01-01', '--max-age', String(maxAge)],
-      { timeout: 120000, channelId });
-    if (!result?.skipped) await runBridge(['analytics', 'sync-reach', channelId], { timeout: 300000, channelId });
+  const metricsInFlight = new Map();
+  function syncMetric(action, channelId, maxAge) {
+    const key = JSON.stringify([action, channelId]);
+    const current = metricsInFlight.get(key);
+    if (current) {
+      if (current.maxAge <= maxAge) return current.task;
+      return current.task.then(result => result?.skipped ? syncMetric(action, channelId, maxAge) : result);
+    }
+    const playback = action === 'sync';
+    const args = playback ? ['--start-date', '2020-01-01'] : [];
+    const task = runBridge(['analytics', action, channelId, ...args, '--max-age', String(maxAge)],
+      { timeout: playback ? 120000 : 300000, channelId })
+      .finally(() => metricsInFlight.delete(key));
+    metricsInFlight.set(key, { maxAge, task });
+    return task;
+  }
+
+  async function syncMetrics(channelId, maxAge, { playback = true, reach = true } = {}) {
+    const errors = [];
+    if (playback) await syncMetric('sync', channelId, maxAge).catch(error => errors.push(error));
+    if (reach) await syncMetric('sync-reach', channelId, maxAge).catch(error => errors.push(error));
+    if (errors.length) throw new Error(errors.map(error => error.message).join('；'));
   }
 
   async function syncStaleChannels() {
@@ -867,13 +873,20 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null, backgr
         await runBridge(['memory', 'sync', channel.id, '--max-age', String(SYNC_MAX_AGE_S)], { timeout: 120000, channelId: channel.id })
           .catch(warn('同步'));
       }
-      if (channel.oauth_token_path && isStale(channel.last_metrics_at)) {
-        await syncMetrics(channel.id, SYNC_MAX_AGE_S).catch(warn('数据回流'));
+      if (channel.oauth_token_path) {
+        const playback = isStale(channel.last_metrics_at);
+        const reach = isStale(channel.last_reach_at);
+        if (playback || reach) await syncMetrics(channel.id, SYNC_MAX_AGE_S, { playback, reach }).catch(warn('数据回流'));
       }
     }
   }
   // Hourly wake-up; the first one waits so it never competes with app startup.
-  const backgroundSync = () => syncStaleChannels().catch(error => console.warn(`频道定期同步失败: ${error.message}`));
+  let backgroundSyncInFlight;
+  function backgroundSync() {
+    backgroundSyncInFlight ??= syncStaleChannels()
+      .catch(error => console.warn(`频道定期同步失败: ${error.message}`))
+      .finally(() => { backgroundSyncInFlight = null; });
+  }
   if (background) {
     ensureHostEntry(DATA);
     setTimeout(backgroundSync, 2 * 60 * 1000).unref();
@@ -1017,136 +1030,16 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null, backgr
     return { channelId: id, ok: true };
   }
 
-  const CONNECT_JOB_KEY = '__connect__';
-
-  async function startConnectChannel() {
-    const existing = authJobs.get(CONNECT_JOB_KEY);
-    if (existing?.child && existing.status === 'pending') {
-      try { existing.child.kill(); } catch {}
-    }
-
-    const bin = await ensureInstalled();
-    const child = spawn(bin, ['--envelope', '--stream-events', 'channel', 'connect', '--no-browser'], {
-      env: bridgeEnv(),
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-
-    const job = {
-      status: 'pending',
-      authUrl: '',
-      error: '',
-      channel: null,
-      child,
-      startedAt: Date.now(),
-      finishedAt: null,
-    };
-    authJobs.set(CONNECT_JOB_KEY, job);
-
-    return new Promise((resolve, reject) => {
-      let settled = false;
-      let stdoutBuf = '';
-      let stderrBuf = '';
-
-      const finishResolve = () => {
-        if (settled) return;
-        settled = true;
-        resolve({ ...serializeAuthJob(job), channel: job.channel });
-      };
-
-      const finishReject = (err) => {
-        if (settled) return;
-        settled = true;
-        reject(err);
-      };
-
-      const parseLine = (trimmed) => {
-        if (!trimmed) return;
-        try {
-          const msg = JSON.parse(trimmed);
-          if (msg.event === 'auth_url' && msg.url) {
-            job.authUrl = msg.url;
-            finishResolve();
-          } else if ('ok' in msg) {
-            if (msg.ok && msg.data?.channel) {
-              job.channel = msg.data.channel;
-            } else if (!msg.ok) {
-              job.error = msg.error?.message || '授权连接失败';
-            }
-          }
-        } catch {
-          // ignore partial JSON
-        }
-      };
-
-      child.stdout.on('data', (chunk) => {
-        stdoutBuf += chunk.toString('utf8');
-        const lines = stdoutBuf.split(/\r?\n/);
-        stdoutBuf = lines.pop() || '';
-        for (const line of lines) {
-          parseLine(line.trim());
-        }
-      });
-
-      child.stderr.on('data', (chunk) => {
-        stderrBuf += chunk.toString('utf8');
-      });
-
-      child.on('error', (err) => {
-        job.status = 'error';
-        job.error = err.message || String(err);
-        job.finishedAt = Date.now();
-        job.child = null;
-        finishReject(Object.assign(new Error(job.error), { status: 500 }));
-      });
-
-      child.on('close', (code) => {
-        job.child = null;
-        job.finishedAt = Date.now();
-        if (stdoutBuf.trim()) {
-          parseLine(stdoutBuf.trim());
-        }
-        if (code === 0) {
-          job.status = 'done';
-          finishResolve();
-        } else {
-          if (job.status !== 'cancelled') {
-            job.status = 'error';
-            job.error = job.error || stderrBuf.trim() || `授权进程退出 (code ${code})`;
-          }
-          finishReject(Object.assign(new Error(job.error || '授权连接失败'), { status: 400 }));
-        }
-      });
-
-      setTimeout(() => {
-        if (!settled && job.status === 'pending') {
-          finishResolve();
-        }
-      }, 4000);
-    });
-  }
-
-  function getConnectStatus() {
-    const job = authJobs.get(CONNECT_JOB_KEY);
-    return {
-      connectJob: serializeAuthJob(job),
-      channel: job?.channel || null,
-    };
-  }
-
-  function cancelConnect() {
-    return cancelAuth(CONNECT_JOB_KEY);
-  }
-
   async function saveChannelPlaylistsCache(channelId, playlists) {
     const cid = String(channelId || '').trim();
     if (!cid) return;
-    const meta = await readChannelMeta();
-    meta[cid] = {
-      ...(meta[cid] || {}),
-      playlists: Array.isArray(playlists) ? playlists : [],
-      playlistsUpdatedAt: Date.now(),
-    };
-    await writeChannelMeta(meta);
+    await updateChannelMeta(meta => {
+      meta[cid] = {
+        ...meta[cid],
+        playlists: Array.isArray(playlists) ? playlists : [],
+        playlistsUpdatedAt: Date.now(),
+      };
+    });
   }
 
   async function listPlaylists(channelId, { refresh = false } = {}) {
@@ -1461,9 +1354,6 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null, backgr
     startAuth,
     getAuthStatus,
     cancelAuth,
-    startConnectChannel,
-    getConnectStatus,
-    cancelConnect,
     listPlaylists,
     createPlaylist,
     deletePlaylist,

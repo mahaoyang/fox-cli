@@ -52,7 +52,7 @@ export function createConversationView({ syncConversationExtensions, renderSessi
     if (liveOwner !== key || !liveStartedAt) { liveOwner = key; liveStartedAt = Date.now(); ticker.reset(); }
     tokenTimer ||= setInterval(() => {
       const el = document.querySelector('#live-tokens');
-      if (el && state.busy) el.textContent = ticker.tick(['waiting', 'receiving'].includes(el.closest('[data-live-status]')?.dataset.liveStatus));
+      if (el && state.busy) el.textContent = ticker.tick();
     }, 100);
     if (liveTimer) return;
     liveTimer = setInterval(() => {

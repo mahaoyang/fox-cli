@@ -237,8 +237,17 @@ function createDesktopUpdates({
     if (applying || workerRunning()) throw new Error('升级正在进行');
     applying = true;
     try {
-      const saved = pending();
-      const value = await verified(saved) ? saved : await stage(false);
+      // Staging can replace the cached package. Take ownership before reading it.
+      let stageError;
+      if (inflight) {
+        inflight.automatic = false;
+        try { await inflight.task; } catch (error) { stageError = error; }
+      }
+      let value = pending();
+      if (!await verified(value)) {
+        if (stageError && stageError.name !== 'AbortError') throw stageError;
+        value = await stage(false);
+      }
       if (!value) throw new Error('没有可校验的新版安装包');
       await launch(value);
       quit();

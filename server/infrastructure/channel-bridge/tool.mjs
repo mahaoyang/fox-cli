@@ -90,7 +90,7 @@ function buildChannelBridgeContract(homeDir, entry) {
 ## 4. 完整子命令速查
 
 - \`manifest\`：查看组件能力清单与协议版本
-- \`channel {list,add,connect,delete}\`：查看/管理已关联频道
+- \`channel {list,add,delete}\`：查看/管理本地频道。首次授权前在 Fox 中创建频道并配置代理
 - \`playlist {list,create,update,delete}\`：管理频道 YouTube 播放列表
 - \`asset {list,add,update,delete}\`：管理分层 IP 素材库
 - \`memory {start,drop,archive,list,add,sync,link,check}\`：查看/同步往期视频记忆，挂接归档目录，检查选题重合度

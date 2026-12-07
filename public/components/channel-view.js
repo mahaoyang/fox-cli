@@ -30,10 +30,9 @@ export function mountChannelDialogs() {
             <div id="channels-creds-badges" class="channel-badges-row"></div>
             <div class="channel-actions-row" style="margin-top:0">
               <button id="channels-goto-keys" class="text-button" type="button">配置平台 Key →</button>
-              <button id="channel-connect-btn" class="primary-button small" type="button">+ 授权连接 YouTube 频道</button>
+              <button id="channel-connect-btn" class="primary-button small" type="button">+ 新建频道</button>
             </div>
           </div>
-          <div id="channel-connect-box" class="channel-auth-box hidden"></div>
           <div id="channels-list" class="channels-list"></div>
         </div>
 
