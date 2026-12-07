@@ -27,7 +27,7 @@ foreach ($scale in 100, 125, 150, 175, 200, 250, 300) {
     $title = New-Object Drawing.Font 'Segoe UI Semibold', 20, ([Drawing.FontStyle]::Regular), ([Drawing.GraphicsUnit]::Pixel)
     $note = New-Object Drawing.Font 'Microsoft YaHei UI', 12, ([Drawing.FontStyle]::Regular), ([Drawing.GraphicsUnit]::Pixel)
     $g.DrawString('Fox CLI', $title, (New-Object Drawing.SolidBrush (Color '#f0e9d8')), (New-Object Drawing.RectangleF 0, 96, 320, 32), $center)
-    $text = -join [char[]](0x6B63, 0x5728, 0x5B89, 0x88C5, 0xFF0C, 0x5B8C, 0x6210, 0x540E, 0x81EA, 0x52A8, 0x6253, 0x5F00)
+    $text = -join [char[]](0x6B63, 0x5728, 0x66F4, 0x65B0, 0xFF0C, 0x5B8C, 0x6210, 0x540E, 0x81EA, 0x52A8, 0x6253, 0x5F00)
     $g.DrawString($text, $note, (New-Object Drawing.SolidBrush (Color '#b0a993')), (New-Object Drawing.RectangleF 0, 132, 320, 24), $center)
     $g.Dispose()
     # Written by hand: the GDI+ BMP encoder would undo the premultiplied alpha.
