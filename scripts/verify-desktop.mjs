@@ -26,6 +26,17 @@ function verifyWindowsIcons(file) {
       const dib = Buffer.from(image.bin);
       assert.ok(dib.length >= 40 && dib.readUInt32LE(0) >= 40, `${path.basename(file)} 的图标帧 ${imageId} 不是标准 DIB`);
       assert.notEqual(dib.subarray(0, 8).toString('hex'), '89504e470d0a1a0a', `${path.basename(file)} 仍包含 PNG 压缩图标帧`);
+      const width = dib.readInt32LE(4), height = dib.readInt32LE(8) / 2;
+      const pixels = dib.readUInt32LE(0);
+      const mask = pixels + width * height * 4;
+      const stride = Math.ceil(width / 32) * 4;
+      assert.equal(dib.readUInt16LE(14), 32, '图标必须包含透明通道');
+      for (const y of [0, height - 1]) {
+        for (const x of [0, width - 1]) {
+          assert.equal(dib[pixels + (y * width + x) * 4 + 3], 0, '图标四角必须透明');
+          assert.ok(dib[mask + y * stride + (x >> 3)] & (0x80 >> (x & 7)), '图标透明掩码缺少圆角');
+        }
+      }
     }
   }
 }

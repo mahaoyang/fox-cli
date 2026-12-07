@@ -4,6 +4,7 @@ import path from 'node:path';
 
 const source = path.resolve('build/icons/1024x1024.png');
 const destination = path.resolve('build/fox-win.ico');
+const runtimeIcon = path.resolve('.desktop/backend/public/fox.png');
 const sizes = [16, 20, 24, 30, 32, 40, 48, 64, 96, 128, 256];
 const png = await fs.readFile(source);
 if (png.toString('ascii', 1, 4) !== 'PNG' || png.readUInt32BE(16) < 256 || png.readUInt32BE(20) < 256) {
@@ -21,6 +22,42 @@ for (const size of sizes) {
   const pixels = decoded.stdout;
   if (pixels.length !== size * size * 4) throw new Error(`${size}x${size} Windows 图标尺寸不匹配`);
 
+  const radius = size * 0.22;
+  const maskStride = Math.ceil(size / 32) * 4;
+  const mask = Buffer.alloc(maskStride * size);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const dx = Math.max(radius - x - 1, x - (size - radius), 0);
+      const dy = Math.max(radius - y - 1, y - (size - radius), 0);
+      const i = (y * size + x) * 4;
+      if (dx && dy) {
+        let covered = 0;
+        // Sample edge coverage so the smallest ICO frames also have smooth corners.
+        for (let sy = 0.125; sy < 1; sy += 0.25) {
+          for (let sx = 0.125; sx < 1; sx += 0.25) {
+            const edgeX = Math.max(radius - x - sx, x + sx - (size - radius), 0);
+            const edgeY = Math.max(radius - y - sy, y + sy - (size - radius), 0);
+            if (edgeX ** 2 + edgeY ** 2 <= radius ** 2) covered++;
+          }
+        }
+        pixels[i + 3] = Math.round(pixels[i + 3] * covered / 16);
+      }
+      if (pixels[i + 3] === 0) {
+        pixels.fill(0, i, i + 4);
+        mask[(size - 1 - y) * maskStride + (x >> 3)] |= 0x80 >> (x & 7);
+      }
+    }
+  }
+  if (size === 256) {
+    const encoded = spawnSync('ffmpeg', [
+      '-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'bgra', '-s', '256x256', '-i', 'pipe:0',
+      '-frames:v', '1', '-f', 'image2pipe', '-c:v', 'png', 'pipe:1',
+    ], { input: pixels, maxBuffer: 4 * 1024 * 1024 });
+    if (encoded.error) throw encoded.error;
+    if (encoded.status !== 0) throw new Error(`无法生成应用窗口图标：${encoded.stderr.toString()}`);
+    await fs.writeFile(runtimeIcon, encoded.stdout);
+  }
+
   const dibPixels = Buffer.allocUnsafe(pixels.length);
   const rowBytes = size * 4;
   for (let y = 0; y < size; y++) {
@@ -36,7 +73,6 @@ for (const size of sizes) {
   header.writeUInt16LE(1, 12);
   header.writeUInt16LE(32, 14);
   header.writeUInt32LE(dibPixels.length, 20);
-  const mask = Buffer.alloc(Math.ceil(size / 32) * 4 * size);
   frames.push({ size, data: Buffer.concat([header, dibPixels, mask]) });
 }
 
