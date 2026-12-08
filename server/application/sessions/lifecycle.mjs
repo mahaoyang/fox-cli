@@ -40,16 +40,18 @@ export function createSessionLifecycle(deps) {
     }));
   }
   const connecting = new Map();
-  async function select(id, sid, connect = false) {
+  async function select(id, sid, connect = false, { restore = true } = {}) {
     const e = get(id, sid);
     if (e.archivedAt) throw new Error('请先从历史恢复会话');
-    // Selection is metadata, not an account-wide CLI operation.
-    conversationState.select(id, sid);
-    // Selection is a frequent read-path metadata update; schedule persistence asynchronously
-    // so opening/switching a session never blocks on a full SQLite COMMIT.
-    void Promise.resolve(checkpointConversations()).catch(() => {});
-    publish(id);
-    if (connect) {
+    // The read and connect stages target the same selection. Persist and
+    // broadcast only real changes, independently of native CLI attachment.
+    if (sessions.get(id) !== sid) {
+      conversationState.select(id, sid);
+      void Promise.resolve(checkpointConversations()).catch(() => {});
+      publish(id);
+    }
+    if (connect && !restore) await startAcp(instances.get(id));
+    if (connect && restore) {
       const key = `${id}:${sid}`;
       if (!connecting.has(key)) {
         const task = locked(id, async () => {

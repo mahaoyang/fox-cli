@@ -30,11 +30,11 @@ export function createTranscriptEventHandler({ state, selected, currentModel, se
     if (packet.sessionId && packet.sessionId !== selected()?.sessionId) return;
     const u = packet.update || packet; const kind = u.sessionUpdate;
     const context = readContextUpdate(u, { provider: selected()?.provider, model: currentModel() });
-    if (context !== undefined && !packet.historyOnly) {
+    if (context !== undefined && !packet.historyOnly && !packet.earlierPage) {
       setContextUsage(context, { invalidate: true }); renderUsage();
     }
-    if (kind === 'available_commands_update' && !packet.historyOnly) { state.advertisedCommands = u.availableCommands || []; rebuildCommands(); }
-    if (kind === 'config_option_update' && !isReplayingHistory()) { setConfigOptions(u.configOptions || []); const entry = selected()?.conversations?.find(c => c.sessionId === selected()?.sessionId); if (entry) entry.session = { ...entry.session, configOptions: state.configOptions }; rebuildCommands(); if (!$('#model-modal').classList.contains('hidden') && !state.busy) openModels(); }
+    if (kind === 'available_commands_update' && !packet.historyOnly && !packet.earlierPage) { state.advertisedCommands = u.availableCommands || []; rebuildCommands(); }
+    if (kind === 'config_option_update' && !isReplayingHistory() && !packet.earlierPage) { setConfigOptions(u.configOptions || []); const entry = selected()?.conversations?.find(c => c.sessionId === selected()?.sessionId); if (entry) entry.session = { ...entry.session, configOptions: state.configOptions }; rebuildCommands(); if (!$('#model-modal').classList.contains('hidden') && !state.busy) openModels(); }
     if (kind === 'fox_compaction') {
       if (!isReplayingHistory()) finishCompactionActivity(activityFor());
       state.messages.push({ role: 'status', text: compactionText(u), compaction: true });
@@ -45,6 +45,7 @@ export function createTranscriptEventHandler({ state, selected, currentModel, se
       let last = u.messageId ? state.messages.find(m => m.role === role && m.messageId === u.messageId && m.historyOrigin === packet.historyOrigin) : state.messages.at(-1);
       if (!last || last.role !== role || last.historyOrigin !== packet.historyOrigin || (!u.messageId && last.final)) { last = { role, text: '', ...(packet.historyOrigin ? { historyOrigin: packet.historyOrigin, historyOnly: true } : {}), ...(u.messageId ? { messageId: u.messageId } : {}) }; state.messages.push(last); }
       last.text = u.replace ? text : last.text + text;
+      if (u.replace) last.replacedText = true;
       if (role === 'assistant' && text && !packet.historyOnly && !isReplayingHistory()) {
         if (!last.streamStartedAt) last.streamStartedAt = Date.now();
         updateTokenRate(last);

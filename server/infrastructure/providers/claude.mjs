@@ -1,3 +1,4 @@
+import { backgroundGuidance } from './background-guidance.mjs';
 import { createOutputProgress, estimateOutputTokens } from '../../../shared/policies/output-progress.js';
 import { UnconfirmedResultError } from '../../../shared/contracts/errors.js';
 import { EventEmitter } from 'node:events';
@@ -31,9 +32,10 @@ export function claudeModelOptions(model, effort, advertised) {
   }] : [];
 }
 
-export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, configDirectory, emit, redact, defaultModel, controlCwd, log = () => {}, onUsage = () => {}, usageCacheFile }) {
+export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, configDirectory, emit, redact, defaultModel, controlCwd, log = () => {}, onUsage = () => {}, acquireBackground = () => () => {}, onAutomaticTurn = () => {}, usageCacheFile }) {
   const sessions = new Map();
   const active = new Map();
+  const connections = new Map();
   const controls = new AbortController();
   mkdirSync(directory, { recursive: true, mode: 0o700 });
 
@@ -87,6 +89,11 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
     if (!task) return false;
     task.cancelled = true;
     active.delete(id);
+    const connection = connections.get(id);
+    if (connection?.child === task.child) {
+      clearTimeout(connection.idleTimer);
+      connections.delete(id);
+    }
     task.child.kill('SIGKILL');
     task.settle?.(error && task.submitted ? new UnconfirmedResultError(error) : error);
     return true;
@@ -108,31 +115,157 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
     return claudeControl(spawn(binary, [...controlArgs, '--no-session-persistence'], controlCwd), subtype, controls.signal);
   }
 
-  function prompt(id, state, blocks, compact = false) {
-    if (active.has(id)) throw new Error('会话已有运行任务');
-    const marker = path.join(directory, state.nativeId);
-    const resume = lstatSync(marker, { throwIfNoEntry: false })?.isFile() ||
-      (state.recoverNative && hasNativeTranscript(state.nativeId));
-    if (compact && !resume) return { compacted: false, error: '当前 Claude Code 会话还没有可压缩的消息' };
+  function closeConnection(id) {
+    const connection = connections.get(id);
+    if (!connection) return;
+    connections.delete(id);
+    clearTimeout(connection.idleTimer);
+    connection.child.stdin.end();
+    connection.child.kill();
+  }
+
+  function openConnection(id, state, resume, marker) {
     const args = [
       ...controlArgs, '--include-partial-messages',
+      ...(defaultModel ? ['--replay-user-messages', '--append-system-prompt', backgroundGuidance + ' Use Bash run_in_background for native background execution.'] : []),
       ...(choicesFor(state.model).includes(state.effort) && state.effort !== 'auto' ? ['--effort', state.effort] : []),
       ...(state.model === 'default' ? [] : ['--model', state.model]),
       '--permission-mode', state.trusted ? 'bypassPermissions' : 'dontAsk',
       resume ? '--resume' : '--session-id', state.nativeId,
     ];
-    const content = blocks.map(block => block.type === 'image'
-      ? { type: 'image', source: { type: 'base64', media_type: block.mimeType, data: block.data } }
-      : { type: 'text', text: block.type === 'resource' ? block.resource.text : block.text });
     const child = spawn(state.binary, args, state.cwd);
     state.recoverNative = true;
-    const task = { child, cancelled: false };
+    const connection = { child, background: new Map(), stderr: '', marker };
+    connections.set(id, connection);
+    const update = value => emit({ sessionId: id, update: value });
+    const fail = error => { connection.error ||= error; child.kill(); };
+    child.on('error', fail);
+    child.stdin.on('error', fail);
+    child.stderr.on('data', chunk => { connection.stderr = (connection.stderr + chunk).slice(-4000); });
+    child.once('close', code => {
+      if (connections.get(id) === connection) connections.delete(id);
+      clearTimeout(connection.idleTimer);
+      for (const task of connection.background.values()) {
+        update({ sessionUpdate: 'tool_call_update', toolCallId: task.id, status: 'failed' });
+      }
+      connection.background.clear();
+      connection.releaseBackground?.();
+      const waitingTurn = connection.waitingTurn;
+      connection.waitingTurn = undefined;
+      connection.turn?.finish(code);
+      waitingTurn?.finish(code);
+    });
+    readLines(child.stdout, line => {
+      if (!line || connections.get(id) !== connection) return;
+      try {
+        const event = JSON.parse(line);
+        if (event.type === 'rate_limit_event') {
+          const usage = claudeStreamUsage(event.rate_limit_info);
+          if (usage) onUsage(usage);
+          return;
+        }
+        if (event.session_id && event.session_id !== state.nativeId) return;
+        const turn = connection.turn;
+        if (event.type === 'control_response' && turn?.interruptId && event.response?.request_id === turn.interruptId) {
+          if (event.response.subtype === 'success') {
+            turn.interrupted = true;
+            const waiting = connection.waitingTurn;
+            if (waiting && event.response.response?.cancelled?.includes(waiting.inputId)) {
+              connection.waitingTurn = undefined;
+              waiting.settle();
+            }
+          } else stop(id);
+          return;
+        }
+        if (defaultModel && event.type === 'system' && !event.ambient && typeof event.task_id === 'string') {
+          const taskId = event.run_id || event.task_id;
+          const current = connection.background.get(taskId) || [...connection.background.values()].find(task => task.taskId === event.task_id && (!event.run_id || task.key === task.taskId));
+          if (current && event.subtype === 'task_started' && event.run_id && current.key !== taskId) {
+            connection.background.delete(current.key);
+            current.key = taskId;
+            connection.background.set(taskId, current);
+          }
+          if ((event.subtype === 'task_started' || event.subtype === 'task_updated') && (event.is_backgrounded ?? event.patch?.is_backgrounded ?? ['local_agent', 'mcp_task', 'remote_agent'].includes(event.task_type)) && !current) {
+            registerBackground(connection, update, event.task_id, taskId, event.description || event.patch?.description);
+          } else if (event.subtype === 'task_notification' && current) {
+            connection.background.delete(current.key);
+            connection.followUpExpected = true;
+            update({
+              sessionUpdate: 'tool_call_update', toolCallId: current.id, status: event.status === 'completed' ? 'completed' : 'failed',
+              ...(event.summary ? { content: [{ type: 'content', content: { type: 'text', text: redact(event.summary) } }] } : {}),
+            });
+            scheduleIdleClose(id, connection);
+          }
+        }
+        if (defaultModel && event.type === 'user') {
+          const backgroundId = event.tool_use_result?.backgroundTaskId;
+          if (typeof backgroundId === 'string' && ![...connection.background.values()].some(task => task.taskId === backgroundId)) {
+            registerBackground(connection, update, backgroundId, backgroundId);
+          }
+        }
+        if (defaultModel) {
+          const nativeFollowUp = ['task-notification', 'auto-continuation'].includes(event.origin?.kind)
+            && (event.type === 'user' || event.type === 'result');
+          if (nativeFollowUp && event.type === 'result' && event.num_turns === 0) return;
+          const waitingForInput = connection.turn && !connection.turn.automatic && !connection.turn.started;
+          const canStartFollowUp = !connection.turn || waitingForInput;
+          const followUpOutput = connection.followUpExpected && !event.parent_tool_use_id
+            && (event.type === 'assistant' || event.type === 'stream_event');
+          if (canStartFollowUp && (nativeFollowUp || followUpOutput)) {
+            // A native continuation can arrive just before Claude processes a
+            // human message already written to stdin. Keep its result separate.
+            connection.waitingTurn = connection.turn;
+            connection.followUpExpected = false;
+            const followUp = beginTurn(id, state, connection, { automatic: true });
+            const task = connection.turn;
+            connection.releaseBackground ||= acquireBackground();
+            onAutomaticTurn(id, followUp, () => connection.turn === task);
+            void followUp.catch(error => log({ source: 'claude', event: 'background-follow-up-failed', reason: error.message }));
+          }
+        }
+        connection.turn?.receive(event);
+      } catch (error) { fail(error); }
+    }, fail);
+    return connection;
+  }
+
+  function registerBackground(connection, update, taskId, key, title = 'Claude 后台任务') {
+    const task = { id: 'claude-background:' + key, taskId, key };
+    connection.background.set(key, task);
+    connection.releaseBackground ||= acquireBackground();
+    clearTimeout(connection.idleTimer);
+    update({ sessionUpdate: 'tool_call', toolCallId: task.id, title: redact(title), status: 'in_progress' });
+  }
+
+  function scheduleIdleClose(id, connection) {
+    clearTimeout(connection.idleTimer);
+    if (connection.turn || connection.background.size || connections.get(id) !== connection) return;
+    connection.idleTimer = setTimeout(() => closeConnection(id), 30000);
+    connection.idleTimer.unref();
+  }
+
+  function beginTurn(id, state, connection, { compact = false, automatic = false, content } = {}) {
+    const { child, marker } = connection;
+    clearTimeout(connection.idleTimer);
+    const task = { child, cancelled: false, automatic };
     active.set(id, task);
-    return new Promise((resolve, reject) => {
-      let result, error, lastUsage, stdoutMessage, activeBlock, stderr = '', settled = false;
+    const promise = new Promise((resolve, reject) => {
+      let result, lastUsage, stdoutMessage, activeBlock, settled = false;
       let compacted = false, compactError;
-      const done = (fn, value) => { if (settled) return; settled = true; active.delete(id); fn(value); };
+      const done = (fn, value) => {
+        if (settled) return;
+        settled = true;
+        if (active.get(id) === task) active.delete(id);
+        if (connection.turn === task) {
+          connection.turn = connection.waitingTurn;
+          connection.waitingTurn = undefined;
+          if (connection.turn && connections.get(id) === connection) active.set(id, connection.turn);
+        }
+        scheduleIdleClose(id, connection);
+        fn(value);
+      };
       task.settle = cause => done(cause ? reject : resolve, cause || (compact ? { compacted: false, stopReason: 'cancelled' } : { stopReason: 'cancelled' }));
+      connection.turn = task;
       const streamed = new Map();
       const completed = new Set();
       const assistantEvents = new Set();
@@ -140,98 +273,89 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
       const update = value => emit({ sessionId: id, update: value });
       const progress = createOutputProgress(tokens => update({ sessionUpdate: 'session_info_update',
         _meta: { fox: { kind: 'output_progress', tokens } } }));
-      const fail = cause => { error ||= cause; child.kill(); };
-      child.once('error', cause => { error ||= cause; });
-      child.stdin.on('error', cause => { error ||= cause; });
-      child.stderr.on('data', chunk => { stderr = (stderr + chunk).slice(-4000); });
-      readLines(child.stdout, line => {
-        if (task.cancelled || !line) return;
-        try {
-          const event = JSON.parse(line);
-          if (event.type === 'result') {
-            result = event;
-            if (!child.stdin.writableEnded) child.stdin.end();
-            return;
+      task.receive = event => {
+        if (task.cancelled && event.type !== 'result') return;
+        if ((event.type === 'stream_event' || event.type === 'assistant') ||
+          (event.type === 'user' && task.inputId && event.uuid === task.inputId)) task.started = true;
+        if (event.type === 'result') {
+          result = event;
+          if (defaultModel) task.finish(0);
+          else if (!child.stdin.writableEnded) child.stdin.end();
+          return;
+        }
+        if (compact) {
+          if (event.type === 'system' && event.subtype === 'compact_boundary') compacted = true;
+          if (event.local_command_run?.command === 'compact' && event.local_command_outcome?.kind === 'failed') {
+            compactError = event.message?.content?.find(block => block.type === 'text')?.text;
           }
-          if (event.type === 'rate_limit_event') {
-            const usage = claudeStreamUsage(event.rate_limit_info);
-            if (usage) onUsage(usage);
-            return;
+          return;
+        }
+        if (event.type === 'stream_event') {
+          const stream = event.event;
+          if (event.parent_tool_use_id) return;
+          if (stream?.type === 'message_start') { stdoutMessage = stream.message?.id; activeBlock = undefined; progress.start(); }
+          if (stream?.type === 'content_block_delta') {
+            const { estimated_tokens: estimate, text, thinking, partial_json: json } = stream.delta || {};
+            progress.add(count(estimate) ?? estimateOutputTokens(text || thinking || json));
           }
-          if (compact) {
-            if (event.type === 'system' && event.subtype === 'compact_boundary') compacted = true;
-            if (event.local_command_run?.command === 'compact' && event.local_command_outcome?.kind === 'failed') {
-              compactError = event.message?.content?.find(block => block.type === 'text')?.text;
-            }
-            return;
+          if (stream?.type === 'message_delta' && count(stream.usage?.output_tokens) != null) {
+            progress.finish(stream.usage.output_tokens);
           }
-          if (event.type === 'stream_event') {
-            const stream = event.event;
-            if (event.parent_tool_use_id) return;
-            if (stream?.type === 'message_start') { stdoutMessage = stream.message?.id; activeBlock = undefined; progress.start(); }
-            if (stream?.type === 'content_block_delta') {
-              const { estimated_tokens: estimate, text, thinking, partial_json: json } = stream.delta || {};
-              progress.add(count(estimate) ?? estimateOutputTokens(text || thinking || json));
-            }
-            if (stream?.type === 'message_delta' && count(stream.usage?.output_tokens) != null) {
-              progress.finish(stream.usage.output_tokens);
-            }
-            if (stream?.type === 'content_block_start') activeBlock = { index: stream.index, type: stream.content_block?.type };
-            if (stream?.type === 'content_block_delta' && stdoutMessage) {
-              const messageId = `${stdoutMessage}:${stream.index}`;
-              const text = stream.delta?.text || stream.delta?.thinking;
-              if (text && !completed.has(messageId)) {
-                streamed.set(messageId, (streamed.get(messageId) || '') + text);
-                update({
-                  sessionUpdate: stream.delta.type === 'thinking_delta' ? 'agent_thought_chunk' : 'agent_message_chunk',
-                  messageId, content: { type: 'text', text },
-                });
-              }
+          if (stream?.type === 'content_block_start') activeBlock = { index: stream.index, type: stream.content_block?.type };
+          if (stream?.type === 'content_block_delta' && stdoutMessage) {
+            const messageId = `${stdoutMessage}:${stream.index}`;
+            const text = stream.delta?.text || stream.delta?.thinking;
+            if (text && !completed.has(messageId)) {
+              streamed.set(messageId, (streamed.get(messageId) || '') + text);
+              update({
+                sessionUpdate: stream.delta.type === 'thinking_delta' ? 'agent_thought_chunk' : 'agent_message_chunk',
+                messageId, content: { type: 'text', text },
+              });
             }
           }
-          if (event.type === 'assistant') {
-            if (event.uuid && assistantEvents.has(event.uuid)) return;
-            if (event.uuid) assistantEvents.add(event.uuid);
-            const usage = event.message?.usage;
-            if (!event.parent_tool_use_id && !event.isSynthetic && count(usage?.input_tokens) != null && count(usage?.output_tokens) != null) {
-              lastUsage = { usage, model: event.message.model };
-              const context = readContext(state, lastUsage);
-              if (context?.percentage != null) publishContext(id, context, true);
+        }
+        if (event.type === 'assistant') {
+          if (event.uuid && assistantEvents.has(event.uuid)) return;
+          if (event.uuid) assistantEvents.add(event.uuid);
+          const usage = event.message?.usage;
+          if (!event.parent_tool_use_id && !event.isSynthetic && count(usage?.input_tokens) != null && count(usage?.output_tokens) != null) {
+            lastUsage = { usage, model: event.message.model };
+            const context = readContext(state, lastUsage);
+            if (context?.percentage != null) publishContext(id, context, true);
+          }
+          for (const [index, block] of (event.message?.content || []).entries()) {
+            // Claude emits single-block assistant envelopes even when the
+            // corresponding stream block is at a higher index.
+            const streamIndex = event.message.content.length === 1 && event.message.id === stdoutMessage && activeBlock?.type === block.type
+              ? activeBlock.index : index;
+            const messageId = `${event.message.id || event.uuid || randomUUID()}:${streamIndex}`;
+            if (!event.parent_tool_use_id && (block.type === 'text' || block.type === 'thinking')) {
+              const snapshot = block.text || block.thinking || '';
+              const previous = streamed.get(messageId) || '';
+              const replace = !!previous && !snapshot.startsWith(previous) && !!snapshot;
+              const text = replace ? snapshot : snapshot.slice(previous.length);
+              if (completed.has(messageId)) continue;
+              completed.add(messageId);
+              streamed.delete(messageId);
+              if (text) update({
+                sessionUpdate: block.type === 'text' ? 'agent_message_chunk' : 'agent_thought_chunk',
+                messageId, content: { type: 'text', text }, ...(replace ? { replace } : {}),
+              });
+              update({ sessionUpdate: 'session_info_update', _meta: { fox: { kind: 'message_completed', messageId } } });
             }
-            for (const [index, block] of (event.message?.content || []).entries()) {
-              // Claude emits single-block assistant envelopes even when the
-              // corresponding stream block is at a higher index.
-              const streamIndex = event.message.content.length === 1 && event.message.id === stdoutMessage && activeBlock?.type === block.type
-                ? activeBlock.index : index;
-              const messageId = `${event.message.id || event.uuid || randomUUID()}:${streamIndex}`;
-              if (!event.parent_tool_use_id && (block.type === 'text' || block.type === 'thinking')) {
-                const snapshot = block.text || block.thinking || '';
-                const previous = streamed.get(messageId) || '';
-                const replace = !!previous && !snapshot.startsWith(previous) && !!snapshot;
-                const text = replace ? snapshot : snapshot.slice(previous.length);
-                if (completed.has(messageId)) continue;
-                completed.add(messageId);
-                streamed.delete(messageId);
-                if (text) update({
-                  sessionUpdate: block.type === 'text' ? 'agent_message_chunk' : 'agent_thought_chunk',
-                  messageId, content: { type: 'text', text }, ...(replace ? { replace } : {}),
-                });
-                update({ sessionUpdate: 'session_info_update', _meta: { fox: { kind: 'message_completed', messageId } } });
-              }
-              if (block.type === 'tool_use' && !toolsSeen.has(block.id)) {
-                toolsSeen.add(block.id);
-                update({ sessionUpdate: 'tool_call', toolCallId: block.id, title: block.name, status: 'in_progress', rawInput: block.input });
-              }
+            if (block.type === 'tool_use' && !toolsSeen.has(block.id)) {
+              toolsSeen.add(block.id);
+              update({ sessionUpdate: 'tool_call', toolCallId: block.id, title: block.name, status: 'in_progress', rawInput: block.input });
             }
           }
-          if (event.type === 'user' && Array.isArray(event.message?.content)) {
-            for (const block of event.message.content.filter(part => part.type === 'tool_result')) {
-              update({ sessionUpdate: 'tool_call_update', toolCallId: block.tool_use_id, status: block.is_error ? 'failed' : 'completed' });
-            }
+        }
+        if (event.type === 'user' && Array.isArray(event.message?.content)) {
+          for (const block of event.message.content.filter(part => part.type === 'tool_result')) {
+            update({ sessionUpdate: 'tool_call_update', toolCallId: block.tool_use_id, status: block.is_error ? 'failed' : 'completed' });
           }
-        } catch (cause) { fail(cause); }
-      }, fail);
-      child.once('close', code => {
+        }
+      };
+      task.finish = code => {
         if (settled) return;
         // Stored once per turn, including cancelled and failed ones.
         if (!compact && lastUsage) {
@@ -242,9 +366,9 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
           // The native transcript is the fallback if the local marker cannot be written.
           try { writeFileSync(marker, '', { mode: 0o600, flag: 'wx' }); } catch {}
         }
-        if (task.cancelled && !result) return done(resolve, compact ? { compacted: false, stopReason: 'cancelled' } : { stopReason: 'cancelled' });
-        if (error || code !== 0 || result?.subtype !== 'success' || result.is_error) {
-          const failure = new Error(redact(error?.message || result?.errors?.join('\n') || result?.result || stderr.trim() || `Claude Code 回复未完成 (${code})`));
+        if (task.interrupted || (task.cancelled && !result)) return done(resolve, compact ? { compacted: false, stopReason: 'cancelled' } : { stopReason: 'cancelled' });
+        if (connection.error || code !== 0 || result?.subtype !== 'success' || result.is_error) {
+          const failure = new Error(redact(connection.error?.message || result?.errors?.join('\n') || result?.result || connection.stderr.trim() || `Claude Code 回复未完成 (${code})`));
           return done(reject, !result && task.submitted ? new UnconfirmedResultError(failure) : failure);
         }
         if (compact) {
@@ -258,15 +382,37 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
         const outputTokens = count(result?.usage?.output_tokens) ?? count(lastUsage?.usage?.output_tokens);
         update({ sessionUpdate: 'session_info_update', _meta: { fox: { kind: 'turn_completion', status: 'completed', ...(outputTokens != null ? { outputTokens } : {}) } } });
         done(resolve, { stopReason: 'end_turn' });
-      });
-      const payload = JSON.stringify({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null }) + '\n';
+      };
+      if (automatic) return;
+      task.inputId = defaultModel ? randomUUID() : undefined;
+      const payload = JSON.stringify({ type: 'user', uuid: task.inputId, message: { role: 'user', content }, parent_tool_use_id: null }) + '\n';
       const written = cause => {
-        if (cause) error ||= cause;
+        if (cause) connection.error ||= cause;
         else task.submitted = true;
       };
-      if (compact) child.stdin.end(payload, written);
+      if (compact && !defaultModel) child.stdin.end(payload, written);
       else child.stdin.write(payload, written);
     });
+    task.promise = promise;
+    return promise;
+  }
+
+  async function prompt(id, state, blocks, compact = false) {
+    while (active.get(id)?.automatic) {
+      const followUp = await active.get(id).promise.catch(() => null);
+      if (followUp?.stopReason === 'cancelled') return { stopReason: 'cancelled' };
+    }
+    if (closed || sessions.get(id) !== state) throw new Error('Claude Code 会话未连接');
+    if (active.has(id)) throw Object.assign(new Error('Claude Code 会话已有运行任务'), { rpcRejected: true });
+    const marker = path.join(directory, state.nativeId);
+    const resume = lstatSync(marker, { throwIfNoEntry: false })?.isFile() ||
+      (state.recoverNative && hasNativeTranscript(state.nativeId));
+    if (compact && !resume) return { compacted: false, error: '当前 Claude Code 会话还没有可压缩的消息' };
+    const connection = connections.get(id) || openConnection(id, state, resume, marker);
+    const content = blocks.map(block => block.type === 'image'
+      ? { type: 'image', source: { type: 'base64', media_type: block.mimeType, data: block.data } }
+      : { type: 'text', text: block.type === 'resource' ? block.resource.text : block.text });
+    return beginTurn(id, state, connection, { compact, content });
   }
 
   const adapter = new EventEmitter();
@@ -276,6 +422,7 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
     closed = true;
     controls.abort();
     for (const id of [...active.keys()]) forceStop(id, new Error('Claude Code 已断开'));
+    for (const id of connections.keys()) closeConnection(id);
     sessions.clear();
     adapter.emit('exit');
   };
@@ -370,18 +517,35 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
       const id = sessionId || nativeId;
       const binary = await resolveBinary();
       if (closed) throw new Error('Claude Code 已断开');
+      if (active.has(id) || connections.get(id)?.background.size) {
+        const existing = sessions.get(id);
+        if (existing?.nativeId === nativeId) return { sessionId: id, nativeSessionId: nativeId, cwd: existing.cwd, configOptions: configOptions(existing.model, existing.effort) };
+        throw new Error('Claude Code 会话已有运行任务');
+      }
+      closeConnection(id);
       sessions.set(id, { binary, nativeId, cwd, model, recoverNative: method === 'session/load', effort: params.reasoningEffort, trusted: params._meta?.kiro?.policyPreset?.includes('allow-all') === true });
       return { sessionId: id, nativeSessionId: nativeId, cwd, configOptions: configOptions(model, params.reasoningEffort) };
     }
     const state = sessions.get(sessionId);
     if (method === 'session/delete') {
       if (active.has(sessionId)) throw new Error('会话正在执行');
+      closeConnection(sessionId);
       const found = removeSessionFiles(nativeSessionId || state?.nativeId);
       sessions.delete(sessionId);
       return { found };
     }
-    if (method === 'session/close') { stop(sessionId); sessions.delete(sessionId); return {}; }
-    if (method === 'session/cancel') { stop(sessionId); return {}; }
+    if (method === 'session/close') { stop(sessionId); closeConnection(sessionId); sessions.delete(sessionId); return {}; }
+    if (method === 'session/cancel') {
+      const task = active.get(sessionId);
+      if (defaultModel && task && !task.interruptId) {
+        task.interruptId = randomUUID();
+        task.child.stdin.write(JSON.stringify({
+          type: 'control_request', request_id: task.interruptId,
+          request: { subtype: 'interrupt', ...(connections.get(sessionId)?.waitingTurn ? { cancel_queued: true } : {}) },
+        }) + '\n', error => { if (error && active.get(sessionId) === task) stop(sessionId); });
+      } else stop(sessionId);
+      return {};
+    }
     if (!state) throw new Error('Claude Code 会话未连接');
     if (method === 'session/context') {
       // Nothing known yet (e.g. after a restart) must not clear the saved figure.
@@ -389,6 +553,10 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
       return { context: state.context };
     }
     if (method === 'session/set_config_option') {
+      if (active.has(sessionId) || connections.get(sessionId)?.background.size) {
+        throw Object.assign(new Error('请等待 Claude Code 任务结束后切换模型设置'), { rpcRejected: true });
+      }
+
       if (params.configId === 'model') {
         if (defaultModel && !models.some(option => option.value === params.value)) throw Object.assign(new Error('模型不在当前可用列表中'), { rpcRejected: true });
         if (state.model !== params.value) {
@@ -400,6 +568,7 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
       }
       else if (params.configId === 'reasoning_effort' && choicesFor(state.model).includes(params.value)) state.effort = params.value;
       else throw Object.assign(new Error('此 Claude 模型不支持该思考档位'), { rpcRejected: true });
+      closeConnection(sessionId);
       return { configOptions: configOptions(state.model, state.effort) };
     }
     if (method === 'session/prompt') return prompt(sessionId, state, params.prompt);

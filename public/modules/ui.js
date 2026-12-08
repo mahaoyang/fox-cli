@@ -38,8 +38,9 @@ export function toast(value, action) {
 
 // Serialize confirmations so simultaneous ACP requests never overwrite each other.
 let confirmationChain = Promise.resolve();
-export function confirmAction({ title, body, confirmLabel = '确定', cancelLabel = '取消', danger = false, collect }) {
+export function confirmAction({ title, body, confirmLabel = '确定', cancelLabel = '取消', danger = false, collect, signal }) {
   const show = () => new Promise(resolve => {
+    if (signal?.aborted) return resolve(false);
     const previous = document.activeElement;
     const modal = document.createElement('div');
     modal.className = 'modal app-confirm';
@@ -48,14 +49,16 @@ export function confirmAction({ title, body, confirmLabel = '确定', cancelLabe
     modal.setAttribute('aria-labelledby', 'app-confirm-title');
     modal.innerHTML = `<div class="modal-backdrop"></div><div class="modal-card"><div class="modal-head"><h2 id="app-confirm-title">${esc(title)}</h2></div><div class="modal-content">${body}</div><div class="modal-footer"><button class="secondary-button" data-cancel>${esc(cancelLabel)}</button><button class="${danger ? 'danger-button' : 'primary-button'}" data-confirm>${esc(confirmLabel)}</button></div></div>`;
     let done = false;
-    const finish = value => {
+    const finish = (value, restoreFocus = true) => {
       if (done) return;
       done = true;
       document.removeEventListener('keydown', onKey, true);
+      signal?.removeEventListener('abort', onAbort);
       modal.remove();
-      if (previous?.isConnected) previous.focus();
+      if (restoreFocus && previous?.isConnected) previous.focus();
       resolve(value);
     };
+    const onAbort = () => finish(false, false);
     const onKey = event => {
       if (event.key === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); finish(false); }
       if (event.key === 'Tab') {
@@ -68,6 +71,7 @@ export function confirmAction({ title, body, confirmLabel = '确定', cancelLabe
     modal.querySelector('[data-cancel]').onclick = () => finish(false);
     modal.querySelector('[data-confirm]').onclick = () => finish(collect ? collect(modal) : true);
     modal.querySelector('.modal-backdrop').onclick = () => finish(false);
+    signal?.addEventListener('abort', onAbort, { once: true });
     document.body.append(modal);
     document.addEventListener('keydown', onKey, true);
     modal.querySelector('[data-cancel]').focus();

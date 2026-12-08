@@ -1,13 +1,27 @@
 import { omitFlowInstructions } from '../../../shared/contracts/flow-instruction.js';
 import { contentText } from '../../../shared/policies/content.js';
 import { previewMessages } from '../../../shared/policies/history-preview.js';
+import { readContextUpdate } from '../../../shared/policies/context-usage/index.js';
 import { actionResult } from '../result.mjs';
 
-export function createHistoryQueryActions({ lifecycle, conversations, sessions }) {
+export function createHistoryQueryActions({ lifecycle, conversations, sessions, readTranscriptPage }) {
+  async function pageResponse(id, entry, query, project = page => page) {
+    const rawBefore = query.get('before');
+    const before = rawBefore == null ? undefined : Number(rawBefore);
+    if (before !== undefined && (!Number.isSafeInteger(before) || before < 0)) return actionResult(400, { error: '分页位置无效' });
+    const page = await readTranscriptPage(id, entry, { before, historyVersion: query.get('historyVersion') });
+    return actionResult(200, project(page));
+  }
   return async ({ operation: command, input = {}, query = new URLSearchParams(), id, variant, item }) => {
       if (command === 'session-transcript') {
         const entry = conversations.get(id)?.get(query.get('sessionId'));
         if (!entry || entry.archivedAt) return actionResult(404, { error: '会话不存在' });
+        if (query.get('page') === '1' && readTranscriptPage) {
+          const model = entry.session?.configOptions?.find(option => option.id === 'model')?.currentValue;
+          return pageResponse(id, entry, query, ({ context, ...page }) => ({
+            ...page, contextUsage: readContextUpdate(context, { provider: item.provider, model }),
+          }));
+        }
         const historyVersion = entry.historyVersion;
         const events = query.get('historyVersion') === historyVersion ? undefined : entry.events.slice();
         return actionResult(200, { historyVersion, events });
@@ -15,6 +29,11 @@ export function createHistoryQueryActions({ lifecycle, conversations, sessions }
       if (command === 'session-preview') {
         const entry = conversations.get(id)?.get(query.get('sessionId'));
         if (!entry) return actionResult( 404, { error: '会话不存在' });
+        if (query.get('page') === '1' && readTranscriptPage) {
+          return pageResponse(id, entry, query, ({ events, context, ...metadata }) => ({
+            ...metadata, title: entry.title, messages: events && previewMessages(events),
+          }));
+        }
         const messages = previewMessages(entry.events);
         const rawBefore = query.get('before');
         const before = rawBefore === null ? messages.length : Number(rawBefore);

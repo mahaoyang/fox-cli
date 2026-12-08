@@ -27,8 +27,18 @@ export function createProcessManager(data) {
     const file = path.join(root, `${process.pid}-${child.pid}.json`);
     const record = { owner: process.pid, ownerIdentity: identity(process.pid), pid: child.pid, identity: identity(child.pid) };
     fs.writeFileSync(file, JSON.stringify(record), { mode: 0o600 });
-    child.kill = (signal = 'SIGTERM') => { killGroup(child.pid, signal); return true; };
+    let escalation;
+    child.kill = (signal = 'SIGTERM') => {
+      if (!children.has(child)) return false;
+      killGroup(child.pid, signal);
+      if (signal === 'SIGTERM' && process.platform === 'linux' && !escalation) {
+        escalation = setTimeout(() => child.kill('SIGKILL'), 3000);
+        escalation.unref();
+      }
+      return true;
+    };
     child.once('exit', () => {
+      clearTimeout(escalation);
       // Kill remaining tools even when the group leader has already exited.
       killGroup(child.pid, 'SIGKILL'); children.delete(child); fs.rmSync(file, { force: true });
     });

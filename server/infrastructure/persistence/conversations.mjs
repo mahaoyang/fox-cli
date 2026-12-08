@@ -1,3 +1,4 @@
+import { createConversationPages } from './conversation-pages.mjs';
 import { createLazyHistory } from '../../foundation/lazy-history.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -6,6 +7,7 @@ import { Worker } from 'node:worker_threads';
 import { readJson } from './json.mjs';
 import { compactToolHistory } from '../../domain/tool-history.mjs';
 import { conversationMetadata } from '../../domain/conversation-record.mjs';
+import { historyContext, historyPage } from '../../domain/history-page.mjs';
 import { createCheckpointScheduler } from '../../foundation/checkpoint-scheduler.mjs';
 
 // Metadata stays resident; event arrays are loaded only for the selected or busy
@@ -21,6 +23,7 @@ export function createConversationPersistence({ file, conversationState, convers
   for (const name of [databaseFile, databaseFile + '-wal', databaseFile + '-shm']) {
     try { fs.chmodSync(name, 0o600); } catch (error) { if (error.code !== 'ENOENT') throw error; }
   }
+  const transcriptIndex = createConversationPages(db);
   const initialized = Boolean(db.prepare("SELECT value FROM store_info WHERE key='initialized'").get());
   const history = db.prepare('SELECT events FROM conversations WHERE profile=? AND session=?');
   const histories = createLazyHistory({
@@ -113,13 +116,56 @@ export function createConversationPersistence({ file, conversationState, convers
   }
   worker.on('error', fail);
   worker.on('exit', code => { if (!closed) fail(new Error(`会话存储 Worker 意外退出 (${code})`)); });
+  let reader, readSequence = 0;
+  const reads = new Map();
+  function failReader(error) {
+    for (const { reject } of reads.values()) reject(error);
+    reads.clear();
+    reader = undefined;
+  }
+  function readDiskPage(profile, session, before) {
+    if (closed) throw new Error('会话存储已关闭');
+    if (!reader) {
+      reader = new Worker(new URL('./conversation-reader.mjs', import.meta.url), { workerData: { file: databaseFile } });
+      const current = reader;
+      current.on('message', ({ id, page, error }) => {
+        const request = reads.get(id);
+        if (!request) return;
+        reads.delete(id);
+        if (!reads.size) current.unref();
+        if (error) request.reject(new Error(error)); else request.resolve(page);
+      });
+      current.on('error', error => { if (reader === current) failReader(error); });
+      current.on('exit', () => { if (reader === current) failReader(new Error('会话历史读取已停止')); });
+    }
+    const id = ++readSequence;
+    reader.ref();
+    return new Promise((resolve, reject) => {
+      reads.set(id, { resolve, reject });
+      reader.postMessage({ id, profile, session, before });
+    });
+  }
+  async function readTranscriptPage(profile, entry, { before, historyVersion } = {}) {
+    for (;;) {
+      const version = entry.historyVersion;
+      if (before != null && historyVersion !== version) return { historyVersion: version, stale: true };
+      if (before == null && historyVersion === version) return { historyVersion: version };
+      const current = histories.capture(entry);
+      const page = current.dirty
+        ? historyPage(current.events, before, before == null ? historyContext(current.events) : undefined)
+        : transcriptIndex.readIndexed(profile, entry.sessionId, before) ?? await readDiskPage(profile, entry.sessionId, before);
+      if (entry.historyVersion === version) return { ...page, historyVersion: version };
+    }
+  }
   function schedule() { scheduler.schedule(); }
   function close() {
     if (closing) return closing;
     closed = true; fail(new Error('会话存储已关闭'));
     worker.ref();
-    closing = worker.terminate().finally(() => { histories.dispose(); db.close(); });
+    const reading = reader;
+    failReader(new Error('会话存储已关闭'));
+    closing = Promise.all([worker.terminate(), reading?.terminate()]).finally(() => { histories.dispose(); db.close(); });
     return closing;
   }
-  return { save: scheduler.save, checkpoint: scheduler.checkpoint, schedule, close, databaseFile };
+  return { readTranscriptPage, save: scheduler.save, checkpoint: scheduler.checkpoint, schedule, close, databaseFile };
 }

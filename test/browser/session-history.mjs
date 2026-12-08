@@ -105,9 +105,10 @@ try {
    host.innerHTML = messages.map((m, i) => renderTranscriptMessage(m, i)).join('');
    document.querySelector('#history-preview-messages').append(host); enhanceTranscript(host);
    const card = host.querySelector('details'), summary = card.querySelector('summary');
+   const icon = summary.querySelector('svg'), iconStyle = getComputedStyle(icon);
    const result = { display: getComputedStyle(summary).display, title: summary.textContent,
      input: card.querySelector('.tool-input').textContent, output: card.querySelector('pre:last-child').textContent,
-     bodyHidden: [...card.querySelectorAll('pre')].every(el => getComputedStyle(el).display === 'none'), closed: !card.open, iconWidth: summary.querySelector('svg').getBoundingClientRect().width };
+     bodyHidden: [...card.querySelectorAll('pre')].every(el => getComputedStyle(el).display === 'none'), closed: !card.open, iconRailWidth: icon.getBoundingClientRect().width + parseFloat(iconStyle.marginLeft) + parseFloat(iconStyle.marginRight) };
    summary.click(); result.opened = card.open; host.remove(); return result;
  });
  assert.equal(toolLayout.display, 'flex');
@@ -116,7 +117,7 @@ try {
  assert.ok(toolLayout.bodyHidden, 'closed tool body is hidden');
  assert.equal(toolLayout.input, 'pwd');
  assert.equal(toolLayout.output, '/workspace/example');
- assert.ok(Math.abs(toolLayout.iconWidth - 16) < 1);
+ assert.ok(Math.abs(toolLayout.iconRailWidth - 16) < 1);
  assert.ok(toolLayout.closed && toolLayout.opened, 'shared tool disclosure expands on click');
  assert.equal((await api('state')).instances[0].status,'stopped','preview never starts CLI');
  for(let i=0;i<12;i++) {

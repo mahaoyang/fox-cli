@@ -111,11 +111,27 @@ const promptKey = (id, sid) => `${id}:${sid}`;
 const activeSessionIds = id => runner.list(id).filter(task => task.kind === 'prompt').map(task => task.sessionId);
 const hasActivePrompt = (id, sid) => activeSessionIds(id).some(sessionId => sid === undefined || sessionId === sid);
 let queueService;
+const automaticTurns = new Map();
+function startAutomaticTurn(id, sessionId) {
+  const key = promptKey(id, sessionId);
+  const turn = automaticTurns.get(key);
+  if (!turn || runner.busy(id, sessionId)) return;
+  automaticTurns.delete(key);
+  if (!turn.isRunning()) return;
+  runner.start(id, sessionId, 'prompt', async () => {
+    try { return await turn.promise; }
+    finally {
+      cancellingPrompts.delete(key);
+      checkpointConversations();
+    }
+  });
+}
 const runner = createSessionRunner({ acquire: id => runtimeResources.acquire(id), onChange(task) {
   if (task.kind === 'prompt') {
     publish(task.profileId, 'activity', { sessionId: task.sessionId, running: task.status === 'running' });
   }
   publish(task.profileId, 'task', task);
+  if (task.status !== 'running') startAutomaticTurn(task.profileId, task.sessionId);
   queueService?.taskChanged(task);
 } });
 
@@ -160,7 +176,19 @@ runtimes.beforeActivate = async (name, binaryPath, version) => {
   }
 };
 
-const { initializeKiroCredentials, prepareKiro, startAcp, abortStart, refreshKiroModels, queryAntigravityUsage, deleteAntigravitySession, reconnectSession, starts } = createProviderRuntime({ createCcrClientAdapter, getCcrUsage, cachedCcrModels, claudeEnv, claudeSystemEnv, resolveClaude, createClaudeAdapter, createDeepseekAdapter, ccrOrigin, deepseekCredentials, discoverKiroModelTemplate, createSessionProcesses, readCliLogs, createCcrModelDiscovery, createCodexAdapter, createSimulation, restorePendingKiroCredentials, initializeAgentDirectories, executableSearchPath, realUserHome, systemAgentEnv, resolveSystemBinary, antigravityEnv, deleteAntigravityConversation, readAntigravityUsage, resolveAntigravity,  ensureProfile, runtimes, spawn, importingProfiles, acpProcesses, proxyProcesses, loginProcesses, sessions, conversations, initializations, diagnostics, kiroModels, kiroModelRefreshes, applyProxy, assertProxy, stopChild, markDisconnected, handleAcpLine, permissionRequests, compactWaiters, rpc, providerSessions, publish, rejectPending, rememberModelCatalog: (provider, data) => rememberModelCatalog(provider, data), requireSessionCapability, logRuntime });
+const { initializeKiroCredentials, prepareKiro, startAcp, abortStart, refreshKiroModels, queryAntigravityUsage, deleteAntigravitySession, reconnectSession, starts } = createProviderRuntime({ createCcrClientAdapter, getCcrUsage, cachedCcrModels, claudeEnv, claudeSystemEnv, resolveClaude, createClaudeAdapter, createDeepseekAdapter, ccrOrigin, deepseekCredentials, discoverKiroModelTemplate, createSessionProcesses, readCliLogs, createCcrModelDiscovery, createCodexAdapter, createSimulation, restorePendingKiroCredentials, initializeAgentDirectories, executableSearchPath, realUserHome, systemAgentEnv, resolveSystemBinary, antigravityEnv, deleteAntigravityConversation, readAntigravityUsage, resolveAntigravity,  ensureProfile, runtimes, spawn, importingProfiles, acpProcesses, proxyProcesses, loginProcesses, sessions, conversations, initializations, diagnostics, kiroModels, kiroModelRefreshes, applyProxy, assertProxy, stopChild, markDisconnected, handleAcpLine, permissionRequests, compactWaiters, rpc, providerSessions, publish, rejectPending, rememberModelCatalog: (provider, data) => rememberModelCatalog(provider, data), requireSessionCapability,
+  acquireProviderBackground: id => runtimeResources.acquire(id),
+  checkpointProviderEvents: () => checkpointConversations(),
+  trackProviderTurn(id, sessionId, promise, isRunning) {
+    const key = promptKey(id, sessionId);
+    const turn = { promise, isRunning };
+    automaticTurns.set(key, turn);
+    const forget = () => { if (automaticTurns.get(key) === turn) automaticTurns.delete(key); };
+    void promise.then(forget, forget);
+    startAutomaticTurn(id, sessionId);
+  },
+  logRuntime,
+});
 
 const { startLogin: startKiroLogin } = createLoginManager({ stageKiroLogin: createKiroLoginStorage({ instanceHome, agentEnv, agentDirectories, initializeAgentDirectories, executableSearchPath }), loginProcesses, acpProcesses, sessions, prepareKiro, applyProxy, assertProxy, runtimes, publish, spawn });
 
@@ -240,7 +268,7 @@ const runtimeResources = createRuntimeResources({
 });
 const accessToken = process.env.FOX_DESKTOP === '1' ? randomBytes(32).toString('hex') : null;
 const backendDependencies = {
-  accessToken, conversationState, profileState,
+  accessToken, conversationState, profileState, readTranscriptPage: conversationPersistence.readTranscriptPage,
   ROOT, DATA, profileFiles, transferReferences, transferContextPlan, sharedWorkspace, newWorkspace, instances, streams, loginProcesses, proxyProcesses, acpProcesses, activeSessionIds, formDefaults, importingProfiles, instanceHome, ensureProfile, initializeKiroCredentials, save, appSettings, SETTINGS_STORE, lifecycle, runtimeResources, runtimes, prepareKiro, applyProxy, cleanupAttachments, importProfile, conversations, sessions, saveConversations, sanitize, startAcp, abortStart, kiroModelRefreshes, kiroModels, rpc, rejectPending, hasActivePrompt, markDisconnected, publish, rememberSession, sessionRegistry, saveSessionRegistry, stopAcpAndWait, compactWaiters, starts, codexLogin, checkProxyConfig, startLogin, stopChild, initializations, reconnectSession, operation, promptKey, cancellingPrompts, notify, settleCancelledPrompt, permissionRequests, answerPermission, compaction, diagnostics, proxyDefaults, startProxy, managedWorkspace, cleanupWorkspace, runner, promptBlocks, promptService, modelService, modeService, compactService, sessionService, providerSessions, queueService, proxyDiagnostics, forgetProxyDiagnostics
 };
 const eventStreams = createEventStreams({ streams, runtimeResources, eventPackets, exists: id => instances.has(id) });

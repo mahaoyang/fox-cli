@@ -1,8 +1,8 @@
 import { actionResult } from '../result.mjs';
-import { latestContext } from '../../../shared/policies/context-usage/index.js';
+import { latestContext, readContextUpdate } from '../../../shared/policies/context-usage/index.js';
 import { conversationMetadata } from '../../domain/conversation-record.mjs';
 
-export function createSessionLifecycleActions({ sessionService, lifecycle, sessions, startAcp, initializations }) {
+export function createSessionLifecycleActions({ sessionService, lifecycle, sessions, startAcp, initializations, readTranscriptPage }) {
   return async ({ operation: command, input = {}, query = new URLSearchParams(), id, variant, item }) => {
       if (command === 'create') {
         const data = input;
@@ -10,7 +10,15 @@ export function createSessionLifecycleActions({ sessionService, lifecycle, sessi
       }
       if (command === 'select-session') {
         const data = input;
-        const entry = await lifecycle.select(id, data.sessionId, data.connect !== false);
+        const entry = await lifecycle.select(id, data.sessionId, data.connect !== false, { restore: !data.historyPage || !data.deferRestore });
+        if (data.historyPage && readTranscriptPage) {
+          const { historyVersion, events, start, before, context } = await readTranscriptPage(id, entry, { historyVersion: data.historyVersion });
+          const model = entry.session?.configOptions?.find(option => option.id === 'model')?.currentValue;
+          return actionResult(200, {
+            ...conversationMetadata(entry, ['continuation']), historyVersion, init: initializations.get(id), events,
+            ...(events ? { historyStart: start, historyBefore: before, contextUsage: readContextUpdate(context, { provider: item.provider, model }) } : {}),
+          });
+        }
         const historyVersion = entry.historyVersion;
         const value = { ...conversationMetadata(entry), historyVersion, init: initializations.get(id) };
         if (data.historyVersion !== historyVersion) value.events = entry.events;
@@ -29,7 +37,7 @@ export function createSessionLifecycleActions({ sessionService, lifecycle, sessi
       if (command === 'resume-session') {
         const data = input;
         const entry = await lifecycle.restore(id, data.sessionId);
-        return actionResult( 200, entry);
+        return actionResult(200, data.historyPage ? conversationMetadata(entry, ['continuation']) : entry);
       }
 
       if (command === 'keep-history') {

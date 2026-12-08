@@ -134,9 +134,8 @@ export function createPromptService({ transferReferences, runner, promptBlocks, 
           markContexts(id, sessionId, entry, message, mountResolution.notes);
           delete entry.continuation;
         }
-        // ACP prompt has no separate acceptance acknowledgement. Consume queued
-        // work after a successful response. The queue consumer records errors
-        // separately and advances without automatically repeating a failed item.
+        // The provider adapter reports foreground completion here. The queue
+        // records failures separately and does not automatically repeat them.
         data.onAccepted?.();
         return result;
       } finally {

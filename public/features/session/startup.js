@@ -7,10 +7,12 @@ import { loadFormDefaults } from '../../modules/preferences.js';
 // Loading the account list from the server, restoring the last open session and warming CLI processes in the background.
 export function createStartup({ readAccountUsage = () => undefined, acceptInit, activityFor, conversationScope, loadSession, rememberActiveTab, render, renderAccount, renderList, resources, restoreActiveTab, selected, state, syncFocusEvents }) {
   let refreshRevision = 0;
-  async function refresh({ onHistoryReady } = {}) {
+  async function refresh({ firstState, onHistoryReady } = {}) {
     const revision = ++refreshRevision;
-    const data = await api('/api/state');
+    const initial = firstState ? await firstState : { data: await api('/api/state') };
     if (revision !== refreshRevision) return;
+    if (initial.error) throw new Error(initial.error.message, { cause: initial.error });
+    const { data } = initial;
     state.defaultImportPath = data.defaultImportPath; state.machineId = data.machineId; state.instances = reconcileProfiles(state.instances, data.instances);
     for (const item of state.instances) for (const sid of item.activeSessionIds || []) Object.assign(activityFor(`${item.id}:${sid}`), { busy: true, replyPending: true });
     loadFormDefaults(data.formDefaults || {});
@@ -27,6 +29,7 @@ export function createStartup({ readAccountUsage = () => undefined, acceptInit, 
       const notify = onHistoryReady;
       onHistoryReady = undefined;
       notify?.();
+      scheduleWarmup(500);
     }
     if (state.selected && !state.source) {
       const loading = loadSession(selected().sessionId, { onHistoryReady: historyReady });
@@ -37,15 +40,16 @@ export function createStartup({ readAccountUsage = () => undefined, acceptInit, 
     }
     rememberActiveTab(); render();
     // Other providers still warm up if the active history request stalls.
-    scheduleWarmup();
+    scheduleWarmup(2500);
   }
   let warmupTimer;
-  function scheduleWarmup() {
-    if (warmed || warmupTimer) return;
+  function scheduleWarmup(delay) {
+    if (warmed) return;
+    clearTimeout(warmupTimer);
     warmupTimer = setTimeout(() => {
       warmupTimer = null;
       void warmProcesses().catch(error => toast(error));
-    }, 800);
+    }, delay);
   }
   // Warm other providers serially (concurrency 1) after the active session is ready; Kiro connects on demand.
   let warmed = false;
@@ -65,7 +69,7 @@ export function createStartup({ readAccountUsage = () => undefined, acceptInit, 
         if (!usable(item) || exhausted(item, readAccountUsage(item.id))) continue;
         try {
           const current = conversationScope.capture();
-          const data = await api(`/api/instances/${item.id}/start`, 'POST', { sessionId: item.sessionId || undefined });
+          const data = await api(`/api/instances/${item.id}/start`, 'POST', { accountOnly: true });
           item.status = 'running';
           if (current() && state.selected === item.id && data.init) acceptInit(data.init);
           renderAccount();

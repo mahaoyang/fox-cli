@@ -10,6 +10,12 @@ export function createTaskControlActions({ runner, promptBlocks, modeService, co
         const data = input, sessionId = data.sessionId;
         if (!sessionId) return actionResult( 409, { error: '当前会话已切换' });
         const key = promptKey(id, sessionId);
+        const cancelPermissions = () => {
+          if (initializations?.get(id)?.protocolVersion === 2) return;
+          for (const request of permissionRequests.values()) {
+            if (request.instanceId === id && request.sessionId === sessionId) answerPermission(id, request.requestId, { outcome: 'cancelled' });
+          }
+        };
         const currentTask = () => runner?.list(id).find(active => active.sessionId === sessionId);
         const task = currentTask();
         if (data.taskId !== undefined && (!task || task.taskId !== data.taskId)) {
@@ -19,7 +25,7 @@ export function createTaskControlActions({ runner, promptBlocks, modeService, co
         if (task?.kind === 'compact') {
           const force = data.force === true || compaction.isCancelling?.(id, sessionId);
           compaction.requestCancel(id, sessionId);
-          for (const request of permissionRequests.values()) if (request.instanceId === id && request.sessionId === sessionId) answerPermission(id, request.requestId, { outcome: 'cancelled' });
+          cancelPermissions();
           const fallback = () => {
             if (!isCurrent()) return;
             compaction.forceCancel?.(id, sessionId);
@@ -42,7 +48,7 @@ export function createTaskControlActions({ runner, promptBlocks, modeService, co
         if (!hasActivePrompt(id, sessionId)) return actionResult( 409, { error: '当前没有正在回复的任务' });
         const force = data.force === true || cancellingPrompts.has(key);
         cancellingPrompts.add(key);
-        for (const request of permissionRequests.values()) if (request.instanceId === id && request.sessionId === sessionId) answerPermission(id, request.requestId, { outcome: 'cancelled' });
+        cancelPermissions();
         if (force) {
           try { providerTasks.cancel(item, id, sessionId, { force: true }); } catch {}
           settleCancelledPrompt?.(id, sessionId);

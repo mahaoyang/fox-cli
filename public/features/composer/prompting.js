@@ -14,7 +14,7 @@ import { $, toast } from '../../modules/ui.js';
 import { api } from '../../modules/api.js';
 
 // Sending prompts: compaction requests, the per-session queue, steering, session creation on first send, and draft/work persistence.
-export function createPrompting({ annotations, state, selected, activityFor, resources, composerDefaults, compression, acceptInit, acceptSession, cancelReply, changeModel, compressionKey, openModels, refreshCredits, replayHistory, sessionDialogScope, sessionLoads, renderMessages, renderUsage, renderSaveStatus, renderCancelReply, applyPendingModelOptions, ensureConnected, focusPromptInput, applyCreatedSession, renderSessions, conversationScope, sessionTools }) {
+export function createPrompting({ annotations, state, selected, activityFor, resources, composerDefaults, compression, acceptInit, acceptSession, cancelReply, changeModel, compressionKey, openModels, refreshCredits, replaceHistory, currentHistoryVersion, sessionDialogScope, sessionLoads, renderMessages, renderUsage, renderSaveStatus, renderCancelReply, applyPendingModelOptions, ensureConnected, focusPromptInput, applyCreatedSession, renderSessions, conversationScope, sessionTools }) {
   async function compactSession(clearInput = false) {
     if (state.busy) return toast('请等待当前回复完成');
     const item = selected();
@@ -277,13 +277,12 @@ export function createPrompting({ annotations, state, selected, activityFor, res
       if (item.status === 'running' && ((optimistic && !needsReplay) || (!optimistic && state.busy))) return true;
       const sessionId = item.sessionId;
       try {
-        const entry = await api(`/api/instances/${item.id}/select-session`, 'POST', { sessionId, connect: true });
+        const entry = await api(`/api/instances/${item.id}/select-session`, 'POST', { sessionId, connect: true, historyPage: true, historyVersion: currentHistoryVersion() });
         if (!isCurrent()) return false;
         if (entry.init) acceptInit(entry.init);
         acceptSession(entry.session);
-        if (needsReplay) {
-          state.messages = [];
-          replayHistory(entry.events);
+        if (Array.isArray(entry.events)) {
+          replaceHistory(entry);
           if (pendingUserText) state.messages.push({ role: 'user', text: pendingUserText });
           renderMessages(true);
         }

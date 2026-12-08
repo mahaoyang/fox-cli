@@ -1,10 +1,12 @@
+import { backgroundGuidance } from '../providers/background-guidance.mjs';
 import { EventEmitter } from 'node:events';
 import { readLines } from '../rpc/read-lines.mjs';
+import { createV2Lifecycle, normalizeV2Initialize, normalizeV2Options } from '../rpc/acp-v2.mjs';
 import { pendingResultError } from '../rpc/pending-result.mjs';
 
-// One manager belongs to one profile. Sessions share its ACP process, while
-// RPC IDs, permissions and session state retain their own routing boundaries.
-export function createSessionProcesses({ spawn, initialize, dispatch, retired, log, diagnose = () => {}, idleMs = 600000 }) {
+// A v1 profile shares one worker. Each v2 conversation owns a worker so
+// stopping its process tree leaves sibling conversations intact.
+export function createSessionProcesses({ spawn, initialize, dispatch, retired, log, diagnose = () => {}, idleMs = 600000, acquireBackground, onAutomaticTurn, dismissPermission }) {
   const pool = new EventEmitter(), workers = new Map(), all = new Set(), permissions = new Map(), loads = new Map();
   let sequence = 0, stopped = false, control;
   function worker() {
@@ -16,23 +18,25 @@ export function createSessionProcesses({ spawn, initialize, dispatch, retired, l
       if (w.closed) throw new Error('会话进程已断开');
       child.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...packet }) + '\n');
     };
-    const close = error => {
+    const close = (error, outcome) => {
       if (w.closed) return;
       w.closed = true; all.delete(w);
+      w.v2?.close(error, outcome);
       for (const p of pending.values()) { clearTimeout(p.timer); p.reject(pendingResultError(p.method, error)); }
       pending.clear();
-      for (const [key, request] of permissions) if (request.worker === w) permissions.delete(key);
+      for (const [key, request] of permissions) if (request.worker === w) { permissions.delete(key); dismissPermission?.(key); }
       for (const sid of w.sessions.keys()) if (workers.get(sid) === w) { workers.delete(sid); retired(sid); }
       w.sessions.clear();
       if (control === w) control = null;
     };
     w.call = (method, params = {}) => new Promise((resolve, reject) => {
       const id = `fox-${++sequence}`;
-      const timer = method === 'session/prompt' ? null : setTimeout(() => {
+      const timeoutMs = w.v2 && method === 'session/close' ? 5000 : 120000;
+      const timer = method === 'session/prompt' && !w.v2 ? null : setTimeout(() => {
         pending.delete(id);
-        diagnose({ event: 'rpc-timeout', method, timeoutMs: 120000 });
+        diagnose({ event: 'rpc-timeout', method, timeoutMs });
         reject(pendingResultError(method, new Error(`${method} 超时`)));
-      }, 120000);
+      }, timeoutMs);
       pending.set(id, { resolve, reject, timer, method, sessionId: params.sessionId }); w.touched = Date.now();
       try { write({ id, method, params }); }
       catch (error) { pending.delete(id); clearTimeout(timer); reject(error); }
@@ -41,40 +45,65 @@ export function createSessionProcesses({ spawn, initialize, dispatch, retired, l
     w.close = close;
     readLines(child.stdout, line => {
       let packet; try { packet = JSON.parse(line); } catch { return; }
-      if (!packet || typeof packet !== 'object' || Array.isArray(packet)) return;
+      if (w.closed || !packet || typeof packet !== 'object' || Array.isArray(packet)) return;
       const p = pending.get(String(packet.id));
       if (packet.id != null && (packet.result !== undefined || packet.error)) {
         if (!p) return; // Ignore late responses to locally settled requests.
         pending.delete(String(packet.id)); clearTimeout(p.timer); w.touched = Date.now();
         if (packet.error) {
           diagnose({ event: 'rpc-error', method: p.method, code: packet.error.code, error: packet.error.message || 'ACP 错误' });
-          p.reject(new Error(packet.error.message || 'ACP 错误'));
-        } else p.resolve(packet.result);
+          p.reject(Object.assign(new Error(packet.error.message || 'ACP 错误'), { rpcCode: packet.error.code, rpcRejected: true }));
+        } else {
+          if (p.method === 'initialize' && packet.result?.protocolVersion === 2) {
+            w.v2 = createV2Lifecycle({ acquireBackground, onAutomaticTurn, dispatch });
+          }
+          p.resolve(packet.result);
+        }
       } else if (packet.id != null) {
         if (packet.method === 'session/request_permission') {
           const key = `permission-${++sequence}`;
           permissions.set(key, { worker: w, id: packet.id, sessionId: packet.params?.sessionId });
-          dispatch({ ...packet, id: key });
+          dispatch({ ...packet, id: key, _meta: { fox: { agentManagedCancellation: !!w.v2 } } });
         } else if (packet.method === '_kiro/openExternalUrl') {
           dispatch(packet); write({ id: packet.id, result: {} });
         } else write({ id: packet.id, error: { code: -32601, message: 'Unsupported client method' } });
+      } else if (w.v2 && packet.method === '$/cancel_request') {
+        for (const [key, request] of permissions) {
+          if (request.worker === w && request.id === packet.params?.requestId) pool.answerPermission(key, { outcome: 'cancelled' }, true);
+        }
+      } else if (w.v2 && packet.method === 'session/update' && packet.params?.sessionId && packet.params?.update) {
+        w.touched = Date.now();
+        w.v2.update(packet);
       } else dispatch(packet);
     }, error => { close(error); child.kill(); });
     child.once('error', close);
     child.once('exit', (code, signal) => close(new Error(`会话进程已退出 (${signal || code})`)));
     child.stdin.on('error', close);
     log(child);
-    w.ready = w.call('initialize', initialize).catch(error => { close(error); child.kill(); throw error; });
+    w.ready = w.call('initialize', initialize).catch(error => {
+      if (initialize.protocolVersion !== 2 || ![-32602, -32022].includes(error.rpcCode)) throw error;
+      const { capabilities, info, ...legacy } = initialize;
+      return w.call('initialize', { ...legacy, protocolVersion: 1 });
+    }).then(result => {
+      if (w.v2) return normalizeV2Initialize(result);
+      if (result?.protocolVersion != null && result.protocolVersion !== 1) throw new Error('ACP 协议版本不受支持');
+      return result;
+    }).catch(error => { close(error); child.kill(); throw error; });
     return w;
   }
   async function call(method, params = {}) {
     if (stopped) throw new Error('会话运行器已停止');
     if (method === 'session/load' && workers.has(params.sessionId)) return workers.get(params.sessionId).sessions.get(params.sessionId);
     const accountMethod = method === 'initialize' || method === 'session/new' || method === 'session/load' || method === 'session/delete' || !params.sessionId;
-    const w = accountMethod ? (control ||= worker()) : workers.get(params.sessionId);
+    const attached = workers.get(params.sessionId);
+    const controller = accountMethod && !(attached && method === 'session/delete') ? (control ||= worker()) : undefined;
+    const opening = method === 'session/new' || method === 'session/load';
+    if (controller) await controller.ready;
+    const w = opening && controller.v2 ? worker() : controller || attached;
     if (!w) throw new Error('会话进程已回收，请重新连接会话');
     if (method === 'initialize') return w.ready;
-    await w.ready;
+    const initialized = await w.ready;
+    if (w.v2 && method === 'session/prompt') return w.v2.prompt(params.sessionId, () => w.call(method, params));
     if (method === 'session/cancel') { w.write({ method, params }); return {}; }
     if ([...w.pending.values()].some(request => request.sessionId === params.sessionId && request.unconfirmed)) {
       throw new Error('原任务尚未结束，请等待回执或重新连接');
@@ -82,12 +111,37 @@ export function createSessionProcesses({ spawn, initialize, dispatch, retired, l
     // ACP request IDs and session IDs route simultaneous prompts independently.
     // Keep session lifecycle transitions ordered within the shared ACP process.
     const lifecycleMethod = ['session/new', 'session/load', 'session/close', 'session/delete'].includes(method);
+    let wireMethod = method;
+    let wireParams = params;
+    if (w.v2 && method === 'session/load') {
+      wireMethod = 'session/resume';
+      wireParams = { ...params, replayFrom: { type: 'start' } };
+    }
+    if (w.v2 && opening && initialized.capabilities?.session?.systemPrompt && !wireParams.systemPrompt) {
+      wireParams = { ...wireParams, systemPrompt: { mode: 'append', content: [{ type: 'text', text: backgroundGuidance }] } };
+    }
+    if (w.v2 && method === 'session/set_config_option') {
+      wireParams = { ...params, type: typeof params.value === 'boolean' ? 'boolean' : 'id' };
+    }
+    const dedicated = w.v2 && w !== controller && (method === 'session/close' || method === 'session/delete');
     let result;
-    if (lifecycleMethod) {
-      const operation = w.lifecycle.then(() => w.call(method, params));
-      w.lifecycle = operation.catch(() => {});
-      result = await operation;
-    } else result = await w.call(method, params);
+    try {
+      if (lifecycleMethod) {
+        const operation = w.lifecycle.then(() => w.call(wireMethod, wireParams));
+        w.lifecycle = operation.catch(() => {});
+        result = await operation;
+      } else result = await w.call(wireMethod, wireParams);
+    } catch (error) {
+      if (!dedicated || method !== 'session/close') throw error;
+      // Even an unresponsive provider can be closed locally by ending its tree.
+      result = {};
+    } finally {
+      if (dedicated || (opening && w !== controller && !result)) {
+        w.close(new Error('会话进程已断开'), dedicated ? 'cancelled' : 'failed');
+        w.child.kill(dedicated ? 'SIGKILL' : 'SIGTERM');
+      }
+    }
+    if (w.v2 && result?.configOptions) result.configOptions = normalizeV2Options(result.configOptions);
     if (method === 'session/new' || method === 'session/load') {
       const sid = result.sessionId || params.sessionId;
       w.sessions.set(sid, result); workers.set(sid, w);
@@ -115,6 +169,7 @@ export function createSessionProcesses({ spawn, initialize, dispatch, retired, l
     let settled = false;
     const candidates = new Set([workers.get(sessionId), ...all].filter(Boolean));
     for (const w of candidates) {
+      if (w.v2?.settleCancelledPrompt(sessionId)) settled = true;
       for (const [id, request] of w.pending) {
         if (request.sessionId !== sessionId) continue;
         const error = pendingResultError(request.method, new Error('提供商未确认停止'));
@@ -127,19 +182,21 @@ export function createSessionProcesses({ spawn, initialize, dispatch, retired, l
     }
     return settled;
   };
-  pool.answerPermission = (key, outcome) => {
+  pool.answerPermission = (key, outcome, dismiss = false) => {
     const request = permissions.get(key); if (!request) return;
-    permissions.delete(key); request.worker.write({ id: request.id, result: { outcome } });
+    permissions.delete(key);
+    if (dismiss) dismissPermission?.(key);
+    request.worker.write({ id: request.id, result: { outcome } });
   };
   const reaper = setInterval(() => {
-    for (const w of all) if (!w.pending.size && ![...permissions.values()].some(request => request.worker === w) && Date.now() - w.touched > idleMs) w.child.kill();
+    for (const w of all) if (!w.pending.size && !w.v2?.busy() && ![...permissions.values()].some(request => request.worker === w) && Date.now() - w.touched > idleMs) w.child.kill();
   }, Math.min(idleMs, 60000));
   reaper.unref();
   pool.kill = (signal = 'SIGTERM') => {
     if (stopped) return;
     stopped = true; clearInterval(reaper);
     for (const w of [...all]) {
-      w.close(new Error('会话进程已断开'));
+      w.close(new Error('会话进程已断开'), 'cancelled');
       w.child.kill(signal);
       if (signal !== 'SIGKILL') setTimeout(() => { if (w.child.exitCode == null && w.child.signalCode == null) w.child.kill('SIGKILL'); }, 3000).unref();
     }

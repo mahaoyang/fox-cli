@@ -45,7 +45,7 @@ export function createNotificationHandler({ permissionRequests, cancellingPrompt
       return true;
     }
     if (msg.method === 'session/request_permission') {
-      if (cancellingPrompts.has(`${id}:${msg.params?.sessionId}`)) {
+      if (!msg._meta?.fox?.agentManagedCancellation && cancellingPrompts.has(`${id}:${msg.params?.sessionId}`)) {
         answerPermission(id, msg.id, { outcome: 'cancelled' });
         return true;
       }

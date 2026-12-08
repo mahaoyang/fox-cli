@@ -1,3 +1,4 @@
+import { transcriptKey } from './transcript-key.js';
 import { createTokenTicker } from './token-ticker.js';
 import { createTranscriptWindow } from './transcript-window.js';
 import { createTranscriptRenderer } from './transcript-renderer.js';
@@ -5,7 +6,7 @@ import { createTranscriptViewport } from './transcript-viewport.js';
 import { $ } from './ui.js';
 
 // Own transcript rendering and scroll-window behavior; message data stays in the app state.
-export function createConversationView({ syncConversationExtensions, renderSessionUsage, quiet = () => false, state, selected, renderQueue, isCompacting, compactElapsed, aiMarker, icon, esc }) {
+export function createConversationView({ syncConversationExtensions, renderSessionUsage, hasEarlierHistory = () => false, loadEarlierHistory, quiet = () => false, state, selected, renderQueue, isCompacting, compactElapsed, aiMarker, icon, esc }) {
   const transcriptWindow = createTranscriptWindow();
   let replayingHistory = false;
   let loadingEarlier = null, historyRequest = null, owner, source;
@@ -72,10 +73,42 @@ export function createConversationView({ syncConversationExtensions, renderSessi
   historyLoading.innerHTML = `${aiMarker('waiting')}<span></span>`;
   $('.chat-transcript').append(historyLoading);
 
-  function replayHistory(events, handleUpdate) {
+  function replayHistory(events, handleUpdate, { start, prepend = false } = {}) {
+    const previous = state.messages;
+    if (prepend) state.messages = [];
     replayingHistory = true;
-    try { for (const event of events || []) handleUpdate(event); }
-    finally { replayingHistory = false; }
+    try {
+      for (const [index, event] of (events || []).entries()) {
+        const length = state.messages.length;
+        handleUpdate(prepend ? { ...event, earlierPage: true } : event);
+        if (start != null) {
+          for (let i = length; i < state.messages.length; i++) state.messages[i].historyKey = `${start + index}:${i - length}`;
+        }
+      }
+      if (prepend) {
+        const older = state.messages;
+        const left = older.at(-1), right = previous[0];
+        if (left && right && !left.final && ['assistant', 'thought'].includes(left.role)
+          && left.role === right.role && left.historyOrigin === right.historyOrigin
+          && left.messageId === right.messageId && !right.replacedText) {
+          right.text = left.text + right.text;
+          older.pop();
+        }
+        const oldTools = new Map(older.filter(message => message.toolCallId != null).map(message => [transcriptKey(message, 0), message]));
+        const newer = oldTools.size ? previous.filter(message => {
+          if (message.toolCallId == null) return true;
+          const tool = oldTools.get(transcriptKey(message, 0));
+          if (!tool) return true;
+          const anchor = tool.historyKey;
+          Object.assign(tool, message, { historyKey: anchor });
+          return false;
+        }) : previous;
+        state.messages = older.concat(newer);
+      }
+    } catch (error) {
+      if (prepend) state.messages = previous;
+      throw error;
+    } finally { replayingHistory = false; }
   }
 
   const currentOwner = () => `${selected()?.id}:${selected()?.sessionId || '@new'}`;
@@ -102,7 +135,7 @@ export function createConversationView({ syncConversationExtensions, renderSessi
       clearTimeout(earlierTimer); earlierTimer = null;
     }
     if (source !== state.messages) {
-      source = state.messages; loadingEarlier = null;
+      source = state.messages;
       $('#messages').dataset.historyStart = '0';
     }
     updateLoading();
@@ -121,15 +154,21 @@ export function createConversationView({ syncConversationExtensions, renderSessi
   function loadEarlier() {
     const box = $('#messages');
     syncSource();
-    if (loadingEarlier || !state.messages.length || box.scrollTop > Math.max(240, box.clientHeight / 2) || !Number(box.dataset.historyStart)) return;
+    const local = Number(box.dataset.historyStart);
+    if (loadingEarlier || box.scrollTop > Math.max(240, box.clientHeight / 2) || (!local && !hasEarlierHistory())) return;
     const request = { owner: currentOwner(), messages: state.messages };
     loadingEarlier = request; updateLoading();
-    requestAnimationFrame(() => setTimeout(() => {
+    requestAnimationFrame(() => setTimeout(async () => {
       if (loadingEarlier !== request) return;
       try {
         if (currentOwner() !== request.owner || state.messages !== request.messages) return;
-        transcriptWindow.more(request.messages, box.clientHeight, box.clientWidth);
+        if (local) transcriptWindow.more(request.messages, box.clientHeight, box.clientWidth);
+        else if (!await loadEarlierHistory?.()) return;
+        if (loadingEarlier !== request || currentOwner() !== request.owner) return;
+        request.messages = state.messages;
         renderMessages();
+      } catch {
+        // Scrolling again retries a failed page without changing the transcript.
       } finally {
         if (loadingEarlier === request) { loadingEarlier = null; updateLoading(); }
       }
@@ -138,7 +177,7 @@ export function createConversationView({ syncConversationExtensions, renderSessi
   $('#messages').addEventListener('scroll', () => loadEarlier(), { passive: true });
 
   function scheduleEarlier() {
-    if (!Number($('#messages').dataset.historyStart)) {
+    if (!Number($('#messages').dataset.historyStart) && !hasEarlierHistory()) {
       clearTimeout(earlierTimer); earlierTimer = null;
       return;
     }
@@ -194,6 +233,7 @@ export function createConversationView({ syncConversationExtensions, renderSessi
       }
       syncLiveTimer(false);
       viewport.end();
+      scheduleEarlier();
       return;
     }
     const last = state.messages.at(-1);
@@ -224,7 +264,7 @@ export function createConversationView({ syncConversationExtensions, renderSessi
           ? esc(tail.length > 180 ? '…' + tail.slice(-180).join('') : latestLine)
           : '';
     const elapsedBadge = status === 'compacting' ? '' : `<span id="live-elapsed">${elapsedText}</span>`;
-    const { tokens, turn } = currentTurnTokens(state.messages);
+    const { tokens, turn } = state.busy ? currentTurnTokens(state.messages) : { tokens: 0 };
     ticker.aim(tokens, turn);
     const tokensBadge = `<span id="live-tokens">${ticker.text()}</span>`;
     const activity = `<div class="message assistant receiving-preview" data-live-status="${status}" role="status" aria-live="off" aria-label="${label}">${aiMarker('activity')}<div class="reply-activity"><span class="reply-activity-label">${label}${elapsedBadge}${tokensBadge}</span><span class="receiving-text" dir="auto"><span class="reply-tail">${detail}</span></span></div></div>`;

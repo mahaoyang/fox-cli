@@ -1,8 +1,29 @@
+import { conversationMetadata } from '../../domain/conversation-record.mjs';
 import { actionResult } from '../result.mjs';
 
 export function createConnectionActions({ loginProcesses, proxyProcesses, lifecycle, conversations, sessions, startAcp, abortStart, queueService, codexLogin, compactWaiters, rejectPending, markDisconnected, publish, stopAcpAndWait, stopChild, initializations }) {
+  let cleanupTimer;
+  function scheduleCleanup() {
+    if (cleanupTimer) return;
+    cleanupTimer = setTimeout(() => {
+      cleanupTimer = undefined;
+      void lifecycle.cleanup().then(() => lifecycle.cleanupDeletedWorkspaces()).catch(() => {});
+    }, 1500);
+    cleanupTimer.unref();
+  }
   return async ({ operation: command, input = {}, query = new URLSearchParams(), id, variant, item }) => {
-      if (command === 'start') { const data = input; const target = data.sessionId || sessions.get(id); const result = target ? { init: initializations.get(id), entry: await lifecycle.select(id, target, true) } : await startAcp(item); setTimeout(() => { void lifecycle.cleanup().then(() => lifecycle.cleanupDeletedWorkspaces()).catch(() => {}); }, 1000).unref(); return actionResult( 200, { ...result, init: initializations.get(id), session: target ? conversations.get(id)?.get(target)?.session : undefined }); }
+      if (command === 'start') {
+        if (input.accountOnly) {
+          const result = await startAcp(item);
+          scheduleCleanup();
+          return actionResult(200, { ...result, init: initializations.get(id) });
+        }
+        const target = input.sessionId || sessions.get(id);
+        const entry = target ? await lifecycle.select(id, target, true) : undefined;
+        const result = target ? { entry: input.metadataOnly ? conversationMetadata(entry, ['continuation']) : entry } : await startAcp(item);
+        scheduleCleanup();
+        return actionResult(200, { ...result, init: initializations.get(id), session: entry?.session });
+      }
 
       if (command === 'stop') {
         abortStart?.(id, '已手动断开');

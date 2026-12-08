@@ -1,7 +1,7 @@
 import { browserPreference, rememberBrowserPreference, rememberSwitch, switchPreference } from '../../modules/preferences.js';
 import { bindSortable } from '../../modules/sortable.js';
 import { reconcileProfiles } from '../../modules/profile-state.js';
-import { initHistoryPreview } from '../../modules/session-ui.js';
+import { initHistoryPreview } from './preview.js';
 import { previousAfterDeletion } from '../../modules/selection.js';
 import { $, esc, toast, confirmAction } from '../../modules/ui.js';
 import { api } from '../../modules/api.js';
@@ -46,7 +46,7 @@ export function createHistoryController({ openSessionTab, state, selected, conve
   }
   async function restoreArchivedSession(profileId, sessionId, { activate = true } = {}) {
     const isCurrent = conversationScope.latest('resume');
-    const entry = await api(`/api/instances/${profileId}/resume-session`, 'POST', { sessionId });
+    const entry = await api(`/api/instances/${profileId}/resume-session`, 'POST', { sessionId, historyPage: true });
     resources.accept(`${profileId}:${entry.sessionId}`, entry.workState || {});
     const snapshot = await api('/api/state');
     state.instances = reconcileProfiles(state.instances, snapshot.instances);

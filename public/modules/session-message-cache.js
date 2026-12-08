@@ -35,11 +35,11 @@ export function createSessionMessageCache({ maxEntries = 8, maxBytes = 12 * 1024
     return entry;
   }
 
-  function set(key, messages, historyVersion) {
+  function set(key, messages, historyVersion, before, contextUsage) {
     remove(key);
     const weight = estimate(messages);
     if (!Array.isArray(messages) || weight > maxBytes) return false;
-    entries.set(key, { messages, historyVersion, bytes: weight });
+    entries.set(key, { messages, historyVersion, before, contextUsage, bytes: weight });
     bytes += weight;
     while (entries.size > maxEntries || bytes > maxBytes) remove(entries.keys().next().value);
     return entries.has(key);

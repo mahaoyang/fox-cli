@@ -116,3 +116,96 @@ console.log('PASS: Claude streamed blocks, resume without marker, advertised mod
   assert.equal(claudeCachedUsage(file), null, 'another account\'s snapshot is ignored');
   rmSync(folder, { recursive: true });
 }
+
+{
+  const root = await mkdtemp(path.join(os.tmpdir(), 'fox-claude-background-'));
+  const packets = [], automatic = [], children = [];
+  let leases = 0;
+  const backgroundAdapter = createClaudeAdapter({
+    spawn(_binary, args) {
+      const child = Object.assign(new EventEmitter(), {
+        stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(), messages: [],
+        kill() { child.emit('close', 0); },
+      });
+      child.send = packet => child.stdout.write(JSON.stringify(packet) + '\n');
+      child.stdin.on('data', raw => {
+        const message = JSON.parse(raw);
+        if (message.request?.subtype === 'initialize') {
+          child.send({ type: 'control_response', response: { request_id: 'fox', subtype: 'success', response: { models } } });
+          child.emit('close', 0);
+        } else child.messages.push(message);
+      });
+      if (!args.includes('--no-session-persistence')) children.push(child);
+      return child;
+    },
+    resolve: () => 'fixture', defaultModel: () => 'haiku', directory: root, configDirectory: root,
+    emit: packet => packets.push(packet), redact: value => value,
+    acquireBackground: () => { leases++; return () => { leases--; }; },
+    onAutomaticTurn: (sessionId, promise) => automatic.push({ sessionId, promise }),
+  });
+  try {
+    const { sessionId, nativeSessionId } = await backgroundAdapter.call('session/new', { cwd: root });
+    const input = text => backgroundAdapter.call('session/prompt', { sessionId, prompt: [{ type: 'text', text }] });
+    const original = input('渲染后检查');
+    const [child] = children;
+    const send = data => child.send({ session_id: nativeSessionId, ...data });
+    const result = origin => send({ type: 'result', subtype: 'success', is_error: false, origin });
+    send({ type: 'system', subtype: 'task_started', task_type: 'local_bash', is_backgrounded: true, task_id: 'render', run_id: 'render-1', description: '渲染' });
+    result();
+    assert.equal((await original).stopReason, 'end_turn');
+    assert.equal(child.stdin.writableEnded, false);
+    assert.equal(leases, 1);
+
+    const second = input('告诉我预览位置');
+    assert.equal(children.length, 1);
+    assert.equal(child.messages.length, 2, 'new input uses the connection with the live task');
+    result();
+    await second;
+
+    send({ type: 'system', subtype: 'task_notification', task_id: 'render', run_id: 'render-1', status: 'completed', summary: '渲染完成' });
+    const origin = { kind: 'task-notification' };
+    // The native CLI may stream the continuation without a synthetic user echo.
+    send({ type: 'stream_event', event: { type: 'message_start', message: { id: 'follow-up' } } });
+    assert.equal(automatic.length, 1);
+    assert.equal(automatic[0].sessionId, sessionId);
+    const third = input('通过了吗');
+    assert.equal(child.messages.length, 2, 'user input waits for the native follow-up');
+    send({ type: 'assistant', message: { id: 'follow-up', content: [{ type: 'text', text: '已完成质检' }] } });
+    result(origin);
+    assert.equal((await automatic[0].promise).stopReason, 'end_turn');
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(child.messages.length, 3, 'only actual user input is sent to Claude');
+    assert.equal(child.messages[2].message.content[0].text, '通过了吗');
+    assert.ok(packets.every(packet => packet.sessionId === sessionId));
+    assert.equal(packets.findLast(packet => packet.update.toolCallId === 'claude-background:render-1').update.status, 'completed');
+    assert.equal(previewMessages(packets).filter(message => message.text === '已完成质检').length, 1);
+
+    await backgroundAdapter.call('session/cancel', { sessionId });
+    const interrupt = child.messages.at(-1);
+    assert.equal(interrupt.request.subtype, 'interrupt');
+    send({ type: 'control_response', response: { request_id: interrupt.request_id, subtype: 'success' } });
+    result();
+    assert.equal((await third).stopReason, 'cancelled');
+    assert.equal(child.stdin.writableEnded, false, 'a native interrupt leaves the session connected');
+
+    send({ type: 'system', subtype: 'task_started', task_type: 'local_bash', is_backgrounded: true, task_id: 'validate' });
+    send({ type: 'system', subtype: 'task_notification', task_id: 'validate', status: 'completed' });
+    let fourthFinished = false;
+    const fourth = input('这条是新的用户消息').then(value => { fourthFinished = true; return value; });
+    const fourthMessage = child.messages.at(-1);
+    send({ type: 'user', origin });
+    result(origin);
+    await automatic[1].promise;
+    assert.equal(fourthFinished, false, 'an automatic result cannot settle a nearby human prompt');
+    send({ type: 'user', uuid: fourthMessage.uuid, isReplay: true });
+    result();
+    assert.equal((await fourth).stopReason, 'end_turn');
+
+    await backgroundAdapter.call('session/close', { sessionId });
+    assert.equal(leases, 0);
+  } finally {
+    backgroundAdapter.kill();
+    await rm(root, { recursive: true, force: true });
+  }
+  console.log('PASS: Claude keeps background jobs across prompts, tracks native follow-up, and interrupts without closing the stream');
+}

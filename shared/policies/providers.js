@@ -5,7 +5,7 @@ export const providers = Object.freeze({
   claude: { id: 'claude', name: 'Claude Code', binary: 'claude', protocol: 'Stream JSON', icon: '/claude.svg' },
   codex: { id: 'codex', name: 'Codex', binary: 'codex', pathKey: 'codexPath', protocol: 'App Server', icon: '/codex.svg' },
   antigravity: { id: 'antigravity', name: 'Antigravity', binary: 'agy', protocol: 'ACP', icon: '/antigravity.svg' },
-  kiro: { id: 'kiro', name: 'Kiro', binary: 'kiro-cli', pathKey: 'kiroPath', protocol: 'ACP V3', icon: '/kiro.svg' },
+  kiro: { id: 'kiro', name: 'Kiro', binary: 'kiro-cli', pathKey: 'kiroPath', protocol: 'ACP', icon: '/kiro.svg' },
   ccr: { id: 'ccr', name: 'CCR 客户端', binary: '', pathKey: '', protocol: 'Codex App Server / Claude Code', icon: '/github.svg' },
   deepseek: { id: 'deepseek', name: 'DeepSeek', binary: '', pathKey: '', protocol: 'Chat Completions API', icon: '/deepseek.svg' },
 });

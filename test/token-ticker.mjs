@@ -10,4 +10,12 @@ run(5000); assert.equal(value(), 500, 'without new output the count stops at the
 ticker.aim(480, 'a'); run(100); assert.equal(value(), 500, 'never steps back within a turn');
 ticker.aim(10, 'b'); assert.equal(value(), 0, 'a new turn restarts');
 ticker.reset(); assert.equal(ticker.text(), '');
-console.log('PASS: smooth, monotonic and bounded live token display');
+for (const [count, label] of [
+  [999, '999'], [1000, '1.0k'], [3221, '3.2k'], [999_999, '999.9k'], [1_000_000, '1.0m'],
+  [1_500_000, '1.5m'], [999_999_999, '999.9m'], [1_000_000_000, '1.0b'], [2_400_000_000, '2.4b'],
+]) {
+  ticker.aim(count, count);
+  for (let i = 0; i < 500; i++) ticker.tick();
+  assert.equal(ticker.text(), ` · ↓ ≈${label} tokens`);
+}
+console.log('PASS: smooth live token display and one-decimal k/m/b formatting');

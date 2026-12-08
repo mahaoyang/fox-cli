@@ -5,7 +5,7 @@ import { createSessionRecovery } from './session-recovery.mjs';
 import appInfo from '../../../shared/app-info.cjs';
 import path from 'node:path';
 
-export function createProviderRuntime({ createCcrClientAdapter, getCcrUsage, cachedCcrModels, claudeEnv, claudeSystemEnv, resolveClaude, createClaudeAdapter, createDeepseekAdapter, ccrOrigin, deepseekCredentials, discoverKiroModelTemplate, createSessionProcesses, readCliLogs, createCcrModelDiscovery, createCodexAdapter, createSimulation, restorePendingKiroCredentials, initializeAgentDirectories, executableSearchPath, realUserHome, systemAgentEnv, resolveSystemBinary, antigravityEnv, deleteAntigravityConversation, readAntigravityUsage, resolveAntigravity, ensureProfile, runtimes, spawn, importingProfiles, acpProcesses, proxyProcesses, loginProcesses, sessions, conversations, initializations, diagnostics, kiroModels, kiroModelRefreshes, applyProxy, assertProxy, stopChild, markDisconnected, handleAcpLine, permissionRequests, compactWaiters, rpc, providerSessions, publish, rejectPending, rememberModelCatalog, requireSessionCapability, logRuntime = () => {} }) {
+export function createProviderRuntime({ createCcrClientAdapter, getCcrUsage, cachedCcrModels, claudeEnv, claudeSystemEnv, resolveClaude, createClaudeAdapter, createDeepseekAdapter, ccrOrigin, deepseekCredentials, discoverKiroModelTemplate, createSessionProcesses, readCliLogs, createCcrModelDiscovery, createCodexAdapter, createSimulation, restorePendingKiroCredentials, initializeAgentDirectories, executableSearchPath, realUserHome, systemAgentEnv, resolveSystemBinary, antigravityEnv, deleteAntigravityConversation, readAntigravityUsage, resolveAntigravity, ensureProfile, runtimes, spawn, importingProfiles, acpProcesses, proxyProcesses, loginProcesses, sessions, conversations, initializations, diagnostics, kiroModels, kiroModelRefreshes, applyProxy, assertProxy, stopChild, markDisconnected, handleAcpLine, permissionRequests, compactWaiters, rpc, providerSessions, publish, rejectPending, rememberModelCatalog, requireSessionCapability, acquireProviderBackground, trackProviderTurn, checkpointProviderEvents = () => {}, logRuntime = () => {} }) {
 async function initializeKiroCredentials(item, home) {
   const env = initializeAgentDirectories(home, ensureProfile(item.id));
   await prepareKiro(item, env, true);
@@ -112,11 +112,20 @@ async function startAcpOnce(item, { signal, checkAborted = () => {} } = {}) {
   const args = antigravity ? ['acp'] : ['acp', '--agent-engine=v3'];
 
   assertProxy(item, env);
-  const initialize = { protocolVersion: 1, clientInfo: { name: 'Fox CLI Manager', version: appInfo.version }, clientCapabilities: { session: { compaction: {} }, ...(antigravity ? {} : { _meta: { kiro: { openExternalUrl: true } } }) } };
+  const clientInfo = { name: 'Fox CLI Manager', version: appInfo.version };
+  const initialize = { protocolVersion: 2, info: clientInfo, capabilities: {}, clientInfo, clientCapabilities: { session: { compaction: {} }, ...(antigravity ? {} : { _meta: { kiro: { openExternalUrl: true } } }) } };
   const p = createSessionProcesses({
     spawn: () => { assertProxy(item, env); return spawn(binary, args, { cwd: item.cwd, env, stdio: ['pipe', 'pipe', 'pipe'] }); },
     initialize,
-    dispatch: packet => handleAcpLine(item.id, JSON.stringify(packet)),
+    acquireBackground: () => acquireProviderBackground?.(item.id),
+    dismissPermission: requestId => {
+      if (permissionRequests.delete(`${item.id}:${requestId}`)) publish(item.id, 'permission-dismissed', { requestId });
+    },
+    onAutomaticTurn: (sid, promise, isRunning) => trackProviderTurn?.(item.id, sid, promise, isRunning),
+    dispatch: packet => {
+      handleAcpLine(item.id, JSON.stringify(packet));
+      if (packet.params?.update?._meta?.fox?.backgroundLifecycle) checkpointProviderEvents();
+    },
     retired: sid => {
       const entry = conversations.get(item.id)?.get(sid); if (entry) entry.disconnected = true;
       for (const [key, request] of permissionRequests) if (request.instanceId === item.id && request.sessionId === sid) permissionRequests.delete(key);
@@ -260,7 +269,13 @@ async function startClaude(item, env, { checkAborted = () => {}, home: profileHo
     controlCwd: home,
     log: event => logRuntime({ ...event, instanceId: item.id }),
     onUsage: usage => publish(item.id, 'account-usage', usage),
-    emit: packet => handleAcpLine(item.id, JSON.stringify({ method: 'session/update', params: packet })),
+    acquireBackground: () => acquireProviderBackground?.(item.id) || (() => {}),
+    onAutomaticTurn: (sessionId, promise, isRunning) => trackProviderTurn?.(item.id, sessionId, promise, isRunning),
+    emit: packet => {
+      handleAcpLine(item.id, JSON.stringify({ method: 'session/update', params: packet }));
+      const meta = packet.update?._meta?.fox;
+      if (meta?.kind !== 'output_progress' && !meta?.live) checkpointProviderEvents();
+    },
     redact: text => text,
     resolve: () => binary,
     spawn(binary, args, cwd) {

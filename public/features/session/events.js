@@ -5,7 +5,7 @@ import { api } from '../../modules/api.js';
 import { $ } from '../../modules/ui.js';
 
 // The per-account server-sent event stream: tasks, activity, queue, status and ACP updates for the selected account.
-export function createSessionEvents({ bindProfileExtensions, acceptInit, acceptQueueSnapshot, acceptSession, activityFor, applyCreatedSession, composerDefaults, conversationScope, focused, handleUpdate, hasSessionLoad, loginInfo, openModels, queueKey, rebuildCommands, refreshProfileModels, rememberActiveTab, renderCancelReply, renderCreditPlaceholder, renderList, renderMessages, renderQueue, renderSessions, replayHistory, resetLogin, resources, sessionActivity, setConfigOptions, setContextUsage, setStatus, showExternalUrl, showLogin, showPermission, state }) {
+export function createSessionEvents({ bindProfileExtensions, acceptInit, acceptQueueSnapshot, acceptSession, activityFor, applyCreatedSession, composerDefaults, conversationScope, focused, handleUpdate, hasSessionLoad, loginInfo, openModels, queueKey, rebuildCommands, refreshProfileModels, rememberActiveTab, renderCancelReply, renderCreditPlaceholder, renderList, renderMessages, renderQueue, renderSessions, replaceHistory, resetLogin, resources, sessionActivity, setConfigOptions, setContextUsage, setStatus, showExternalUrl, showLogin, showPermission, dismissPermission, state }) {
   function connectEvents(item) {
     const { source, on: onEvent } = connectProfileEvents(item.id, source => state.source === source && state.selected === item.id);
     state.source = source;
@@ -22,14 +22,13 @@ export function createSessionEvents({ bindProfileExtensions, acceptInit, acceptQ
       const current = conversationScope.capture();
       const request = { sessionId, packets: [], current };
       recovery = request;
-      const query = new URLSearchParams({ sessionId });
+      const query = new URLSearchParams({ sessionId, page: '1' });
       const version = entryFor(sessionId)?.historyVersion;
       if (version) query.set('historyVersion', version);
       void api(`/api/instances/${item.id}/session-transcript?${query}`).then(snapshot => {
         if (!current() || recovery !== request) return;
         if (Array.isArray(snapshot.events)) {
-          state.messages = [];
-          replayHistory(snapshot.events);
+          replaceHistory(snapshot);
           const entry = entryFor(sessionId);
           if (entry) entry.historyVersion = snapshot.historyVersion;
           renderMessages();
@@ -124,6 +123,7 @@ export function createSessionEvents({ bindProfileExtensions, acceptInit, acceptQ
       applyUpdate(packet);
     });
     onEvent('permission', e => showPermission(e, item.id));
+    onEvent('permission-dismissed', e => dismissPermission?.(e, item.id));
     onEvent('external-url', e => showExternalUrl(e));
   }
   function acceptTaskSnapshot(item, task) {

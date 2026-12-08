@@ -1,22 +1,25 @@
 import { captureNotificationScope, scopedNotificationError } from './notifications.js';
 // Local service transport: coalesce reads and retry only safe queries.
 const readRequests = new Map();
-export function api(url, method = 'GET', data, { timeout, retry = true } = {}) {
+export function api(url, method = 'GET', data, { timeout, retry = true, signal } = {}) {
   const scope = captureNotificationScope();
   const scoped = pending => pending.catch(error => { throw scopedNotificationError(error, scope); });
   method = method.toUpperCase();
   const readOnly = method === 'GET' || (method === 'POST' && /\/(?:context|usage|app-update\/check)(?:\?|$)/.test(url));
   const body = data ? JSON.stringify(data) : undefined;
   const key = JSON.stringify([url, method, body, timeout, retry, scope]);
-  if (readOnly && readRequests.has(key)) return readRequests.get(key);
+  if (readOnly && !signal && readRequests.has(key)) return readRequests.get(key);
   const run = async () => {
     for (let attempt = 0; ; attempt++) {
       let res, value;
       try {
         const limit = timeout ?? (readOnly ? 20000 : undefined);
-        res = await fetch(url, { method, headers: data ? { 'content-type': 'application/json' } : {}, body, ...(limit ? { signal: AbortSignal.timeout(limit) } : {}) });
+        const deadline = limit ? AbortSignal.timeout(limit) : undefined;
+        const requestSignal = signal && deadline ? AbortSignal.any([signal, deadline]) : signal || deadline;
+        res = await fetch(url, { method, headers: data ? { 'content-type': 'application/json' } : {}, body, signal: requestSignal });
         value = await res.json();
       } catch (error) {
+        if (signal?.aborted) throw error;
         if (!(error instanceof TypeError) && error.name !== 'TimeoutError') throw error;
         if (readOnly && retry && attempt < 2) {
           await new Promise(resolve => setTimeout(resolve, 300 * (attempt + 1)));
@@ -29,7 +32,7 @@ export function api(url, method = 'GET', data, { timeout, retry = true } = {}) {
     }
   };
   const pending = scoped(run());
-  if (!readOnly) return pending;
+  if (!readOnly || signal) return pending;
   readRequests.set(key, pending);
   const clear = () => { if (readRequests.get(key) === pending) readRequests.delete(key); };
   pending.then(clear, clear);

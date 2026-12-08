@@ -55,6 +55,9 @@ import { initSettings } from './modules/settings.js';
 import { initProxy } from './modules/proxy.js';
 import { browserPreference, rememberBrowserPreference } from './modules/preferences.js';
 import { createTranscriptEventHandler } from './features/session/transcript-events.js';
+// Begin the local state read while optional components load. Its result is
+// applied only after the UI controllers and event listeners are initialized.
+const firstState = api('/api/state').then(data => ({ data }), error => ({ error }));
 const components = await loadComponents();
 $('#session-switches').innerHTML = settingSwitches({}, {level:'session', ids:{trustAllTools:'session-trust-tools',autoResize:'session-resize',autoCompact:'session-auto'}, threshold:{id:'session-threshold'}});
 initPromptEditor();
@@ -203,7 +206,7 @@ function renderSessions() {
   $('#prompt-placeholder').textContent = item?.sessionId ? '输入消息，/ 查看命令' : '输入消息将自动连接并新建会话';
   renderCancelReply();
 }
-const { sessionLoads, hasSessionLoad, loadSession, selectInstance, invalidateSession } = createSessionLoading({ acceptInit, acceptSession, applyPendingModelOptions: (...args) => applyPendingModelOptions(...args), connectEvents: (...args) => connectEvents(...args), conversationScope, drainQueue: (...args) => drainQueue(...args), ensureConnected, historyScope, persistChatWork: (...args) => persistChatWork(...args), refreshCredits: (...args) => refreshCredits(...args), refreshProfileModels: (...args) => refreshProfileModels(...args), rememberActiveTab, render, renderCreditPlaceholder: (...args) => renderCreditPlaceholder(...args), renderMessages: (...args) => renderMessages(...args), renderSessions, renderUsage, replayHistory, resetLogin, resources, restoreLogin, selected, setConfigOptions, setContextUsage, setStatus, showHistoryLoading: () => conversationView.showHistoryLoading(), closeSlashSearch: () => slashSearch.close(), state, syncFocusEvents });
+const { hasEarlierHistory, loadEarlierHistory, replaceHistory, currentHistoryVersion, sessionLoads, hasSessionLoad, loadSession, selectInstance, invalidateSession } = createSessionLoading({ acceptInit, acceptSession, applyPendingModelOptions: (...args) => applyPendingModelOptions(...args), connectEvents: (...args) => connectEvents(...args), conversationScope, drainQueue: (...args) => drainQueue(...args), ensureConnected, historyScope, persistChatWork: (...args) => persistChatWork(...args), refreshCredits: (...args) => refreshCredits(...args), refreshProfileModels: (...args) => refreshProfileModels(...args), rememberActiveTab, render, renderCreditPlaceholder: (...args) => renderCreditPlaceholder(...args), renderMessages: (...args) => renderMessages(...args), renderSessions, renderUsage, replayHistory, resetLogin, resources, restoreLogin, selected, setConfigOptions, setContextUsage, setStatus, showHistoryLoading: () => conversationView.showHistoryLoading(), closeSlashSearch: () => slashSearch.close(), state, syncFocusEvents });
 function rebuildCommands() {
   state.commands = cliCommands({ provider: selected()?.provider, compact: supports('compact'), modes: state.modes, advertised: state.advertisedCommands });
   renderCommands(); slashSearch.refresh(); renderUsage();
@@ -218,7 +221,7 @@ function acceptSession(session) {
   restoreContextUsage();
   const entry = selected()?.conversations?.find(c => c.sessionId === selected()?.sessionId);
   if (entry && session) entry.session = session;
-  state.advertisedCommands = [];
+  state.advertisedCommands = session?.availableCommands || [];
   state.modes = session?.modes?.availableModes || []; rebuildCommands();
   $('#model-modal').classList.add('hidden');
 }
@@ -238,6 +241,8 @@ let quietMode = browserPreference('quiet') === 'true';
 const conversationView = createConversationView({
   syncConversationExtensions: components.mountConversation({ selected, annotations }),
   renderSessionUsage,
+  hasEarlierHistory,
+  loadEarlierHistory,
   quiet: () => quietMode,
   state,
   selected,
@@ -266,9 +271,9 @@ syncQuietToggle();
 $('#quiet-toggle').onclick = () => {
   quietMode = !quietMode; rememberBrowserPreference('quiet', quietMode); syncQuietToggle(); renderMessages();
 };
-function replayHistory(events) { conversationView.replayHistory(events, handleUpdate); }
+function replayHistory(events, options) { conversationView.replayHistory(events, handleUpdate, options); }
 function renderCommands() { $('#command-options').innerHTML = state.commands.map(c => `<button class="command-option" data-command="${esc(c.name)}"><b class="command-name">${esc(c.name)}</b><span class="command-description" title="${esc(c.description || '')}">${esc(c.description || '')}</span></button>`).join(''); $('#command-options').querySelectorAll('.command-option').forEach(b => b.onclick = () => { if (b.dataset.command === '/model') { $('#command-menu').classList.add('hidden'); openModels(); return; } $('#prompt-input').value = b.dataset.command + ' '; $('#prompt-input').dispatchEvent(new Event('input', { bubbles: true })); $('#prompt-input').focus(); $('#command-menu').classList.add('hidden'); }); }
-const { showPermission, showExternalUrl } = createAgentRequests();
+const { showPermission, dismissPermission, showExternalUrl } = createAgentRequests();
 const { refresh } = createStartup({ readAccountUsage: components.accountUsage?.read, acceptInit, activityFor, conversationScope, loadSession, rememberActiveTab, render, renderAccount, renderList, resources, restoreActiveTab, selected, state, syncFocusEvents });
 const { openCreate, closeCreate } = createProfilesController({ state, selected: focused, focusAccount, resources, selectInstance, render, clearChatWork: (...args) => clearChatWork(...args), refresh, copyCliCommand });
 async function connectSelected() {
@@ -331,7 +336,7 @@ const sessionTools = createSessionTools({ $, toast, selected, bindMountContext: 
   isBusy: () => state.replyPending || state.busy || state.compacting || hasQueued(),
 })) });
 const { pauseQueue, executePrompt, saveDraft, syncDraft, persistChatWork, clearChatWork, migrateNewDraft, carryNewDraft, insertAttachment, replaceAttachment, queueKey, hasQueued, renderQueue, ensureSession, acceptQueueSnapshot, drainQueue } = createPrompting({
-  annotations, state, selected, activityFor, resources, composerDefaults, compression, acceptInit, acceptSession, cancelReply, changeModel, compressionKey, openModels, refreshCredits, replayHistory, sessionDialogScope, sessionLoads, renderMessages, renderUsage, renderSaveStatus, renderCancelReply, applyPendingModelOptions, ensureConnected, supports, focusPromptInput, applyCreatedSession: (...args) => applyCreatedSession(...args), renderSessions, conversationScope, sessionTools,
+  annotations, state, selected, activityFor, resources, composerDefaults, compression, acceptInit, acceptSession, cancelReply, changeModel, compressionKey, openModels, refreshCredits, replaceHistory, currentHistoryVersion, sessionDialogScope, sessionLoads, renderMessages, renderUsage, renderSaveStatus, renderCancelReply, applyPendingModelOptions, ensureConnected, supports, focusPromptInput, applyCreatedSession: (...args) => applyCreatedSession(...args), renderSessions, conversationScope, sessionTools,
 });
 const applyCreatedSession = createSessionResultHandler({
   $, state, resources, saveDraft, saveTabOrder, tabOrder, tabKey, renderSessions,
@@ -342,7 +347,7 @@ function bindProfileExtensions(item, onEvent) {
   components.bindConversationEvents?.(item, onEvent);
   bindAccountEvents?.(item, onEvent);
 }
-const { connectEvents } = createSessionEvents({ bindProfileExtensions, acceptInit, acceptQueueSnapshot, acceptSession, activityFor, applyCreatedSession, composerDefaults, conversationScope, focused, handleUpdate, hasSessionLoad, loginInfo, openModels, queueKey, rebuildCommands, refreshProfileModels, rememberActiveTab, renderCancelReply, renderCreditPlaceholder, renderList, renderMessages, renderQueue, renderSessions, replayHistory, resetLogin, resources, sessionActivity, setConfigOptions, setContextUsage, setStatus, showExternalUrl, showLogin, showPermission, state });
+const { connectEvents } = createSessionEvents({ bindProfileExtensions, acceptInit, acceptQueueSnapshot, acceptSession, activityFor, applyCreatedSession, composerDefaults, conversationScope, focused, handleUpdate, hasSessionLoad, loginInfo, openModels, queueKey, rebuildCommands, refreshProfileModels, rememberActiveTab, renderCancelReply, renderCreditPlaceholder, renderList, renderMessages, renderQueue, renderSessions, replaceHistory, resetLogin, resources, sessionActivity, setConfigOptions, setContextUsage, setStatus, showExternalUrl, showLogin, showPermission, dismissPermission, state });
 bindSessionCreation({ selected, conversationScope, sessionDialogScope, disconnectProfile, composerDefaults, ensureConnected, applyCreatedSession, focusPromptInput, sessionTools });
 // The account page opens on the chat's own account.
 const closeAccounts = () => $('#accounts-modal').classList.add('hidden');
@@ -407,7 +412,7 @@ $('#config-login').onclick = () => { closeCreate(); $('#resource-settings').open
 const { refreshProxyExit, closeProxy } = initProxy({ selected: focused, render });
 initSettings({ onProfilesImported: refresh });
 initLayout();
-refresh({ onHistoryReady: window.foxDesktopStartup?.workspaceReady }).catch(e => toast(e));
+refresh({ firstState, onHistoryReady: window.foxDesktopStartup?.workspaceReady }).catch(e => toast(e));
 
 window.addEventListener('pagehide', () => { state.source?.close(); state.source = null; });
 window.addEventListener('pageshow', event => { if (event.persisted) { void refresh().catch(e => toast(e)); } });

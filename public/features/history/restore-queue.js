@@ -19,13 +19,16 @@ export function createHistoryRestoreQueue({ showHistoryLoading }) {
 
   async function restore({ cached, current, prepare, read, commit }) {
     const finish = cached ? () => {} : showHistoryLoading();
-    const request = {};
+    pending?.abort();
+    const request = new AbortController();
     pending = request;
     let entry, ready = false;
     try {
       prepare();
-      entry = await read();
+      entry = await read(request.signal);
       ready = pending === request && current();
+    } catch (error) {
+      if (!request.signal.aborted) throw error;
     } finally {
       if (pending === request) pending = null;
       finish({ renderEmpty: !ready && current() });
@@ -36,5 +39,5 @@ export function createHistoryRestoreQueue({ showHistoryLoading }) {
     return current();
   }
 
-  return { restore };
+  return { restore, cancel: () => pending?.abort() };
 }

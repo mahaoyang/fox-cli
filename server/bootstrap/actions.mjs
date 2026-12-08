@@ -66,6 +66,7 @@ export function createBackendActions(deps) {
     conversationState: deps.conversationState,
     DATA: deps.DATA,
     sessionService: deps.sessionService,
+    readTranscriptPage: deps.readTranscriptPage,
     instances: deps.instances,
     instanceHome: deps.instanceHome,
     save: deps.save,
@@ -156,7 +157,7 @@ export function createBackendActions(deps) {
     appSettings: deps.appSettings,
   })];
   function guarded(execute, group) {
-    const readOnly = new Set(['get-task', 'model-options', 'get-defaults', 'proxy-diagnostics', 'proxy-exit', 'search-files', 'preview-file', 'session-preview', 'export-sessions', 'history-search', 'history']);
+    const readOnly = new Set(['get-task', 'model-options', 'get-defaults', 'proxy-diagnostics', 'proxy-exit', 'search-files', 'preview-file', 'session-preview', 'session-transcript', 'export-sessions', 'history-search', 'history']);
     return async request => {
       const { id, operation, input } = request, item = deps.instances.get(id);
       if (!item) throw new ApplicationError('实例不存在', { status: 404 });
