@@ -82,6 +82,12 @@ export function createCcrClientAdapter({ models, defaultModel, claude, startCode
     adapter.emit('exit');
   };
   adapter.answerPermission = (...args) => codex?.answerPermission(...args);
+  adapter.listBackgroundTasks = sessionId => sessions.get(sessionId)?.linked.get('claude')?.listBackgroundTasks(sessionId) || [];
+  adapter.backgroundTask = (sessionId, params) => {
+    const client = sessions.get(sessionId)?.linked.get('claude');
+    if (!client) throw Object.assign(new Error('后台任务已结束'), { rpcRejected: true });
+    return client.backgroundTask(sessionId, params);
+  };
   adapter.settleCancelledPrompt = sessionId => Boolean(
     sessions.get(sessionId)?.client?.settleCancelledPrompt?.(sessionId)
     || claude.settleCancelledPrompt?.(sessionId)

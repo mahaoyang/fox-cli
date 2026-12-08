@@ -56,6 +56,13 @@ rl.on('line', line => {
    return;
  }
  if (method === 'session/cancel') return state('idle',background(),'cancelled');
+ if (method === 'more-background') {
+   state('idle', [...background(), {type:'tool_call',toolCallId:'watch'}, {type:'subagent',sessionId:sid+'-child'}]);
+   update({sessionUpdate:'tool_call_update',toolCallId:'watch',title:'Watcher',status:'paused'});
+   update({sessionUpdate:'subagent_update',sessionId:sid+'-child',title:'Reviewer'});
+   update({sessionUpdate:'state_update',state:'idle'});
+   return reply({});
+ }
  if (method === 'complete') {
    terminal.kill('SIGKILL'); terminal = undefined;
    update({sessionUpdate:'terminal_update',terminalId:'preview',exitStatus:{exitCode:0}});
@@ -115,6 +122,9 @@ try {
   assert.equal((await cancelled).stopReason, 'cancelled');
   assert.equal(leases, 1);
   assert.ok(alive(worker.childPid), 'foreground cancel preserves preview');
+  await pool.call('more-background', { sessionId: a.sessionId });
+  assert.deepEqual(pool.listBackgroundTasks(a.sessionId).map(task => task.title), ['Remotion Studio', 'Watcher', 'Reviewer']);
+  assert.equal(leases, 1, 'an omitted snapshot preserves previously reported work');
   await pool.call('complete', { sessionId: a.sessionId });
   await until(() => automatic.length === 1);
   assert.equal((await automatic[0].promise).stopReason, 'end_turn');

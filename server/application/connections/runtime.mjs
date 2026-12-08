@@ -322,7 +322,10 @@ async function startCcr(item, env, { signal, checkAborted = () => {} } = {}) {
   checkAborted();
   assertProxy(item, env);
   for (const message of catalogErrors) publish(item.id, 'log', { text: message });
-  const update = packet => handleAcpLine(item.id, JSON.stringify({ method: 'session/update', params: packet }));
+  const update = packet => {
+    handleAcpLine(item.id, JSON.stringify({ method: 'session/update', params: packet }));
+    if (packet.update?._meta?.fox?.backgroundLifecycle) checkpointProviderEvents();
+  };
   const redact = value => String(value).replaceAll(apiKey, '[CCR API Key]');
   const claudeEnv = { ...env };
   for (const key of Object.keys(claudeEnv)) {
@@ -337,6 +340,9 @@ async function startCcr(item, env, { signal, checkAborted = () => {} } = {}) {
   });
   const claude = createClaudeAdapter({
     directory: path.join(home, '.ccr', 'claude-sessions'), configDirectory: claudeEnv.CLAUDE_CONFIG_DIR, emit: update, redact,
+    nativeBackground: true,
+    acquireBackground: () => acquireProviderBackground?.(item.id) || (() => {}),
+    onAutomaticTurn: (sessionId, promise, isRunning) => trackProviderTurn?.(item.id, sessionId, promise, isRunning),
     resolve: () => runtimes.resolve('claude'),
     spawn(binary, args, cwd) {
       assertProxy(item, env);

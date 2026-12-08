@@ -69,14 +69,13 @@ export function createV2Lifecycle({ acquireBackground, onAutomaticTurn, dispatch
     if (kind === 'state_update') {
       const previous = session.state;
       session.state = update.state;
-      session.background = Array.isArray(update.background) ? update.background : undefined;
-      // An omitted list leaves the liveness of previously reported work unknown.
+      if (Array.isArray(update.background)) session.background = update.background;
       if (session.background?.length && !session.release) session.release = acquireBackground?.();
       if (session.background?.length === 0) {
         session.release?.(); session.release = undefined;
       }
-      if (session.background) {
-        const terminalIds = new Set(session.background.filter(item => item.type === 'terminal').map(item => item.terminalId));
+      if (Array.isArray(update.background)) {
+        const terminalIds = new Set(update.background.filter(item => item?.type === 'terminal').map(item => item.terminalId));
         for (const [terminalId, terminal] of session.terminals) {
           if (terminal.background && !terminalIds.has(terminalId)) {
             terminal.background = false;
@@ -94,6 +93,7 @@ export function createV2Lifecycle({ acquireBackground, onAutomaticTurn, dispatch
           });
           terminal.visible = true;
         }
+        publishBackground(sessionId, session);
       }
       if (active(update.state) && !session.parent && !session.prompt && !session.automatic) {
         const turn = session.automatic = deferred();
@@ -115,7 +115,10 @@ export function createV2Lifecycle({ acquireBackground, onAutomaticTurn, dispatch
       return;
     }
     if (kind === 'subagent_update' && typeof update.sessionId === 'string' && update.sessionId !== sessionId) {
-      stateFor(update.sessionId).parent = sessionId;
+      const child = stateFor(update.sessionId);
+      child.parent = sessionId;
+      if ('title' in update) child.title = update.title;
+      publishBackground(sessionId, session);
     }
     if (kind === 'terminal_update') {
       const terminal = session.terminals.get(update.terminalId) || {};
@@ -149,10 +152,13 @@ export function createV2Lifecycle({ acquireBackground, onAutomaticTurn, dispatch
       return;
     }
     if (kind === 'tool_call' || kind === 'tool_call_update') {
-      const known = session.toolCalls.has(update.toolCallId);
-      const status = update.status ?? session.toolCalls.get(update.toolCallId);
-      session.toolCalls.set(update.toolCallId, status);
-      if (!known && kind === 'tool_call_update') {
+      const previous = session.toolCalls.get(update.toolCallId);
+      session.toolCalls.set(update.toolCallId, {
+        status: 'status' in update ? update.status : previous?.status,
+        title: 'title' in update ? update.title : previous?.title,
+      });
+      publishBackground(sessionId, session);
+      if (!previous && kind === 'tool_call_update') {
         update.sessionUpdate = 'tool_call';
         update.title ||= '工具';
       }
@@ -161,6 +167,27 @@ export function createV2Lifecycle({ acquireBackground, onAutomaticTurn, dispatch
     dispatch(packet);
   }
   const finalStatuses = new Set(['completed', 'failed', 'cancelled']);
+  function listedTasks(session) {
+    const tasks = new Map();
+    for (const item of session?.background || []) {
+      if (item?.type === 'tool_call' && typeof item.toolCallId === 'string') {
+        const tool = session.toolCalls.get(item.toolCallId);
+        if (!finalStatuses.has(tool?.status)) tasks.set(item.toolCallId, { toolCallId: item.toolCallId, title: tool?.title || '后台工具', actions: [] });
+      } else if (item?.type === 'subagent' && typeof item.sessionId === 'string') {
+        const toolCallId = 'acp-subagent:' + item.sessionId;
+        tasks.set(toolCallId, { toolCallId, title: states.get(item.sessionId)?.title || '后台子代理', actions: [] });
+      }
+    }
+    return [...tasks.values()];
+  }
+  function publishBackground(sessionId, session) {
+    const current = JSON.stringify(listedTasks(session));
+    if (current === (session.reportedBackground ?? '[]')) return;
+    session.reportedBackground = current;
+    dispatch({ method: 'session/update', params: { sessionId, update: {
+      sessionUpdate: 'session_info_update', _meta: { fox: { backgroundLifecycle: true } },
+    } } });
+  }
   function close(error, outcome) {
     for (const [sessionId, session] of states) {
       for (const [terminalId, terminal] of session.terminals) {
@@ -168,7 +195,7 @@ export function createV2Lifecycle({ acquireBackground, onAutomaticTurn, dispatch
           reportEnd(sessionId, 'acp-terminal:' + terminalId, outcome);
         }
       }
-      for (const [toolCallId, status] of session.toolCalls) {
+      for (const [toolCallId, { status }] of session.toolCalls) {
         if (!finalStatuses.has(status)) reportEnd(sessionId, toolCallId, outcome);
       }
       session.release?.();
@@ -190,8 +217,10 @@ export function createV2Lifecycle({ acquireBackground, onAutomaticTurn, dispatch
   }
   return { prompt, update, close,
     listBackgroundTasks(id) {
-      return Array.from(states.get(id)?.terminals || []).filter(([, terminal]) => terminal.background && terminal.exitStatus == null)
+      const session = states.get(id);
+      const terminals = Array.from(session?.terminals || []).filter(([, terminal]) => terminal.background && terminal.exitStatus == null)
         .map(([id, terminal]) => ({ toolCallId: 'acp-terminal:' + id, title: terminal.command || '后台终端', command: terminal.command, actions: [] }));
+      return [...terminals, ...listedTasks(session)];
     },
     busy: () => [...states.values()].some(session => session.prompt || session.state !== 'idle' || session.release || session.background?.length),
     settleCancelledPrompt(id) {

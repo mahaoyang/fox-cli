@@ -68,10 +68,11 @@ export function createTranscriptEventHandler({ state, selected, currentModel, se
     }
     if (kind === 'user_message_chunk' && u._meta?.foxContextNotes) state.messages.push({ role: 'status', text: u._meta.foxContextNotes.map(note => note.text).join('，'), ...(packet.historyOrigin ? { historyOrigin: packet.historyOrigin } : {}) });
     if (kind === 'user_message_chunk') { const text = contentText(packet.historyText ?? u.content); if (text && !(state.messages.at(-1)?.role === 'user' && state.messages.at(-1)?.text === text && state.messages.at(-1)?.historyOrigin === packet.historyOrigin)) { state.messages.push({ role: 'user', text, ...(packet.historyOrigin ? { historyOrigin: packet.historyOrigin } : {}) }); scheduleMessageRender(); } }
+    if (u._meta?.fox?.backgroundLifecycle && !packet.historyOnly && !packet.earlierPage && !isReplayingHistory()) {
+      state.backgroundLifecycleRevision = (state.backgroundLifecycleRevision || 0) + 1;
+      if (kind === 'session_info_update') scheduleMessageRender();
+    }
     if (kind === 'tool_call' || kind === 'tool_call_update') {
-      if (u._meta?.fox?.backgroundLifecycle && !packet.historyOnly && !packet.earlierPage && !isReplayingHistory()) {
-        state.backgroundLifecycleRevision = (state.backgroundLifecycleRevision || 0) + 1;
-      }
       let card = state.messages.find(m => m.role === 'tool' && m.toolCallId === u.toolCallId && m.historyOrigin === packet.historyOrigin);
       if (!card) { card = { role: 'tool', title: '工具调用', status: 'pending', toolCallId: u.toolCallId, ...(packet.historyOrigin ? { historyOrigin: packet.historyOrigin } : {}) }; state.messages.push(card); }
       if (u.title || u.kind) card.title = u.title || u.kind;

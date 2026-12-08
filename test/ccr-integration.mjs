@@ -137,6 +137,13 @@ try {
   assert.equal(backToClaude.nativeSessionId, switched.ccrThreads.claude);
   await api(`${profile}/prompt`, { sessionId: codex.sessionId, text: 'Reuse Claude' });
   assert.equal((await switchModel(codex.sessionId, 'gpt-test')).nativeSessionId, codex.session.nativeSessionId);
+  const backgroundList = sid => api(`${profile}/background-task?sessionId=${encodeURIComponent(sid)}`);
+  assert.deepEqual((await backgroundList(codex.sessionId)).tasks, [
+    { toolCallId: 'claude-background:ccr-preview', title: 'CCR preview', actions: ['stop'] },
+  ]);
+  assert.deepEqual((await backgroundList(claude.sessionId)).tasks, []);
+  await api(`${profile}/background-task`, { sessionId: codex.sessionId, toolCallId: 'claude-background:ccr-preview', action: 'stop' });
+  assert.deepEqual((await backgroundList(codex.sessionId)).tasks, []);
   assert.deepEqual((await fs.readFile(path.join(root, 'client-invocations'), 'utf8')).trim().split('\n'), [
     'codex/turn', 'claude/new', 'claude/new', 'codex/turn', 'claude/resume', 'codex/turn', 'claude/resume',
   ]);

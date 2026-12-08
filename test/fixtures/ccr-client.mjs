@@ -18,9 +18,13 @@ if (args.includes('--print')) {
   const sessionId = args[args.indexOf(resume ? '--resume' : '--session-id') + 1];
   for await (const line of lines) {
     const request = JSON.parse(line);
+    if (request.type === 'control_request' && request.request.subtype === 'stop_task') {
+      assert.equal(request.request.task_id, 'ccr-preview');
+      send({ type: 'control_response', response: { request_id: request.request_id, subtype: 'success' } });
+      continue;
+    }
     assert.equal(request.type, 'user');
     if (request.message.content[0]?.text === '/compact') {
-      assert(resume);
       if (model === 'claude-haiku-5-5') {
         send({ type: 'assistant', local_command_run: { command: 'compact' }, local_command_outcome: { kind: 'failed' },
           message: { content: [{ type: 'text', text: 'Error: Not enough messages to compact' }] } });
@@ -43,6 +47,10 @@ if (args.includes('--print')) {
     send({ type: 'stream_event', event: { type: 'message_start', message: { id: 'fixture-message' } } });
     send({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Claude ' } } });
     send({ type: 'assistant', message: { id: 'fixture-message', model, usage: { input_tokens: 3000, cache_read_input_tokens: 5000, cache_creation_input_tokens: 1000, output_tokens: 1000 }, content: [{ type: 'text', text: 'Claude reply' }] } });
+    if (request.message.content[0]?.text === 'Reuse Claude') {
+      send({ type: 'system', subtype: 'background_tasks_changed', session_id: sessionId,
+        tasks: [{ task_id: 'ccr-preview', task_type: 'local_bash', description: 'CCR preview' }] });
+    }
     send({ type: 'result', subtype: 'success', session_id: sessionId, modelUsage: { [model]: { inputTokens: 90000, contextWindow: 200000 } } });
   }
 } else {

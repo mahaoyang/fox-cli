@@ -46,7 +46,7 @@ async function readTail(file, limit = 16384) {
 
 const backgroundMeta = { fox: { backgroundLifecycle: true } };
 
-export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, configDirectory, emit, redact, defaultModel, controlCwd, log = () => {}, onUsage = () => {}, acquireBackground = () => () => {}, onAutomaticTurn = () => {}, usageCacheFile }) {
+export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, configDirectory, emit, redact, defaultModel, controlCwd, log = () => {}, onUsage = () => {}, acquireBackground = () => () => {}, onAutomaticTurn = () => {}, usageCacheFile, nativeBackground = Boolean(defaultModel) }) {
   const sessions = new Map();
   const active = new Map();
   const connections = new Map();
@@ -141,7 +141,7 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
   function openConnection(id, state, resume, marker) {
     const args = [
       ...controlArgs, '--include-partial-messages',
-      ...(defaultModel ? ['--replay-user-messages', '--append-system-prompt', backgroundGuidance + ' Use Bash run_in_background for native background execution.'] : []),
+      ...(nativeBackground ? ['--replay-user-messages', '--append-system-prompt', backgroundGuidance + ' Use Bash run_in_background for native background execution.'] : []),
       ...(choicesFor(state.model).includes(state.effort) && state.effort !== 'auto' ? ['--effort', state.effort] : []),
       ...(state.model === 'default' ? [] : ['--model', state.model]),
       '--permission-mode', state.trusted ? 'bypassPermissions' : 'dontAsk',
@@ -196,7 +196,7 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
           } else stop(id);
           return;
         }
-        if (defaultModel && event.type === 'system' && event.subtype === 'background_tasks_changed' && Array.isArray(event.tasks)) {
+        if (nativeBackground && event.type === 'system' && event.subtype === 'background_tasks_changed' && Array.isArray(event.tasks)) {
           for (const task of event.tasks) {
             if (typeof task?.task_id !== 'string' || !task.task_id || task.ambient) continue;
             const key = task.run_id || task.task_id;
@@ -205,7 +205,7 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
             }
           }
         }
-        if (defaultModel && event.type === 'system' && !event.ambient && typeof event.task_id === 'string') {
+        if (nativeBackground && event.type === 'system' && !event.ambient && typeof event.task_id === 'string') {
           const taskId = event.run_id || event.task_id;
           const current = findBackground(connection, event.task_id, event.run_id);
           if (current && event.subtype === 'task_started' && event.run_id && current.key !== taskId) {
@@ -226,13 +226,13 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
             scheduleIdleClose(id, connection);
           }
         }
-        if (defaultModel && event.type === 'assistant' && !event.parent_tool_use_id) {
+        if (nativeBackground && event.type === 'assistant' && !event.parent_tool_use_id) {
           for (const block of Array.isArray(event.message?.content) ? event.message.content : []) {
             if (block.type !== 'tool_use' || block.name !== 'Bash' || typeof block.input?.command !== 'string') continue;
             connection.commands.set(block.id, block.input);
           }
         }
-        if (defaultModel && event.type === 'user' && !event.isReplay) {
+        if (nativeBackground && event.type === 'user' && !event.isReplay) {
           const result = event.tool_use_result;
           const backgroundId = result?.backgroundTaskId;
           for (const block of Array.isArray(event.message?.content) ? event.message.content : []) {
@@ -255,7 +255,7 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
           }
         }
         if (event.type === 'result') connection.commands.clear();
-        if (defaultModel) {
+        if (nativeBackground) {
           const nativeFollowUp = ['task-notification', 'auto-continuation'].includes(event.origin?.kind)
             && (event.type === 'user' || event.type === 'result');
           if (nativeFollowUp && event.type === 'result' && event.num_turns === 0) return;
@@ -383,7 +383,7 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
           (event.type === 'user' && task.inputId && event.uuid === task.inputId)) task.started = true;
         if (event.type === 'result') {
           result = event;
-          if (defaultModel) task.finish(0);
+          if (nativeBackground) task.finish(0);
           else if (!child.stdin.writableEnded) child.stdin.end();
           return;
         }
@@ -488,13 +488,13 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
         done(resolve, { stopReason: 'end_turn' });
       };
       if (automatic) return;
-      task.inputId = defaultModel ? randomUUID() : undefined;
+      task.inputId = nativeBackground ? randomUUID() : undefined;
       const payload = JSON.stringify({ type: 'user', uuid: task.inputId, message: { role: 'user', content }, parent_tool_use_id: null }) + '\n';
       const written = cause => {
         if (cause) connection.error ||= cause;
         else task.submitted = true;
       };
-      if (compact && !defaultModel) child.stdin.end(payload, written);
+      if (compact && !nativeBackground) child.stdin.end(payload, written);
       else child.stdin.write(payload, written);
     });
     task.promise = promise;
@@ -641,7 +641,7 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
     if (method === 'session/close') { stop(sessionId); closeConnection(sessionId); sessions.delete(sessionId); return {}; }
     if (method === 'session/cancel') {
       const task = active.get(sessionId);
-      if (defaultModel && task && !task.interruptId) {
+      if (nativeBackground && task && !task.interruptId) {
         task.interruptId = randomUUID();
         task.child.stdin.write(JSON.stringify({
           type: 'control_request', request_id: task.interruptId,
@@ -679,7 +679,7 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
     if (method === 'session/compact') return prompt(sessionId, state, [{ type: 'text', text: '/compact' }], true);
     throw new Error(`Claude Code 不支持操作 ${method}`);
   };
-  if (defaultModel) {
+  if (nativeBackground) {
     adapter.listBackgroundTasks = id => Array.from(connections.get(id)?.background.values() || [], task => ({
       toolCallId: task.id, title: task.title, command: task.command,
       actions: task.outputFile ? ['output', 'stop'] : ['stop'],
