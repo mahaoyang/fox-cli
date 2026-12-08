@@ -115,6 +115,8 @@
 .session-creating-overlay > div { display: flex; flex-direction: column; align-items: center; gap: var(--space-8); text-align: center; }
 .session-creating-overlay p { margin: 0; }
 .session-creating-overlay button { cursor: pointer; }
+.usage-status .composer-action { color: var(--muted); }
+.usage-status .composer-action:is(:hover, :focus-visible):enabled { color: var(--text); }
 #composer-defaults { display: inline-flex; align-items: center; } #composer-defaults .lucide { width: 13px; height: 13px; }
 
 

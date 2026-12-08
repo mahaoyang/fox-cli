@@ -967,7 +967,7 @@
 .session-channel-controls {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-8);
 }
 
 #session-channel-btn,
@@ -987,16 +987,6 @@
 .session-channel-label:empty,
 .session-playlist-label:empty {
   display: none;
-}
-
-#session-channel-btn,
-#session-playlist-btn { color: var(--muted); }
-#session-channel-btn:hover:enabled,
-#session-playlist-btn:hover:enabled,
-#session-channel-btn.is-active,
-#session-playlist-btn.is-active {
-  color: var(--text);
-  font-weight: 500;
 }
 
 #session-playlist-btn:disabled {

@@ -4,7 +4,7 @@ const stylesheet = new URL('./channel.css', import.meta.url);
 
 export function mountChannelControls() {
   loadComponentStyle(stylesheet);
-  insertComponent('composer-controls', `<span class="model-controls session-channel-controls hidden" data-video-tool><button id="session-channel-btn" type="button" class="text-button" title="选择当前会话关联的频道（选中后自动加载 channel-bridge）" aria-label="关联频道"><svg class="lucide yt-icon" aria-hidden="true"><use href="/icons.svg#youtube"></use></svg><span class="session-channel-label"></span></button><button id="session-playlist-btn" type="button" class="text-button" title="选择当前会话默认播放列表" aria-label="默认播放列表" disabled><svg class="lucide" aria-hidden="true"><use href="/icons.svg#list-video"></use></svg><span class="session-playlist-label"></span></button><span id="session-channel-menu" class="effort-menu hidden"></span></span>`, 'channel-mount');
+  insertComponent('composer-controls', `<span class="model-controls session-channel-controls hidden" data-video-tool><button id="session-channel-btn" type="button" class="text-button composer-action" title="选择当前会话关联的频道（选中后自动加载 channel-bridge）" aria-label="关联频道"><svg class="lucide yt-icon" aria-hidden="true"><use href="/icons.svg#youtube"></use></svg><span class="session-channel-label"></span></button><button id="session-playlist-btn" type="button" class="text-button composer-action" title="选择当前会话默认播放列表" aria-label="默认播放列表" disabled><svg class="lucide" aria-hidden="true"><use href="/icons.svg#list-video"></use></svg><span class="session-playlist-label"></span></button><span id="session-channel-menu" class="effort-menu hidden"></span></span>`, 'channel-mount');
 }
 
 export function mountChannelDialogs() {
