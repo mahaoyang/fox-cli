@@ -136,12 +136,19 @@
 .settings-section + :where(template[data-component-slot]) + .settings-section { border-top: 1px solid var(--line); padding-top: 18px; }
 .settings-section h3 { margin: 0px 0px var(--space-8); font-size: var(--font-size-13); font-weight: 600; }
 .settings-note { margin: var(--space-6) 0px 0px; color: var(--muted); font-size: var(--font-size-11); line-height: 1.7; }
+/* Allow the update controls to wrap in narrow settings panes. */
+.app-update-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-12); }
+.app-update-row h3 { flex: 0 0 auto; white-space: nowrap; }
+.settings-section .app-update-row h3 { margin: 0px; }
+.app-update-status { flex: 1 1 0%; min-width: 0px; }
+.app-update-status .settings-note { margin: 0px; }
 #app-update-note:empty,
 #app-update-auto-note:empty { display: none; }
-#app-update .settings-action { gap: var(--space-8); }
-#app-update-auto-settings { display: flex; align-items: center; gap: var(--space-12); margin-top: var(--space-6); }
-#app-update-auto-settings.hidden { display: none; }
-#app-update-auto-note { margin: 0; }
+#app-update-auto-settings { flex: 0 0 auto; font-size: var(--font-size-12); }
+#app-update-auto-settings .checkbox-label { margin: 0px; white-space: nowrap; }
+.app-update-row button { flex: 0 0 auto; }
+#app-update-install { position: relative; }
+#app-update-install:not(:disabled)::after { content: ""; position: absolute; top: -3px; right: -3px; width: 8px; height: 8px; border-radius: 50%; background: var(--dot-error); }
 .settings-action { display: flex; align-items: center; gap: var(--space-16); }
 .settings-action > div { flex: 1 1 0%; min-width: 0px; }
 .settings-action b { font-size: var(--font-size-12); font-weight: 500; }

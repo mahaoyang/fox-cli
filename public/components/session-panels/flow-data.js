@@ -1,5 +1,5 @@
-import { normalizeFlow } from '../../shared/contracts/flow.js';
-export { normalizeFlow } from '../../shared/contracts/flow.js';
+import { normalizeFlow } from '../../../shared/contracts/flow.js';
+export { normalizeFlow } from '../../../shared/contracts/flow.js';
 export function latestFlow(messages) {
   for (let i = messages.length - 1; i >= 0; i--) {
     if (messages[i].role !== 'assistant') continue;

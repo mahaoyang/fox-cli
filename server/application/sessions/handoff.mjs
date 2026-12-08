@@ -40,7 +40,7 @@ export function handoffStart(entry) {
 export async function handoffPromptBlocks(entry, resolveReferences) {
   const start = handoffStart(entry);
   if (start < 0) return [];
-  const pending = { cwd: entry.cwd, files: entry.files, events: entry.events.slice(start).filter(packet => packet.historyOnly && packet.handoffId) };
+  const pending = { cwd: entry.cwd, files: entry.files, events: entry.events.slice(start).filter(packet => packet.historyOnly && packet.historyOrigin && packet.handoffId) };
   const references = await resolveReferences(pending);
   const plan = buildTransferContext(pending, { references, handoff: true });
   return transferHistoryBlocks({ continuation: plan.context, continuationKind: 'handoff' });

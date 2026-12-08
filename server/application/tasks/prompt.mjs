@@ -60,12 +60,13 @@ export function createPromptService({ transferReferences, runner, promptBlocks, 
       try {
         const signature = adapter.signature(context, mounts.injectedContexts[id]);
         if (signature === (mounts.injectedContexts[id] || '')) continue;
-        const block = await adapter.describe(context, mounts.injectedContexts[id] || lastContextKey(entry.events, id));
+        const previousContext = lastContextKey(entry.events, id);
+        const block = await adapter.describe(context, mounts.injectedContexts[id] || previousContext);
         if (!block) continue;
         if (signature) nextInjectedContexts[id] = signature;
         else delete nextInjectedContexts[id];
         blocks.push(block);
-        const note = adapter.note?.(context, lastContextKey(entry.events, id));
+        const note = adapter.note?.(context, previousContext);
         if (note) notes.push({ contextId: id, ...note });
       } catch (error) {
         // Optional context remains eligible for retry on a future submission.

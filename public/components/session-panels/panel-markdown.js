@@ -1,5 +1,5 @@
-import { normalizeStorybook } from '../../shared/contracts/storybook.js';
-import { normalizeFlow } from '../modules/flow-data.js';
+import { normalizeStorybook } from '../../../shared/contracts/storybook.js';
+import { normalizeFlow } from './flow-data.js';
 
 export const panelMarkdown = ({ flow, storybook }) => ({
   source(text) {

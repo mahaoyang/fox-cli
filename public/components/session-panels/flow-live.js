@@ -1,4 +1,4 @@
-import { api } from './api.js';
+import { api } from '../../modules/api.js';
 
 const endpoint = ({ id, sessionId }) =>
   `/api/instances/${encodeURIComponent(id)}/live?sessionId=${encodeURIComponent(sessionId)}`;

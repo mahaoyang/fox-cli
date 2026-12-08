@@ -132,6 +132,7 @@
 .session-tab .tab-label { overflow: hidden; white-space: nowrap; flex: 1 1 auto; text-align: left; }
 .session-tab .tab-dot { display: none; box-sizing: border-box; flex: 0 0 4px; width: 4px; min-width: 4px; max-width: 4px; height: 4px; min-height: 4px; max-height: 4px; aspect-ratio: 1 / 1; padding: 0; border-radius: 50%; background: var(--dot-selected-connected); }
 .session-tab .tab-dot[data-state="running"] { display: block; animation: tab-dot-breathe 2.2s ease-in-out infinite; }
+.session-tab .tab-dot[data-state="unread"] { display: block; }
 @keyframes tab-dot-breathe {
   0%, 100% { opacity: 1; box-shadow: 0 0 4px 1px color-mix(in oklch, var(--dot-selected-connected) 65%, transparent); }
   50% { opacity: .3; box-shadow: 0 0 0 0 color-mix(in oklch, var(--dot-selected-connected) 0%, transparent); }

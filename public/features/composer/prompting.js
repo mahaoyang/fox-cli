@@ -14,7 +14,7 @@ import { $, toast } from '../../modules/ui.js';
 import { api } from '../../modules/api.js';
 
 // Sending prompts: compaction requests, the per-session queue, steering, session creation on first send, and draft/work persistence.
-export function createPrompting({ annotations, state, selected, activityFor, resources, composerDefaults, compression, acceptInit, acceptSession, cancelReply, changeModel, compressionKey, openModels, refreshCredits, replaceHistory, currentHistoryVersion, sessionDialogScope, sessionLoads, renderMessages, renderUsage, renderSaveStatus, renderCancelReply, applyPendingModelOptions, ensureConnected, focusPromptInput, applyCreatedSession, renderSessions, conversationScope, sessionTools }) {
+export function createPrompting({ clearConversation, isClearing, annotations, state, selected, activityFor, resources, composerDefaults, compression, acceptInit, acceptSession, cancelReply, changeModel, compressionKey, openModels, refreshCredits, replaceHistory, currentHistoryVersion, sessionDialogScope, sessionLoads, renderMessages, renderUsage, renderSaveStatus, renderCancelReply, applyPendingModelOptions, ensureConnected, focusPromptInput, applyCreatedSession, renderSessions, conversationScope, sessionTools }) {
   async function compactSession(clearInput = false) {
     if (state.busy) return toast('请等待当前回复完成');
     const item = selected();
@@ -105,23 +105,6 @@ export function createPrompting({ annotations, state, selected, activityFor, res
     if (text === '/compact') { if (!queued) $('#prompt-input').value = ''; saveDraft(); await requestCompression(); return; }
     if (text === '/model') { if (!queued) $('#prompt-input').value = ''; saveDraft(); openModels(); return; }
     if (text.startsWith('/model ')) { openModels(); await changeModel(text.slice(7).trim()); if (!current()) return; if (!queued) $('#prompt-input').value = ''; saveDraft(); return; }
-    if (text === '/clear') {
-      if (!queued) $('#prompt-input').value = '';
-      saveDraft(); persistChatWork();
-      if (!await resources.flush()) { if (current()) toast('保存中...'); return; }
-      if (!current()) return;
-      state.busy = true;
-      const previousId = item.sessionId, activity = activityFor(), isCurrent = conversationScope.capture();
-      try {
-        const data = await api(`/api/instances/${item.id}/clear`, 'POST', { sessionId: previousId, trustAllTools: item.conversations?.find(entry => entry.sessionId === previousId)?.trustAllTools !== false });
-        item.conversations = (item.conversations || []).filter(entry => entry.sessionId !== previousId);
-        const activate = isCurrent();
-        applyCreatedSession(item, { ...data, previousSessionId: previousId }, activate);
-        if (activate && data.warning) toast(data.warning);
-      } catch (e) { if (current()) toast(e); }
-      finally { activity.busy = false; if (isCurrent()) { renderCancelReply(); renderQueue(); focusPromptInput(); } }
-      return;
-    }
     const displayed = optimisticMessage || { role: 'user', text };
     if (!optimisticMessage) {
       if (sent && !queued) consumeSnapshot(sent);
@@ -196,7 +179,7 @@ export function createPrompting({ annotations, state, selected, activityFor, res
     }
   }
 
-  const { consumeDraft, restoreDraft, promptQueues, saveDraft, syncDraft, persistChatWork, clearChatWork, migrateNewDraft, carryNewDraft, insertAttachment, replaceAttachment } = createChatStorage({
+  const { consumeDraft, restoreDraft, promptQueues, saveDraft, syncDraft, persistChatWork, clearChatWork: clearStoredWork, migrateNewDraft, carryNewDraft, insertAttachment, replaceAttachment } = createChatStorage({
     selected, resources, annotations,
     getQueueEditor: () => queueView.getEditor(),
     clearQueueEditor: () => queueView.clearEditor(),
@@ -331,7 +314,8 @@ export function createPrompting({ annotations, state, selected, activityFor, res
   }
   async function enqueuePrompt() {
     const initial = captureSnapshot(), item = selected();
-    if (!initial.text) return;
+    if (!initial.text || isClearing(initial.key)) return;
+    if (initial.body.trim() === '/clear') return clearConversation({ slash: true });
     if (item?.sessionId && (hasPendingAttachments(initial.text) || stagingQueue.has(initial.key))) {
       const sent = prepareSnapshot();
       if (sent) queueStagedPrompt(initial.key, { ...item }, sent, sent.text);
@@ -410,7 +394,8 @@ export function createPrompting({ annotations, state, selected, activityFor, res
   const submitting = new Set();
   async function sendPrompt() {
     const initial = captureSnapshot();
-    if (submitting.has(initial.key) || !initial.text) return;
+    if (submitting.has(initial.key) || isClearing(initial.key) || !initial.text) return;
+    if (initial.body.trim() === '/clear') return clearConversation({ slash: true });
     submitting.add(initial.key);
     try {
       const item = selected();
@@ -496,7 +481,8 @@ export function createPrompting({ annotations, state, selected, activityFor, res
     if (e.key === 'Tab' && !e.shiftKey && captureSnapshot().text) { e.preventDefault(); enqueuePrompt(); return; }
     if (e.key === 'Enter' && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
       e.preventDefault();
-      if (e.currentTarget.value.trim() === '/compact') sendPrompt(); else if (state.replyPending) steerPrompt(); else sendPrompt();
+      if (isClearing(queueKey())) return;
+      if (['/compact', '/clear'].includes(e.currentTarget.value.trim())) sendPrompt(); else if (state.replyPending) steerPrompt(); else sendPrompt();
     }
   });
   $('#cancel-reply').onclick = cancelReply;
@@ -513,5 +499,9 @@ export function createPrompting({ annotations, state, selected, activityFor, res
   };
   $('#session-close').onclick = $('#session-cancel').onclick = () => { sessionDialogScope.invalidate(); $('#session-modal').classList.add('hidden'); };
   function pauseQueue(item, sessionId) { return queueClient.pause(item, sessionId); }
-  return { pauseQueue, executePrompt, saveDraft, syncDraft, persistChatWork, clearChatWork, migrateNewDraft, carryNewDraft, insertAttachment, replaceAttachment, queueKey, hasQueued: () => activeQueue().length + pendingQueue().length > 0, renderQueue, ensureSession, acceptQueueSnapshot, drainQueue };
+  function clearChatWork(profileId, sessionId) {
+    clearStoredWork(profileId, sessionId);
+    stagingQueue.discard(profileId, sessionId);
+  }
+  return { stagedCount: key => stagingQueue.list(key).length, waitForStaged: stagingQueue.wait, pauseQueue, saveDraft, syncDraft, persistChatWork, clearChatWork, migrateNewDraft, carryNewDraft, insertAttachment, replaceAttachment, queueKey, hasQueued: () => activeQueue().length + pendingQueue().length > 0, renderQueue, ensureSession, acceptQueueSnapshot, drainQueue };
 }

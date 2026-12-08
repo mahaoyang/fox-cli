@@ -7,7 +7,7 @@ import { reconcileProfiles } from '../../modules/profile-state.js';
 import { browserPreference, rememberBrowserPreference } from '../../modules/preferences.js';
 
 // Account pool order and cross-agent handoff from the composer and session tabs.
-export function createAccountSwitching({ renderAccountUsage, readAccountUsage = () => undefined, state, selected, activityFor, composerDefaults, conversationScope, resources, focusPromptInput, loadSession, renderList, renderSessions, selectInstance, tabKey, tabOrder, saveTabOrder, carryNewDraft, clearChatWork }) {
+export function createAccountSwitching({ renderAccountUsage, readAccountUsage = () => undefined, state, selected, activityFor, composerDefaults, conversationScope, resources, focusPromptInput, loadSession, renderList, renderSessions, selectInstance, tabKey, tabOrder, saveTabOrder, carryNewDraft, clearChatWork, resetContext, isClearing }) {
   // Pool order is the account list order; promoting persists it like a manual drag.
   let orderSeq = 0, orderInflight = 0, orderConfirmed = [];
   function applyAccountOrder(ids) {
@@ -31,7 +31,7 @@ export function createAccountSwitching({ renderAccountUsage, readAccountUsage = 
   const poolAuto = () => browserPreference('pool-auto', '1') !== '0';
   let transferring = false;
   async function transferSession(item, sessionId, targetId, isCurrent, onActivate, mode = 'handoff') {
-    if (transferring) return false;
+    if (transferring || isClearing(item)) return false;
     transferring = true;
     const activity = activityFor(`${item.id}:${sessionId}`);
     const button = $('#transfer-chat'); button.disabled = true; activity.busy = true;
@@ -83,7 +83,7 @@ export function createAccountSwitching({ renderAccountUsage, readAccountUsage = 
   // The pickers never block: while the session is busy a pick is remembered and applied as soon as it goes idle.
   let pending = null, pendingTimer = null; // { itemId, sessionId, targetId, kind }
   let switching = null;
-  const idle = () => !state.busy && !state.queueDraining && !state.replyPending && !state.compacting && !transferring;
+  const idle = () => !state.busy && !state.queueDraining && !state.replyPending && !state.compacting && !transferring && !isClearing(selected());
   const unavailable = profile => profile.proxyConfigured && profile.proxyEnabled === false ? '代理已暂停' : exhausted(profile, readAccountUsage(profile.id)) ? '额度用尽' : '';
   function clearPending() { pending = null; clearInterval(pendingTimer); pendingTimer = null; renderChatTarget(); }
   function settlePending() {
@@ -160,6 +160,10 @@ export function createAccountSwitching({ renderAccountUsage, readAccountUsage = 
     const note = !idle() && item.sessionId ? '<div class="target-note">任务进行中：选择后将在完成时自动切换</div>' : '';
     menu.dataset.kind = kind;
     menu.innerHTML = rows.map((row, i) => `<button type="button" class="command-option" data-row="${i}" aria-pressed="${row.active}" ${row.disabled ? 'disabled' : ''}>${row.icon ? `<img class="provider-icon" src="${esc(row.icon)}" alt=""> ` : ''}<span>${esc(row.label)}</span>${row.hint ? `<small class="target-hint">${esc(row.hint)}</small>` : ''}</button>`).join('') + note || '<span class="muted">无可选项</span>';
+    if (item.sessionId) {
+      menu.insertAdjacentHTML('beforeend', '<button type="button" class="command-option" data-reset-context>重置当前账户上下文</button>');
+      menu.querySelector('[data-reset-context]').onclick = () => { menu.classList.add('hidden'); void resetContext(); };
+    }
     menu.querySelectorAll('[data-row]').forEach(b => b.onclick = () => {
       menu.classList.add('hidden');
       const row = rows[+b.dataset.row];
@@ -180,7 +184,7 @@ export function createAccountSwitching({ renderAccountUsage, readAccountUsage = 
   let autoSwitching = false;
   const failedSwitch = new Set(); // `${profile}:${session}>${target}` pairs that already failed
   async function maybeAutoSwitch(item) {
-    if (autoSwitching || transferring || !poolAuto() || item.id !== state.selected || !item.sessionId || state.busy || state.queueDraining || state.replyPending) return;
+    if (autoSwitching || !poolAuto() || item.id !== state.selected || !item.sessionId || !idle()) return;
     if (!exhausted(item, readAccountUsage(item.id))) return;
     const key = `${item.id}:${item.sessionId}`;
     const target = nextAccount(state.instances.filter(p => !failedSwitch.has(`${key}>${p.id}`)), item, readAccountUsage);

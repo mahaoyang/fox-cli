@@ -85,7 +85,7 @@ try {
   });
   await page.goto('http://fox.test/');
   await page.evaluate(async () => {
-    const { setupChannels } = await import('/modules/channels.js');
+    const { setupChannels } = await import('/components/channels/channels.js');
     window.messages = [];
     setupChannels({ $: selector => document.querySelector(selector), toast: value => window.messages.push(String(value)) });
     document.querySelector('#channels-modal').classList.remove('hidden');

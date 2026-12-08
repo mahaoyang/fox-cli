@@ -93,7 +93,10 @@ function createDesktopUpdates({
     if (value) fs.rmSync(disabled, { force: true });
     else fs.writeFileSync(disabled, '');
     enabled = value;
-    if (enabled) void background();
+    if (enabled) {
+      if (inflight?.controller.signal.aborted) void inflight.task.catch(() => {}).then(background);
+      else void background();
+    }
     else {
       clearTimeout(retryCheck);
       if (inflight?.automatic) inflight.controller.abort();
@@ -237,16 +240,13 @@ function createDesktopUpdates({
     if (applying || workerRunning()) throw new Error('升级正在进行');
     applying = true;
     try {
-      // Staging can replace the cached package. Take ownership before reading it.
-      let stageError;
-      if (inflight) {
-        inflight.automatic = false;
-        try { await inflight.task; } catch (error) { stageError = error; }
-      }
-      let value = pending();
-      if (!await verified(value)) {
-        if (stageError && stageError.name !== 'AbortError') throw stageError;
-        value = await stage(false);
+      let value;
+      // Join any current check and take ownership of its download before the automatic switch can cancel it.
+      try { value = await stage(false); }
+      catch (error) {
+        // Offline: the package already downloaded is still installable.
+        value = pending();
+        if (!await verified(value)) throw error;
       }
       if (!value) throw new Error('没有可校验的新版安装包');
       await launch(value);
@@ -271,6 +271,7 @@ function createDesktopUpdates({
         log('staged update failed integrity verification');
         return false;
       }
+      if (!enabled) return false;
       launched = await launch(value);
       return launched;
     } catch (error) {
@@ -315,7 +316,7 @@ function createDesktopUpdates({
     startupCheck.unref();
   }
 
-  return { info, setEnabled, applyOnStartup, applyPending, start, startupReady, install };
+  return { info, check: () => source.checkUpdate(current), setEnabled, applyOnStartup, applyPending, start, startupReady, install };
 }
 
 module.exports = { createDesktopUpdates };

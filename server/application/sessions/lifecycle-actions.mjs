@@ -4,9 +4,10 @@ import { conversationMetadata } from '../../domain/conversation-record.mjs';
 
 export function createSessionLifecycleActions({ sessionService, lifecycle, sessions, startAcp, initializations, readTranscriptPage }) {
   return async ({ operation: command, input = {}, query = new URLSearchParams(), id, variant, item }) => {
+      if (command === 'clear-preview') return actionResult(200, sessionService.clearPreview(id, query.get('sessionId'), query.get('scope') === 'account'));
       if (command === 'create') {
         const data = input;
-        return actionResult( 200, await sessionService.create(item, data, { clear: variant === 'clear', sessionId: data.sessionId }));
+        return actionResult( 200, await sessionService.create(item, data, { clear: variant === 'clear' || variant === 'reset-context', reset: variant === 'reset-context', sessionId: data.sessionId }));
       }
       if (command === 'select-session') {
         const data = input;

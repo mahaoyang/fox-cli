@@ -1,23 +1,25 @@
-import { loadComponentStyle } from '../components/view-slots.js';
-import { initPromptEditor } from './prompt-editor.js';
-import { bindUserInputFiles } from './user-input.js';
+import { loadComponentStyle } from '../../core/component-slots.js';
+import { initPromptEditor } from '../../modules/prompt-editor.js';
+import { bindUserInputFiles } from '../../modules/user-input.js';
 import { createStorybookViewport } from './storybook-viewport.js';
 import { storybookExample, storybookInstructionRequest } from './storybook-content.js';
 import { normalizeStorybook, latestStorybook, renderStorybook, storybookLines } from './storybook.js';
-import { createAnnotationCards } from '../features/composer/annotation-cards.js';
-import { annotationGraphId, createAnnotationDrafts } from './annotation-drafts.js';
-import { flowInstructionToken } from '../../shared/contracts/flow-instruction.js';
-import { readCites, citeLocation } from './flow-cites.js';
+import { createAnnotationCards } from '../../features/composer/annotation-cards.js';
+import { annotationGraphId, createAnnotationDrafts } from '../../modules/annotation-drafts.js';
+import { flowInstructionToken } from '../../../shared/contracts/flow-instruction.js';
+import { readCites, citeLocation } from '../../modules/flow-cites.js';
 import { flowExample, flowInstructionRequest } from './flow-panel-content.js';
-import { api } from './api.js';
+import { api } from '../../modules/api.js';
 import { createFlowLiveClient } from './flow-live.js';
-import { renderMarkdown } from '../output.js';
+import { renderMarkdown } from '../../output.js';
 import { latestFlow, normalizeFlow } from './flow-data.js';
-import { positionHoverCard } from './hover-cards.js';
+import { positionHoverCard } from '../../modules/hover-cards.js';
 
 export function createFlowPanel({ selected = () => null, annotations, realtime = true, storybook = false, liveOnly = false } = {}) {
-  loadComponentStyle(new URL('../ui/flow.css', import.meta.url));
-  if (storybook) loadComponentStyle(new URL('../ui/storybook.css', import.meta.url));
+  const slot = document.querySelector('template[data-component-slot="workspace-panels"]');
+  if (!slot) throw new Error('缺少会话面板插槽');
+  loadComponentStyle(new URL('./flow.css', import.meta.url));
+  if (storybook) loadComponentStyle(new URL('./storybook.css', import.meta.url));
   if (!annotations) {
     const drafts = new Map(); // Standalone views; the app injects durable session resources.
     annotations = createAnnotationDrafts({ get: key => drafts.get(key) || {}, set: (key, patch) => drafts.set(key, { ...drafts.get(key), ...patch }) });
@@ -27,6 +29,7 @@ export function createFlowPanel({ selected = () => null, annotations, realtime =
   const body = document.querySelector('.chat-body'),
     toggle = document.querySelector(liveOnly ? '#fox-live-toggle' : storybook ? '#storybook-toggle' : '#flow-toggle');
   const panel = document.createElement('aside');
+  panel.dataset.componentView = 'session-panels';
   panel.className = 'flow-panel hidden' + (storybook ? ' storybook-panel' : '');
   panel.setAttribute('aria-label', liveOnly ? 'Fox Live' : '会话框图');
   panel.innerHTML =
@@ -64,12 +67,7 @@ export function createFlowPanel({ selected = () => null, annotations, realtime =
     });
     syncFullscreen();
   }
-  const workspace = body.querySelector('.workspace-bento') || document.createElement('div');
-  workspace.className = 'workspace-bento';
-  if (!workspace.isConnected) body.append(workspace);
-  const queue = body.querySelector('.prompt-queue');
-  if (queue && queue.parentElement !== workspace) workspace.append(queue);
-  workspace.insertBefore(panel, queue);
+  slot.before(panel);
   const canvas = panel.querySelector('.flow-canvas'),
     note = panel.querySelector('.flow-note');
   const prompt = document.querySelector('#prompt-input');
@@ -78,6 +76,7 @@ export function createFlowPanel({ selected = () => null, annotations, realtime =
     signature = '',
     renderedGraph = null;
   const citeHover = document.createElement('section');
+  citeHover.dataset.componentView = 'session-panels';
   citeHover.className = 'hover-card flow-cite-hover hidden';
   citeHover.setAttribute('role', 'dialog');
   citeHover.setAttribute('aria-label', '编辑框图修改');

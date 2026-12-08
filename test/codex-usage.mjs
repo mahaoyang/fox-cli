@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { codexLimits, codexRemaining } from '../public/modules/codex-usage.js';
-import { quotaValues, usageAdapter } from '../public/features/usage/adapters.js';
+import { quotaValues, usageAdapter } from '../public/components/account-usage/adapters.js';
 import { accountQuotaExhausted } from '../shared/policies/account-quota.js';
 import { turnCredits } from '../shared/policies/providers.js';
 const usage = (planType = 'plus', usedPercent = 25) => ({rateLimits:{planType,primary:{windowDurationMins:300,usedPercent:40},secondary:{windowDurationMins:10080,usedPercent,resetsAt:2000000000}}});

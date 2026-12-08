@@ -13,7 +13,7 @@ import { createDeepseekAdapter } from '../server/infrastructure/providers/deepse
 import { createClaudeAdapter } from '../server/infrastructure/providers/claude.mjs';
 import { claudeEnv, claudeSystemEnv, resolveClaude } from '../server/infrastructure/providers/claude-runtime.mjs';
 import { cachedCcrModels } from '../server/infrastructure/providers/ccr-model-cache.mjs';
-import { createCcrClientAdapter, getCcrUsage } from '../server/infrastructure/providers/ccr.mjs';
+import { createCcrClientAdapter, createCcrLaunchConfig, getCcrUsage } from '../server/infrastructure/providers/ccr.mjs';
 import { createTaskActions } from '../server/application/tasks/actions.mjs';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
@@ -51,7 +51,7 @@ const conversations = new Map(), acpProcesses = new Map([['p', processRef]]);
 const initializations = new Map([['p', { agentCapabilities: { _meta: { kiro: { extensionMethods: ['_kiro/config/template'] } } } }]]);
 const calls = [], published = [];
 const rpc = async (id, method) => { calls.push(method); if (method === 'authenticate') return {}; assert.equal(method, '_kiro/config/template'); return template; };
-const runtime = createProviderRuntime({ createCcrClientAdapter, getCcrUsage, cachedCcrModels, claudeEnv, claudeSystemEnv, resolveClaude, createClaudeAdapter, createDeepseekAdapter, ccrOrigin, deepseekCredentials, discoverKiroModelTemplate, createSessionProcesses, readCliLogs, createCcrModelDiscovery, createCodexAdapter, createSimulation, restorePendingKiroCredentials, initializeAgentDirectories, executableSearchPath, realUserHome, systemAgentEnv, resolveSystemBinary, antigravityEnv, deleteAntigravityConversation, readAntigravityUsage, resolveAntigravity,
+const runtime = createProviderRuntime({ createCcrClientAdapter, createCcrLaunchConfig, getCcrUsage, cachedCcrModels, claudeEnv, claudeSystemEnv, resolveClaude, createClaudeAdapter, createDeepseekAdapter, ccrOrigin, deepseekCredentials, discoverKiroModelTemplate, createSessionProcesses, readCliLogs, createCcrModelDiscovery, createCodexAdapter, createSimulation, restorePendingKiroCredentials, initializeAgentDirectories, executableSearchPath, realUserHome, systemAgentEnv, resolveSystemBinary, antigravityEnv, deleteAntigravityConversation, readAntigravityUsage, resolveAntigravity,
   runtimes: { resolve: async () => 'kiro-cli' }, acpProcesses, initializations, conversations, kiroModels, kiroModelRefreshes,
   rpc, assertProxy() {}, rememberModelCatalog() {}, publish: (...args) => published.push(args),
   spawn() {

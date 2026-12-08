@@ -19,7 +19,7 @@
 
 图与收起状态按配置和会话隔离，在当前窗口使用 sessionStorage 保存；AI 生成的图可从聊天历史恢复。对话中的有效 fox-flow、JSON 代码块及独立 JSON 可点击“在框图中查看”恢复，无需手动导入。收起后更新不自动展开。框图和任务队列排列在可拖分隔线左侧的格栅内，靠分隔线向左展开。
 
-实现位于 public/modules/flow-data.js、flow-panel.js 和 public/ui/flow.css，由 conversation-view 在会话消息更新时同步。面板展示不执行任务。
+面板的数据、控制器和样式位于 `public/components/session-panels/`。会话视图通过注册回调同步消息，面板通过核心提供的插槽挂载。
 
 生成指令要求按当前会话的真实任务和进度建图，并保留已确认的交付文件、版本区别和核验信息。节点可用 `artifacts` 列出交付物（每节点最多 40 项），每项包含 `label`、`path`、可选的 `kind`（`file` 或 `directory`，默认 `file`）。多产出时同时列出交付目录作为兜底；只知道目录时保留目录入口，不猜测文件路径。历史上未提供路径的框图需要重新生成才能补充交付物。
 
@@ -35,4 +35,4 @@ assistant 消息中的完整有效 `fox-storybook` 围栏会更新当前故事�
 
 故事板的注入规划使用非实时规划命令，仅输出分镜及关键帧文本，不生成图片、不填写图片路径；结果可直接在故事书卡片中预览。注入分析继续整理已有图片。
 
-模块划分：`shared/contracts/storybook.js` 负责协议校验与框图投影；`public/modules/storybook-content.js` 负责非实时命令及示例；`public/modules/storybook.js` 负责历史结果提取、卡片与连线；`public/ui/storybook.css` 负责故事板样式。面板、会话状态和批注继续复用 `flow-panel.js`。
+模块划分：`shared/contracts/storybook.js` 负责协议校验与框图投影；`public/components/session-panels/storybook-content.js` 负责非实时命令及示例；`public/components/session-panels/storybook.js` 负责历史结果提取、卡片与连线；`public/components/session-panels/storybook.css` 负责故事板样式。面板、会话状态和批注继续复用 `flow-panel.js`。

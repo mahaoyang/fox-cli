@@ -7,6 +7,25 @@ const path = require('node:path');
 const { EventEmitter, once } = require('node:events');
 const { mock: testMock } = require('node:test');
 const { createDesktopUpdates } = require('../electron/app-update.cjs');
+const { createUpdateIpc } = require('../electron/update-ipc.cjs');
+
+const handlers = new Map();
+const sender = {};
+let origin;
+createUpdateIpc({
+  app: { getVersion: () => '0.2.0', getPath: () => os.tmpdir(), isPackaged: false },
+  ipcMain: { on() {}, handle: (name, handler) => handlers.set(name, handler) },
+  currentWindow: () => ({ webContents: sender }),
+  currentOrigin: () => origin,
+});
+const readInfo = handlers.get('update:info');
+const frame = { url: 'http://127.0.0.1:4177/' };
+assert.throws(() => readInfo({ sender, senderFrame: frame }), /无效请求/);
+origin = 'http://127.0.0.1:4177';
+assert.equal(readInfo({ sender, senderFrame: frame }).current, '0.2.0');
+assert.throws(() => readInfo({ sender: {}, senderFrame: frame }), /无效请求/);
+assert.throws(() => readInfo({ sender, senderFrame: { url: origin + '/other' } }), /无效请求/);
+
 (async () => {
   assert(newer('v0.10.0', '0.2.0'));
   assert(!newer('v0.2.0', '0.2.0'));
@@ -130,7 +149,7 @@ const { createDesktopUpdates } = require('../electron/app-update.cjs');
     let quits = 0;
     const manual = createDesktopUpdates({
       ...config, quit: () => quits++,
-      source: { ...config.source, checkUpdate: () => assert.fail('manual retry can reuse the package offline') },
+      source: { ...config.source, checkUpdate: async () => { throw new Error('offline'); } },
     });
     assert.equal(await manual.install(), true);
     assert.equal(launches, 2);
@@ -154,9 +173,10 @@ const { createDesktopUpdates } = require('../electron/app-update.cjs');
     const replaced = once(events, 'status');
     let finishReleaseCheck;
     const releaseCheck = new Promise(resolve => { finishReleaseCheck = resolve; });
+    let releaseChecks = 0;
     const latest = createDesktopUpdates({ ...config, quit: () => quits++, source: {
       ...config.source,
-      checkUpdate: () => releaseCheck,
+      checkUpdate: () => { releaseChecks++; return releaseCheck; },
       downloadInstaller: async (...args) => {
         await assert.rejects(fs.stat(path.join(folder, obsolete.folder)), { code: 'ENOENT' });
         await assert.rejects(fs.stat(obsoletePart), { code: 'ENOENT' });
@@ -173,6 +193,7 @@ const { createDesktopUpdates } = require('../electron/app-update.cjs');
     const replacement = once(events, 'status');
     assert.equal((await replacement)[0].pendingVersion, '0.4.0');
     assert.equal(await manualDuringCheck, true, 'disabling auto updates leaves the manual install running');
+    assert.equal(releaseChecks, 1, 'manual install reuses the in-flight release check');
     const installed = JSON.parse(await fs.readFile(path.join(folder, 'attempt.json'), 'utf8'));
     const updated = JSON.parse(await fs.readFile(path.join(folder, 'pending.json'), 'utf8'));
     assert.equal(installed.folder, updated.folder);
@@ -180,10 +201,13 @@ const { createDesktopUpdates } = require('../electron/app-update.cjs');
     await fs.rm(path.join(folder, 'installing.pid'));
 
     const checking = once(events, 'checking');
+    let attempts = 0;
     const cancellable = createDesktopUpdates({ ...config, source: {
       ...config.source,
       checkUpdate: async (_current, _request, signal) => {
+        attempts++;
         events.emit('checking', signal);
+        if (attempts > 1) return { published: false };
         await once(signal, 'abort').catch(() => {});
         signal.throwIfAborted();
       },
@@ -192,7 +216,10 @@ const { createDesktopUpdates } = require('../electron/app-update.cjs');
     const [signal] = await checking;
     cancellable.setEnabled(false);
     assert.equal(signal.aborted, true, 'disabling automatic updates cancels an ongoing check');
-    await fs.rm(path.join(folder, 'disabled'));
+    const resumed = once(events, 'checking');
+    cancellable.setEnabled(true);
+    const [newSignal] = await resumed;
+    assert.equal(newSignal.aborted, false, 're-enabling while cancellation settles starts a fresh check');
 
     testMock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
     try {

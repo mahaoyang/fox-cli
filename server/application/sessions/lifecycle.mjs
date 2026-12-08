@@ -113,8 +113,9 @@ export function createSessionLifecycle(deps) {
         e.archivedAt = now(); e.disconnected = true;
         deps.onArchived?.(id, sid);
         if (sessions.get(id) === sid) {
-          const active = rows(id).filter(row => !row.archivedAt), all = rows(id), index = all.indexOf(e);
-          const next = all.slice(0, index).reverse().find(row => !row.archivedAt) || active[0];
+          const visible = row => !row.archivedAt && !row.handoffBackground;
+          const all = rows(id), index = all.indexOf(e);
+          const next = all.slice(0, index).reverse().find(visible) || all.find(visible);
           if (next) conversationState.select(id, next.sessionId); else conversationState.select(id, null);
         }
         await save(id);
@@ -314,6 +315,65 @@ export function createSessionLifecycle(deps) {
       ? { warning: `CLI 会话资源待回收：${tombstones[id][e.sessionId].nativeError}` }
       : {};
   }
+  async function commitCleared(id, replacement, members, previousSelection) {
+    const registry = sessionRegistry(), removedPaths = new Map();
+    const selections = new Map([[id, previousSelection]]);
+    const previousTombstones = [];
+    const affected = new Set();
+    const sid = replacement.sessionId;
+    try {
+      deps.adoptAttachmentAliases?.(DATA, members.map(([, entry]) => entry));
+      for (const [owner, entry] of members) {
+        // Suppress re-import of retired native IDs while keeping provider-owned history.
+        const profile = tombstones[owner] ||= {};
+        for (const key of new Set([entry.sessionId, entry.session?.nativeSessionId].filter(Boolean))) {
+          previousTombstones.push([profile, key, profile[key]]);
+          profile[key] = { deletedAt: now() };
+        }
+        affected.add(owner);
+        if (!selections.has(owner)) selections.set(owner, sessions.get(owner));
+        conversationState.remove(owner, entry.sessionId);
+        if (Object.hasOwn(registry, entry.sessionId)) {
+          removedPaths.set(entry.sessionId, registry[entry.sessionId]);
+          delete registry[entry.sessionId];
+        }
+      }
+      if (previousSelection && !members.some(([owner, entry]) => owner === id && entry.sessionId === previousSelection)) {
+        conversationState.select(id, previousSelection);
+      }
+      registry[sid] = replacement.cwd;
+      writeJson(file, tombstones);
+      saveSessionRegistry(registry);
+      await saveConversations();
+    } catch (error) {
+      conversationState.remove(id, sid);
+      for (const [owner, entry] of members) conversationState.put(owner, entry);
+      for (const [owner, selection] of selections) {
+        const current = sessions.get(owner);
+        if (!current || current === sid) conversationState.select(owner, selection);
+      }
+      for (const [profile, key, prior] of previousTombstones.reverse()) {
+        if (prior) profile[key] = prior; else delete profile[key];
+      }
+      const currentRegistry = sessionRegistry();
+      delete currentRegistry[sid];
+      for (const [oldId, cwd] of removedPaths) currentRegistry[oldId] = cwd;
+      try {
+        writeJson(file, tombstones);
+        saveSessionRegistry(currentRegistry);
+        await saveConversations();
+      } catch (rollbackError) { console.error('无法保存清空前的会话状态:', rollbackError.message); }
+      throw error;
+    }
+    for (const [owner, entry] of members) {
+      try { deps.onRemoved?.(owner, entry.sessionId); }
+      catch (error) { console.error('无法回收清空后的会话资源:', error.message); }
+      if (!acpProcesses?.get(owner)?.listBackgroundTasks?.(entry.sessionId)?.length) {
+        void closeRuntime(owner, entry).catch(error => console.error('无法关闭已清空的 CLI 会话:', error.message));
+      }
+    }
+    return () => { for (const owner of affected) publish(owner); };
+  }
   function forgetProfile(id) { if (tombstones[id]) { delete tombstones[id]; writeJson(file, tombstones); } }
-  return { requireIdle, requireNoDurableTasks, retireTransferred, closeRuntime, cleanupDeletedWorkspaces, cleanupOrphanProjects, history, select, archive, restore, keep, sync, remove, cleanup, expirationPreview, archivedPreview, unkeptArchivedPreview, clearArchived, clearUnkeptArchived, forgetProfile, exclusive: locked, isLocked, isProfileLocked, writeSession };
+  return { sessionBusy: deps.sessionBusy || busy, commitCleared, requireIdle, requireNoDurableTasks, retireTransferred, closeRuntime, cleanupDeletedWorkspaces, cleanupOrphanProjects, history, select, archive, restore, keep, sync, remove, cleanup, expirationPreview, archivedPreview, unkeptArchivedPreview, clearArchived, clearUnkeptArchived, forgetProfile, exclusive: locked, isLocked, isProfileLocked, writeSession };
 }

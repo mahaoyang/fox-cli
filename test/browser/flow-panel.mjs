@@ -71,9 +71,9 @@ try {
   await page.goto(base + '/flow-fixture');
   // Isolate the controller to exercise explicit updates and session ownership.
   await page.evaluate(async () => {
-    document.body.innerHTML = '<button id="flow-toggle"></button><div class="chat-body" style="--chat-indent:510px;height:850px;position:relative"><div class="composer-wrap"></div><textarea id="prompt-input"></textarea></div>';
+    document.body.innerHTML = '<button id="flow-toggle"></button><div class="chat-body" style="--chat-indent:510px;height:850px;position:relative"><div class="composer-wrap"></div><div class="workspace-bento"><template data-component-slot="workspace-panels"></template></div><textarea id="prompt-input"></textarea></div>';
     const { initPromptEditor } = await import('/modules/prompt-editor.js'); initPromptEditor().style.marginLeft = '520px';
-    const { createFlowPanel } = await import('/modules/flow-panel.js');
+    const { createFlowPanel } = await import('/components/session-panels/flow-panel.js');
     const { createAnnotationDrafts } = await import('/modules/annotation-drafts.js');
     const drafts = new Map();
     window.flowAnnotations = createAnnotationDrafts({
@@ -164,7 +164,7 @@ try {
 
   await page.evaluate(async () => {
     const { registerMarkdownExtension, renderMarkdown } = await import('/output.js');
-    registerMarkdownExtension((await import('/components/panel-markdown.js')).panelMarkdown({ flow: true }));
+    registerMarkdownExtension((await import('/components/session-panels/panel-markdown.js')).panelMarkdown({ flow: true }));
     const output = document.createElement('div'); output.id = 'history-flow';
     output.innerHTML = renderMarkdown('```json\n' + JSON.stringify({ title: '历史图', nodes: [{ id: 'old', title: '历史步骤' }] }) + '\n```'); document.body.append(output);
   });

@@ -16,8 +16,8 @@ try {
   await page.goto('http://127.0.0.1:' + String(ready).match(/FOX_READY:(\d+)/)[1]);
   await page.evaluate(async () => {
     const { initPromptEditor } = await import('/modules/prompt-editor.js');
-    const { createFlowPanel } = await import('/modules/flow-panel.js');
-    document.body.innerHTML = '<button id="flow-toggle"></button><div class="chat-body"><textarea id="prompt-input"></textarea></div>';
+    const { createFlowPanel } = await import('/components/session-panels/flow-panel.js');
+    document.body.innerHTML = '<button id="flow-toggle"></button><div class="chat-body"><div class="workspace-bento"><template data-component-slot="workspace-panels"></template></div><textarea id="prompt-input"></textarea></div>';
     initPromptEditor();
     const { createAnnotationDrafts } = await import('/modules/annotation-drafts.js');
     const records = new Map(JSON.parse(localStorage.getItem('annotation-fixture') || '[]'));

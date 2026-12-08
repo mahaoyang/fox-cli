@@ -1,5 +1,5 @@
-import { normalizeStorybook } from '../../shared/contracts/storybook.js';
-import { api } from './api.js';
+import { normalizeStorybook } from '../../../shared/contracts/storybook.js';
+import { api } from '../../modules/api.js';
 export { normalizeStorybook };
 export function latestStorybook(messages) {
   for (const message of [...messages].reverse()) {

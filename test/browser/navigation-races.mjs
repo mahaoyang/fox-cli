@@ -6,17 +6,24 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 const { chromium } = await import(process.env.FOX_PLAYWRIGHT_PATH || 'playwright');
 const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'fox-navigation-'));
-const base = 'http://127.0.0.1:14228';
-const server = spawn(process.execPath, ['server.mjs'], { env: { ...process.env, FOX_DATA_DIR: dir, PORT: '14228', HOST: '127.0.0.1' }, stdio: ['ignore', 'pipe', 'pipe'] });
-let browser, release;
+const server = spawn(process.execPath, ['server.mjs'], { env: { ...process.env, FOX_DATA_DIR: dir, PORT: '0', HOST: '127.0.0.1' }, stdio: ['ignore', 'pipe', 'inherit'] });
+const exited = once(server, 'exit');
+let base, browser, release;
 async function api(route, body) {
   const response = await fetch(`${base}/api/${route}`, { method: body ? 'POST' : 'GET', headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
   const data = await response.json(); assert.ok(response.ok, JSON.stringify(data)); return data;
 }
 try {
-  await once(server.stdout, 'data');
+  for await (const chunk of server.stdout.iterator({ destroyOnReturn: false })) {
+    const port = String(chunk).match(/FOX_READY:(\d+)/)?.[1];
+    if (port) {
+      base = `http://127.0.0.1:${port}`;
+      break;
+    }
+  }
+  assert.ok(base, 'backend starts before navigation tests');
   const { instance } = await api('instances', { name: '导航竞态', simulation: true });
-  await api('instances', { name: '迁移目标', simulation: true });
+  const { instance: other } = await api('instances', { name: '迁移目标', simulation: true });
   const route = `instances/${instance.id}`;
   const a = await api(route + '/sessions', {});
   await api(route + '/prompt', { sessionId: a.sessionId, text: 'session A history' });
@@ -197,12 +204,46 @@ try {
   await page.locator('#current-model').focus();
   const completedTransfer = page.waitForResponse(response => response.url().endsWith('/transfer'));
   release();
-  assert.ok((await completedTransfer).ok(), 'the server completes the background transfer');
-  await originalTab.waitFor({ state: 'detached' });
+  const handedOff = await completedTransfer;
+  assert.ok(handedOff.ok(), 'the server completes the background handoff');
+  assert.equal(handedOff.request().postDataJSON().mode, 'handoff');
+  const target = await handedOff.json();
+  await page.locator(`[data-tab-session="${target.sessionId}"]`).waitFor();
+  assert.equal(await originalTab.count(), 0, 'the retained native session has no separate tab');
   assert.equal(await page.locator('.session-tab.active').getAttribute('data-tab-session'), b.sessionId);
-  assert.ok(await page.locator('#current-model').evaluate(button => document.activeElement === button), 'background transfer keeps focus in the current view');
+  assert.ok(await page.locator('#current-model').evaluate(button => document.activeElement === button), 'background handoff keeps focus in the current view');
+  const targetTab = page.locator(`[data-tab-session="${target.sessionId}"]`);
+  const groupKey = await targetTab.getAttribute('data-key');
+  assert.match(groupKey, /^handoff:/);
+  await page.reload();
+  await targetTab.waitFor();
+  assert.equal(await originalTab.count(), 0, 'the background session remains hidden after reload');
+  await targetTab.click();
+  await page.locator('#account-select').click();
+  await page.locator('#target-menu').getByRole('button', { name: /导航竞态/ }).click();
+  await page.locator(`.session-tab.active[data-tab-session="${a.sessionId}"]`).waitFor();
+  assert.equal(await targetTab.count(), 0, 'switching back hides the other native session');
+  assert.equal(await originalTab.getAttribute('data-key'), groupKey, 'the logical tab keeps its identity');
+  await originalTab.getByRole('button', { name: '关闭会话' }).click();
+  await originalTab.waitFor({ state: 'detached' });
+  assert.equal(await targetTab.count(), 0, 'closing the foreground tab does not revive a background tab');
+  const otherRoute = `instances/${other.id}`;
+  const separate = await api(otherRoute + '/sessions', {});
+  await page.reload();
+  await page.locator(`.session-tab.active[data-tab-session="${b.sessionId}"]`).waitFor();
+  const separateTab = page.locator(`[data-tab-session="${separate.sessionId}"]`);
+  await separateTab.waitFor();
+  const replying = api(otherRoute + '/prompt', { sessionId: separate.sessionId, text: '另一个账户的回复' });
+  await separateTab.locator('.tab-dot[data-state="running"]').waitFor({ state: 'visible' });
+  await replying;
+  const unreadDot = separateTab.locator('.tab-dot[data-state="unread"]');
+  await unreadDot.waitFor({ state: 'visible' });
+  assert.equal(await unreadDot.evaluate(dot => getComputedStyle(dot).animationName), 'none');
+  assert.equal(await page.locator('.session-tab.active').getAttribute('data-tab-session'), b.sessionId, 'reply completion keeps the selected tab');
+  await separateTab.click();
+  await separateTab.locator('.tab-dot[data-state="idle"]').waitFor({ state: 'attached' });
   assert.deepEqual(errors, []);
   console.log('PASS browser: A → B → A stale responses and rename errors, reopened creation dialog and archive restore selection isolation');
 } finally {
-  release?.(); await browser?.close(); server.kill(); await once(server, 'exit'); await fs.rm(dir, { recursive: true, force: true });
+  release?.(); await browser?.close(); server.kill(); await exited; await fs.rm(dir, { recursive: true, force: true });
 }

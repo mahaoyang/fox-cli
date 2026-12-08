@@ -2,6 +2,9 @@ import { readCompactedRollout } from '../server/infrastructure/providers/codex-r
 import { referencePathExists } from '../server/infrastructure/files/paths.mjs';
 import { createTransferReferenceResolver } from '../server/application/sessions/transfer-references.mjs';
 const transferReferences = createTransferReferenceResolver(referencePathExists);
+import { createDurableTaskStore } from '../server/infrastructure/durable-tasks/store.mjs';
+import { setTimeout as delay } from 'node:timers/promises';
+import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -17,7 +20,7 @@ const continuationContext = entry => buildTransferContext(entry).context;
 const transferContextPlan = createTransferContextPlanner({ transferReferences, readCompactedRollout });
 const transferContext = async (entry, home, provider) => (await transferContextPlan(entry, home, provider)).context;
 const root = await fs.mkdtemp(path.join(os.tmpdir(), 'fox-transfer-'));
-let child;
+let child, durableStore;
 try {
   const home = path.join(root, 'source'), target = path.join(root, 'target');
   const cwd = path.join(home, 'cwd'); await fs.mkdir(cwd, { recursive: true });
@@ -160,6 +163,8 @@ try {
   const review = await handoff(a, currentId, b);
   assert.deepEqual(review.profiles.map(profile => profile.id), [a.id, b.id]);
   assert.ok(review.profiles[1].conversations.some(entry => entry.sessionId === review.sessionId && entry.handoffGroup));
+  assert.equal(review.profiles[0].conversations.find(entry => entry.sessionId === currentId).handoffBackground, true);
+  assert.equal(review.profiles[1].conversations.find(entry => entry.sessionId === review.sessionId).handoffBackground, false);
   const bEntry = await getSession(b, review.sessionId);
   assert.equal(bEntry.cwd, returned.cwd);
   assert.equal(bEntry.workState.draft, undefined);
@@ -171,6 +176,7 @@ try {
   child.kill('SIGTERM');
   await once(child, 'exit');
   port = await startServer();
+  assert.equal((await getSession(a, currentId)).handoffBackground, true, 'background placement survives restart');
   assert.equal((await handoff(a, currentId, b)).sessionId, review.sessionId, 'linked session ID survives restart');
   await api(`/api/instances/${b.id}/select-session`, { sessionId: review.sessionId, connect: true });
   await send(b, review.sessionId, 'B reviewed the first draft');
@@ -195,9 +201,76 @@ try {
   const combined = (await handoffPromptBlocks(aEntry, transferReferences))[0].text;
   assert.match(combined, /B reviewed the first draft/);
   assert.match(combined, /C checked the changes/);
+  durableStore = createDurableTaskStore(data);
+  let render;
+  if (durableStore) {
+    render = durableStore.submit({
+      profileId: a.id, sessionId: currentId, cwd: returned.cwd, toolId: 'video-studio', source: '视频制作',
+    }, {
+      requestId: randomUUID(), kind: 'render', title: 'Independent render', command: process.execPath,
+      args: ['-e', 'console.log("render remains available"); setInterval(() => {}, 500)'],
+    }, { PATH: process.env.PATH }, process.execPath);
+    child.kill('SIGTERM');
+    await once(child, 'exit');
+    port = await startServer();
+  }
+  const group = aEntry.handoffGroup;
+  const reset = await api(`/api/instances/${a.id}/reset-context`, { sessionId: currentId });
+  const resetEntry = await getSession(a, reset.sessionId);
+  assert.notEqual(reset.sessionId, currentId);
+  assert.equal(resetEntry.handoffGroup, group);
+  assert.equal(resetEntry.events.length, aEntry.events.length);
+  assert.ok(resetEntry.events.every(packet => packet.historyOnly));
+  assert.equal(resetEntry.workState.queue[0].text, 'keep A queue');
+  assert.equal(resetEntry.workState.queueEnabled, false);
+  assert.equal((await getSession(b, review.sessionId)).sessionId, review.sessionId);
+
+  await api(`/api/instances/${c.id}/archive-session`, { sessionId: peer.sessionId });
+  const preview = await api(`/api/instances/${a.id}/clear?sessionId=${reset.sessionId}`, null, 'GET');
+  assert.deepEqual([preview.branches, preview.queued, preview.running], [3, 1, 0]);
+  await api(`/api/instances/${a.id}/work-state`, {
+    sessionId: reset.sessionId, value: { queue: [...resetEntry.workState.queue, { id: 'new-queued', text: 'new queued work' }] },
+  }, 'PATCH');
+  await assert.rejects(() => api(`/api/instances/${a.id}/clear`, { sessionId: reset.sessionId, preview }), /clear_scope_changed/);
+  const latestPreview = await api(`/api/instances/${a.id}/clear?sessionId=${reset.sessionId}`, null, 'GET');
+  assert.equal(latestPreview.queued, 2);
+  const clean = await api(`/api/instances/${a.id}/clear`, { sessionId: reset.sessionId, preview: latestPreview });
+  assert.equal(clean.removed.length, 3);
+  assert.equal(clean.entry.handoffGroup, group);
+  assert.equal(clean.entry.cwd, resetEntry.cwd);
+  assert.equal(clean.entry.workState.draft, 'keep A draft');
+  assert.equal(clean.entry.workState.queue?.length || 0, 0);
+  assert.equal((await getSession(a, clean.sessionId)).events.length, 0);
+  assert.ok(!(await api(`/api/instances/${c.id}/history`, null, 'GET')).sessions.some(row => row.sessionId === peer.sessionId));
+  assert.ok((await api(`/api/instances/${a.id}/history`, null, 'GET')).sessions.some(row => row.sessionId === sibling.sessionId && row.keep));
+  child.kill('SIGTERM');
+  await once(child, 'exit');
+  port = await startServer();
+  const newReview = await handoff(a, clean.sessionId, b);
+  assert.notEqual(newReview.sessionId, review.sessionId);
+  assert.equal((await getSession(b, newReview.sessionId)).events.length, 0);
+  if (render) {
+    const background = `/api/instances/${b.id}/background-task`;
+    const tasks = await api(`${background}?sessionId=${newReview.sessionId}`, null, 'GET');
+    assert.equal(tasks.tasks.find(task => task.toolCallId === render.toolCallId)?.status, 'running');
+    assert.equal((await api(background, { sessionId: newReview.sessionId, toolCallId: render.toolCallId, action: 'stop' })).requested, true);
+    const deadline = Date.now() + 12000;
+    let output;
+    do {
+      ({ output } = await api(background, { sessionId: newReview.sessionId, toolCallId: render.toolCallId, action: 'output' }));
+      if (output) break;
+      await delay(100);
+    } while (Date.now() < deadline);
+    assert.match(output, /render remains available/);
+  }
+  console.log('PASS: account context reset preserves transcript and peers, group clear removes archived branches and queues across restart');
   console.log('PASS: cross-CLI and same-CLI handoff, restart, incremental context, deduplication and per-session drafts/queues');
   console.log('PASS: transfer files, uploads, local paths, symlinks, cross-provider session, draft/queue, source removal, target selection and failure preservation');
 } finally {
   if (child && child.exitCode === null) { child.kill('SIGTERM'); await once(child, 'exit'); }
+  if (durableStore) {
+    await durableStore.stopAll();
+    await delay(100);
+  }
   await fs.rm(root, { recursive: true, force: true });
 }

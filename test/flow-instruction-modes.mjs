@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { flowInstructionRequest } from '../public/modules/flow-panel-content.js';
+import { flowInstructionRequest } from '../public/components/session-panels/flow-panel-content.js';
 
 for (const realtime of [false, true]) {
   const analysis = flowInstructionRequest('analysis', realtime);

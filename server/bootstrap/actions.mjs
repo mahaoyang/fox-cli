@@ -15,7 +15,7 @@ import { listAttachments, deleteAttachments } from '../infrastructure/files/atta
 import { previewFile } from '../infrastructure/files/attachments.mjs';
 import { openInFileManager } from '../infrastructure/files/file-manager.mjs';
 import appUpdate from '../infrastructure/system/app-update.cjs';
-import { ApplicationError } from '../../shared/contracts/errors.js';
+import { guardProfileActions } from '../application/management/profile-action-guard.mjs';
 import { createApplicationActions } from '../application/management/actions.mjs';
 import { createSessionActions } from '../application/sessions/actions.mjs';
 import { createTaskActions } from '../application/tasks/actions.mjs';
@@ -57,7 +57,7 @@ export function createBackendActions(deps) {
     sanitize: deps.sanitize,
     publish: deps.publish,
   });
-  const profiles = [createSessionActions({
+  const sessions = createSessionActions({
     mountContexts: deps.mountContexts,
     transferReferences: deps.transferReferences,
     transferContextPlan: deps.transferContextPlan,
@@ -84,7 +84,8 @@ export function createBackendActions(deps) {
     sessionRegistry: deps.sessionRegistry,
     saveSessionRegistry: deps.saveSessionRegistry,
     initializations: deps.initializations,
-  }), createTaskActions({
+  });
+  const tasks = createTaskActions({
     durableTasks: deps.durableTasks,
     profileState: deps.profileState,
     conversationState: deps.conversationState,
@@ -111,7 +112,8 @@ export function createBackendActions(deps) {
     modeService: deps.modeService,
     permissionRequests: deps.permissionRequests,
     answerPermission: deps.answerPermission,
-  }), createProfileActions({
+  });
+  const profiles = createProfileActions({
     durableTasks: deps.durableTasks,
     waitForPort, proxyNodes, exitInfo, profileFiles: deps.profileFiles,
     listAttachments, ccrOrigin, saveDeepseekCredentials, parseProxy,
@@ -158,36 +160,21 @@ export function createBackendActions(deps) {
     proxyDefaults: deps.proxyDefaults,
     startProxy: deps.startProxy,
     appSettings: deps.appSettings,
-  })];
-  function guarded(execute, group) {
-    const readOnly = new Set(['get-task', 'model-options', 'get-defaults', 'proxy-diagnostics', 'proxy-exit', 'search-files', 'preview-file', 'session-preview', 'session-transcript', 'export-sessions', 'history-search', 'history']);
-    return async request => {
-      const { id, operation, input } = request, item = deps.instances.get(id);
-      if (!item) throw new ApplicationError('实例不存在', { status: 404 });
-      const proxyOnlyUpdate = operation === 'update' && input && !input.importPath && !input.apiKey && (input.proxyUri !== undefined || input.proxyEnabled !== undefined);
-      if (group === 'profiles' && ['delete', 'login', 'update'].includes(operation) && !proxyOnlyUpdate && deps.lifecycle.isLocked(id)) throw new ApplicationError('会话正在处理，请稍后重试');
-      if (!readOnly.has(operation)) {
-        if (deps.lifecycle.isProfileLocked(id) && !['cancel', 'permission', 'stop'].includes(operation)) throw new ApplicationError('配置正在处理，请稍后重试');
-        if (deps.importingProfiles.has(id) && operation !== 'stop') throw new ApplicationError('配置正在导入，请稍后重试');
-      }
-      const resolvedRequest = { ...request, item };
-      const replacesCredentials = input?.importPath || input?.apiKey;
-      const updatesProxy = input?.proxyUri !== undefined || input?.proxyEnabled !== undefined;
-      if (group === 'profiles' && operation === 'update' && (replacesCredentials || updatesProxy)) {
-        const interruptConnection = proxyOnlyUpdate && input.proxyEnabled === false
-          && item.proxyEnabled !== false && deps.lifecycle.isLocked(id);
-        const update = deps.lifecycle.exclusive(id, () => execute(resolvedRequest), { allowBusy: Boolean(proxyOnlyUpdate) });
-        if (interruptConnection) {
-          // Release a stalled connection operation after fencing new work.
-          const error = new Error('代理配置已更新，已断开连接');
-          deps.abortStart?.(id, error.message);
-          deps.rejectPending?.(id, error);
-          deps.stopChild?.(deps.acpProcesses, id);
-        }
-        return update;
-      }
-      return execute(resolvedRequest);
-    };
-  }
-  return { application, sessions: guarded(profiles[0], 'sessions'), tasks: guarded(profiles[1], 'tasks'), profiles: guarded(profiles[2], 'profiles') };
+  });
+  const admission = {
+    instances: deps.instances,
+    lifecycle: deps.lifecycle,
+    importingProfiles: deps.importingProfiles,
+    interruptConnection(id, error) {
+      deps.abortStart?.(id, error.message);
+      deps.rejectPending?.(id, error);
+      deps.stopChild?.(deps.acpProcesses, id);
+    },
+  };
+  return {
+    application,
+    sessions: guardProfileActions(admission, sessions, 'sessions'),
+    tasks: guardProfileActions(admission, tasks, 'tasks'),
+    profiles: guardProfileActions(admission, profiles, 'profiles'),
+  };
 }

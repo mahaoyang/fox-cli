@@ -14,7 +14,8 @@ export function createSessionsRoutes({ execute }) {
     if (req.method === 'PATCH' && action === 'session-title') operation = 'session-title';
     if (req.method === 'PATCH' && action === 'work-state') operation = 'work-state';
     if (req.method === 'PATCH' && action === 'history') operation = 'keep-history';
-    if (req.method === 'POST' && (action === 'clear' || action === 'sessions')) operation = 'create';
+    if (req.method === 'GET' && action === 'clear') operation = 'clear-preview';
+    if (req.method === 'POST' && ['clear', 'reset-context', 'sessions'].includes(action)) operation = 'create';
     if (req.method === 'POST' && action === 'select-session') operation = 'select-session';
     if (req.method === 'POST' && action === 'history-sync') operation = 'history-sync';
     if (req.method === 'POST' && action === 'resume-session') operation = 'resume-session';

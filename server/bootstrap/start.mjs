@@ -1,3 +1,5 @@
+import { createKiroUpdateNormalizer } from '../infrastructure/providers/kiro-update.mjs';
+import { createProviderTurnTracker } from '../application/tasks/provider-turns.mjs';
 import { createTransferReferenceResolver } from '../application/sessions/transfer-references.mjs';
 import { createTransferContextPlanner } from '../application/sessions/transfer-files.mjs';
 import { readCompactedRollout } from '../infrastructure/providers/codex-rollout-transfer.mjs';
@@ -20,10 +22,10 @@ import { createDeepseekAdapter } from '../infrastructure/providers/deepseek.mjs'
 import { createClaudeAdapter } from '../infrastructure/providers/claude.mjs';
 import { claudeEnv, claudeSystemEnv, resolveClaude } from '../infrastructure/providers/claude-runtime.mjs';
 import { cachedCcrModels } from '../infrastructure/providers/ccr-model-cache.mjs';
-import { createCcrClientAdapter, getCcrUsage } from '../infrastructure/providers/ccr.mjs';
+import { createCcrClientAdapter, createCcrLaunchConfig, getCcrUsage } from '../infrastructure/providers/ccr.mjs';
 import { createCodexAdapter } from '../infrastructure/providers/codex.mjs';
 import { realUserHome, agentDirectories, executableSearchPath } from '../infrastructure/processes/agent-env.mjs';
-import { listAttachments } from '../infrastructure/files/attachment-library.mjs';
+import { adoptAttachmentAliases, listAttachments } from '../infrastructure/files/attachment-library.mjs';
 import { collectAttachments, promptBlocks } from '../infrastructure/files/attachments.mjs';
 import { createProviderSessionProtocol } from '../infrastructure/providers/session-protocol.mjs';
 import { normalizeDirectory, ensureWorkspace, discardEmptyWorkspace, referencePathExists } from '../infrastructure/files/paths.mjs';
@@ -33,8 +35,8 @@ import { createPromptHistoryActions } from '../application/management/prompt-his
 import { createProcessControl } from '../infrastructure/processes/control.mjs';
 import { createModelCatalog } from '../application/management/model-catalog.mjs';
 import { createSessionDiscovery } from '../application/connections/discovery.mjs';
-import { createBackendQueries } from '../application/queries/backend.mjs';
-import { createEventStreams } from '../transport/events.mjs';
+import { createBackendQueries, sessionReplyStatus } from '../application/queries/backend.mjs';
+import { createEventStreams, SESSION_REPLY_STREAM } from '../transport/events.mjs';
 import { machineSeed } from '../infrastructure/system/identity.mjs';
 import { createMaintenance } from '../application/maintenance/manager.mjs';
 import { createShutdown } from '../application/maintenance/shutdown.mjs';
@@ -56,8 +58,6 @@ import { createPromptService } from '../application/tasks/prompt.mjs';
 import { createHttpHandler } from '../transport/index.mjs';
 import { createComponentAgentEnvironment, registerComponents } from './components.mjs';
 import { registerSessionComponents } from './session-components.mjs';
-import { sessionComponentPreferences } from '../../shared/policies/session-components.js';
-import { componentEnabled } from './optional-component.mjs';
 import { createCompactionManager } from '../application/tasks/compaction-jobs.mjs';
 import { createCodexLogin } from '../application/accounts/codex-login.mjs';
 import { lockStore } from '../infrastructure/persistence/lock.mjs';
@@ -114,27 +114,21 @@ const promptKey = (id, sid) => `${id}:${sid}`;
 const activeSessionIds = id => runner.list(id).filter(task => task.kind === 'prompt').map(task => task.sessionId);
 const hasActivePrompt = (id, sid) => activeSessionIds(id).some(sessionId => sid === undefined || sessionId === sid);
 let queueService;
-const automaticTurns = new Map();
-function startAutomaticTurn(id, sessionId) {
-  const key = promptKey(id, sessionId);
-  const turn = automaticTurns.get(key);
-  if (!turn || runner.busy(id, sessionId)) return;
-  automaticTurns.delete(key);
-  if (!turn.isRunning()) return;
-  runner.start(id, sessionId, 'prompt', async () => {
-    try { return await turn.promise; }
-    finally {
-      cancellingPrompts.delete(key);
-      checkpointConversations();
-    }
-  });
-}
+const providerTurns = createProviderTurnTracker({
+  keyFor: promptKey,
+  currentRunner: () => runner,
+  onSettled(key) {
+    cancellingPrompts.delete(key);
+    checkpointConversations();
+  },
+});
 const runner = createSessionRunner({ acquire: id => runtimeResources.acquire(id), onChange(task) {
   if (task.kind === 'prompt') {
     publish(task.profileId, 'activity', { sessionId: task.sessionId, running: task.status === 'running' });
+    publishEvent(SESSION_REPLY_STREAM, 'reply', sessionReplyStatus(task));
   }
   publish(task.profileId, 'task', task);
-  if (task.status !== 'running') startAutomaticTurn(task.profileId, task.sessionId);
+  if (task.status !== 'running') providerTurns.resume(task.profileId, task.sessionId);
   queueService?.taskChanged(task);
 } });
 
@@ -152,7 +146,7 @@ const importingProfiles = new Set();
 const durableTasks = createDurableTaskStore(DATA);
 const { profileFiles, instanceHome, sharedWorkspace, newWorkspace, ensureProfile, importProfile, sessionRegistry, saveSessionRegistry, managedWorkspace, cleanupWorkspace } = createProfileStore(DATA, importingProfiles, agentEnv);
 const { rememberSession, markDisconnected } = createConversationCatalog({ conversationState, conversations, sessions, instances, changed: id => { checkpointConversations(); publish(id, 'conversations', sanitize(instances.get(id))); }, checkpoint: () => checkpointConversations() });
-const { rpc, notify, answerPermission, handleAcpLine, rejectPending, settleCancelledPrompt } = createAcpTransport({ acpProcesses, permissionRequests, cancellingPrompts, compactWaiters, conversations, publish, logRuntime, contextChanged: (id, sid) => queueService?.contextChanged(id, sid) });
+const { rpc, notify, answerPermission, handleAcpLine, rejectPending, settleCancelledPrompt } = createAcpTransport({ acpProcesses, permissionRequests, cancellingPrompts, compactWaiters, conversations, publish, logRuntime, normalizeUpdate: createKiroUpdateNormalizer(conversations), contextChanged: (id, sid) => queueService?.contextChanged(id, sid) });
 const { stopChild, stopAndWait: stopAcpAndWait } = createProcessControl({ defaultGroup: acpProcesses, onStop: (group, id) => { if (group === acpProcesses) rejectPending(id, new Error('Kiro ACP 已断开')); } });
 const { operation, requireSessionCapability, listSavedSessions } = createSessionDiscovery({ instances, initializations, rpc });
 const providerSessions = createProviderSessionProtocol({ rpc, acpProcesses, kiroModels, kiroModelRefreshes, refreshKiroModels: (...args) => refreshKiroModels(...args) });
@@ -180,17 +174,10 @@ runtimes.beforeActivate = async (name, binaryPath, version) => {
   }
 };
 
-const { initializeKiroCredentials, prepareKiro, startAcp, abortStart, refreshKiroModels, queryAntigravityUsage, deleteAntigravitySession, reconnectSession, starts } = createProviderRuntime({ createCcrClientAdapter, getCcrUsage, cachedCcrModels, claudeEnv, claudeSystemEnv, resolveClaude, createClaudeAdapter, createDeepseekAdapter, ccrOrigin, deepseekCredentials, discoverKiroModelTemplate, createSessionProcesses, readCliLogs, createCcrModelDiscovery, createCodexAdapter, createSimulation, restorePendingKiroCredentials, initializeAgentDirectories, executableSearchPath, realUserHome, systemAgentEnv, resolveSystemBinary, antigravityEnv, deleteAntigravityConversation, readAntigravityUsage, resolveAntigravity,  ensureProfile, runtimes, spawn, importingProfiles, acpProcesses, proxyProcesses, loginProcesses, sessions, conversations, initializations, diagnostics, kiroModels, kiroModelRefreshes, applyProxy, assertProxy, stopChild, markDisconnected, handleAcpLine, permissionRequests, compactWaiters, rpc, providerSessions, publish, rejectPending, rememberModelCatalog: (provider, data) => rememberModelCatalog(provider, data), requireSessionCapability,
+const { initializeKiroCredentials, prepareKiro, startAcp, abortStart, refreshKiroModels, queryAntigravityUsage, deleteAntigravitySession, reconnectSession, starts } = createProviderRuntime({ createCcrClientAdapter, createCcrLaunchConfig, getCcrUsage, cachedCcrModels, claudeEnv, claudeSystemEnv, resolveClaude, createClaudeAdapter, createDeepseekAdapter, ccrOrigin, deepseekCredentials, discoverKiroModelTemplate, createSessionProcesses, readCliLogs, createCcrModelDiscovery, createCodexAdapter, createSimulation, restorePendingKiroCredentials, initializeAgentDirectories, executableSearchPath, realUserHome, systemAgentEnv, resolveSystemBinary, antigravityEnv, deleteAntigravityConversation, readAntigravityUsage, resolveAntigravity,  ensureProfile, runtimes, spawn, importingProfiles, acpProcesses, proxyProcesses, loginProcesses, sessions, conversations, initializations, diagnostics, kiroModels, kiroModelRefreshes, applyProxy, assertProxy, stopChild, markDisconnected, handleAcpLine, permissionRequests, compactWaiters, rpc, providerSessions, publish, rejectPending, rememberModelCatalog: (provider, data) => rememberModelCatalog(provider, data), requireSessionCapability,
   acquireProviderBackground: id => runtimeResources.acquire(id),
   checkpointProviderEvents: () => checkpointConversations(),
-  trackProviderTurn(id, sessionId, promise, isRunning) {
-    const key = promptKey(id, sessionId);
-    const turn = { promise, isRunning };
-    automaticTurns.set(key, turn);
-    const forget = () => { if (automaticTurns.get(key) === turn) automaticTurns.delete(key); };
-    void promise.then(forget, forget);
-    startAutomaticTurn(id, sessionId);
-  },
+  trackProviderTurn: providerTurns.track,
   logRuntime,
 });
 
@@ -228,7 +215,7 @@ function publish(id, event, data) {
 const { profile: sanitize } = createProfileQueries({ runtimes, instanceHome, loginProcesses, acpProcesses, sessions, activeSessionIds, runner, queues: () => queueService, conversations, managedWorkspace });
 const promptHistoryStore = createPromptHistoryStore(path.join(DATA, 'prompt-history.json'));
 let sessionComponents;
-const lifecycle = createSessionLifecycle({ durableTasks, projectStorage: createProjectStorage(DATA), listAttachments, readJson, writeJson,
+const lifecycle = createSessionLifecycle({ durableTasks, projectStorage: createProjectStorage(DATA), adoptAttachmentAliases, listAttachments, readJson, writeJson,
   acquire: id => runtimeResources.acquire(id),
   conversationState, DATA, instances, conversations, sessions, acpProcesses, initializations,
   sessionBusy: (id, sid) => runner.busy(id, sid) || queueService?.busy(id, sid) || compactWaiters.has(`${id}:${sid}`),
@@ -241,7 +228,20 @@ const lifecycle = createSessionLifecycle({ durableTasks, projectStorage: createP
   onRemoved: (id, sid) => { queueService?.forget(id, sid); promptHistoryStore.remove(id, undefined, sid); sessionComponents?.onRemoved?.(id, sid); },
 });
 const { toolsService, toolSettings, toolCatalogFields, mountContexts, componentRoutes, availability } = await registerComponents({ ROOT, DATA, runtimes, local });
-const sessionService = createSessionService({ newWorkspace, normalizeDirectory, ensureWorkspace, discardEmptyWorkspace, lifecycle, startAcp, providerSessions, conversations, sessions, sessionRegistry, saveSessionRegistry, rememberSession, saveConversations, publish, saveProfile: save, getDefaultTools: toolsService.getDefaultTools });
+const sessionService = createSessionService({ newWorkspace, normalizeDirectory, ensureWorkspace, discardEmptyWorkspace, lifecycle, startAcp, providerSessions, conversations, sessions, sessionRegistry, saveSessionRegistry, rememberSession, saveConversations, publish, saveProfile: save, getDefaultTools: toolsService.getDefaultTools,
+  hasRetainedBackground: (id, sid) => Boolean(durableTasks?.list(id, sid).length ||
+    acpProcesses.get(id)?.listBackgroundTasks?.(sid)?.length),
+  async stopReply(id, sessionId) {
+    const task = runner.list(id).find(task => task.sessionId === sessionId);
+    if (task && ['prompt', 'compact'].includes(task.kind)) {
+      const stopped = await actions.tasks({ operation: 'cancel', id, input: { sessionId, taskId: task.taskId } });
+      if (stopped.status >= 400 && runner.busy(id, sessionId) && stopped.value.code !== 'task_changed') {
+        throw new Error(stopped.value.error);
+      }
+    }
+    await runner.wait(id, sessionId);
+  },
+});
 const modeService = createModeService({ runner, conversations, lifecycle, reconnectSession, rpc });
 const modelService = createModelService({ runner, conversations, providerSessions, save, publish, lifecycle, reconnectSession, saveConversations });
 const transferReferences = createTransferReferenceResolver(referencePathExists);
@@ -249,7 +249,7 @@ const transferContextPlan = createTransferContextPlanner({ transferReferences, r
 const compactService = createCompactService({ transferReferences, runner, conversations, lifecycle, reconnectSession, operation, compaction, saveConversations, publish });
 sessionComponents = await registerSessionComponents({
   DATA, conversations, publish, cancellingPrompts, lifecycle, runner, rpc, operation, queryAntigravityUsage,
-  liveEnabled: () => appSettings.sessionComponents?.['fox-live'] === true,
+  preferences: () => appSettings.sessionComponents,
 });
 const durableLaunch = durableTasks && createDurableTaskLaunch({
   store: durableTasks, createEndpoint: createTaskLaunchEndpoint,
@@ -297,17 +297,7 @@ const promptHistory = createPromptHistoryActions({ store: promptHistoryStore, in
 const server = http.createServer(createHttpHandler({
   componentRoutes: [...componentRoutes, ...sessionComponents.routes],
   componentProfileRoutes: sessionComponents.profileRoutes,
-  componentAvailability: () => {
-    const preferences = sessionComponentPreferences(appSettings.sessionComponents);
-    const panels = componentEnabled('session-panels');
-    return {
-      ...availability, ...sessionComponents.availability,
-      'session-panels': panels && (preferences.storybook || preferences.flow),
-      storybook: panels && componentEnabled('storybook') && preferences.storybook,
-      flow: panels && componentEnabled('flow') && preferences.flow,
-      'fox-live': sessionComponents.availability['fox-live'] && preferences['fox-live'],
-    };
-  },
+  componentAvailability: () => ({ ...availability, ...sessionComponents.availability() }),
   toolsService, toolSettings, toolCatalogFields,
   ROOT, accessToken, promptHistory, actions, queries, eventStreams,
   orderProfiles: ids => { profileState.reorder(ids); save(); },

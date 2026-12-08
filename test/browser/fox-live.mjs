@@ -45,12 +45,12 @@ try {
   await page.route('**/fixture', (r) =>
     r.fulfill({
       contentType: 'text/html',
-      body: '<html><head><link rel="stylesheet" href="/ui/index.css"></head><body><button id="flow-toggle">框图</button><div class="chat-body" style="--chat-indent:510px;height:850px;position:relative"><textarea id="prompt-input"></textarea></div><script src="/vendor/marked.js"></script><script src="/vendor/purify.js"></script></body></html>'
+      body: '<html><head><link rel="stylesheet" href="/ui/index.css"></head><body><button id="flow-toggle">框图</button><div class="chat-body" style="--chat-indent:510px;height:850px;position:relative"><div class="workspace-bento"><template data-component-slot="workspace-panels"></template></div><textarea id="prompt-input"></textarea></div><script src="/vendor/marked.js"></script><script src="/vendor/purify.js"></script></body></html>'
     })
   );
   await page.goto(base + '/fixture');
   await page.evaluate(async () => {
-    const { createFlowPanel } = await import('/modules/flow-panel.js');
+    const { createFlowPanel } = await import('/components/session-panels/flow-panel.js');
     window.panel = createFlowPanel({ selected: () => ({ id: 'p', sessionId: 's' }) });
     panel.sync('p:s', []);
     const { connectProfileEvents } = await import('/core/profile-events.js');

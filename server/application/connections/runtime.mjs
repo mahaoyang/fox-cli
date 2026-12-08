@@ -5,7 +5,7 @@ import { createSessionRecovery } from './session-recovery.mjs';
 import appInfo from '../../../shared/app-info.cjs';
 import path from 'node:path';
 
-export function createProviderRuntime({ createCcrClientAdapter, getCcrUsage, cachedCcrModels, claudeEnv, claudeSystemEnv, resolveClaude, createClaudeAdapter, createDeepseekAdapter, ccrOrigin, deepseekCredentials, discoverKiroModelTemplate, createSessionProcesses, readCliLogs, createCcrModelDiscovery, createCodexAdapter, createSimulation, restorePendingKiroCredentials, initializeAgentDirectories, executableSearchPath, realUserHome, systemAgentEnv, resolveSystemBinary, antigravityEnv, deleteAntigravityConversation, readAntigravityUsage, resolveAntigravity, ensureProfile, runtimes, spawn, importingProfiles, acpProcesses, proxyProcesses, loginProcesses, sessions, conversations, initializations, diagnostics, kiroModels, kiroModelRefreshes, applyProxy, assertProxy, stopChild, markDisconnected, handleAcpLine, permissionRequests, compactWaiters, rpc, providerSessions, publish, rejectPending, rememberModelCatalog, requireSessionCapability, acquireProviderBackground, trackProviderTurn, checkpointProviderEvents = () => {}, logRuntime = () => {} }) {
+export function createProviderRuntime({ createCcrClientAdapter, createCcrLaunchConfig, getCcrUsage, cachedCcrModels, claudeEnv, claudeSystemEnv, resolveClaude, createClaudeAdapter, createDeepseekAdapter, ccrOrigin, deepseekCredentials, discoverKiroModelTemplate, createSessionProcesses, readCliLogs, createCcrModelDiscovery, createCodexAdapter, createSimulation, restorePendingKiroCredentials, initializeAgentDirectories, executableSearchPath, realUserHome, systemAgentEnv, resolveSystemBinary, antigravityEnv, deleteAntigravityConversation, readAntigravityUsage, resolveAntigravity, ensureProfile, runtimes, spawn, importingProfiles, acpProcesses, proxyProcesses, loginProcesses, sessions, conversations, initializations, diagnostics, kiroModels, kiroModelRefreshes, applyProxy, assertProxy, stopChild, markDisconnected, handleAcpLine, permissionRequests, compactWaiters, rpc, providerSessions, publish, rejectPending, rememberModelCatalog, requireSessionCapability, acquireProviderBackground, trackProviderTurn, checkpointProviderEvents = () => {}, logRuntime = () => {} }) {
 async function initializeKiroCredentials(item, home) {
   const env = initializeAgentDirectories(home, ensureProfile(item.id));
   await prepareKiro(item, env, true);
@@ -327,19 +327,9 @@ async function startCcr(item, env, { signal, checkAborted = () => {} } = {}) {
     if (packet.update?._meta?.fox?.backgroundLifecycle) checkpointProviderEvents();
   };
   const redact = value => String(value).replaceAll(apiKey, '[CCR API Key]');
-  const claudeEnv = { ...env };
-  for (const key of Object.keys(claudeEnv)) {
-    if (key.toUpperCase() !== 'CLAUDE_CODE_GIT_BASH_PATH' && /^(?:ANTHROPIC_|CLAUDE_CODE_|CLAUDE_CONFIG_DIR$|CLAUDECODE$)/i.test(key)) delete claudeEnv[key];
-  }
-  Object.assign(claudeEnv, {
-    CLAUDE_CONFIG_DIR: path.join(home, '.ccr', 'claude'),
-    ANTHROPIC_BASE_URL: baseUrl + '/api/anthropic',
-    ANTHROPIC_AUTH_TOKEN: apiKey,
-    ANTHROPIC_CUSTOM_HEADERS: 'X-CCR-Usage: raw',
-    DISABLE_AUTOUPDATER: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
-  });
+  const { claudeEnv, claudeDirectory, codexEnv, overrides } = createCcrLaunchConfig({ env, home, baseUrl, apiKey });
   const claude = createClaudeAdapter({
-    directory: path.join(home, '.ccr', 'claude-sessions'), configDirectory: claudeEnv.CLAUDE_CONFIG_DIR, emit: update, redact,
+    directory: claudeDirectory, configDirectory: claudeEnv.CLAUDE_CONFIG_DIR, emit: update, redact,
     nativeBackground: true,
     acquireBackground: () => acquireProviderBackground?.(item.id) || (() => {}),
     onAutomaticTurn: (sessionId, promise, isRunning) => trackProviderTurn?.(item.id, sessionId, promise, isRunning),
@@ -353,15 +343,6 @@ async function startCcr(item, env, { signal, checkAborted = () => {} } = {}) {
     models, defaultModel: item.settings.model, claude, emit: update,
     getUsage: () => getCcrUsage({ apiKey, baseUrl, proxy }),
     async startCodex() {
-      const codexEnv = { ...env, FOX_CCR_API_KEY: apiKey };
-      const overrides = [
-        'model_provider="fox_ccr"',
-        'model_providers.fox_ccr.name="CCR"',
-        `model_providers.fox_ccr.base_url=${JSON.stringify(baseUrl + '/api/openai/v1')}`,
-        'model_providers.fox_ccr.env_key="FOX_CCR_API_KEY"',
-        'model_providers.fox_ccr.http_headers={ "X-CCR-Usage" = "raw" }',
-        'model_providers.fox_ccr.wire_api="responses"',
-      ];
       const client = await launchCodex(item, codexEnv, {
         overrides, redact, discoverGatewayModels: async () => models.filter(model => !model.startsWith('claude-')), publishCatalog: false,
       });

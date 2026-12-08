@@ -1,6 +1,6 @@
-import { channelPlaylistId, MAX_CHANNEL_PLAYLISTS, normalizeChannelMount } from '../../shared/contracts/channel-mount.js';
-import { api } from '../modules/api.js';
-import { channelAvatar } from '../modules/channel-avatar.js';
+import { channelPlaylistId, MAX_CHANNEL_PLAYLISTS, normalizeChannelMount } from '../../../shared/contracts/channel-mount.js';
+import { api } from '../../modules/api.js';
+import { channelAvatar } from './channel-avatar.js';
 import { mountChannelControls } from './channel-view.js';
 
 function escapeHtml(value) {

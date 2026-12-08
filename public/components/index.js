@@ -1,6 +1,6 @@
 import { api } from '../modules/api.js';
 import { registerMarkdownExtension } from '../output.js';
-import { insertComponent } from './view-slots.js';
+import { insertComponent } from '../core/component-slots.js';
 
 function reportComponentError(id, error) {
   console.error(`组件 ${id} 初始化失败：`, error);
@@ -23,13 +23,12 @@ export async function loadComponents() {
     realtime: availability?.['fox-live'] === true,
   };
   const optional = (id, initialize) => enabled(id) ? load(id, initialize) : undefined;
-  const [channelMount, channelView, cloudSettings, panels, rates, credits] = await Promise.all([
-    optional('channel-bridge', () => import('./channel-mount.js')),
-    optional('channel-bridge', () => import('../modules/channels.js')),
-    (enabled('compshare') || enabled('xiangongyun')) && load('cloud-tool-settings', () => import('./cloud-tool-settings.js')),
-    Object.values(views).some(Boolean) && load('session-panels', () => import('./session-panels.js')),
-    optional('model-pricing', () => import('./model-pricing.js')),
-    optional('account-usage', () => import('../features/usage/credits.js')),
+  const [channels, cloudSettings, panels, rates, credits] = await Promise.all([
+    optional('channel-bridge', () => import('./channels/channels.js')),
+    (enabled('compshare') || enabled('xiangongyun')) && load('cloud-tool-settings', () => import('./cloud-tools/cloud-tool-settings.js')),
+    Object.values(views).some(Boolean) && load('session-panels', () => import('./session-panels/session-panels.js')),
+    optional('model-pricing', () => import('./model-pricing/model-pricing.js')),
+    optional('account-usage', () => import('./account-usage/credits.js')),
   ]);
 
   function initialize(id, setup) {
@@ -44,17 +43,23 @@ export async function loadComponents() {
     }
   }
 
+  let panelsMounted = false;
   return {
-    pricing: rates?.pricing,
+    pricing: rates?.createPricing(credits?.accountUsage.read),
     accountUsage: credits?.accountUsage,
-    bindMountContext: channelMount && (options => initialize('channel-mount', () => channelMount.bindChannelMount(options))),
+    bindMountContext: channels && (options => initialize('channel-mount', () => channels.bindChannelMount(options))),
     mountConversation(options) {
       if (!panels) return;
       const sync = initialize('session-panels', () => panels.mountPanels({ ...options, ...views }));
-      if (sync) registerMarkdownExtension(panels.panelMarkdown(views));
+      if (sync) {
+        registerMarkdownExtension(panels.panelMarkdown(views));
+        panelsMounted = true;
+      }
       return sync;
     },
-    bindConversationEvents: panels && views.realtime ? panels.bindConversationEvents : undefined,
+    bindConversationEvents(item, onEvent) {
+      if (panelsMounted && views.realtime) panels.bindConversationEvents(item, onEvent);
+    },
     mountUsage(options) {
       if (!credits) return;
       return initialize('account-usage', () => {
@@ -64,7 +69,7 @@ export async function loadComponents() {
       });
     },
     initialize({ $, toast }) {
-      if (channelView) initialize(['channel-actions', 'channel-dialogs'], () => channelView.setupChannels({ $, toast }));
+      if (channels) initialize(['channel-actions', 'channel-dialogs'], () => channels.setupChannels({ $, toast }));
       if (cloudSettings) initialize('cloud-tool-settings', () => cloudSettings.bindCloudToolSettings($, enabled));
     },
   };

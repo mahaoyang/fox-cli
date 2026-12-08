@@ -72,5 +72,13 @@ export function createStagingQueue({ onChange = () => {} } = {}) {
     return entry;
   }
 
-  return { list, has, enqueue, cancel };
+  function discard(profileId, sessionId) {
+    for (const [key, entries] of lists) {
+      if (sessionId ? key !== `${profileId}:${sessionId}` : !key.startsWith(`${profileId}:`)) continue;
+      for (const entry of entries) entry.canceled = true;
+      lists.delete(key);
+      onChange(key);
+    }
+  }
+  return { list, has, enqueue, cancel, discard, wait: key => chains.get(key) };
 }

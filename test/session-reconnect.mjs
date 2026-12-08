@@ -13,13 +13,13 @@ import { createDeepseekAdapter } from '../server/infrastructure/providers/deepse
 import { createClaudeAdapter } from '../server/infrastructure/providers/claude.mjs';
 import { claudeEnv, claudeSystemEnv, resolveClaude } from '../server/infrastructure/providers/claude-runtime.mjs';
 import { cachedCcrModels } from '../server/infrastructure/providers/ccr-model-cache.mjs';
-import { createCcrClientAdapter, getCcrUsage } from '../server/infrastructure/providers/ccr.mjs';
+import { createCcrClientAdapter, createCcrLaunchConfig, getCcrUsage } from '../server/infrastructure/providers/ccr.mjs';
 import assert from 'node:assert/strict';
 import { createProviderRuntime } from '../server/application/connections/runtime.mjs';
 import { createProviderSessionProtocol } from '../server/infrastructure/providers/session-protocol.mjs';
 
 const requests = [];
-const runtime = createProviderRuntime({ createCcrClientAdapter, getCcrUsage, cachedCcrModels, claudeEnv, claudeSystemEnv, resolveClaude, createClaudeAdapter, createDeepseekAdapter, ccrOrigin, deepseekCredentials, discoverKiroModelTemplate, createSessionProcesses, readCliLogs, createCcrModelDiscovery, createCodexAdapter, createSimulation, restorePendingKiroCredentials, initializeAgentDirectories, executableSearchPath, realUserHome, systemAgentEnv, resolveSystemBinary, antigravityEnv, deleteAntigravityConversation, readAntigravityUsage, resolveAntigravity,
+const runtime = createProviderRuntime({ createCcrClientAdapter, createCcrLaunchConfig, getCcrUsage, cachedCcrModels, claudeEnv, claudeSystemEnv, resolveClaude, createClaudeAdapter, createDeepseekAdapter, ccrOrigin, deepseekCredentials, discoverKiroModelTemplate, createSessionProcesses, readCliLogs, createCcrModelDiscovery, createCodexAdapter, createSimulation, restorePendingKiroCredentials, initializeAgentDirectories, executableSearchPath, realUserHome, systemAgentEnv, resolveSystemBinary, antigravityEnv, deleteAntigravityConversation, readAntigravityUsage, resolveAntigravity,
   acpProcesses: new Map([['profile', {}]]), requireSessionCapability() {},
   providerSessions: createProviderSessionProtocol({ rpc: async (id, method, params) => {
     requests.push({ method, params });

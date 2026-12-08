@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { normalizeFlow, latestFlow } from '../public/modules/flow-data.js';
+import { normalizeFlow, latestFlow } from '../public/components/session-panels/flow-data.js';
 const graph = { nodes: [{ id: 'a', title: '开始' }, { id: 'b', title: '分支一' }, { id: 'c', title: '分支二' }, { id: 'd', title: '汇合' }], edges: [{ from: 'a', to: 'b' }, { from: 'a', to: 'c' }, { from: 'b', to: 'd' }, { from: 'c', to: 'd' }] };
 assert.deepEqual(normalizeFlow(graph).levels, [0, 1, 1, 2]);
 const aliasedGraph = { ...graph, edges: graph.edges.map(({ from, to }) => ({ source: from, target: to })) };

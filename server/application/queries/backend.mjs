@@ -1,7 +1,23 @@
-export function createBackendQueries({ instances, sanitize, formDefaults, DATA, defaultImportPath, machineId, sessions, activeSessionIds, acpProcesses, runner, queueService, compaction }) {
+export function sessionReplyStatus({ profileId, sessionId, taskId, status }) {
+  return { profileId, sessionId, taskId, status };
+}
+
+export function createBackendQueries({ instances, conversations, sanitize, formDefaults, DATA, defaultImportPath, machineId, sessions, activeSessionIds, acpProcesses, runner, queueService, compaction }) {
   return {
     state: () => ({ instances: [...instances.values()].filter(item => !item.archived).map(sanitize), formDefaults, dataDir: DATA, defaultImportPath, machineId }),
     profile: id => instances.get(id),
+    sessionReplies() {
+      const latest = new Map();
+      for (const task of runner.recent('prompt')) {
+        if (task.status !== 'succeeded') continue;
+        if (!conversations.get(task.profileId)?.has(task.sessionId)) continue;
+        latest.set(`${task.profileId}:${task.sessionId}`, sessionReplyStatus(task));
+      }
+      // Replay unread candidates before restoring active indicators. A newer
+      // cancellation or running turn must not hide an unseen successful reply.
+      const running = runner.list().filter(task => task.kind === 'prompt' && conversations.get(task.profileId)?.has(task.sessionId));
+      return [...latest.values(), ...running.map(sessionReplyStatus)];
+    },
     ready(id) {
       const item = instances.get(id);
       if (!item) return null;

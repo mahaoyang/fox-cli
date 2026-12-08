@@ -20,7 +20,7 @@
 - `features/composer/prompt-document.js`：正文 DOM 读取、文本偏移和选区映射，排除批注投影节点。
 - `features/composer/prompt-undo.js`：正文与批注 ID 撤销快照、选区恢复与容量限制，通过回调发布历史仍引用的 ID，不访问 DOM 或批注内容。
 - `modules/prompt-editor.js`：组织正文输入、输入法、撤销和剪贴板，组合文档与投影接口，不操作批注数据。
-- `modules/flow-panel.js`：框图定位、就地编辑、实时更新，并将批注资源与卡片视图连接起来。
+- `public/components/session-panels/flow-panel.js`：框图定位、就地编辑、实时更新，并将批注资源与卡片视图连接起来。
 - `features/composer/prompting.js`：发送编排，负责读取提交快照及处理成功、失败，不由视图清理草稿。
 
 验证入口：

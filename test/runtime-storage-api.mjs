@@ -6,10 +6,10 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 
 const data = await fs.mkdtemp(path.join(os.tmpdir(), 'fox-runtime-api-'));
-let child;
+let child, exited;
 try {
   child = spawn(process.execPath, ['server.mjs'], { env: { ...process.env, FOX_DATA_DIR: data, PORT: '0', HOST: '127.0.0.1' }, stdio: ['ignore', 'pipe', 'pipe'] });
-  const exited = once(child, 'exit');
+  exited = once(child, 'exit');
   const port = await new Promise((resolve, reject) => {
     const timeout = setTimeout(() => reject(new Error('Backend startup timeout')), 10000);
     child.once('error', error => { clearTimeout(timeout); reject(error); });
@@ -39,6 +39,6 @@ try {
   child.kill('SIGTERM'); await exited; child = null;
   console.log('PASS: runtime cleanup/uninstall API, validation and lazy startup without managed components');
 } finally {
-  if (child) { const exited = once(child, 'exit'); child.kill('SIGTERM'); await exited; }
+  if (child) { child.kill('SIGTERM'); await exited; }
   await fs.rm(data, { recursive: true, force: true });
 }

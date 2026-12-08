@@ -7,6 +7,7 @@ import { createTasksRoutes } from './tasks.mjs';
 import { createProfilesRoutes } from './profiles.mjs';
 import { createApplicationRoutes } from './application.mjs';
 import { createToolsRoutes } from './tools.mjs';
+import { SESSION_REPLY_STREAM } from './events.mjs';
 
 export function createHttpHandler(deps) {
   const { ROOT, queries, eventStreams } = deps;
@@ -35,6 +36,9 @@ return async (req, res) => {
     return sendJson(res, 200, deps.componentAvailability?.() ?? {});
   }
   if (req.method === 'GET' && url.pathname === '/api/state') return sendJson(res, 200, queries.state());
+  if (req.method === 'GET' && url.pathname === '/api/session-replies/events') {
+    eventStreams.attach(req, res, SESSION_REPLY_STREAM, queries.sessionReplies(), { lease: false }); return;
+  }
   if (req.method === 'GET' && url.pathname.startsWith('/api/events/')) {
     const id = url.pathname.split('/').pop(), ready = queries.ready(id);
     if (!ready) return sendJson(res, 404, { error: '实例不存在' });

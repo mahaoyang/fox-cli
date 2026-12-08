@@ -28,7 +28,8 @@ try {
         this.url = url;
         this.handlers = [];
         this.resume();
-        window.activeTestEventSource = this;
+        if (url === '/api/session-replies/events') window.replyTestEventSource = this;
+        else window.activeTestEventSource = this;
       }
       addEventListener(type, handler) {
         this.handlers.push([type, handler]);
@@ -236,6 +237,21 @@ try {
   await row.locator('.queue-edit').filter({ hasText: '队列编辑草稿' }).waitFor();
   assert.equal(await readQueuedText(), committedText, 'a failed edit leaves the prior command intact');
   await page.locator('#queue-attention').filter({ hasText: '队列编辑未保存' }).waitFor();
+
+  // Recover a completion that happened while the workspace event stream was disconnected.
+  const completedInBackground = api(route + '/prompt', { sessionId: second, text: '连接恢复后的新回复' });
+  const secondTab = page.locator(`[data-tab-session="${second}"]`);
+  await secondTab.locator('.tab-dot[data-state="running"]').waitFor({ state: 'visible' });
+  await page.evaluate(() => window.replyTestEventSource.close());
+  await completedInBackground;
+  const cancelledLater = api(route + '/prompt', { sessionId: second, text: '断线期间随后取消', queued: true });
+  await waitForAsync(page, ({ id, sid }) => fetch('/api/state').then(response => response.json())
+    .then(({ instances }) => instances.find(item => item.id === id)?.activeSessionIds.includes(sid)),
+  { id: instance.id, sid: second });
+  await api(route + '/cancel', { sessionId: second });
+  assert.equal((await cancelledLater).result.stopReason, 'cancelled');
+  await page.evaluate(() => window.replyTestEventSource.resume());
+  await secondTab.locator('.tab-dot[data-state="unread"]').waitFor({ state: 'visible' });
 
   assert.deepEqual(errors, []);
   // Detached pages do not keep idle processes alive forever.

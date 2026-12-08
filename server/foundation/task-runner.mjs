@@ -14,6 +14,10 @@ export function createSessionRunner({ onChange = () => {}, acquire = () => () =>
     while (results.size > maxResults) results.delete(results.keys().next().value);
   }
   function list(profileId) { return [...(profileId ? profiles.get(profileId)?.values() || [] : active.values())].map(snapshot); }
+  function recent(kind) {
+    prune();
+    return [...results.values()].filter(task => task.kind === kind).map(snapshot);
+  }
   function snapshot(task) {
     const { promise, ...data } = task;
     return data;
@@ -77,6 +81,7 @@ export function createSessionRunner({ onChange = () => {}, acquire = () => () =>
     if (busy(profileId)) throw new ApplicationError('请先停止当前任务');
     for (const [key, task] of results) if (task.profileId === profileId) results.delete(key);
   }
+  function wait(profileId, sessionId) { return active.get(keyFor(profileId, sessionId))?.promise.catch(() => {}); }
   async function settle() { await Promise.allSettled([...active.values()].map(task => task.promise)); }
-  return { start, get, list, busy, prune, forget, settle };
+  return { start, get, list, recent, busy, prune, forget, wait, settle };
 }

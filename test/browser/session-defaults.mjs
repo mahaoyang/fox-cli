@@ -18,7 +18,7 @@ try{
  base = 'http://127.0.0.1:' + String(ready).match(/FOX_READY:(\d+)/)[1];
  const a=(await api('/api/instances',{name:'A',simulation:true})).instance;
  const b=(await api('/api/instances',{name:'B',provider:'codex',simulation:true})).instance;
- // Give the target an unrelated active session: migration must select the new one.
+ // Give the target an unrelated active session so handoff must select the linked one.
  const unrelated=await api(`/api/instances/${b.id}/sessions`,{});
  browser=await chromium.launch({ executablePath: process.env.FOX_CHROMIUM_PATH,headless:true,args:['--no-sandbox']});
  const page=await browser.newPage(),errors=[];
@@ -54,14 +54,15 @@ try{
  await page.locator('#session-tab-new').click();await page.locator('#session-modal').waitFor({state:'visible'});
  assert.equal(await page.locator('#session-auto').isChecked(),true);assert.equal(await page.locator('#session-threshold').inputValue(),'93');
  await page.locator('#session-cancel').click();
- // Migration uses target parameters, preserves history, and selects the transferred
+ // Handoff uses target parameters, preserves history, and selects the linked
  // session even when the target already has a locally selected unrelated session.
  await page.locator('#cli-select').click();
  await page.locator('#target-menu').getByRole('button',{name:'Codex',exact:true}).click();
  await page.waitForFunction(()=>document.querySelector('#top-instance').textContent==='B'&&document.querySelector('#messages').textContent.includes('remember current history'));
  const state=(await api('/api/state')).instances;
  const target=state.find(item=>item.id===b.id),moved=target.conversations.find(entry=>entry.sessionId!==unrelated.sessionId);
- assert.ok(moved);assert.equal(target.sessionId,moved.sessionId);assert.equal(moved.workState.pendingModelOptions,null);
+ assert.ok(moved);assert.equal(target.sessionId,moved.sessionId);assert.equal(moved.workState.pendingModelOptions ?? null,null);
+ assert.ok(state.find(item=>item.id===a.id).conversations.some(entry=>entry.sessionId===first.sessionId));
  // Model-dependent effort choices must also work before the first session.
  let fixture=await fs.readFile('test/fixtures/codex.mjs','utf8');
  fixture=fixture.replace("displayName:'Model A',isDefault:true", "displayName:'Model A',isDefault:true,defaultReasoningEffort:'high',supportedReasoningEfforts:[{reasoningEffort:'low'},{reasoningEffort:'high'}]").replace("displayName:'Model B'", "displayName:'Model B',defaultReasoningEffort:'low',supportedReasoningEfforts:[{reasoningEffort:'low'}]");

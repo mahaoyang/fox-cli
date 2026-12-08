@@ -7,9 +7,10 @@ import { PassThrough } from 'node:stream';
 import { createClaudeAdapter } from '../server/infrastructure/providers/claude.mjs';
 import { previewMessages } from '../shared/policies/history-preview.js';
 import { extensions } from '../shared/policies/providers.js';
-import { quotaValues } from '../public/features/usage/adapters.js';
-import { pricing } from '../public/components/model-pricing.js';
+import { quotaValues } from '../public/components/account-usage/adapters.js';
+import { createPricing } from '../public/components/model-pricing/model-pricing.js';
 
+const pricing = createPricing();
 const directory = await mkdtemp(path.join(os.tmpdir(), 'fox-claude-stream-'));
 const packets = [], invocations = [];
 const models = [

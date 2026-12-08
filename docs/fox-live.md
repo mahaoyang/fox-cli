@@ -11,7 +11,7 @@
 
 ## 非实时协议与任务生命周期
 
-`fox-flow/v1` 使用回答中的完整 `fox-flow` JSON 围栏，不读取或写入实时信箱，不创建监控，不要求过程更新。图包含 `title`、`nodes`、`edges`；节点包含 `id`、`title`、`status`、`plan:{goal,acceptance}`、`checks:[{id,title,status,evidence}]`、`artifacts:[{label,path,kind}]`。产物须核实绝对路径，kind 为 file 或 directory；没有产物时使用空数组。依赖不得循环，检查与节点状态不得把推测标成完成。完整注入文本由 `public/modules/flow-panel-content.js` 中的 `flowOfflineProtocol` 定义。
+`fox-flow/v1` 使用回答中的完整 `fox-flow` JSON 围栏，不读取或写入实时信箱，不创建监控，不要求过程更新。图包含 `title`、`nodes`、`edges`；节点包含 `id`、`title`、`status`、`plan:{goal,acceptance}`、`checks:[{id,title,status,evidence}]`、`artifacts:[{label,path,kind}]`。产物须核实绝对路径，kind 为 file 或 directory；没有产物时使用空数组。依赖不得循环，检查与节点状态不得把推测标成完成。完整注入文本由 `public/components/session-panels/flow-panel-content.js` 中的 `flowOfflineProtocol` 定义。
 
 - 每次手动注入默认开始独立范围。规划针对接下来要做的任务；分析只再现最近一次已完成的工作，不累加整场会话。新范围替换当前图，旧图可从历史查看，真实文件不删除。
 - 规划输出后等待确认，不自行实施。只有用户明确要求实施、继续同一任务或批注当前图才续接。非实时续接仍输出完整图；实时续接用增量协议。保留相关证据，移除不相关节点。
@@ -134,6 +134,6 @@ HTTP：`GET /api/instances/:id/live?sessionId=...` 取快照；同地址 GET 加
 - `server/application/live/service.mjs`：版本、幂等、事务提交、轮询和事件状态。
 - `server/application/live/delivery.mjs`：根据会话状态和提供商能力选择投递方式，任务执行仍交给 SessionRunner。
 - `server/transport/live.mjs`：HTTP 参数与响应适配，沿用统一路由注册。
-- `public/modules/flow-live.js`：HTTP/SSE 通信；框图面板负责视图与交互。
+- `public/components/session-panels/flow-live.js`：HTTP/SSE 通信；框图面板负责视图与交互。
 
 启动层只组装依赖；AI 上下文说明在 `server/application/live/context.mjs` 维护。快照是统一状态源，前端和监控文件均通过明确接口更新它。

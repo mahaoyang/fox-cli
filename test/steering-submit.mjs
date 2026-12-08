@@ -141,10 +141,14 @@ const stagingSource = source.slice(source.indexOf('  function queueStagedPrompt(
 const key = 'a:one';
 const attachment = '⟦上传中:test:photo.png⟧';
 let finishUpload, upload = new Promise(resolve => { finishUpload = resolve; });
-const delivered = [], queuedCommands = [];
+const delivered = [], queuedCommands = [], clearRequests = [];
+let clearing = false;
 const sendState = { busy: false, messages: [] };
 const sendContext = vm.createContext({
-  state: sendState, annotations, selected: () => ({ id: 'a', sessionId: 'one', provider: 'antigravity' }),
+  state: sendState, annotations,
+  isClearing: () => clearing,
+  clearConversation: options => { clearRequests.push(options.slash); },
+  selected: () => ({ id: 'a', sessionId: 'one', provider: 'antigravity' }),
   conversationScope: { capture: () => () => true },
   queueKey: () => key, activityFor: () => sendState, activeQueue: () => [], stagingQueue: staged,
   captureSnapshot: () => annotations.snapshot(key, input.value),
@@ -164,6 +168,18 @@ const sendContext = vm.createContext({
 });
 vm.runInContext(stagingSource + sendSource, sendContext);
 const send = () => vm.runInContext('sendPrompt()', sendContext);
+input.value = '/clear';
+sendState.busy = true;
+await send();
+sendState.busy = false;
+assert.deepEqual(clearRequests, [true]);
+assert.equal(delivered.length, 0, '/clear uses the scoped clear flow, even during a reply');
+clearing = true;
+input.value = '保留这份草稿';
+await send();
+assert.equal(input.value, '保留这份草稿');
+assert.equal(delivered.length, 0, 'sending waits while the old session is being replaced');
+clearing = false;
 input.value = 'AGY 普通消息';
 await send();
 assert.deepEqual(delivered, ['AGY 普通消息']);

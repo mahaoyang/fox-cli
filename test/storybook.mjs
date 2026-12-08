@@ -1,7 +1,7 @@
-import { storybookInstructionRequest } from '../public/modules/storybook-content.js';
+import { storybookInstructionRequest } from '../public/components/session-panels/storybook-content.js';
 import assert from 'node:assert/strict';
 import { normalizeStorybook } from '../shared/contracts/storybook.js';
-import { latestStorybook } from '../public/modules/storybook.js';
+import { latestStorybook } from '../public/components/session-panels/storybook.js';
 import { citeInstructions } from '../shared/contracts/flow-cites.js';
 const raw = {
   shots: [

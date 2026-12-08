@@ -22,6 +22,22 @@ export function createStartup({ readAccountUsage = () => undefined, acceptInit, 
       const preferred = saved?.instanceId && state.instances.some(x => x.id === saved.instanceId) ? state.instances.find(x => x.id === saved.instanceId) : null;
       state.selected = preferred?.id || state.instances[0]?.id || null;
       if (preferred && saved?.sessionId && preferred.conversations?.some(c => c.sessionId === saved.sessionId)) preferred.sessionId = saved.sessionId;
+      const profile = selected();
+      const session = profile?.conversations?.find(row => row.sessionId === profile.sessionId);
+      if (session?.handoffBackground) {
+        let foreground;
+        for (const item of state.instances) {
+          if (item.archived) continue;
+          const row = item.conversations?.find(row => row.handoffGroup === session.handoffGroup && row.handoffBackground === false);
+          if (row) { foreground = { item, row }; break; }
+        }
+        if (foreground) {
+          state.selected = foreground.item.id;
+          foreground.item.sessionId = foreground.row.sessionId;
+        } else {
+          profile.sessionId = profile.conversations.find(row => !row.handoffBackground)?.sessionId || null;
+        }
+      }
     }
     if (state.selected && !state.instances.some(x => x.id === state.selected)) state.selected = state.instances[0]?.id || null;
     if (state.focus && !state.instances.some(x => x.id === state.focus)) { state.focus = null; syncFocusEvents(); }

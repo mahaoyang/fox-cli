@@ -63,7 +63,14 @@ export function createQueueService({ runner, instances, conversations, lifecycle
     versions.get(id).set(sid, ++revision);
     publish(id, 'queue', snapshot(id, sid));
   }
-  async function persist(id, sid) { const entry = get(id, sid); if (entry) { entry.workState ||= {}; entry.workState.revision = (entry.workState.revision || 0) + 1; } await saveConversations(); emit(id, sid); }
+  async function persist(id, sid) {
+    const entry = get(id, sid);
+    if (!entry) return;
+    entry.workState ||= {};
+    entry.workState.revision = (entry.workState.revision || 0) + 1;
+    await saveConversations();
+    if (get(id, sid) === entry) emit(id, sid);
+  }
   function editingNext(control, entry) {
     return control.editing && (!control.editingId || entry?.workState?.queue?.[0]?.id === control.editingId);
   }
@@ -233,8 +240,7 @@ export function createQueueService({ runner, instances, conversations, lifecycle
       const control = state(item.id, sid);
       control.lifecycleIntent = true;
       try {
-        const created = await sessionService.create(item, {}, { clear: true, sessionId: sid });
-        publish(item.id, 'session-created', { previousSessionId: sid, ...created });
+        await sessionService.create(item, {}, { clear: true, sessionId: sid });
       } finally { control.lifecycleIntent = false; }
       return false;
     }
@@ -286,16 +292,17 @@ export function createQueueService({ runner, instances, conversations, lifecycle
             publish(id, 'queue-attention', { sessionId: sid, message: `队列保存失败，等待重试：${error.message}` });
             break; // No dispatch: finally restores this item without consuming it.
           }
-          if (!control.enabled) break;
+          if (!control.enabled || lifecycle.isLocked(id, sid)) break;
           if (entry.disconnected) { await startAcp(item); await reconnectSession(id, entry); }
           await applyPending(item, sid, entry);
-          if (!control.enabled) break;
+          if (!control.enabled || lifecycle.isLocked(id, sid)) break;
           const completed = await execute(item, sid, entry, command, accepted);
           accepted();
           const task = runner.get?.(id, sid, command.id);
           const status = task?.status || (typeof completed === 'string' ? completed : completed ? 'succeeded' : 'stopped');
           recordResult(entry.workState, command, status, task?.error, task);
         } catch (error) {
+          if (get(id, sid) !== entry || (!consumed && lifecycle.isLocked(id, sid))) break;
           // This item gets one attempt. Keep its failure visible, consume it,
           // and advance without resubmitting the failed request.
           accepted();
@@ -313,20 +320,21 @@ export function createQueueService({ runner, instances, conversations, lifecycle
       unavailable = true;
       publish(id, 'queue-attention', { sessionId: sid, message: `队列暂不可执行：${error.message}` });
     } finally {
-      try { await persist(id, sid); } catch (error) {
-        // Storage failure must not masquerade as a user stop.
-        emit(id, sid);
-        publish(id, 'queue-attention', { sessionId: sid, message: `队列保存失败：${error.message}` });
+      if (get(id, sid) === entry) {
+        try { await persist(id, sid); } catch (error) {
+          if (get(id, sid) === entry) publish(id, 'queue-attention', { sessionId: sid, message: `队列保存失败：${error.message}` });
+        }
       }
       control.draining = false;
-      emit(id, sid);
-      // Keep this controller through async persistence: a concurrent resume must
-      // not be deleted by the previous drain's finalizer. Pauses survive empty queues.
-      const next = entry?.workState?.queue?.[0];
-      const waitingForAttachment = control.pauseReason === 'attachment' && hasPendingAttachments(next?.text);
-      if (control.enabled && next && !entry.archivedAt && !editingNext(control, entry) && !waitingForAttachment && !runner.busy(id, sid)) {
-        if (unavailable || lifecycle.isLocked(id, sid)) waitForLifecycle(id, sid, control);
-        else queueMicrotask(() => { void drain(id, sid); });
+      if (get(id, sid) === entry) {
+        emit(id, sid);
+        // Keep the controller through persistence so a concurrent resume can reuse it.
+        const next = entry.workState?.queue?.[0];
+        const waitingForAttachment = control.pauseReason === 'attachment' && hasPendingAttachments(next?.text);
+        if (control.enabled && next && !entry.archivedAt && !editingNext(control, entry) && !waitingForAttachment && !runner.busy(id, sid)) {
+          if (unavailable || lifecycle.isLocked(id, sid)) waitForLifecycle(id, sid, control);
+          else queueMicrotask(() => { void drain(id, sid); });
+        }
       }
     }
   }

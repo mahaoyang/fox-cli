@@ -1,8 +1,9 @@
-import { api } from './api.js';
-import { mountChannelDialogs } from '../components/channel-view.js';
-import { confirmAction } from './ui.js';
+import { api } from '../../modules/api.js';
+import { mountChannelDialogs } from './channel-view.js';
+import { confirmAction } from '../../modules/ui.js';
 import { channelAvatar } from './channel-avatar.js';
-import { extractChannelProxyNodes, parseChannelProxy } from '../../shared/policies/proxy-config.js';
+import { extractChannelProxyNodes, parseChannelProxy } from '../../../shared/policies/proxy-config.js';
+export { bindChannelMount } from './channel-mount.js';
 
 function escapeHtml(value) {
   return String(value ?? '')

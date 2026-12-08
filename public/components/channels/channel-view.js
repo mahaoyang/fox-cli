@@ -1,4 +1,4 @@
-import { insertComponent, loadComponentStyle } from './view-slots.js';
+import { insertComponent, loadComponentStyle } from '../../core/component-slots.js';
 
 const stylesheet = new URL('./channel.css', import.meta.url);
 

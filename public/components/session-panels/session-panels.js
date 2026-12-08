@@ -1,5 +1,5 @@
-import { createFlowPanel } from '../modules/flow-panel.js';
-import { insertComponent } from './view-slots.js';
+import { createFlowPanel } from './flow-panel.js';
+import { insertComponent } from '../../core/component-slots.js';
 import { panelMarkdown } from './panel-markdown.js';
 
 export { panelMarkdown };

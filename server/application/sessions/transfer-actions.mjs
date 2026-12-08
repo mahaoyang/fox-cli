@@ -46,6 +46,7 @@ export function createSessionTransferActions({ transferReferences, transferConte
             const contextPlan = await transferContextPlan(original, instanceHome(id), item.provider, references);
             entry = rememberSession(target.id, created);
             Object.assign(entry, { source: original.source === 'imported' ? 'imported' : 'project', title: original.title, settings, trustAllTools: settings.trustAllTools, files,
+              backgroundTaskOrigins: original.backgroundTaskOrigins,
               events: structuredClone(original.events).map(event => ({ ...event, ...((event.update || event).sessionUpdate === 'user_message_chunk' ? { historyText: formatter.format(contentText((event.update || event).content)).text } : {}), historyOnly: true, historyOrigin: event.historyOrigin || `${id}:${original.sessionId}`, historyProvider: event.historyProvider || item.provider, sessionId: created.sessionId })),
               workState: transferredWorkState(original.workState, settings, text => formatter.format(text).text),
               transferReferences: references, transferSeed: contextPlan.seed,
@@ -72,6 +73,7 @@ export function createSessionTransferActions({ transferReferences, transferConte
     if (entry) lifecycle.requireIdle(target.id, entry.sessionId);
     const previousSelection = sessions.get(target.id);
     const previousGroup = original.handoffGroup;
+    const previousBackground = original.handoffBackground;
     let created, previous, sourceEvents, registry, registryPath;
     try {
       if (!entry) {
@@ -96,13 +98,15 @@ export function createSessionTransferActions({ transferReferences, transferConte
         registry[created.sessionId] = original.cwd;
         saveSessionRegistry(registry);
       } else {
-        const { events, files, handoffPending, archivedAt, lastActivityAt } = entry;
-        previous = { events, files, handoffPending, archivedAt, lastActivityAt };
+        const { events, files, handoffPending, archivedAt, lastActivityAt, handoffBackground } = entry;
+        previous = { events, files, handoffPending, archivedAt, lastActivityAt, handoffBackground };
         delete entry.archivedAt;
       }
       const events = original.events;
       const { identified, incoming } = handoffHistory(events, entry, `${source.id}:${original.sessionId}`, source.provider);
       original.handoffGroup = entry.handoffGroup = group;
+      original.handoffBackground = true;
+      entry.handoffBackground = false;
       if (identified !== events) {
         sourceEvents = events;
         original.events = identified;
@@ -118,6 +122,7 @@ export function createSessionTransferActions({ transferReferences, transferConte
     } catch (error) {
       if (previousGroup) original.handoffGroup = previousGroup;
       else delete original.handoffGroup;
+      original.handoffBackground = previousBackground;
       if (sourceEvents) original.events = sourceEvents;
       if (previous) Object.assign(entry, previous);
       else if (entry) conversationState.remove(target.id, entry.sessionId);

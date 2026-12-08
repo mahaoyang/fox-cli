@@ -35,10 +35,12 @@ try {
   await page.reload();
   await page.evaluate(async () => {
     const state = { current: '1.0.2', installable: true, autoUpdate: true };
+    window.installCalls = 0;
     window.foxDesktop = { update: {
       info: async () => state,
       check: async () => ({ latest: '1.0.3', available: true, published: true, installer: {} }),
       setAuto: async autoUpdate => Object.assign(state, { autoUpdate }),
+      install: async () => { window.installCalls++; },
       onStatus: callback => { window.deliverUpdateStatus = status => callback(Object.assign(state, status)); },
     } };
     const { initAppUpdate } = await import('/modules/app-update.js');
@@ -49,12 +51,25 @@ try {
   await auto.waitFor();
   assert.equal(await auto.isChecked(), true);
   await page.evaluate(() => window.deliverUpdateStatus({ installable: true, autoUpdate: true, pendingVersion: '1.0.3' }));
-  assert.match(await page.locator('#app-update-auto-note').innerText(), /v1.0.3 已就绪/);
-  await page.locator('#app-update-check').click();
-  await page.waitForFunction(() => document.querySelector('#app-update-note').textContent === 'v1.0.3 已下载');
-  assert.equal(await page.locator('#app-update-install').innerText(), '安装 v1.0.3');
+  assert.match(await page.locator('#app-update-auto-note').innerText(), /新版本已就绪/);
+  assert(await page.locator('#app-update-check').isHidden());
+  assert.equal(await page.locator('#app-update-install').innerText(), '升级');
   await auto.uncheck();
   assert.equal(await auto.isChecked(), false);
-  await page.waitForFunction(() => !document.querySelector('#app-update-auto-note').textContent.includes('已就绪'));
+  await page.waitForFunction(() => document.querySelector('#app-update-auto-note').textContent === '新版本已下载');
+  await page.evaluate(() => window.deliverUpdateStatus({ pendingVersion: null }));
+  assert(await page.locator('#app-update-install').isHidden());
+  assert.equal(await page.locator('#app-update-auto-note').textContent(), '');
+  await page.locator('#app-update-check').click();
+  await page.locator('#app-update-install').waitFor();
+  assert(await page.locator('#app-update-check').isHidden());
+  const upgrade = page.locator('#app-update-install');
+  const confirmation = page.getByRole('dialog', { name: '升级到最新版本' });
+  await upgrade.click();
+  await confirmation.getByRole('button', { name: '取消' }).click();
+  assert.equal(await page.evaluate(() => window.installCalls), 0);
+  await upgrade.click();
+  await confirmation.getByRole('button', { name: '升级' }).click();
+  await page.waitForFunction(() => window.installCalls === 1);
   console.log('app-update browser: passed');
 } finally { await browser.close(); }

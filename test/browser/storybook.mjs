@@ -92,7 +92,7 @@ try {
   await page.route('**/story-fixture', (route) =>
     route.fulfill({
       contentType: 'text/html',
-      body: '<html><head><link rel="stylesheet" href="/ui/index.css"></head><body><button id="storybook-toggle">故事板</button><div class="chat-body" style="--chat-indent:600px;height:850px;position:relative;margin-left:600px"><textarea id="prompt-input"></textarea></div></body></html>'
+      body: '<html><head><link rel="stylesheet" href="/ui/index.css"></head><body><button id="storybook-toggle">故事板</button><div class="chat-body" style="--chat-indent:600px;height:850px;position:relative;margin-left:600px"><div class="workspace-bento"><template data-component-slot="workspace-panels"></template></div><textarea id="prompt-input"></textarea></div></body></html>'
     })
   );
   await page.goto(base + '/story-fixture');
@@ -111,7 +111,7 @@ try {
       : { revision: 0, graph: null, events: [] }
   }));
   await page.evaluate(async () => {
-    const { createFlowPanel } = await import('/modules/flow-panel.js');
+    const { createFlowPanel } = await import('/components/session-panels/flow-panel.js');
     const panel = createFlowPanel({
       storybook: true,
       selected: () => ({ id: 'test', sessionId: 'test' })

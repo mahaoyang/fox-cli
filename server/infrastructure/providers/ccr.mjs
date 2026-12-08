@@ -1,6 +1,31 @@
 import { EventEmitter } from 'node:events';
+import path from 'node:path';
 import { claudeModelOptions } from './claude.mjs';
 import { deepseekTransport } from './deepseek-http.mjs';
+
+export function createCcrLaunchConfig({ env, home, baseUrl, apiKey }) {
+  const claudeEnv = { ...env };
+  for (const key of Object.keys(claudeEnv)) {
+    if (key.toUpperCase() !== 'CLAUDE_CODE_GIT_BASH_PATH' && /^(?:ANTHROPIC_|CLAUDE_CODE_|CLAUDE_CONFIG_DIR$|CLAUDECODE$)/i.test(key)) delete claudeEnv[key];
+  }
+  Object.assign(claudeEnv, {
+    CLAUDE_CONFIG_DIR: path.join(home, '.ccr', 'claude'),
+    ANTHROPIC_BASE_URL: baseUrl + '/api/anthropic',
+    ANTHROPIC_AUTH_TOKEN: apiKey,
+    ANTHROPIC_CUSTOM_HEADERS: 'X-CCR-Usage: raw',
+    DISABLE_AUTOUPDATER: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+  });
+  const codexEnv = { ...env, FOX_CCR_API_KEY: apiKey };
+  const overrides = [
+    'model_provider="fox_ccr"',
+    'model_providers.fox_ccr.name="CCR"',
+    `model_providers.fox_ccr.base_url=${JSON.stringify(baseUrl + '/api/openai/v1')}`,
+    'model_providers.fox_ccr.env_key="FOX_CCR_API_KEY"',
+    'model_providers.fox_ccr.http_headers={ "X-CCR-Usage" = "raw" }',
+    'model_providers.fox_ccr.wire_api="responses"',
+  ];
+  return { claudeEnv, claudeDirectory: path.join(home, '.ccr', 'claude-sessions'), codexEnv, overrides };
+}
 
 export async function discoverCcrModels({ baseUrl, apiKey, proxy, signal }) {
   if (!apiKey) throw new Error('请先设置 CCR API Key');

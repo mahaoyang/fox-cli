@@ -4,8 +4,8 @@ const transferReferences = createTransferReferenceResolver(referencePathExists);
 import { promptBlocks } from '../server/infrastructure/files/attachments.mjs';
 import assert from 'node:assert/strict';
 import { setImmediate } from 'node:timers/promises';
-import { usageFor } from '../public/modules/profile-quota.js';
-import { createCredits } from '../public/features/usage/credits.js';
+import { usageFor } from '../public/components/account-usage/profile-quota.js';
+import { createCredits } from '../public/components/account-usage/credits.js';
 import { createPromptService } from '../server/application/tasks/prompt.mjs';
 import { createSessionRunner } from '../server/foundation/task-runner.mjs';
 

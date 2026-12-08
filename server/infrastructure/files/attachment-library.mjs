@@ -40,19 +40,34 @@ export function registerAttachment(data, ref, sourceSessionId, legacyToken) {
     aliases: [...new Set([...(prior.aliases || []), ...(legacyToken ? [JSON.stringify([sourceSessionId, legacyToken])] : [])])] };
   writeJson(path.join(data, 'attachment-library.json'), index);
 }
-export function listAttachments(data, entries = []) {
-  const root = rootOf(data), indexFile = path.join(data, 'attachment-library.json');
-  const index = readJson(indexFile, {}), rows = [...entries];
+function adoptAliases(data, entries, index) {
+  let changed = false;
   // Adopt legacy files in place; never rewrite saved paths or move bytes.
-  for (const entry of rows) for (const [token, ref] of Object.entries(entry.files || {})) {
+  for (const entry of entries) for (const [token, ref] of Object.entries(entry.files || {})) {
     if (ref.local || !ref.path) continue;
     try {
       fileOf(data, ref.path);
       const old = index[ref.path] || {};
+      const alias = JSON.stringify([entry.sessionId, token]);
+      if (old.aliases?.includes(alias)) continue;
+      changed = true;
       index[ref.path] = { ...old, path: ref.path, name: ref.name, createdAt: old.createdAt || fs.statSync(ref.path).birthtime.toISOString(), sourceSessionId: old.sourceSessionId || entry.sessionId,
-        aliases: [...new Set([...(old.aliases || []), JSON.stringify([entry.sessionId, token])])] };
+        aliases: [...new Set([...(old.aliases || []), alias])] };
     } catch { /* Missing or external files are not owned by the library. */ }
   }
+  return changed;
+}
+
+export function adoptAttachmentAliases(data, entries) {
+  const file = path.join(data, 'attachment-library.json');
+  const index = readJson(file, {});
+  if (adoptAliases(data, entries, index)) writeJson(file, index);
+}
+
+export function listAttachments(data, entries = []) {
+  const root = rootOf(data), indexFile = path.join(data, 'attachment-library.json');
+  const index = readJson(indexFile, {}), rows = [...entries];
+  adoptAliases(data, rows, index);
   const contexts = rows.map(entry => ({ entry, text: JSON.stringify({ events: entry.events, workState: entry.workState, session: entry.session, continuation: entry.continuation, transferSeed: entry.transferSeed, transferReferences: entry.transferReferences }) }));
   const files = [];
   for (const dir of fs.existsSync(root) ? fs.readdirSync(root, { withFileTypes: true }) : []) {

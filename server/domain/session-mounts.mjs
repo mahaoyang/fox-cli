@@ -93,8 +93,14 @@ export function resetEntryMounts(entry) {
 // message. Switching without a completed exchange leaves nothing behind.
 const contextNotes = events => (events || []).flatMap(packet => (packet.update || packet)._meta?.foxContextNotes || []);
 
-export function lastContextKey(events, contextId) {
-  return contextNotes(events).findLast(note => note.contextId === contextId)?.key || '';
+export function lastContextKey(events = [], contextId) {
+  for (let i = events.length - 1; i >= 0; i--) {
+    const packet = events[i];
+    if (packet.historyOnly) continue;
+    const note = (packet.update || packet)._meta?.foxContextNotes?.findLast(value => value.contextId === contextId);
+    if (note) return note.key || '';
+  }
+  return '';
 }
 
 export function contextTrail(events) {

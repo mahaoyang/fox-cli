@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { formatRelativePrice, codexModelRate, codexModelPrice, antigravityModelRate, antigravityModelPrice, formatDollarPrice } from '../public/modules/model-pricing.js';
+import { formatRelativePrice, codexModelRate, codexModelPrice, antigravityModelRate, antigravityModelPrice, formatDollarPrice } from '../public/components/model-pricing/prices.js';
 for (const [value, expected] of [[1,'1×'],[.23,'0.2×'],[.034,'0.03×'],[.023,'0.02×'],[.0042,'0.004×'],[.0001,'<0.001×'],[NaN,'价格未知']]) assert.equal(formatRelativePrice(value),expected);
 const choices = ['gpt-6-astra','gpt-6-luna','unknown'].map(value=>({value}));
 assert.equal(codexModelRate(choices[0],choices),'1×');
@@ -20,7 +20,7 @@ Object.defineProperty(globalThis, 'localStorage', { value: {
   getItem: key => storage.get(key) ?? null,
   setItem: (key, value) => storage.set(key, value),
 } });
-const { refreshMissingCodexPrices } = await import('../public/modules/model-pricing.js?cache-test');
+const { refreshMissingCodexPrices } = await import('../public/components/model-pricing/prices.js?cache-test');
 const missing = [{ value: 'gpt-new' }];
 let requests = 0;
 const load = async () => { requests++; throw new Error('offline'); };
@@ -29,7 +29,7 @@ assert.equal(requests, 0);
 await Promise.all([refreshMissingCodexPrices(missing, load), refreshMissingCodexPrices(missing, load)]);
 assert.equal(requests, 1);
 
-const reloaded = await import('../public/modules/model-pricing.js?restart-test');
+const reloaded = await import('../public/components/model-pricing/prices.js?restart-test');
 await reloaded.refreshMissingCodexPrices(missing, load);
 assert.equal(requests, 1);
 const now = Date.now;
@@ -37,7 +37,7 @@ try {
   Date.now = () => now() + 3600000;
   await reloaded.refreshMissingCodexPrices(missing, async () => ({ 'gpt-new': [2, 10, null] }));
 } finally { Date.now = now; }
-const cached = await import('../public/modules/model-pricing.js?persisted-test');
+const cached = await import('../public/components/model-pricing/prices.js?persisted-test');
 assert.deepEqual(cached.codexModelPrice(missing[0]), [2, 10, null]);
 assert.equal(await cached.refreshMissingCodexPrices(missing, load), false);
 assert.equal(requests, 1);
@@ -79,9 +79,10 @@ try {
 }
 console.log('PASS: backend price persistence and Standard short-context parsing');
 
-const { pricing } = await import('../public/components/model-pricing.js');
+const { createPricing } = await import('../public/components/model-pricing/model-pricing.js');
 const { createModelsController } = await import('../public/features/models/controller.js');
-const { storeProfileUsage } = await import('../public/modules/profile-quota.js');
+const { storeProfileUsage, usageFor } = await import('../public/components/account-usage/profile-quota.js');
+const pricing = createPricing(usageFor);
 const profile = { id: 'ccr-profile', provider: 'ccr' };
 const originalDocument = globalThis.document;
 try {

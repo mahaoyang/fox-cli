@@ -195,12 +195,12 @@ try {
     assert.equal(await toolbar.count(), 0);
   }
   await request('/api/settings', 'PATCH', { sessionComponents: { flow: true } });
-  await page.route('**/components/session-panels.js', route => route.abort());
+  await page.route('**/components/session-panels/session-panels.js', route => route.abort());
   await page.goto(base);
   await page.locator('#messages .message.user').filter({ hasText: '组件关闭后走队列发送' }).waitFor();
   assert.equal(await page.locator('#flow-toggle').count(), 0, 'failed module import leaves the core view available');
   assert.equal(await page.locator('#credit-usage').count(), 1, 'a failed component does not affect other components');
-  await page.unroute('**/components/session-panels.js');
+  await page.unroute('**/components/session-panels/session-panels.js');
   await page.reload();
   await page.locator('#flow-toggle').waitFor();
   await page.locator('#messages .message.user').filter({ hasText: '组件开关前的历史' }).waitFor();

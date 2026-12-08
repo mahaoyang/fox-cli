@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createCredits } from '../public/features/usage/credits.js';
+import { createCredits } from '../public/components/account-usage/credits.js';
 import { acceptTaskActivity } from '../public/modules/session-activity.js';
 
 let now = 100000, tick, requests = 0, fail = false;

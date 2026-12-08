@@ -1,5 +1,5 @@
-import { api } from '../modules/api.js';
-import { insertComponent, loadComponentStyle } from './view-slots.js';
+import { api } from '../../modules/api.js';
+import { insertComponent, loadComponentStyle } from '../../core/component-slots.js';
 
 function bindToolSettings($, { id, fields, required, label }) {
   const status = $(`#${id}-status`);

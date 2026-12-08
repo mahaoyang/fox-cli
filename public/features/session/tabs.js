@@ -1,30 +1,62 @@
 import { $, esc, toast } from '../../modules/ui.js';
 import { browserPreference, rememberBrowserPreference } from '../../modules/preferences.js';
+import { createTabReplies } from './tab-replies.js';
 // Browser-style session tab strip: one ordered list across accounts, kept in a browser preference.
 export function createSessionTabs({ state, selectInstance, loadSession, archiveSessionTab, switchLinkedTab }) {
   const tabKey = (profileId, sessionId) => `${profileId}:${sessionId}`;
+  const replies = createTabReplies({
+    tabKey,
+    selectedKey: () => tabKey(state.selected, state.instances.find(profile => profile.id === state.selected)?.sessionId),
+    onChange: renderReplyDots,
+  });
+  function renderReplyDots() {
+    const profiles = new Map(state.instances.map(profile => [profile.id, profile]));
+    for (const tab of $('#session-tabs').querySelectorAll('.session-tab')) {
+      const profile = profiles.get(tab.dataset.profile);
+      if (!profile) continue;
+      const status = replies.indicator(profile, tab.dataset.tabSession, profile.id === state.selected && tab.dataset.tabSession === profile.sessionId);
+      const dot = tab.querySelector('.tab-dot');
+      if (dot.dataset.state === status) continue;
+      dot.dataset.state = status;
+      dot.title = status === 'running' ? '正在回复' : status === 'unread' ? '有新回复' : '';
+    }
+  }
   function tabOrder() { try { const value = JSON.parse(browserPreference('tab-order', '[]')); return Array.isArray(value) ? value : []; } catch { return []; } }
   const saveTabOrder = keys => rememberBrowserPreference('tab-order', JSON.stringify(keys));
   function renderSessionTabs() {
     const box = $('#session-tabs');
     if (box.querySelector('input')) { box._html = null; return; } // rename in progress; force a rebuild afterwards
-    const tabs = [];
+    const order = tabOrder(), rank = new Map(order.map((key, i) => [key, i]));
+    const groups = new Map();
     for (const profile of state.instances) {
       if (profile.archived) continue;
-      for (const session of profile.conversations || []) tabs.push({ profile, session });
+      for (const session of profile.conversations || []) {
+        const nativeKey = tabKey(profile.id, session.sessionId);
+        const key = session.handoffGroup ? `handoff:${session.handoffGroup}` : nativeKey;
+        const group = groups.get(key) || { rank: order.length };
+        group.rank = Math.min(group.rank, rank.get(key) ?? order.length, rank.get(nativeKey) ?? order.length);
+        groups.set(key, group);
+        const active = profile.id === state.selected && session.sessionId === profile.sessionId;
+        // A late handoff result must not remove the tab the user navigated back to.
+        if (session.handoffBackground && !active) continue;
+        // Older conversations have no foreground marker. Keep a single representative.
+        const priority = Number(active) * 2 + Number(session.handoffBackground === false);
+        const lastActivity = session.lastActivityAt || '';
+        if (!group.tab || priority > group.priority || (priority === group.priority && lastActivity > group.lastActivity)) {
+          Object.assign(group, { tab: { profile, session, key }, priority, lastActivity });
+        }
+      }
     }
-    // Tab order is one browser-style list across accounts; keys follow a session when it moves to another account.
-    const order = tabOrder(), rank = new Map(order.map((key, i) => [key, i]));
-    tabs.sort((a, b) => (rank.get(tabKey(a.profile.id, a.session.sessionId)) ?? order.length) - (rank.get(tabKey(b.profile.id, b.session.sessionId)) ?? order.length));
-    const html = tabs.map(({ profile, session }) => {
+    const tabs = [...groups.values()].filter(group => group.tab).sort((a, b) => a.rank - b.rank);
+    const html = tabs.map(({ tab: { profile, session, key } }) => {
       const active = profile.id === state.selected && session.sessionId === profile.sessionId;
-      const running = profile.activeSessionIds?.includes(session.sessionId);
       const name = esc(session.title || '会话');
-      const label = session.handoffGroup ? `${name} · ${esc(profile.name)}` : name;
-      return `<div class="session-tab ${active ? 'active' : ''}" role="tab" data-key="${esc(tabKey(profile.id, session.sessionId))}" aria-selected="${active}" data-profile="${esc(profile.id)}" data-tab-session="${esc(session.sessionId)}" title="${name} · ${esc(profile.name)}"><span class="tab-dot" data-state="${running ? 'running' : 'idle'}"></span><span class="tab-label">${label}</span><button class="tab-close" type="button" data-close-session="${esc(session.sessionId)}" aria-label="关闭会话"><svg class="lucide" aria-hidden="true"><use href="/icons.svg#x"></use></svg></button></div>`;
+      return `<div class="session-tab ${active ? 'active' : ''}" role="tab" data-key="${esc(key)}" aria-selected="${active}" data-profile="${esc(profile.id)}" data-tab-session="${esc(session.sessionId)}" title="${name} · ${esc(profile.name)}"><span class="tab-dot"></span><span class="tab-label">${name}</span><button class="tab-close" type="button" data-close-session="${esc(session.sessionId)}" aria-label="关闭会话"><svg class="lucide" aria-hidden="true"><use href="/icons.svg#x"></use></svg></button></div>`;
     }).join('');
-    if (box._html === html) return; // unchanged: keep the DOM, scroll position and hover state
+    if (box._html === html) { renderReplyDots(); return; }
+    closeMenu();
     box._html = html; box.innerHTML = html;
+    renderReplyDots();
     box.querySelectorAll('.session-tab').forEach(tab => {
       tab.onclick = event => {
         if (event.target.closest('.tab-close')) return;
@@ -87,5 +119,5 @@ export function createSessionTabs({ state, selectInstance, loadSession, archiveS
     }
     loadSession(sessionId).catch(e => toast(e));
   }
-  return { tabKey, tabOrder, saveTabOrder, renderSessionTabs, openSessionTab };
+  return { tabKey, tabOrder, saveTabOrder, renderSessionTabs, openSessionTab, connectTabReplies: replies.connect, forgetTabReply: replies.forget };
 }

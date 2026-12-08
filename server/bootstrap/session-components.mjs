@@ -1,6 +1,9 @@
-import { loadOptionalComponent } from './optional-component.mjs';
+import { sessionComponentPreferences } from '../../shared/policies/session-components.js';
+import { componentEnabled, loadOptionalComponent } from './optional-component.mjs';
 
 export async function registerSessionComponents(options) {
+  const preferences = () => sessionComponentPreferences(options.preferences());
+  const liveEnabled = () => preferences()['fox-live'];
   const [live, prices, usage] = await Promise.all([
     loadOptionalComponent('fox-live', async () => {
       const [{ createLiveService }, { createLiveDelivery }, { createLiveStore, liveRequestDigest }, { readLiveObservation }, { createLiveRoutes }] = await Promise.all([
@@ -11,11 +14,11 @@ export async function registerSessionComponents(options) {
         import('../transport/live.mjs'),
       ]);
       const execute = createLiveService({
-        ...options, createLiveStore, liveRequestDigest, readLiveObservation, deliver: createLiveDelivery(options),
+        ...options, liveEnabled, createLiveStore, liveRequestDigest, readLiveObservation, deliver: createLiveDelivery(options),
       });
       const route = createLiveRoutes({ execute });
       return {
-        route: request => options.liveEnabled() ? route(request) : undefined,
+        route: request => liveEnabled() ? route(request) : undefined,
         remove: execute.remove, dispose: execute.dispose,
       };
     }),
@@ -39,7 +42,16 @@ export async function registerSessionComponents(options) {
     }),
   ]);
   return {
-    availability: { 'fox-live': !!live, 'model-pricing': !!prices, 'account-usage': !!usage },
+    availability() {
+      const settings = preferences();
+      const storybook = componentEnabled('session-panels') && componentEnabled('storybook') && settings.storybook;
+      const flow = componentEnabled('session-panels') && componentEnabled('flow') && settings.flow;
+      return {
+        'session-panels': storybook || flow,
+        storybook, flow, 'fox-live': !!live && settings['fox-live'],
+        'model-pricing': !!prices, 'account-usage': !!usage,
+      };
+    },
     routes: prices ? [prices] : [],
     profileRoutes: [live?.route, usage].filter(Boolean),
     onRemoved: live?.remove,

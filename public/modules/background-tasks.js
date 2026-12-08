@@ -25,6 +25,7 @@ const durableStatus = {
   completed: '已完成', failed: '失败', stopped: '已停止', interrupted: '已中断', unknown: '状态未知',
 };
 const durableKind = { render: '渲染', preview: '预览', job: '任务' };
+const taskKey = task => JSON.stringify([task.owner?.profileId, task.owner?.sessionId, task.toolCallId]);
 const inProgress = task => !task.durable || ['accepted', 'starting', 'running', 'stopping'].includes(task.status);
 
 function taskRow(task, request, output = element('pre')) {
@@ -70,9 +71,9 @@ export function createBackgroundTasksView() {
   let scope, revision, connectionStatus, tasks = [], dialog, refreshRequest, boundTrigger, refreshTimer;
   let listStatus = '';
 
-  function request(target, action, toolCallId, signal) {
+  function request(target, action, toolCallId, taskOwner, signal) {
     return api(`/api/instances/${encodeURIComponent(target.profileId)}/background-task`, 'POST',
-      { sessionId: target.sessionId, action, toolCallId }, { retry: false, timeout: 12000, signal });
+      { sessionId: target.sessionId, action, toolCallId, taskOwner }, { retry: false, timeout: 12000, signal });
   }
 
   function draw(trigger) {
@@ -85,7 +86,7 @@ export function createBackgroundTasksView() {
 
   function scheduleRefresh(trigger) {
     clearTimeout(refreshTimer);
-    if (scope && (dialog || tasks.some(task => task.durable && (inProgress(task) || task.status === 'unknown')))) {
+    if (scope && (dialog || tasks.some(task => inProgress(task) || task.status === 'unknown'))) {
       refreshTimer = setTimeout(() => { if (!refreshRequest) void refresh(trigger, true); }, 3000);
     }
   }
@@ -144,7 +145,7 @@ export function createBackgroundTasksView() {
         scheduleRefresh(trigger);
       },
       sync(next, message) {
-        const ids = new Set(next.map(task => task.toolCallId));
+        const ids = new Set(next.map(taskKey));
         for (const [id, entry] of rows) {
           if (!ids.has(id)) {
             if (entry.row.contains(document.activeElement)) close.focus();
@@ -154,10 +155,10 @@ export function createBackgroundTasksView() {
         }
         for (const task of next) {
           const signature = JSON.stringify(task);
-          const current = rows.get(task.toolCallId);
+          const key = taskKey(task), current = rows.get(key);
           if (current?.signature === signature) continue;
           const row = taskRow(task, async (action, id) => {
-            const result = await request(target, action, id, controller.signal);
+            const result = await request(target, action, id, task.owner, controller.signal);
             if (action === 'stop' && scope === target) void refresh(trigger);
             return result;
           }, current?.row.querySelector('pre'));
@@ -166,7 +167,7 @@ export function createBackgroundTasksView() {
             current.row.replaceWith(row);
           }
           else content.append(row);
-          rows.set(task.toolCallId, { row, signature });
+          rows.set(key, { row, signature });
         }
         const text = message || (next.length ? '' : '暂无后台任务');
         if (status.textContent !== text) status.textContent = text;

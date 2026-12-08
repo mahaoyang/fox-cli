@@ -1,5 +1,5 @@
 import { quotaValues, usageAdapter } from './adapters.js';
-import { storeProfileUsage, usageFor } from '../../modules/profile-quota.js';
+import { storeProfileUsage, usageFor } from './profile-quota.js';
 import { $, esc } from '../../modules/ui.js';
 import { api } from '../../modules/api.js';
 export const accountUsage = {

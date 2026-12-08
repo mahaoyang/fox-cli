@@ -1,4 +1,5 @@
 const { app, BrowserWindow, Tray, ipcMain, dialog, shell, Menu, nativeTheme, nativeImage } = require('electron');
+const { createUpdateIpc } = require('./update-ipc.cjs');
 const { spawn } = require('node:child_process');
 const path = require('node:path');
 const fs = require('node:fs');
@@ -186,22 +187,7 @@ else {
     else if (action === 'maximize') window.isMaximized() ? window.unmaximize() : window.maximize();
     else if (action === 'close') window.close();
   });
-  const updates = require('../server/infrastructure/system/app-update.cjs');
-  const { createDesktopUpdates } = require('./app-update.cjs');
-  desktopUpdates = createDesktopUpdates({
-    current: app.getVersion(), installable: app.isPackaged && process.platform === 'win32' && process.arch === 'x64',
-    userData: app.getPath('userData'), executable: process.execPath, spawn,
-    quit: () => app.quit(), log: logStartup,
-    report: status => { if (window && !window.isDestroyed()) window.webContents.send('update:status', status); },
-  });
-  const updateSender = event => { if (event.sender !== window?.webContents || event.senderFrame?.url !== origin + '/') throw new Error('无效请求'); };
-  ipcMain.on('update:startup-ready', event => {
-    if (event.sender === window?.webContents && event.senderFrame?.url === origin + '/') desktopUpdates.startupReady();
-  });
-  ipcMain.handle('update:info', event => { updateSender(event); return desktopUpdates.info(); });
-  ipcMain.handle('update:check', event => { updateSender(event); return updates.checkUpdate(app.getVersion()); });
-  ipcMain.handle('update:auto', (event, value) => { updateSender(event); return desktopUpdates.setEnabled(value); });
-  ipcMain.handle('update:install', event => { updateSender(event); return desktopUpdates.install(); });
+  desktopUpdates = createUpdateIpc({ app, ipcMain, currentWindow: () => window, currentOrigin: () => origin, spawn, log: logStartup });
   ipcMain.handle('runtime:get', event => {
     if (event.sender !== window?.webContents) throw new Error('无效请求');
     return { ...runtimeInfo, supported: process.platform === 'win32' };

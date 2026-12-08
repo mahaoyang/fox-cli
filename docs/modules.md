@@ -23,21 +23,28 @@
 - `modules/transcript.js`、`shared/policies/history-preview.js`：共用消息显示与历史预览转换。
 - `modules/resource-state.js`、`chat-storage.js`：会话草稿与队列状态，避免视图自行创建另一份持久化来源。
 
+### 可选组件
+
+- `public/components/index.js` 加载可选组件，向应用提供回调和视图接口。核心功能通过组装时注入的接口接入。
+- `public/core/component-slots.js` 提供通用 DOM 插槽及样式加载。频道管理和频道会话挂载共用一个组件入口。
+- `public/components/session-panels/` 负责故事板、框图和 Fox Live 的前端实现。面板使用 `workspace-panels` 插槽，队列由核心布局和队列控制器管理。
+- `public/components/account-usage/` 持有额度快照。模型价格组件通过注册入口取得可选的额度读取函数。额度组件关闭时，价格组件仍可使用参考价格。
+
 ## 后端
 
-- `server.mjs`：依赖组装、启动和退出。
+- `server.mjs` 启动后端，`server/bootstrap/` 组装端口、用例、传输与组件。
 - `server/transport/`：账户、会话、任务和应用四组路由，保持原 HTTP 接口兼容。
 - `server/application/sessions/create.mjs`：创建及 /clear 用例，捕获明确目标会话。
 - `server/application/tasks/`：回复、模型、压缩用例，统一 SessionRunner 及服务端队列。
-- `server/infrastructure/providers/runtime.mjs`：CLI 启动、发现和恢复，Kiro 在同配置内复用 ACP 进程、不同配置隔离；Codex 原生线程复用。
+- `server/application/connections/runtime.mjs`：CLI 启动、发现和恢复，Kiro 在同配置内复用 ACP 进程、不同配置隔离；Codex 原生线程复用。
 - `server/infrastructure/processes/resources.mjs`：账户资源租约、订阅保活、回收去重与释放前复查。
 - `server/infrastructure/network/proxy-diagnostics.mjs`：代理日志分类、计数与有界诊断记录。
-- `server/runtime-log.mjs`：异步批量写入 ACP 与 sing-box stderr、进程生命周期和 ACP 请求错误到 `DATA/logs/fox-runtime.log`；单文件 2 MiB，最多保留 3 个旧文件，按最旧优先的 FIFO 顺序清理，并过滤常见凭据格式。
-- `server/proxy-manager.mjs`：代理配置校验、sing-box 进程启动及环境注入。
-- `server/proxy.mjs`：代理 URI 解析与端口探测，不管理应用状态。
-- `server/providers/`、`server/acp.mjs`：CLI 协议适配与传输。
-- `server/creation-settings.mjs`：创建时复制设置，启动时规范化 CLI 模板与账号设置；读取局部设置不级联父级。
-- `server/session-lifecycle.mjs`、`session-transfer.mjs`：会话归档、删除、垃圾回收与迁移。
+- `server/infrastructure/logging/runtime.mjs`：异步批量写入 ACP 与 sing-box stderr、进程生命周期和 ACP 请求错误到 `DATA/logs/fox-runtime.log`；单文件 2 MiB，最多保留 3 个旧文件，按最旧优先的 FIFO 顺序清理，并过滤常见凭据格式。
+- `server/application/connections/proxy-manager.mjs`：代理配置校验、sing-box 进程启动及环境注入。
+- `server/infrastructure/network/proxy.mjs`：代理 URI 解析与端口探测，不管理应用状态。
+- `server/infrastructure/providers/`、`server/bootstrap/acp.mjs`：CLI 协议适配与传输。
+- `server/domain/creation-settings.mjs`：创建时复制设置，启动时规范化 CLI 模板与账号设置；读取局部设置不级联父级。
+- `server/application/sessions/lifecycle.mjs`、`server/application/sessions/transfer-actions.mjs`：会话归档、删除、垃圾回收与迁移。
 
 旧数据迁移代码不等同于无效代码：保留仍被旧配置使用的读取兼容，清理重复实现。新增模块随目录一起进入桌面后端打包，不单独维护文件白名单。
 
@@ -92,7 +99,7 @@ architecture 测试检查生产依赖图、跨端规则及缺失导入；session
 
 ## 会话恢复与输入布局
 
-- `server/infrastructure/providers/session-recovery.mjs`：恢复请求合并、恢复期间事件缓冲、失败回滚及配置恢复。`runtime.mjs` 负责运行时接线，`server/providers/codex.mjs` 负责原生线程恢复与替换。
+- `server/infrastructure/providers/session-recovery.mjs`：恢复请求合并、恢复期间事件缓冲、失败回滚及配置恢复。`runtime.mjs` 负责运行时接线，`server/infrastructure/providers/codex.mjs` 负责原生线程恢复与替换。
 - `public/modules/prompt-editor.js`：文本与附件节点转换、选区、输入法及撤销；`features/composer/prompt-layout.js`：高度上限处启用滚动，并在节点重建后保持光标可见。
 - `public/features/composer/focus.js`：集中管理输入区操作后的焦点与选区恢复；启动层注册输入框、输入区和外置弹层，业务模块只改变自身界面的开合状态。菜单和阈值编辑完成后回焦，Tab 导航、外部点击及其他弹窗保留各自焦点。
 - `public/ui/attachments.css`：输入框两行最小高度、五行最大高度；`chat-storage.js` 只同步草稿，不写高度。
@@ -104,3 +111,10 @@ architecture 测试检查生产依赖图、跨端规则及缺失导入；session
 会话创建时序、Kiro/Codex 进程差异及排查边界见 [创建协议](session-creation-protocol.md)。
 
 - `server/agent-env.mjs`：构造 CLI 子进程环境。账号状态由 KIRO_HOME/CODEX_HOME/XDG_* 隔离；Linux/WSL 下 HOME 保持真实用户目录，使 agent 能用到本机工具链。`FOX_HOME_MODE=isolated` 恢复 HOME 隔离（测试使用）。
+
+
+## 桌面壳
+
+- `electron/main.cjs` 管理窗口、后端生命周期和平台接入。
+- `electron/update-ipc.cjs` 校验调用来源、注册更新 IPC 并转发状态。
+- `electron/app-update.cjs` 管理检查、预下载、校验和安装交接。GitHub Release 与安装包传输由 `server/infrastructure/system/app-update.cjs` 提供，桌面控制器与后端检查端点共用。
