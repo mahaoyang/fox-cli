@@ -4,13 +4,14 @@ import os from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { randomUUID } from 'node:crypto';
 const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'fox-test-'));
 const mock = path.join(dir, 'kiro');
 await fs.writeFile(mock, `#!/usr/bin/env node
 const fs=require('fs'), rl=require('readline');
 if(process.argv[2]==='chat'){console.log(JSON.stringify({default_model:'auto',models:[{model_id:'auto',model_name:'Auto',rate_multiplier:1},{model_id:'test-model',model_name:'Test Model',rate_multiplier:0.25}]}));}
 else if(process.argv[2]==='login'){console.log('https://example.com/device code: ABCD-EFGH');fs.writeFileSync(process.env.HOME+'/login-env.json',JSON.stringify(process.env));setTimeout(()=>{const {DatabaseSync}=require('node:sqlite');fs.mkdirSync(process.env.XDG_DATA_HOME+'/kiro-cli',{recursive:true});const db=new DatabaseSync(process.env.XDG_DATA_HOME+'/kiro-cli/data.sqlite3');db.exec("CREATE TABLE auth_kv(key TEXT PRIMARY KEY,value TEXT); INSERT INTO auth_kv VALUES ('token','new-token');");db.close();process.exit(0)},300);}
-else { let n=0,held=null;const store=process.env.HOME+'/mock-sessions.json';let saved=fs.existsSync(store)?JSON.parse(fs.readFileSync(store)):{};const persist=()=>fs.writeFileSync(store,JSON.stringify(saved));const percentages=new Map(); rl.createInterface({input:process.stdin}).on('line',line=>{const q=JSON.parse(line);if(q.method==='session/cancel'){if(q.id!=null)throw new Error('cancel must be a notification');if(held){console.log(JSON.stringify({jsonrpc:'2.0',id:held.id,result:{stopReason:'cancelled'}}));held=null;}return;}if(q.id==null)return;if(q.method==='session/prompt'&&q.params.prompt.at(-1).text==='WAIT_CANCEL'){held=q;return;}let result={};if(q.method==='initialize')result={protocolVersion:1,agentInfo:{name:'Mock'},agentCapabilities:{loadSession:true,sessionCapabilities:{...(fs.existsSync(process.env.HOME+'/no-list')?{}:{list:{}}),close:{},delete:{}},_meta:{kiro:{extensionMethods:['_kiro/session/compact','_kiro/session/context','_kiro/account/getUsage']}}}};if(q.method==='_kiro/account/getUsage')result={success:true,data:{planName:'Test',usageBreakdowns:[{resourceType:'CREDIT',used:125.5,limit:1000,hasLimit:true}],bonusCredits:[],addOnCredits:[]}};if(q.method==='session/new')result={sessionId:'s'+Date.now()+'_'+(++n),receivedCwd:q.params.cwd,receivedMeta:q.params._meta,processCwd:process.cwd(),configOptions:[{id:'model',type:'select',currentValue:'auto',options:[{value:'auto',name:'Auto'},{value:'test-model',name:'Test Model',_meta:{kiro:{rateMultiplier:0.25,rateUnit:'Credit'}}}]}]};if(q.method==='session/new'){saved[result.sessionId]={...result,cwd:q.params.cwd,events:[]};persist();}if(q.method==='session/list')result={sessions:Object.values(saved).map(s=>({sessionId:s.sessionId,cwd:s.cwd,title:'Saved '+s.sessionId,updatedAt:new Date().toISOString()}))};if(q.method==='session/load'){result=saved[q.params.sessionId];if(result)for(const params of result.events)console.log(JSON.stringify({jsonrpc:'2.0',method:'session/update',params}));else {console.log(JSON.stringify({jsonrpc:'2.0',id:q.id,error:{message:'not found'}}));return;}}if(q.method==='session/delete'){delete saved[q.params.sessionId];persist();}if(q.method==='session/set_config_option')result={configOptions:[{id:'model',type:'select',currentValue:q.params.value,options:[{value:'auto',name:'Auto'},{value:'test-model',name:'Test Model',_meta:{kiro:{rateMultiplier:0.25,rateUnit:'Credit'}}}]}]};if(q.method==='_kiro/session/context'&&q.params.subcommand!=='show')throw new Error('context query requires subcommand show');if(q.method==='_kiro/session/context')console.log(JSON.stringify({jsonrpc:'2.0',method:'session/update',params:{sessionId:q.params.sessionId,update:{sessionUpdate:'session_info_update',_meta:{kiro:{kind:'context_usage',usagePercentage:percentages.get(q.params.sessionId)??1}}}}}));if(q.method==='_kiro/session/compact'){const mode=fs.existsSync(process.env.HOME+'/compact-mode')?fs.readFileSync(process.env.HOME+'/compact-mode','utf8'):'success';result=mode==='failure'?{compacted:false,message:'test rejection'}:mode==='event'?{}:{compacted:true};if(mode==='event')setTimeout(()=>console.log(JSON.stringify({jsonrpc:'2.0',method:'session/update',params:{sessionId:q.params.sessionId,update:{sessionUpdate:'session_info_update',_meta:{kiro:{kind:'summarization_completed'}}}}})),50);}if(q.method==='session/prompt'){if(saved[q.params.sessionId]){saved[q.params.sessionId].events.push({sessionId:q.params.sessionId,update:{sessionUpdate:'user_message_chunk',content:{type:'text',text:q.params.prompt.at(-1).text}}},{sessionId:q.params.sessionId,update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:'reply'}}});persist();}if(q.params.prompt.at(-1).text==='UPDATE_MODELS')console.log(JSON.stringify({jsonrpc:'2.0',method:'session/update',params:{sessionId:q.params.sessionId,update:{sessionUpdate:'config_option_update',configOptions:[{id:'model',type:'select',currentValue:'dynamic',options:[{value:'dynamic',name:'Dynamic Model',_meta:{kiro:{rateMultiplier:1.3,rateUnit:'Credit'}}}]}]}}}));if(q.params.prompt.at(-1).text==='USAGE')percentages.set(q.params.sessionId,42.75);if(q.params.prompt.at(-1).text==='USAGE')console.log(JSON.stringify({jsonrpc:'2.0',method:'session/update',params:{sessionId:q.params.sessionId,update:{sessionUpdate:'session_info_update',_meta:{kiro:{kind:'context_usage',usagePercentage:42.75}}}}}));if(q.params.prompt.at(-1).text==='CRASH')process.exit(3); console.log(JSON.stringify({jsonrpc:'2.0',method:'session/update',params:{sessionId:q.params.sessionId,update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:'reply'}}}}));result={stopReason:'end_turn'};}console.log(JSON.stringify({jsonrpc:'2.0',id:q.id,result}));}); }
+else { let n=0,held=null;const store=process.env.HOME+'/mock-sessions.json';let saved=fs.existsSync(store)?JSON.parse(fs.readFileSync(store)):{};const persist=()=>fs.writeFileSync(store,JSON.stringify(saved));const percentages=new Map(); rl.createInterface({input:process.stdin}).on('line',line=>{const q=JSON.parse(line);if(q.method==='session/cancel'){if(q.id!=null)throw new Error('cancel must be a notification');if(held){console.log(JSON.stringify({jsonrpc:'2.0',id:held.id,result:{stopReason:'cancelled'}}));held=null;}return;}if(q.id==null)return;if(q.method==='session/prompt'&&q.params.prompt.at(-1).text.startsWith('FOX_DURABLE_TEST ')){const launch=q.params.prompt.find(block=>block.text?.startsWith('[Fox 跨退出后台任务]'))?.text.split('\\n').find(line=>line.startsWith('ELECTRON_RUN_AS_NODE='));const answer=launch&&require('node:child_process').spawnSync('/bin/sh',['-c',launch],{input:q.params.prompt.at(-1).text.slice(17),timeout:16000});if(answer?.status!==0){console.log(JSON.stringify({jsonrpc:'2.0',id:q.id,error:{code:-32603,message:answer?.stderr?.toString()||'missing scoped launcher'}}));return;}}if(q.method==='session/prompt'&&q.params.prompt.at(-1).text==='WAIT_CANCEL'){held=q;return;}let result={};if(q.method==='initialize')result={protocolVersion:1,agentInfo:{name:'Mock'},agentCapabilities:{loadSession:true,sessionCapabilities:{...(fs.existsSync(process.env.HOME+'/no-list')?{}:{list:{}}),close:{},delete:{}},_meta:{kiro:{extensionMethods:['_kiro/session/compact','_kiro/session/context','_kiro/account/getUsage']}}}};if(q.method==='_kiro/account/getUsage')result={success:true,data:{planName:'Test',usageBreakdowns:[{resourceType:'CREDIT',used:125.5,limit:1000,hasLimit:true}],bonusCredits:[],addOnCredits:[]}};if(q.method==='session/new')result={sessionId:'s'+Date.now()+'_'+(++n),receivedCwd:q.params.cwd,receivedMeta:q.params._meta,processCwd:process.cwd(),configOptions:[{id:'model',type:'select',currentValue:'auto',options:[{value:'auto',name:'Auto'},{value:'test-model',name:'Test Model',_meta:{kiro:{rateMultiplier:0.25,rateUnit:'Credit'}}}]}]};if(q.method==='session/new'){saved[result.sessionId]={...result,cwd:q.params.cwd,events:[]};persist();}if(q.method==='session/list')result={sessions:Object.values(saved).map(s=>({sessionId:s.sessionId,cwd:s.cwd,title:'Saved '+s.sessionId,updatedAt:new Date().toISOString()}))};if(q.method==='session/load'){result=saved[q.params.sessionId];if(result)for(const params of result.events)console.log(JSON.stringify({jsonrpc:'2.0',method:'session/update',params}));else {console.log(JSON.stringify({jsonrpc:'2.0',id:q.id,error:{message:'not found'}}));return;}}if(q.method==='session/delete'){delete saved[q.params.sessionId];persist();}if(q.method==='session/set_config_option')result={configOptions:[{id:'model',type:'select',currentValue:q.params.value,options:[{value:'auto',name:'Auto'},{value:'test-model',name:'Test Model',_meta:{kiro:{rateMultiplier:0.25,rateUnit:'Credit'}}}]}]};if(q.method==='_kiro/session/context'&&q.params.subcommand!=='show')throw new Error('context query requires subcommand show');if(q.method==='_kiro/session/context')console.log(JSON.stringify({jsonrpc:'2.0',method:'session/update',params:{sessionId:q.params.sessionId,update:{sessionUpdate:'session_info_update',_meta:{kiro:{kind:'context_usage',usagePercentage:percentages.get(q.params.sessionId)??1}}}}}));if(q.method==='_kiro/session/compact'){const mode=fs.existsSync(process.env.HOME+'/compact-mode')?fs.readFileSync(process.env.HOME+'/compact-mode','utf8'):'success';result=mode==='failure'?{compacted:false,message:'test rejection'}:mode==='event'?{}:{compacted:true};if(mode==='event')setTimeout(()=>console.log(JSON.stringify({jsonrpc:'2.0',method:'session/update',params:{sessionId:q.params.sessionId,update:{sessionUpdate:'session_info_update',_meta:{kiro:{kind:'summarization_completed'}}}}})),50);}if(q.method==='session/prompt'){if(saved[q.params.sessionId]){saved[q.params.sessionId].events.push({sessionId:q.params.sessionId,update:{sessionUpdate:'user_message_chunk',content:{type:'text',text:q.params.prompt.at(-1).text}}},{sessionId:q.params.sessionId,update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:'reply'}}});persist();}if(q.params.prompt.at(-1).text==='UPDATE_MODELS')console.log(JSON.stringify({jsonrpc:'2.0',method:'session/update',params:{sessionId:q.params.sessionId,update:{sessionUpdate:'config_option_update',configOptions:[{id:'model',type:'select',currentValue:'dynamic',options:[{value:'dynamic',name:'Dynamic Model',_meta:{kiro:{rateMultiplier:1.3,rateUnit:'Credit'}}}]}]}}}));if(q.params.prompt.at(-1).text==='USAGE')percentages.set(q.params.sessionId,42.75);if(q.params.prompt.at(-1).text==='USAGE')console.log(JSON.stringify({jsonrpc:'2.0',method:'session/update',params:{sessionId:q.params.sessionId,update:{sessionUpdate:'session_info_update',_meta:{kiro:{kind:'context_usage',usagePercentage:42.75}}}}}));if(q.params.prompt.at(-1).text==='CRASH')process.exit(3); console.log(JSON.stringify({jsonrpc:'2.0',method:'session/update',params:{sessionId:q.params.sessionId,update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:'reply'}}}}));result={stopReason:'end_turn'};}console.log(JSON.stringify({jsonrpc:'2.0',id:q.id,result}));}); }
 `, {mode:0o700});
 const proxy=path.join(dir,'sing-box');
 await fs.writeFile(proxy, `#!/usr/bin/env node
@@ -22,6 +23,18 @@ let server;
 async function boot(){server=spawn(process.execPath,['server.mjs'],{env:{...process.env,PORT:String(port),HOST:'127.0.0.1',FOX_DATA_DIR:dir,PATH:openerDir+path.delimiter+process.env.PATH},stdio:['ignore','pipe','pipe']});await once(server.stdout,'data');}
 async function call(route='',method='GET',body){const r=await fetch(base+'/api/'+route,{method,headers:{'content-type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});const v=await r.json();if(!r.ok)throw Error(v.error);return v;}
 async function removeSession(route, value) { await call(route+'/archive-session','POST',{sessionId:value.sessionId}); return call(route+'/delete-session','POST',value); }
+async function readLoginEnv(home) {
+  const deadline = Date.now() + 2000;
+  do {
+    const staging = (await fs.readdir(home)).find(name => name.startsWith('.login-'));
+    if (staging) {
+      try { return JSON.parse(await fs.readFile(path.join(home, staging, 'login-env.json'), 'utf8')); }
+      catch (error) { if (error.code !== 'ENOENT') throw error; }
+    }
+    await new Promise(resolve => setTimeout(resolve, 15));
+  } while (Date.now() < deadline);
+  throw new Error('未收到模拟登录环境');
+}
 let checks=0;function check(v){assert.ok(v);checks++;}
 try{
 await boot();
@@ -147,8 +160,8 @@ for(const [uri,method,password] of [
  await call(route,'PATCH',{proxyUri:uri});await call(route+'/start','POST',{});
  const config=JSON.parse(await fs.readFile(path.join(dir,'profiles',a.id,'sing-box.json')));
  check(config.outbounds[0].password===password);if(method)check(config.outbounds[0].method===method);
- await call(route+'/login','POST',{provider:'builder'});await new Promise(r=>setTimeout(r,100));
- const env=JSON.parse(await fs.readFile(path.join(dir,'profiles',a.id,(await fs.readdir(a.home)).find(n=>n.startsWith('.login-')),'login-env.json')));check(env.HTTP_PROXY?.startsWith('http://127.0.0.1:'));
+ await call(route+'/login','POST',{provider:'builder'});
+ const env=await readLoginEnv(a.home);check(env.HTTP_PROXY?.startsWith('http://127.0.0.1:'));
  await call(route+'/stop','POST',{});await new Promise(r=>setTimeout(r,100));
 }
 await call(route+'/login','POST',{provider:'builder'});
@@ -375,8 +388,8 @@ for (const entry of ['.kiro/sessions', '.kiro/session-index', '.kiro/logs', '.ki
  check(!(await fs.stat(path.join(imported.home, entry)).catch(() => null)));
 }
 check(await fs.readFile(path.join(imported.home, '.kiro/agents/custom.json'), 'utf8') === '{}');
-await call(`instances/${imported.id}/login`,'POST',{});await new Promise(r=>setTimeout(r,100));
-const importedEnv=JSON.parse(await fs.readFile(path.join(imported.home,(await fs.readdir(imported.home)).find(n=>n.startsWith('.login-')),'login-env.json')));
+await call(`instances/${imported.id}/login`,'POST',{});
+const importedEnv=await readLoginEnv(imported.home);
 check(importedEnv.HOME.startsWith(imported.home+path.sep+'.login-') && importedEnv.KIRO_HOME===path.join(importedEnv.HOME,'.kiro'));
 const { DatabaseSync } = await import('node:sqlite');
 const authProfile = await create('Auth isolation');
@@ -449,5 +462,32 @@ check((await call('state')).instances.find(i=>i.id===noList.id).conversations.le
 check(!(await fs.stat(noListSession.session.cwd).catch(()=>null)));
 await call(noListRoute,'DELETE');
 
+if (process.platform === 'linux') {
+  const toolPath = path.join(dir, 'studio-tool');
+  await fs.mkdir(toolPath);
+  await fs.writeFile(path.join(toolPath, 'CONTRACT.md'), '# Video Studio fixture');
+  const { tool } = await call('tools', 'POST', { path: toolPath, name: 'Video Studio' });
+  const media = await create('Durable media');
+  const mediaRoute = `instances/${media.id}`;
+  const { sessionId: sid } = await call(mediaRoute + '/sessions', 'POST', {});
+  const foreign = await call(mediaRoute + '/sessions', 'POST', {});
+  const list = sessionId => call(`${mediaRoute}/background-task?sessionId=${encodeURIComponent(sessionId)}`);
+  const declaration = {
+    requestId: randomUUID(), toolId: tool.id, kind: 'preview', title: 'Scoped preview',
+    command: process.execPath, args: ['-e', 'console.log("ready"); setTimeout(() => {}, 20000)'],
+  };
+  const prompt = () => call(mediaRoute + '/prompt', 'POST', { sessionId: sid, text: 'FOX_DURABLE_TEST ' + JSON.stringify(declaration) });
+  await assert.rejects(prompt(), /missing scoped launcher/);
+  await call(mediaRoute + '/work-state', 'PATCH', { sessionId: sid, value: { mounts: { selectedTools: [tool.id] } } });
+  await prompt();
+  const { tasks: [job] } = await list(sid);
+  check(job.durable && job.title === 'Scoped preview' && (await list(foreign.sessionId)).tasks.length === 0);
+  await call(mediaRoute + '/stop', 'POST', {});
+  check((await list(sid)).tasks[0].toolCallId === job.toolCallId);
+  await assert.rejects(call(mediaRoute + '/archive-session', 'POST', { sessionId: sid }), /跨退出后台任务/);
+  await assert.rejects(call(mediaRoute, 'DELETE'), /跨退出后台任务/);
+  const shutdown = await call('background-work/prepare-shutdown', 'POST', {});
+  check(shutdown.remaining === 0 && (await list(sid)).tasks[0].status === 'stopped');
+}
 console.log('PASS:',checks,'assertions; profile isolation, sessions, streaming history, crash recovery, SS/hy2 configs, login proxy, validation, restart persistence');
 }finally{if(server?.exitCode===null){server.kill();await once(server,'exit');}await fs.rm(dir,{recursive:true,force:true});}

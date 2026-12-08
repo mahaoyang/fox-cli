@@ -20,8 +20,15 @@ export function describeCommand(command) {
 
 const element = (tag, className = '', text = '') => Object.assign(document.createElement(tag), { className, textContent: text });
 
-function taskRow(task, request) {
-  const row = element('div', 'background-task-row'), output = element('pre');
+const durableStatus = {
+  accepted: '已登记', starting: '启动中', running: '运行中', stopping: '正在结束',
+  completed: '已完成', failed: '失败', stopped: '已停止', interrupted: '已中断', unknown: '状态未知',
+};
+const durableKind = { render: '渲染', preview: '预览', job: '任务' };
+const inProgress = task => !task.durable || ['accepted', 'starting', 'running', 'stopping'].includes(task.status);
+
+function taskRow(task, request, output = element('pre')) {
+  const row = element('div', 'background-task-row');
   output.setAttribute('role', 'status');
   const command = task.command || '';
   const name = command && command === task.title ? describeCommand(command) : task.title;
@@ -30,6 +37,10 @@ function taskRow(task, request) {
   // The command is only a hint: enough to recognise it, never a block in the panel.
   label.title = command.length > 160 ? `${command.slice(0, 160)}…` : command;
   row.append(label);
+  if (task.durable) {
+    const result = task.exitCode > 0 ? `退出码 ${task.exitCode}` : task.status === 'failed' ? task.signal : '';
+    row.append(element('small', 'settings-note', [task.source, durableKind[task.kind], durableStatus[task.status], result, task.environment, '跨退出'].filter(Boolean).join(' · ')));
+  }
   for (const [action, hint, icon] of [['output', '查看输出', 'terminal'], ['stop', '结束', 'square']]) {
     if (!task.actions.includes(action)) continue;
     const button = element('button', 'text-button background-task-action');
@@ -56,7 +67,7 @@ function taskRow(task, request) {
 }
 
 export function createBackgroundTasksView() {
-  let scope, revision, tasks = [], dialog, refreshRequest, boundTrigger;
+  let scope, revision, connectionStatus, tasks = [], dialog, refreshRequest, boundTrigger, refreshTimer;
   let listStatus = '';
 
   function request(target, action, toolCallId, signal) {
@@ -65,20 +76,31 @@ export function createBackgroundTasksView() {
   }
 
   function draw(trigger) {
-    trigger.querySelector('span').textContent = tasks.length ? String(tasks.length) : '';
-    trigger.title = listStatus || (tasks.length ? `后台任务 ${tasks.length} 个进行中` : '暂无后台任务');
+    const active = tasks.filter(inProgress).length;
+    trigger.querySelector('span').textContent = active ? String(active) : '';
+    trigger.title = listStatus || (active ? `后台任务 ${active} 个进行中` : tasks.length ? '查看后台任务' : '暂无后台任务');
     trigger.setAttribute('aria-label', trigger.title);
     dialog?.sync(tasks, listStatus);
   }
 
-  async function refresh(trigger) {
+  function scheduleRefresh(trigger) {
+    clearTimeout(refreshTimer);
+    if (scope && (dialog || tasks.some(task => task.durable && (inProgress(task) || task.status === 'unknown')))) {
+      refreshTimer = setTimeout(() => { if (!refreshRequest) void refresh(trigger, true); }, 3000);
+    }
+  }
+
+  async function refresh(trigger, quiet = false) {
+    clearTimeout(refreshTimer);
     refreshRequest?.abort();
     refreshRequest = undefined;
     const target = scope;
     if (!target) return;
     const controller = refreshRequest = new AbortController();
-    listStatus = tasks.length ? '' : '正在读取后台任务…';
-    draw(trigger);
+    if (!quiet) {
+      listStatus = tasks.length ? '' : '正在读取后台任务…';
+      draw(trigger);
+    }
     try {
       const query = new URLSearchParams({ sessionId: target.sessionId });
       const result = await api(`/api/instances/${encodeURIComponent(target.profileId)}/background-task?${query}`,
@@ -92,7 +114,10 @@ export function createBackgroundTasksView() {
       listStatus = '后台任务读取失败，请重新打开面板重试';
       draw(trigger);
     } finally {
-      if (refreshRequest === controller) refreshRequest = undefined;
+      if (refreshRequest === controller) {
+        refreshRequest = undefined;
+        scheduleRefresh(trigger);
+      }
     }
   }
 
@@ -116,6 +141,7 @@ export function createBackgroundTasksView() {
         controller.abort();
         modal.close();
         modal.remove();
+        scheduleRefresh(trigger);
       },
       sync(next, message) {
         const ids = new Set(next.map(task => task.toolCallId));
@@ -134,7 +160,7 @@ export function createBackgroundTasksView() {
             const result = await request(target, action, id, controller.signal);
             if (action === 'stop' && scope === target) void refresh(trigger);
             return result;
-          });
+          }, current?.row.querySelector('pre'));
           if (current) {
             if (current.row.contains(document.activeElement)) close.focus();
             current.row.replaceWith(row);
@@ -161,15 +187,16 @@ export function createBackgroundTasksView() {
   return (profile, nextRevision) => {
     const trigger = globalThis.document?.querySelector('#background-tasks');
     if (!trigger) return;
-    const sessionId = profile?.status === 'running' ? profile.sessionId || undefined : undefined;
+    const sessionId = profile?.sessionId || undefined;
     const changed = scope?.profileId !== (sessionId ? profile.id : undefined) || scope?.sessionId !== sessionId;
     const rebound = trigger !== boundTrigger;
     if (rebound) {
       boundTrigger = trigger;
       trigger.onclick = () => openDialog(trigger);
     }
-    if (!changed && !rebound && revision === nextRevision) return;
+    if (!changed && !rebound && revision === nextRevision && connectionStatus === profile?.status) return;
     revision = nextRevision;
+    connectionStatus = profile?.status;
     if (changed) {
       refreshRequest?.abort();
       dialog?.close();

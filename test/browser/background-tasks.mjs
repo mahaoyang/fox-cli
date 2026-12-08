@@ -31,6 +31,8 @@ try {
   let failList = false;
   let releaseSlow;
   const delayed = new Promise(resolve => { releaseSlow = resolve; });
+  let releaseOutput;
+  const delayedOutput = new Promise(resolve => { releaseOutput = resolve; });
   const operations = [];
   await page.route('**/background-fixture', route => route.fulfill({
     contentType: 'text/html',
@@ -46,7 +48,10 @@ try {
     }
     const operation = request.postDataJSON();
     operations.push(operation);
-    if (operation.action === 'output') return route.fulfill({ json: { output: 'ready on 5173' } });
+    if (operation.action === 'output') {
+      if (operation.sessionId === 'offline') await delayedOutput;
+      return route.fulfill({ json: { output: 'ready on 5173' } });
+    }
     tasks = [];
     return route.fulfill({ json: { stopped: true } });
   });
@@ -87,7 +92,26 @@ try {
   tasks = [{ toolCallId: 'late', title: '新后台任务', actions: ['stop'] }];
   await page.getByRole('button', { name: '暂无后台任务' }).click();
   await dialog.getByText('新后台任务', { exact: true }).waitFor();
-  assert.deepEqual(operations.map(({ sessionId, action }) => [sessionId, action]), [['current', 'output'], ['current', 'stop']]);
+  await close.click();
+  tasks = [{
+    toolCallId: 'fox-durable:preview', title: '持久预览', durable: true,
+    source: '视频制作', environment: 'Ubuntu', status: 'running', actions: ['output', 'stop'],
+  }];
+  await page.evaluate(profileId => {
+    window.renderBackgroundTasks({ id: profileId, sessionId: 'offline', status: 'stopped' }, 3);
+  }, instance.id);
+  await trigger.click();
+  await dialog.getByText('持久预览', { exact: true }).waitFor();
+  await dialog.getByText(/视频制作 · 运行中 · Ubuntu · 跨退出/).waitFor();
+  const outputRequested = page.waitForRequest(request => request.method() === 'POST' && request.url().endsWith(listPath));
+  await dialog.getByRole('button', { name: '查看输出' }).click();
+  await outputRequested;
+  tasks = [{ ...tasks[0], status: 'completed', actions: ['output'] }];
+  await dialog.getByText(/视频制作 · 已完成/).waitFor();
+  assert.equal(await dialog.getByRole('button', { name: '结束', exact: true }).count(), 0);
+  releaseOutput();
+  await dialog.getByText('ready on 5173').waitFor();
+  assert.deepEqual(operations.map(({ sessionId, action }) => [sessionId, action]), [['current', 'output'], ['current', 'stop'], ['offline', 'output']]);
   assert.deepEqual(errors, []);
   console.log('PASS browser: task list ignores obsolete sessions and supports output and targeted stop');
 } finally {

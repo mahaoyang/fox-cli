@@ -77,6 +77,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { createProcessManager } from '../infrastructure/processes/manager.mjs';
+import { createDurableTaskStore } from '../infrastructure/durable-tasks/store.mjs';
+import { createTaskLaunchEndpoint } from '../infrastructure/durable-tasks/endpoint.mjs';
+import { createDurableTaskLaunch } from '../application/tasks/durable-launch.mjs';
 
 export async function startBackend({ ROOT }) {
 // The desktop app keeps the established store path so upgrades retain user data.
@@ -146,6 +149,7 @@ const proxyDefaults = new Map();
 const kiroModels = new Map();
 const kiroModelRefreshes = new Map();
 const importingProfiles = new Set();
+const durableTasks = createDurableTaskStore(DATA);
 const { profileFiles, instanceHome, sharedWorkspace, newWorkspace, ensureProfile, importProfile, sessionRegistry, saveSessionRegistry, managedWorkspace, cleanupWorkspace } = createProfileStore(DATA, importingProfiles, agentEnv);
 const { rememberSession, markDisconnected } = createConversationCatalog({ conversationState, conversations, sessions, instances, changed: id => { checkpointConversations(); publish(id, 'conversations', sanitize(instances.get(id))); }, checkpoint: () => checkpointConversations() });
 const { rpc, notify, answerPermission, handleAcpLine, rejectPending, settleCancelledPrompt } = createAcpTransport({ acpProcesses, permissionRequests, cancellingPrompts, compactWaiters, conversations, publish, logRuntime, contextChanged: (id, sid) => queueService?.contextChanged(id, sid) });
@@ -224,7 +228,7 @@ function publish(id, event, data) {
 const { profile: sanitize } = createProfileQueries({ runtimes, instanceHome, loginProcesses, acpProcesses, sessions, activeSessionIds, runner, queues: () => queueService, conversations, managedWorkspace });
 const promptHistoryStore = createPromptHistoryStore(path.join(DATA, 'prompt-history.json'));
 let sessionComponents;
-const lifecycle = createSessionLifecycle({ projectStorage: createProjectStorage(DATA), listAttachments, readJson, writeJson,
+const lifecycle = createSessionLifecycle({ durableTasks, projectStorage: createProjectStorage(DATA), listAttachments, readJson, writeJson,
   acquire: id => runtimeResources.acquire(id),
   conversationState, DATA, instances, conversations, sessions, acpProcesses, initializations,
   sessionBusy: (id, sid) => runner.busy(id, sid) || queueService?.busy(id, sid) || compactWaiters.has(`${id}:${sid}`),
@@ -247,7 +251,22 @@ sessionComponents = await registerSessionComponents({
   DATA, conversations, publish, cancellingPrompts, lifecycle, runner, rpc, operation, queryAntigravityUsage,
   liveEnabled: () => appSettings.sessionComponents?.['fox-live'] === true,
 });
-const promptService = createPromptService({ transferReferences, runner, promptBlocks, conversations, lifecycle, initializations, reconnectSession, rpc, saveConversations, checkpointConversations, cancellingPrompts, publish, listTools: toolsService.list, mountContexts });
+const durableLaunch = durableTasks && createDurableTaskLaunch({
+  store: durableTasks, createEndpoint: createTaskLaunchEndpoint,
+  getSession: (id, sid) => conversations.get(id)?.get(sid), isLocked: lifecycle.isLocked,
+  executionEnvironment: id => agentEnv(instanceHome(id), Object.fromEntries(
+    ['PATH', 'LANG', 'LC_ALL', 'CUDA_HOME', 'VIDEO_STUDIO_HOME', 'VIDEO_STUDIO_EPISODES_ROOT']
+      .filter(key => process.env[key] !== undefined).map(key => [key, process.env[key]]))),
+  changed: (id, sessionId) => publish(id, 'acp-update', { sessionId, update: {
+    sessionUpdate: 'session_info_update', _meta: { fox: { backgroundLifecycle: true } },
+  } }),
+});
+function cleanDurableOutput() {
+  try { durableTasks.cleanup(); }
+  catch (error) { logRuntime({ source: 'background-work', event: 'cleanup-error', reason: error.message }); }
+}
+const durableCleanup = durableTasks && setInterval(cleanDurableOutput, 3600000).unref();
+const promptService = createPromptService({ durableLaunch, transferReferences, runner, promptBlocks, conversations, lifecycle, initializations, reconnectSession, rpc, saveConversations, checkpointConversations, cancellingPrompts, publish, listTools: toolsService.list, mountContexts });
 queueService = createQueueService({ runner, instances, conversations, lifecycle, modelService, compactService, promptService, sessionService, modeService, operation, saveConversations, publish, reconnectSession, startAcp });
 const maintenance = createMaintenance({ collectAttachments, DATA, conversations, saveConversations, lifecycle, runtimes, appSettings });
 const cleanupAttachments = maintenance.cleanupAttachments;
@@ -268,7 +287,7 @@ const runtimeResources = createRuntimeResources({
 });
 const accessToken = process.env.FOX_DESKTOP === '1' ? randomBytes(32).toString('hex') : null;
 const backendDependencies = {
-  accessToken, conversationState, profileState, readTranscriptPage: conversationPersistence.readTranscriptPage,
+  accessToken, durableTasks, durableLaunch, conversationState, profileState, readTranscriptPage: conversationPersistence.readTranscriptPage,
   ROOT, DATA, profileFiles, transferReferences, transferContextPlan, sharedWorkspace, newWorkspace, instances, streams, loginProcesses, proxyProcesses, acpProcesses, activeSessionIds, formDefaults, importingProfiles, instanceHome, ensureProfile, initializeKiroCredentials, save, appSettings, SETTINGS_STORE, lifecycle, runtimeResources, runtimes, prepareKiro, applyProxy, cleanupAttachments, importProfile, conversations, sessions, saveConversations, sanitize, startAcp, abortStart, kiroModelRefreshes, kiroModels, rpc, rejectPending, hasActivePrompt, markDisconnected, publish, rememberSession, sessionRegistry, saveSessionRegistry, stopAcpAndWait, compactWaiters, starts, codexLogin, checkProxyConfig, startLogin, stopChild, initializations, reconnectSession, operation, promptKey, cancellingPrompts, notify, settleCancelledPrompt, permissionRequests, answerPermission, compaction, diagnostics, proxyDefaults, startProxy, managedWorkspace, cleanupWorkspace, runner, promptBlocks, promptService, modelService, modeService, compactService, sessionService, providerSessions, queueService, proxyDiagnostics, forgetProxyDiagnostics
 };
 const eventStreams = createEventStreams({ streams, runtimeResources, eventPackets, exists: id => instances.has(id) });
@@ -307,6 +326,7 @@ const shutdown = createShutdown({
   onError: (name, error) => console.error(`退出清理失败 (${name})：`, error),
   stages: [
     ['stop-accepting', () => { server.close(); runtimeResources.dispose(); for (const id of instances.keys()) queueService.forget(id); }],
+    ['background-work', () => { clearInterval(durableCleanup); return durableLaunch?.close(); }],
     ['session-components', () => sessionComponents.dispose?.()],
     ['maintenance', () => maintenance.dispose()],
     ['children', async () => {

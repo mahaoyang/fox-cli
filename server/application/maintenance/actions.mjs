@@ -2,9 +2,14 @@ import { actionResult } from '../result.mjs';
 import path from 'node:path';
 import { validateRetention } from '../../domain/retention.mjs';
 
-export function createMaintenanceActions({ profileFiles, profileState, DATA, instances, loginProcesses, proxyProcesses, acpProcesses, importingProfiles, save, lifecycle, cleanupAttachments, conversations, listAttachments, deleteAttachments, previewFile, openInFileManager }) {
+export function createMaintenanceActions({ durableTasks, durableLaunch, profileFiles, profileState, DATA, instances, loginProcesses, proxyProcesses, acpProcesses, importingProfiles, save, lifecycle, cleanupAttachments, conversations, listAttachments, deleteAttachments, previewFile, openInFileManager }) {
   return async ({ operation: command, input = {}, query = new URLSearchParams(), id, variant, item }) => {
     const entries = () => [...(conversations?.values() || [])].flatMap(rows => [...rows.values()]);
+    if (command === 'prepare-background-shutdown') {
+      if (!durableLaunch) return actionResult(200, { remaining: 0 });
+      const result = await durableLaunch.prepareShutdown();
+      return actionResult(result.remaining ? 409 : 200, result);
+    }
     if (command === 'list-attachments') return actionResult(200, { files: listAttachments(DATA, entries()) });
     if (command === 'delete-attachments') return actionResult(200, deleteAttachments(DATA, input.paths, entries(), input.confirmed));
     if (command === 'preview-attachment' || command === 'open-attachment') {
@@ -30,7 +35,7 @@ export function createMaintenanceActions({ profileFiles, profileState, DATA, ins
       let cleaned = 0; const errors = [];
       for (const id of profileFiles.listProfileHomes()) {
         const item = instances.get(id);
-        if ((item && !item.archived) || importingProfiles.has(id) || acpProcesses.has(id) || loginProcesses.has(id) || proxyProcesses.has(id)) continue;
+        if (durableTasks?.blocks({ profileId: id }) || (item && !item.archived) || importingProfiles.has(id) || acpProcesses.has(id) || loginProcesses.has(id) || proxyProcesses.has(id)) continue;
         // Synchronous removal keeps profile creation and cleanup from interleaving.
         try {
           profileFiles.discardProfile(id);
@@ -38,7 +43,7 @@ export function createMaintenanceActions({ profileFiles, profileState, DATA, ins
           cleaned++;
         } catch (error) { errors.push(`${id}：${error.message}`); }
       }
-      for (const [id, item] of instances) if (item.archived && !profileFiles.profileHomeExists(id) && !acpProcesses.has(id) && !loginProcesses.has(id) && !proxyProcesses.has(id)) profileState.remove(id);
+      for (const [id, item] of instances) if (item.archived && !durableTasks?.blocks({ profileId: id }) && !profileFiles.profileHomeExists(id) && !acpProcesses.has(id) && !loginProcesses.has(id) && !proxyProcesses.has(id)) profileState.remove(id);
       save();
       const deleted = await lifecycle.cleanupDeletedWorkspaces();
       return actionResult( 200, { cleaned: cleaned + deleted.cleaned, skipped: deleted.skipped, errors: [...errors, ...deleted.errors] });

@@ -965,6 +965,8 @@
 }
 
 .session-channel-controls {
+  padding-inline-start: var(--space-10);
+  background: linear-gradient(var(--line), var(--line)) left center / 1px 12px no-repeat;
   display: inline-flex;
   align-items: center;
   gap: var(--space-8);
@@ -982,6 +984,18 @@
   height: 15px;
   flex-shrink: 0;
   display: block;
+}
+
+.session-channel-label,
+.session-playlist-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.session-channel-label { max-inline-size: 6em; }
+.session-playlist-label { max-inline-size: 7em; }
+@container composer-toolbar (max-width: 1200px) {
+  .session-channel-label, .session-playlist-label { max-inline-size: 5em; }
 }
 
 .session-channel-label:empty,

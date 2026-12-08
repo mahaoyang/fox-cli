@@ -82,7 +82,24 @@
 .composer-input textarea:placeholder-shown + .prompt-placeholder { display: block; }
 [data-tone="dark"] .composer-input .prompt-placeholder { color: var(--palette-amber-20); }
 .chat-body .composer { background: color-mix(in srgb,var(--green) var(--composer-tint),transparent); }
-.composer-bottom { align-items: end; margin-top: var(--space-8); }
+.composer-bottom { container: composer-toolbar / inline-size; align-items: end; margin-top: var(--space-8); }
+/* Separators belong to control groups, in the composer toolbar. */
+.usage-status > :is(#credit-usage, #context-usage, .auto-compact-controls, .model-controls:not(.chat-target)),
+.auto-compact-controls > #background-tasks {
+  position: relative;
+  padding-inline-start: var(--space-10);
+  background: linear-gradient(var(--line), var(--line)) left center / 1px 12px no-repeat;
+}
+#account-select, #current-model {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#account-select { max-inline-size: 9em; }
+#current-model { max-inline-size: 13em; }
+@container composer-toolbar (max-width: 1200px) {
+  #account-select { max-inline-size: 7.5em; }
+}
 /* Both groups are 20px tall rows on the same bottom edge, so their text sits level. */
 .composer-bottom .usage-status { align-self: end; }
 .composer-bottom .composer-hint { align-self: end; justify-self: end; line-height: 20px; height: 20px; }

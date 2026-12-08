@@ -4,7 +4,7 @@ import { actionResult } from '../result.mjs';
 import { randomUUID } from 'node:crypto';
 const CANCEL_FALLBACK_MS = 5000;
 
-export function createTaskControlActions({ runner, promptBlocks, modeService, compaction, acpProcesses, conversations, providerTasks, initializations, hasActivePrompt, promptKey, cancellingPrompts, settleCancelledPrompt, permissionRequests, answerPermission }) {
+export function createTaskControlActions({ durableTasks, runner, promptBlocks, modeService, compaction, acpProcesses, conversations, providerTasks, initializations, hasActivePrompt, promptKey, cancellingPrompts, settleCancelledPrompt, permissionRequests, answerPermission }) {
   return async ({ operation: command, input = {}, query = new URLSearchParams(), id, variant, item }) => {
       if (command === 'cancel') {
         const data = input, sessionId = data.sessionId;
@@ -69,9 +69,16 @@ export function createTaskControlActions({ runner, promptBlocks, modeService, co
       if (command === 'background-task') {
         const proc = acpProcesses.get(id);
         const { action, sessionId, toolCallId } = input;
-        if (action === 'list') return actionResult(200, { tasks: proc?.listBackgroundTasks?.(sessionId) || [] });
+        if (action === 'list') return actionResult(200, { tasks: [
+          ...(proc?.listBackgroundTasks?.(sessionId) || []),
+          ...(durableTasks?.list(id, sessionId) || []),
+        ] });
         if (!['output', 'stop'].includes(action) || typeof toolCallId !== 'string' || !toolCallId) {
           return actionResult(400, { error: '无效的后台任务操作' });
+        }
+        if (toolCallId.startsWith('fox-durable:')) {
+          const result = durableTasks?.operate(id, sessionId, toolCallId, action);
+          return result ? actionResult(200, result) : actionResult(409, { error: '后台任务当前无法执行此操作' });
         }
         if (!proc?.backgroundTask) return actionResult(409, { error: '当前 CLI 不支持操作此后台任务' });
         try { return actionResult(200, await proc.backgroundTask(sessionId, { toolCallId, action })); }

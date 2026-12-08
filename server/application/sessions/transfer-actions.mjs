@@ -17,6 +17,7 @@ export function createSessionTransferActions({ transferReferences, transferConte
         return await first(() => second(async () => {
           const original = conversations.get(id)?.get(data.sessionId);
           if (!original || original.archivedAt) throw new Error('当前会话不可迁移');
+          lifecycle.requireNoDurableTasks?.(id, data.sessionId);
           await startAcp(target);
           await providerSessions.prepareCreate(target, target.settings.model, { transfer: true });
           let settings = transferSettings(item, target, original);

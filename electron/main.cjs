@@ -2,7 +2,7 @@ const { app, BrowserWindow, Tray, ipcMain, dialog, shell, Menu, nativeTheme, nat
 const { spawn } = require('node:child_process');
 const path = require('node:path');
 const fs = require('node:fs');
-let backend, window, tray, origin, quitting = false, runtimeInfo, windowRevealed = false;
+let backend, window, tray, origin, accessToken, quitting = false, runtimeInfo, windowRevealed = false;
 const startedAt = performance.now();
 const logStartup = message => {
   const file = path.join(app.getPath('userData'), 'startup.log');
@@ -46,6 +46,24 @@ async function showMainWindow() {
   window.show();
   window.focus();
 }
+let stoppingBackgroundWork = false;
+async function quitAndStopBackgroundWork() {
+  if (quitting || stoppingBackgroundWork || !origin || !accessToken) return;
+  stoppingBackgroundWork = true;
+  try {
+    const response = await fetch(origin + '/api/background-work/prepare-shutdown', {
+      method: 'POST', headers: { 'X-Fox-Token': accessToken, 'Content-Type': 'application/json' },
+      body: '{}', signal: AbortSignal.timeout(10000),
+    });
+    const result = await response.json();
+    if (!response.ok || result.remaining !== 0) {
+      throw new Error(result.remaining ? `还有 ${result.remaining} 个后台任务未确认停止。` : '后台任务宿主未确认停止。');
+    }
+    app.quit();
+  } catch (error) {
+    dialog.showErrorBox('Fox CLI 仍在运行', error.message);
+  } finally { stoppingBackgroundWork = false; }
+}
 function createTray(iconPath) {
   if (tray) return;
   const image = nativeImage.createFromPath(iconPath);
@@ -58,7 +76,8 @@ function createTray(iconPath) {
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: '打开 Fox CLI', click: showMainWindow },
     { type: 'separator' },
-    { label: '退出', click: () => app.quit() }
+    { label: '退出', click: () => app.quit() },
+    { label: '退出并停止后台任务', click: quitAndStopBackgroundWork }
   ]));
   tray.on('click', showMainWindow);
   tray.on('double-click', showMainWindow);
@@ -124,7 +143,6 @@ async function startBackend() {
   backend.stderr.on('data', data => { errors = (errors + data).slice(-8000); });
   let ready = false;
   backend.on('exit', () => { if (ready && !quitting) { dialog.showErrorBox('后端已退出', errors || '请重新打开 Fox CLI。'); app.quit(); } });
-  let accessToken;
   const port = await new Promise((resolve, reject) => {
     let output = '';
     const timer = setTimeout(() => reject(new Error('后端启动超时，请检查数据目录权限。')), 30000);

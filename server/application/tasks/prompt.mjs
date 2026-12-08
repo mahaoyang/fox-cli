@@ -15,7 +15,7 @@ function formatToolLabel(tool) {
   return display || raw || base || 'tool';
 }
 
-export function createPromptService({ transferReferences, runner, promptBlocks, conversations, lifecycle, initializations, reconnectSession, rpc, saveConversations, checkpointConversations = saveConversations, cancellingPrompts, publish, listTools = () => [], mountContexts = new Map() }) {
+export function createPromptService({ transferReferences, runner, promptBlocks, conversations, lifecycle, initializations, reconnectSession, rpc, saveConversations, checkpointConversations = saveConversations, cancellingPrompts, publish, listTools = () => [], mountContexts = new Map(), durableLaunch }) {
   async function resolveMountBlocks(entry) {
     const rawMounts = entry.workState?.mounts;
     if (!rawMounts || typeof rawMounts !== 'object') return { blocks: [], notes: [], commit: () => {} };
@@ -26,7 +26,7 @@ export function createPromptService({ transferReferences, runner, promptBlocks, 
       ? await Promise.resolve().then(listTools).catch(() => [])
       : [];
     const byId = new Map(catalog.map(tool => [tool.id, tool]));
-    const blocks = [];
+    const blocks = [], taskTools = new Map();
     const nextInjectedTools = new Set(mounts.injectedTools);
 
     // Delivery history tracks removals. Each request still needs the current
@@ -35,6 +35,7 @@ export function createPromptService({ transferReferences, runner, promptBlocks, 
       const tool = byId.get(id);
       if (!tool?.exists) return `- ${tool ? formatToolLabel(tool) : id}：已选择，当前入口不可用`;
       nextInjectedTools.add(id);
+      if (tool.contractPath) taskTools.set(id, formatToolLabel(tool));
       const contract = tool.contractPath ? `（入口：${tool.contractPath}）` : '';
       const desc = tool.description ? ` — ${tool.description.replace(/\s+/g, ' ').trim().slice(0, 160)}` : '';
       return `- ${formatToolLabel(tool)}: ${tool.path}${contract}${desc}`;
@@ -73,7 +74,7 @@ export function createPromptService({ transferReferences, runner, promptBlocks, 
 
     if (!blocks.length) return { blocks: [], notes, commit: () => {} };
     return {
-      notes,
+      notes, taskTools,
       blocks: [{ type: 'text', text: `<session_capabilities>\n以下是 Fox 提供的当前会话能力与配置。先判断本轮是否匹配已挂载工具的用途。匹配时，先阅读相关入口，再检查目录、给出方案或执行；核对旧项目、切换工作区和迁移规划也适用。历史会话的做法和当前工作目录仅供参考，请结合当前工具契约确定本轮流程。\n${blocks.join('\n\n')}\n</session_capabilities>` }],
       commit: () => {
         if ((entry._mountsResetEpoch || 0) !== mountsResetEpoch) return;
@@ -101,6 +102,7 @@ export function createPromptService({ transferReferences, runner, promptBlocks, 
     if (!entry || entry.archivedAt) throw new ApplicationError('会话已关闭或不存在，请重新选择会话', { code: 'session_unavailable' });
     if (lifecycle.isLocked(id, sessionId)) throw new ApplicationError('会话正在切换或管理操作中，请稍后重试', { code: 'session_busy' });
     return runner.start(id, sessionId, 'prompt', async () => {
+      let launch;
       try {
         if (entry.disconnected) {
           try { await reconnectSession(id, entry); }
@@ -128,7 +130,13 @@ export function createPromptService({ transferReferences, runner, promptBlocks, 
         entry.lastActivityAt = new Date().toISOString();
         const context = transferHistoryBlocks(entry);
         if (cancellingPrompts.has(`${id}:${sessionId}`)) return { stopReason: 'cancelled' };
-        const result = await rpc(id, 'session/prompt', { sessionId, prompt: [...context, ...mountResolution.blocks, ...blocks], ...(item.simulation ? { queued: data.queued === true } : {}) });
+        if (durableLaunch && mountResolution.taskTools?.size) {
+          try { launch = await durableLaunch.forPrompt(id, entry, mountResolution.taskTools); }
+          catch (error) { console.error('Cannot prepare durable task launcher:', error.message); }
+        }
+        if (cancellingPrompts.has(`${id}:${sessionId}`)) return { stopReason: 'cancelled' };
+        const launchBlocks = launch ? [{ type: 'text', text: launch.text }] : [];
+        const result = await rpc(id, 'session/prompt', { sessionId, prompt: [...context, ...mountResolution.blocks, ...launchBlocks, ...blocks], ...(item.simulation ? { queued: data.queued === true } : {}) });
         if (result?.stopReason !== 'cancelled') {
           mountResolution.commit();
           markContexts(id, sessionId, entry, message, mountResolution.notes);
@@ -139,6 +147,7 @@ export function createPromptService({ transferReferences, runner, promptBlocks, 
         data.onAccepted?.();
         return result;
       } finally {
+        launch?.dispose();
         cancellingPrompts.delete(`${id}:${sessionId}`);
         checkpointConversations();
       }

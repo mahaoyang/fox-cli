@@ -81,6 +81,7 @@ export function bindChannelMount({ $, toast, currentKey, persistCurrentMounts, l
     if (chLabelEl) chLabelEl.textContent = chLabel;
     else channelBtn.textContent = chLabel || '频道';
     channelBtn.classList.toggle('is-active', Boolean(ctx.channelId));
+    channelBtn.title = chLabel ? `当前会话频道：${chLabel}（点击切换）` : '选择当前会话关联的频道（选中后自动加载 channel-bridge）';
 
     const selected = ctx.channelId ? ctx.playlists : [];
     const plLabel = selected.length ? `${selected[0].title}${selected.length > 1 ? ` +${selected.length - 1}` : ''}` : '';

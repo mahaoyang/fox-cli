@@ -98,10 +98,14 @@ export function createSessionLifecycle(deps) {
     } catch (error) { row.nativeError = error.message; }
     writeJson(file, tombstones);
   }
+  function requireNoDurableTasks(id, sid) {
+    if (deps.durableTasks?.blocks({ profileId: id, sessionId: sid })) throw new Error('请先结束当前会话的跨退出后台任务');
+  }
   async function archive(id, sid) {
     return locked(id, async () => {
       const e = get(id, sid);
       if (!e.archivedAt) {
+        requireNoDurableTasks(id, sid);
         await closeRuntime(id, e);
         e.archivedAt = now(); e.disconnected = true;
         deps.onArchived?.(id, sid);
@@ -148,7 +152,7 @@ export function createSessionLifecycle(deps) {
   }
   function workspaceReferenced(cwd) {
     const saved = [...conversations.values()].flatMap(entries => [...entries.values()].map(row => row.cwd));
-    return projectStorage.isReferenced(cwd, [...saved, ...Object.values(sessionRegistry())]);
+    return deps.durableTasks?.blocks({ cwd }) || projectStorage.isReferenced(cwd, [...saved, ...Object.values(sessionRegistry())]);
   }
   // Only explicit deletion tombstones qualify. Archived and unknown directories
   // are never inferred to be garbage merely because they are not active.
@@ -186,6 +190,7 @@ export function createSessionLifecycle(deps) {
     return locked(id, async () => {
       const e = get(id, sid);
       if (!e.archivedAt) throw new Error('请先关闭会话，再从历史删除');
+      requireNoDurableTasks(id, sid);
       if (options.unkept && e.keep) return { skipped: true };
       if (options.automatic && !eligible(e)) return { skipped: true };
       if (options.cleanWorkspace && (e.source === 'imported' || !managedWorkspace(e.cwd))) throw new Error('外部目录禁止删除；管理区域外或路径已改变的目录禁止删除');
@@ -307,5 +312,5 @@ export function createSessionLifecycle(deps) {
       : {};
   }
   function forgetProfile(id) { if (tombstones[id]) { delete tombstones[id]; writeJson(file, tombstones); } }
-  return { retireTransferred, closeRuntime, cleanupDeletedWorkspaces, cleanupOrphanProjects, history, select, archive, restore, keep, sync, remove, cleanup, expirationPreview, archivedPreview, unkeptArchivedPreview, clearArchived, clearUnkeptArchived, forgetProfile, exclusive: locked, isLocked, isProfileLocked, writeSession };
+  return { requireNoDurableTasks, retireTransferred, closeRuntime, cleanupDeletedWorkspaces, cleanupOrphanProjects, history, select, archive, restore, keep, sync, remove, cleanup, expirationPreview, archivedPreview, unkeptArchivedPreview, clearArchived, clearUnkeptArchived, forgetProfile, exclusive: locked, isLocked, isProfileLocked, writeSession };
 }

@@ -19,9 +19,10 @@ export function createSessionService({ newWorkspace, normalizeDirectory, ensureW
       selectedTools.length || Array.isArray(sourceMounts?.selectedTools) ? { selectedTools } : null
     ));
     return await lifecycle.exclusive(id, async () => {
-        await startAcp(item);
         const previous = conversations.get(id)?.get(previousId);
         if (clear && !previous) throw new ApplicationError('当前会话不存在，请刷新后重试', { status: 404, code: 'not_found' });
+        if (clear) lifecycle.requireNoDurableTasks?.(id, previousId);
+        await startAcp(item);
         // Clearing starts a continuation in the same workspace with the session's
         // settings; the profile template applies only to independently new sessions.
         const inheritedSettings = action === 'clear' && previous ? copySettings(item.settings, {

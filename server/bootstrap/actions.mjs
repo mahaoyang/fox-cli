@@ -23,6 +23,7 @@ import { createProfileActions } from '../application/profiles/actions.mjs';
 
 export function createBackendActions(deps) {
   const application = createApplicationActions({
+    durableTasks: deps.durableTasks, durableLaunch: deps.durableLaunch,
     ensureWorkspace, profileFiles: deps.profileFiles,
     antigravityEnv, resolveAntigravity, claudeEnv, claudeTerminalUnset, resolveClaude, agentEnv: deps.agentEnv ?? defaultAgentEnv, resolveSystemBinary,
     writeJson,
@@ -84,6 +85,7 @@ export function createBackendActions(deps) {
     saveSessionRegistry: deps.saveSessionRegistry,
     initializations: deps.initializations,
   }), createTaskActions({
+    durableTasks: deps.durableTasks,
     profileState: deps.profileState,
     conversationState: deps.conversationState,
     runner: deps.runner,
@@ -110,6 +112,7 @@ export function createBackendActions(deps) {
     permissionRequests: deps.permissionRequests,
     answerPermission: deps.answerPermission,
   }), createProfileActions({
+    durableTasks: deps.durableTasks,
     waitForPort, proxyNodes, exitInfo, profileFiles: deps.profileFiles,
     listAttachments, ccrOrigin, saveDeepseekCredentials, parseProxy,
     profileState: deps.profileState,

@@ -12,6 +12,7 @@ export function createApplicationRoutes({ execute }) {
     if (url.pathname === '/api/profile-transfer' && req.method === 'POST') operation = 'import-profiles';
     if (url.pathname === '/api/app-update' && req.method === 'GET') operation = 'app-version';
     if (url.pathname === '/api/app-update/check' && req.method === 'POST') operation = 'check-update';
+    if (url.pathname === '/api/background-work/prepare-shutdown' && req.method === 'POST') operation = 'prepare-background-shutdown';
     if (url.pathname === '/api/settings' && ['GET', 'PATCH'].includes(req.method)) operation = req.method === 'GET' ? 'get-settings' : 'update-settings';
     if (req.method === 'GET' && url.pathname === '/api/history-cleanup') operation = 'preview-cleanup';
     if (req.method === 'POST' && url.pathname === '/api/history-cleanup') operation = 'cleanup-history';
