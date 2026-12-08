@@ -140,7 +140,23 @@ export function describeChannelBridge(DATA) {
   };
 }
 
-// "channel|playlist" while one is selected, "|channel" after it is cleared, so that
+const MAX_PLAYLISTS = 20;
+
+// Sessions saved before multi-select carry a single playlistId / playlistTitle.
+function playlistsOf(value) {
+  const list = Array.isArray(value?.playlists) ? value.playlists : [{ id: value?.playlistId, title: value?.playlistTitle }];
+  const text = field => typeof field === 'string' ? field.trim().slice(0, 256) : '';
+  const byId = new Map();
+  for (const item of list) {
+    const id = text(item?.id);
+    if (id) byId.set(id, { id, title: text(item.title) || id });
+  }
+  return [...byId.values()].slice(0, MAX_PLAYLISTS);
+}
+
+const playlistKey = context => playlistsOf(context).map(item => item.id).sort().join(',');
+
+// "channel|playlists" while one is selected, "|channel" after it is cleared, so that
 // clearing and then picking another channel still counts as a switch.
 const lastChannelId = signature => signature.split('|').find(Boolean) || '';
 
@@ -155,10 +171,15 @@ export function describeChannelMount(DATA, channel, previousSignature = '') {
     `- ${bridge.displayName} (${bridge.name}): ${bridge.path}${contract}`,
     `- 当前频道: ${channel.channelName || channel.channelId} (channel_id: ${channel.channelId})`,
   ];
-  if (channel.playlistId) {
-    lines.push(`- 默认播放列表: ${channel.playlistTitle || channel.playlistId} (playlist_id: ${channel.playlistId})`);
-  }
+  const playlists = playlistsOf(channel);
   const previousId = lastChannelId(previousSignature);
+  if (playlists.length) {
+    lines.push('- 本期建议投放的播放列表（缺省值，非强制）:');
+    for (const item of playlists) lines.push(`  · ${item.title} (playlist_id: ${item.id})`);
+    lines.push(`  用户在对话中指定了别的目标时，以对话为准；没提到时，上传用 --playlists ${playlists.map(item => item.id).join(',')}`);
+  } else if (previousSignature.startsWith(`${channel.channelId}|`) && previousSignature !== `${channel.channelId}|`) {
+    lines.push('- 本期没有预设播放列表，此前的缺省列表作废（用户在对话中指定的目标仍然有效）。');
+  }
   if (previousId && previousId !== channel.channelId) {
     lines.push(`- 频道已从 channel_id ${previousId} 切换为 ${channel.channelId}。此前的选题、播放列表、素材和工作区不再沿用；需要处理原频道内容时先向用户确认。`);
   }
@@ -172,8 +193,7 @@ function normalizeChannelMount(value) {
   return {
     channelId,
     channelName: text('channelName') || channelId,
-    playlistId: text('playlistId'),
-    playlistTitle: text('playlistTitle'),
+    playlists: playlistsOf(value),
   };
 }
 
@@ -181,7 +201,7 @@ export function createChannelMountAdapter(DATA) {
   return {
     normalize: normalizeChannelMount,
     signature: (context, previous = '') => {
-      if (context?.channelId) return `${context.channelId}|${context.playlistId || ''}`;
+      if (context?.channelId) return `${context.channelId}|${playlistKey(context)}`;
       return previous ? `|${lastChannelId(previous)}` : '';
     },
     note: (context, previous) => {

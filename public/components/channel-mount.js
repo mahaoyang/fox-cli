@@ -12,6 +12,7 @@ function escapeHtml(value) {
 // The production tools a channel session needs. Picking a channel switches them on and
 // clearing it switches them off; their own switches stay free in between.
 const CHANNEL_TOOLS = ['builtin:compshare-cli', 'builtin:xiangongyun', 'builtin:media-postprocess', 'video-studio', 'assets-downloader', 'demo-recorder', 'local:github-radar'];
+const MAX_PLAYLISTS = 20;
 
 export function bindChannelMount({ $, toast, currentKey, persistCurrentMounts, linkTools, captureView, isBusy }) {
   mountChannelControls();
@@ -87,7 +88,7 @@ export function bindChannelMount({ $, toast, currentKey, persistCurrentMounts, l
   function renderChannelSelectors() {
     if (!channelBtn || !playlistBtn) return;
     const key = currentKey();
-    const ctx = (key && channelCtxBySession.get(key)) || { channelId: '', channelName: '', playlistId: '', playlistTitle: '' };
+    const ctx = (key && channelCtxBySession.get(key)) || { channelId: '', channelName: '', playlists: [] };
 
     const chLabelEl = channelBtn.querySelector('.session-channel-label');
     const chLabel = ctx.channelId ? (ctx.channelName || ctx.channelId) : '';
@@ -95,20 +96,30 @@ export function bindChannelMount({ $, toast, currentKey, persistCurrentMounts, l
     else channelBtn.textContent = chLabel || '频道';
     channelBtn.classList.toggle('is-active', Boolean(ctx.channelId));
 
+    const selected = ctx.channelId ? ctx.playlists : [];
+    const plLabel = selected.length ? `${selected[0].title}${selected.length > 1 ? ` +${selected.length - 1}` : ''}` : '';
     const plLabelEl = playlistBtn.querySelector('.session-playlist-label');
-    if (!ctx.channelId) {
-      if (plLabelEl) plLabelEl.textContent = '';
-      else playlistBtn.textContent = '列表';
-      playlistBtn.disabled = true;
-      playlistBtn.classList.remove('is-active');
-      return;
-    }
-
-    playlistBtn.disabled = false;
-    const plLabel = ctx.playlistId ? (ctx.playlistTitle || ctx.playlistId) : '';
     if (plLabelEl) plLabelEl.textContent = plLabel;
     else playlistBtn.textContent = plLabel || '列表';
-    playlistBtn.classList.toggle('is-active', Boolean(ctx.playlistId));
+    playlistBtn.title = selected.length
+      ? `本期默认投放：${selected.map(item => item.title).join('、')}`
+      : '选择本期默认投放的播放列表';
+    playlistBtn.disabled = !ctx.channelId;
+    playlistBtn.classList.toggle('is-active', selected.length > 0);
+  }
+
+  function playlistRows(ctx) {
+    const known = playlistsCache.get(ctx.channelId);
+    const selected = new Set(ctx.playlists.map(item => item.id));
+    // A selected list that is gone from the channel stays listed so it can be switched off.
+    const missing = ctx.playlists.filter(item => !known?.some(pl => pl.id === item.id));
+    const rows = [
+      ...(known || []).map(pl => ({ ...pl, badge: pl.is_podcast || pl.podcast_status === 'enabled' ? '播客' : '' })),
+      ...missing.map(item => ({ ...item, badge: known ? '已失效' : '' })),
+    ];
+    if (!rows.length) return '<span class="session-playlist-note">没有播放列表</span>';
+    return rows.map(pl => `<label class="session-playlist-row"><span>${escapeHtml(pl.title)}</span>${pl.badge ? `<span class="playlist-kind-badge">${pl.badge}</span>` : ''}<input type="checkbox" role="switch" data-pick-playlist="${escapeHtml(pl.id)}" data-title="${escapeHtml(pl.title)}"${selected.has(pl.id) ? ' checked' : ''} /></label>`).join('')
+      + '<span class="session-playlist-note">本期默认上传到这些列表，可在对话里改</span>';
   }
 
   function openChannelMenu(kind) {
@@ -118,7 +129,7 @@ export function bindChannelMount({ $, toast, currentKey, persistCurrentMounts, l
       return;
     }
     const key = currentKey();
-    const ctx = (key && channelCtxBySession.get(key)) || { channelId: '', playlistId: '' };
+    const ctx = (key && channelCtxBySession.get(key)) || { channelId: '', playlists: [] };
     menuRevision++;
     activeMenuKind = kind;
 
@@ -137,16 +148,7 @@ export function bindChannelMount({ $, toast, currentKey, persistCurrentMounts, l
         closeChannelMenu();
         return;
       }
-      const pls = playlistsCache.get(ctx.channelId) || [];
-      const items = [
-        `<button type="button" class="command-option effort-option" aria-pressed="${!ctx.playlistId}" data-pick-playlist=""><span>无</span></button>`,
-        ...pls.map(pl => {
-          const isPodcast = Boolean(pl.is_podcast || pl.podcast_status === 'enabled');
-          const badge = isPodcast ? '<span class="playlist-kind-badge">播客</span>' : '';
-          return `<button type="button" class="command-option effort-option" aria-pressed="${ctx.playlistId === pl.id}" data-pick-playlist="${escapeHtml(pl.id)}"><span>${escapeHtml(pl.title)}</span>${badge}</button>`;
-        }),
-      ];
-      channelMenu.innerHTML = items.join('');
+      channelMenu.innerHTML = playlistRows(ctx);
     }
     channelMenu.classList.remove('hidden');
   }
@@ -217,8 +219,7 @@ export function bindChannelMount({ $, toast, currentKey, persistCurrentMounts, l
       channelCtxBySession.set(key, {
         channelId: cid,
         channelName: ch?.name || cid,
-        playlistId: '',
-        playlistTitle: '',
+        playlists: [],
       });
       renderChannelSelectors();
       void persistCurrentMounts();
@@ -226,22 +227,26 @@ export function bindChannelMount({ $, toast, currentKey, persistCurrentMounts, l
       renderChannelSelectors();
       return;
     }
+  });
 
-    const plOpt = e.target.closest('button[data-pick-playlist]');
-    if (plOpt) {
-      const key = currentKey();
-      const ctx = key && channelCtxBySession.get(key);
-      closeChannelMenu();
-      if (!ctx?.channelId) return;
-      const pid = plOpt.dataset.pickPlaylist || '';
-      if (pid === (ctx.playlistId || '')) return;
-      if (isBusy()) return toast('回复中或队列里还有消息，处理完再换播放列表');
-      const pls = playlistsCache.get(ctx.channelId) || [];
-      const pl = pls.find(p => p.id === pid);
-      channelCtxBySession.set(key, { ...ctx, playlistId: pid, playlistTitle: pl?.title || '' });
-      renderChannelSelectors();
-      void persistCurrentMounts();
+  // Playlists are only a default for this video, so they can change while a reply runs;
+  // the next message carries the new choice.
+  channelMenu?.addEventListener('change', (e) => {
+    const input = e.target.closest('input[data-pick-playlist]');
+    const key = currentKey();
+    const ctx = key && channelCtxBySession.get(key);
+    if (!input || !ctx?.channelId) return;
+    const playlists = ctx.playlists.filter(item => item.id !== input.dataset.pickPlaylist);
+    if (input.checked) {
+      if (playlists.length >= MAX_PLAYLISTS) {
+        input.checked = false;
+        return toast(`最多选 ${MAX_PLAYLISTS} 个播放列表`);
+      }
+      playlists.push({ id: input.dataset.pickPlaylist, title: input.dataset.title });
     }
+    channelCtxBySession.set(key, { ...ctx, playlists });
+    renderChannelSelectors();
+    void persistCurrentMounts();
   });
 
   document.addEventListener('click', (e) => {
@@ -261,7 +266,12 @@ export function bindChannelMount({ $, toast, currentKey, persistCurrentMounts, l
     hydrate(key, mounts) {
       const contexts = mounts?.contexts;
       const channel = contexts && Object.hasOwn(contexts, 'channel-bridge') ? contexts['channel-bridge'] : mounts?.channel;
-      if (channel?.channelId) channelCtxBySession.set(key, { ...channel });
+      if (channel?.channelId) {
+        const { playlistId, playlistTitle, ...rest } = channel;
+        const playlists = Array.isArray(rest.playlists) ? rest.playlists
+          : playlistId ? [{ id: playlistId, title: playlistTitle || playlistId }] : [];
+        channelCtxBySession.set(key, { ...rest, playlists });
+      }
       else channelCtxBySession.delete(key);
     },
     patch: key => ({ contexts: { 'channel-bridge': channelCtxBySession.get(key) ?? null } }),

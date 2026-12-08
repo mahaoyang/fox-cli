@@ -44,3 +44,26 @@ await service.start({ id: 'p' }, 's', { text: '做甲' }).promise;
 assert.match(outgoing[0].text, /channel_id: a/);
 assert.equal(lastContextKey(entry.events, 'channel-bridge'), 'a');
 assert.equal(entry.workState.mounts.contexts['channel-bridge'].channelId, 'b');
+
+{
+  const lists = ids => ({ channelId: 'a', playlists: ids.map(id => ({ id, title: id })) });
+  assert.equal(adapter.signature(lists(['y', 'x'])), adapter.signature(lists(['x', 'y'])), 'picking order does not re-inject');
+  assert.equal(adapter.signature({ channelId: 'a', playlistId: 'x' }), 'a|x', 'single-playlist sessions keep their signature');
+  assert.deepEqual(adapter.normalize({ channelId: 'a', playlistId: 'x', playlistTitle: '旧' }).playlists, [{ id: 'x', title: '旧' }]);
+  const { describeChannelMount } = await import('../server/infrastructure/channel-bridge/tool.mjs');
+  const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const data = mkdtempSync(join(tmpdir(), 'fox-channel-'));
+  try {
+    const bin = join(data, 'channel-bridge', 'venv', ...process.platform === 'win32' ? ['Scripts', 'channel-bridge.exe'] : ['bin', 'channel-bridge']);
+    mkdirSync(join(bin, '..'), { recursive: true });
+    writeFileSync(bin, '');
+    assert.match(describeChannelMount(data, lists(['x', 'y'])), /--playlists x,y/);
+    assert.match(describeChannelMount(data, lists([]), 'a|x'), /作废/);
+    assert.doesNotMatch(describeChannelMount(data, lists([])), /播放列表/);
+  } finally {
+    rmSync(data, { recursive: true, force: true });
+  }
+}
+console.log('PASS: playlist defaults are order independent and read old sessions');
