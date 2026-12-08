@@ -1,3 +1,4 @@
+const path = require('node:path');
 const { createDesktopUpdates } = require('./app-update.cjs');
 
 function createUpdateIpc({ app, ipcMain, currentWindow, currentOrigin, spawn, log }) {
@@ -5,6 +6,7 @@ function createUpdateIpc({ app, ipcMain, currentWindow, currentOrigin, spawn, lo
     current: app.getVersion(),
     installable: app.isPackaged && process.platform === 'win32' && process.arch === 'x64',
     userData: app.getPath('userData'),
+    legacyDirectory: path.join(app.getPath('temp'), 'fox-cli-updates'),
     executable: process.execPath,
     spawn,
     quit: () => app.quit(),

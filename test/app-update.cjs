@@ -224,9 +224,12 @@ assert.throws(() => readInfo({ sender, senderFrame: { url: origin + '/other' } }
     testMock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
     try {
       let checks = 0;
+      const cleanups = [];
+      const legacyDirectory = path.join(userData, 'old-update-cache');
       let finishCheck;
-      const scheduled = createDesktopUpdates({ ...config, source: {
+      const scheduled = createDesktopUpdates({ ...config, legacyDirectory, source: {
         ...config.source,
+        cleanupInstallers: async directory => { cleanups.push(directory); throw new Error('cache locked'); },
         checkUpdate: () => { checks++; return new Promise(resolve => { finishCheck = resolve; }); },
       } });
       scheduled.start();
@@ -234,6 +237,7 @@ assert.throws(() => readInfo({ sender, senderFrame: { url: origin + '/other' } }
       assert.equal(checks, 0, 'workspace startup takes priority');
       scheduled.startupReady();
       scheduled.startupReady();
+      assert.deepEqual(cleanups, [legacyDirectory], 'legacy cleanup runs once without blocking startup');
       testMock.timers.tick(999);
       assert.equal(checks, 0);
       testMock.timers.tick(1);

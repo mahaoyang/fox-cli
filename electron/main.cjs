@@ -241,7 +241,6 @@ else {
     if (await desktopUpdates.applyOnStartup()) { app.quit(); return; }
     await startBackend();
     desktopUpdates.start();
-    void updates.cleanupInstallers(path.join(app.getPath('temp'), 'fox-cli-updates')).catch(() => {});
   }).catch(error => { logStartup(`failed ${error.stack || error.message}`); dialog.showErrorBox('无法启动 Fox CLI', error.message); app.quit(); });
   app.on('before-quit', event => {
     if (quitting) return;

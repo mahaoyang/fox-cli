@@ -7,7 +7,7 @@ const updates = require('../server/infrastructure/system/app-update.cjs');
 const AUTO_UPDATE_INTERVAL = 7 * 24 * 60 * 60 * 1000;
 
 function createDesktopUpdates({
-  current, installable, userData, executable, spawn, quit,
+  current, installable, userData, legacyDirectory, executable, spawn, quit,
   report = () => {}, log = () => {}, source = updates, now = Date.now,
 }) {
   const directory = path.join(userData, 'app-updates');
@@ -297,6 +297,7 @@ function createDesktopUpdates({
   function start() {
     if (!installable || scheduled) return;
     scheduled = true;
+    if (legacyDirectory) void source.cleanupInstallers(legacyDirectory).catch(error => log(`legacy update cleanup: ${error.message}`));
     startupCheck = setTimeout(runStartupCheck, 20000);
     startupCheck.unref();
     setInterval(background, 6 * 60 * 60 * 1000).unref();
