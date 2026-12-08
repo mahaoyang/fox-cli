@@ -1,6 +1,7 @@
 import { api } from './api.js';
 import { mountChannelDialogs } from '../components/channel-view.js';
 import { confirmAction } from './ui.js';
+import { channelAvatar } from './channel-avatar.js';
 import { extractChannelProxyNodes, parseChannelProxy } from '../../shared/policies/proxy-config.js';
 
 function escapeHtml(value) {
@@ -382,13 +383,11 @@ export function setupChannels({ $, toast }) {
           <div class="channel-card-head">
             <div class="channel-card-info">
               <div class="channel-card-title">
-                <b>${escapeHtml(ch.name || id)}</b>
+                ${channelAvatar(ch, ch.name || id)}
+                <b title="${escapeHtml([id, ch.youtube_channel_id !== id && ch.youtube_channel_id, ch.language].filter(Boolean).join(' · '))}">${escapeHtml(ch.name || id)}</b>
                 <span class="status-badge">${escapeHtml(PLATFORM_LABELS[ch.platform] || ch.platform || 'YouTube')}</span>
                 <span class="status-badge ${ch.authorized ? 'ok' : 'warn'}">${ch.status === 'archived' ? '已归档' : ch.status === 'disconnected' ? '已失联' : ch.authorized ? '已授权' : '未授权'}</span>
                 ${proxy?.configured ? `<span class="status-badge ${proxy.enabled ? 'ok' : 'warn'}" title="${escapeHtml(proxy.label || '')}">代理${proxy.enabled ? '已开' : '已停'}</span>` : ''}
-              </div>
-              <div class="channel-card-meta" title="${escapeHtml(id)}">
-                <code>${escapeHtml(id)}</code>${ch.youtube_channel_id && ch.youtube_channel_id !== id ? ` · <code>${escapeHtml(ch.youtube_channel_id)}</code>` : ''}${ch.language ? ` · ${escapeHtml(ch.language)}` : ''}
               </div>
             </div>
             <div class="channel-card-actions">

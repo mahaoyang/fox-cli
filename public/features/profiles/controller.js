@@ -8,6 +8,14 @@ import { switchPreference, rememberSwitch, browserPreference, rememberBrowserPre
 
 export function createProfilesController({ state, selected, focusAccount, resources, selectInstance, render, clearChatWork, refresh, copyCliCommand }) {
   const modalScope = createViewScope(() => $('#modal-save').dataset.id);
+  let suggestedName = '';
+  function refreshSuggestedName() {
+    if ($('#modal-save').dataset.id) return;
+    const field = $('#field-name');
+    const useDefault = !field.value.trim() || field.value.trim() === suggestedName;
+    suggestedName = defaultProfileName($('#field-provider').value, state.instances, $('#field-system-mode').checked);
+    if (useDefault) field.value = suggestedName;
+  }
   function openCreate(item, importOnly = false) {
     modalScope.invalidate();
     $('#modal-save').disabled = false;
@@ -37,7 +45,9 @@ export function createProfilesController({ state, selected, focusAccount, resour
     if (item && !importOnly) { $('#import-path-label').classList.add('hidden'); $('#import-help').classList.add('hidden'); }
     if (!item && ($('#field-simulation').checked || $('#field-system-mode').checked)) { $('#import-path-label').classList.add('hidden'); $('#import-help').classList.add('hidden'); }
     $('#system-mode-help').classList.toggle('hidden', importOnly || !$('#field-system-mode').checked);
-    $('#field-name').value = item?.name || defaultProfileName(providerId, state.instances); $('#modal-save').innerHTML = item ? `保存 ${icon('save')}` : `添加 ${icon('arrow-up-right')}`; $('#modal-save').dataset.id = item?.id || ''; updateProviderFields();
+    suggestedName = '';
+    $('#field-name').value = item?.name || ''; $('#modal-save').innerHTML = item ? `保存 ${icon('save')}` : `添加 ${icon('arrow-up-right')}`; $('#modal-save').dataset.id = item?.id || ''; updateProviderFields();
+    refreshSuggestedName();
   }
   function updateProviderFields(reset = false) {
     const provider = $('#field-provider').value;
@@ -63,7 +73,7 @@ export function createProfilesController({ state, selected, focusAccount, resour
       ? 'Codex 登录信息位于用户目录的 .codex/auth.json；可选用户目录或 .codex。'
       : 'Kiro CLI 登录库在 Windows %LOCALAPPDATA%\\kiro-cli 或 Linux ~/.local/share/kiro-cli；选择 .kiro 只导入 IDE 设置。代理需单独配置，账号限制出口 IP 时登录和使用保持同一代理。';
   }
-  $('#field-provider').onchange = () => { const providerId = $('#field-provider').value; rememberBrowserPreference('creation-provider', providerId); $('#field-name').value = defaultProfileName(providerId, state.instances); $('#field-import').placeholder = providerId === 'codex' ? '用户目录或 .codex' : state.defaultImportPath || '用户目录、.kiro 或 kiro-cli 登录数据目录'; updateImportHelp(providerId); updateProviderFields(true); };
+  $('#field-provider').onchange = () => { const providerId = $('#field-provider').value; rememberBrowserPreference('creation-provider', providerId); $('#field-import').placeholder = providerId === 'codex' ? '用户目录或 .codex' : state.defaultImportPath || '用户目录、.kiro 或 kiro-cli 登录数据目录'; updateImportHelp(providerId); updateProviderFields(true); refreshSuggestedName(); };
   $('#field-system-mode').onchange = () => {
     const systemMode = $('#field-system-mode').checked;
     if (systemMode) { $('#field-simulation').checked = false; rememberSwitch('simulation', false); }
@@ -72,6 +82,7 @@ export function createProfilesController({ state, selected, focusAccount, resour
     $('#import-help').classList.toggle('hidden', hideImport);
     $('#system-mode-help').classList.toggle('hidden', !systemMode);
     if (systemMode) $('#field-import').value = '';
+    refreshSuggestedName();
   };
   $('#field-simulation').onchange = () => {
     const simulated = $('#field-simulation').checked;
@@ -81,6 +92,7 @@ export function createProfilesController({ state, selected, focusAccount, resour
     $('#import-path-label').classList.toggle('hidden', hideImport);
     $('#import-help').classList.toggle('hidden', hideImport);
     if (simulated) $('#field-import').value = '';
+    refreshSuggestedName();
   };
   // Session creation options belong to the new session, not global form preferences.
 
@@ -89,7 +101,7 @@ export function createProfilesController({ state, selected, focusAccount, resour
     if ($('#modal-save').disabled) return;
     $('#modal-save').disabled = true;
     const isCurrent = modalScope.capture();
-    const id = $('#modal-save').dataset.id; const systemMode = $('#field-system-mode').checked; const data = { provider: $('#field-provider').value, simulation: systemMode ? false : $('#field-simulation').checked, systemMode, importPath: systemMode ? '' : $('#field-import').value.trim().replace(/^["']|["']$/g, '').trim().replaceAll('\\', '/'), name: $('#field-name').value.trim() || defaultProfileName($('#field-provider').value, state.instances) };
+    const id = $('#modal-save').dataset.id; const systemMode = $('#field-system-mode').checked; const name = $('#field-name').value.trim(); const data = { provider: $('#field-provider').value, simulation: systemMode ? false : $('#field-simulation').checked, systemMode, importPath: systemMode ? '' : $('#field-import').value.trim().replace(/^["']|["']$/g, '').trim().replaceAll('\\', '/'), name: id || name !== suggestedName ? name : '' };
 
     if (['deepseek', 'ccr'].includes(data.provider)) { data.apiKey = $('#field-api-key').value.trim(); data.importPath = ''; }
     if (data.provider === 'ccr') data.ccrUrl = $('#field-ccr-url').value.trim();

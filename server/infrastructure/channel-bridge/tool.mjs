@@ -27,7 +27,7 @@ function buildChannelBridgeContract(homeDir, entry) {
 
 1. **开期**：\`"${entry}" memory start <channel_id> --title "<选题>" --workspace <单期目录>\`。返回查重结果和 \`in_progress\`（别的窗口正在做的题），撞题先问用户。目录被占用会报错，换目录名。然后用 video-studio 在同一目录初始化。放弃时 \`memory drop <channel_id> --episode-id <id>\`。
 2. **制作**：只写自己的单期目录。用共享的远端 GPU 时按单期分子目录，不要共用固定路径。
-3. **发布**：成片放在单期目录内，用 \`video publish\` / \`video upload\`，会自动回写视频 ID 并归档。删除视频或播放列表、立即公开、重复上传只能由用户本人在终端执行：把完整命令交给用户。用户在 YouTube Studio 手动发布时：\`memory archive <channel_id> --episode <单期目录> --video-id <id>\`。
+3. **发布**：成片放在单期目录内，用 \`video publish\` / \`video upload\`，会自动回写视频 ID 并归档。默认检查重复上传。核实上传状态后，用户明确要求再传一份时，你可以加 \`--reupload\` 执行。立即公开或把已有视频改为私享时，先向用户说明频道、视频和目标可见性。收到明确确认后，用 \`--user-confirmed\` 执行。不要替用户删除视频或播放列表。如用户希望撤下视频，可先询问是否改为私享，确认后用 \`video update <channel_id> --video-id <id> --privacy private --user-confirmed\`。用户在 YouTube Studio 手动发布时：\`memory archive <channel_id> --episode <单期目录> --video-id <id>\`。
 4. **诊断**：发布几天后 \`analytics report <channel_id> --video-id <id>\`，得到与频道中位数的对比、留存、流量来源（写入归档的 \`诊断.md\`）。
 5. **复盘**：和用户讨论后，把结论写进归档里的 \`复盘.md\`。之后的开期和查重会带出它。
 

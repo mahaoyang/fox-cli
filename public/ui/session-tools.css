@@ -63,7 +63,6 @@
   margin-top: 2px;
   white-space: nowrap;
   overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .session-tool-desc {
@@ -73,7 +72,6 @@
   opacity: 0.85;
   white-space: nowrap;
   overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .session-tool-controls {

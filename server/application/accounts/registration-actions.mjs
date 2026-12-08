@@ -52,7 +52,7 @@ export function createAccountRegistrationActions({ profileFiles, ensureWorkspace
       if (systemMode && ['deepseek', 'ccr'].includes(provider)) throw new Error('此提供商不支持本机系统模式');
       if (systemMode && data.simulation === true) throw new Error('本机系统模式与测试模式不能同时开启');
       if (systemMode && data.importPath) throw new Error('本机系统模式直接复用本机 CLI，无需导入目录');
-      const item = { id, settingsSource: data.settings ? 'remembered' : 'global', settings: copySettings(appSettings.tools[provider], data.settings), provider, codexPath: data.codexPath || 'codex', simulation: systemMode ? false : data.simulation === true, ...(systemMode ? { systemMode: true } : {}), name: String(data.name?.trim() || defaultProfileName(data.provider, instances.values())).slice(0, 48), cwd, kiroPath: data.kiroPath || 'kiro-cli', singboxPath: data.singboxPath || 'sing-box', proxyUri: '', proxyEnabled: true };
+      const item = { id, settingsSource: data.settings ? 'remembered' : 'global', settings: copySettings(appSettings.tools[provider], data.settings), provider, codexPath: data.codexPath || 'codex', simulation: systemMode ? false : data.simulation === true, ...(systemMode ? { systemMode: true } : {}), name: data.name?.trim() || '', cwd, kiroPath: data.kiroPath || 'kiro-cli', singboxPath: data.singboxPath || 'sing-box', proxyUri: '', proxyEnabled: true };
       let importResult;
       try {
         if (item.provider === 'ccr') item.ccrUrl = ccrOrigin(data.ccrUrl);
@@ -61,7 +61,9 @@ export function createAccountRegistrationActions({ profileFiles, ensureWorkspace
         ensureProfile(id);
         if (['deepseek', 'ccr'].includes(item.provider) && !item.simulation) saveDeepseekCredentials(instanceHome(id), data.apiKey, item.provider);
       } catch (error) { profileFiles.discardProfile(id); throw error; }
-      item.name = uniqueProfileName(item.name, instances.values());
+      item.name = item.name
+        ? uniqueProfileName(item.name, instances.values())
+        : defaultProfileName(provider, instances.values(), systemMode);
       try { profileState.put(item); save(); } catch (error) { profileState.remove(item.id); profileFiles.discardProfile(id); throw error; } return actionResult( 201, { instance: sanitize(item), loginImported: importResult?.loginImported });
     }
 

@@ -1,7 +1,7 @@
 import { $, esc, toast } from '../../modules/ui.js';
 import { browserPreference, rememberBrowserPreference } from '../../modules/preferences.js';
 // Browser-style session tab strip: one ordered list across accounts, kept in a browser preference.
-export function createSessionTabs({ state, selectInstance, loadSession, archiveSessionTab }) {
+export function createSessionTabs({ state, selectInstance, loadSession, archiveSessionTab, switchLinkedTab }) {
   const tabKey = (profileId, sessionId) => `${profileId}:${sessionId}`;
   function tabOrder() { try { const value = JSON.parse(browserPreference('tab-order', '[]')); return Array.isArray(value) ? value : []; } catch { return []; } }
   const saveTabOrder = keys => rememberBrowserPreference('tab-order', JSON.stringify(keys));
@@ -20,7 +20,8 @@ export function createSessionTabs({ state, selectInstance, loadSession, archiveS
       const active = profile.id === state.selected && session.sessionId === profile.sessionId;
       const running = profile.activeSessionIds?.includes(session.sessionId);
       const name = esc(session.title || '会话');
-      return `<div class="session-tab ${active ? 'active' : ''}" role="tab" data-key="${esc(tabKey(profile.id, session.sessionId))}" aria-selected="${active}" data-profile="${esc(profile.id)}" data-tab-session="${esc(session.sessionId)}" title="${name} · ${esc(profile.name)}"><span class="tab-dot" data-state="${running ? 'running' : 'idle'}"></span><span class="tab-label">${name}</span><button class="tab-close" type="button" data-close-session="${esc(session.sessionId)}" aria-label="关闭会话"><svg class="lucide" aria-hidden="true"><use href="/icons.svg#x"></use></svg></button></div>`;
+      const label = session.handoffGroup ? `${name} · ${esc(profile.name)}` : name;
+      return `<div class="session-tab ${active ? 'active' : ''}" role="tab" data-key="${esc(tabKey(profile.id, session.sessionId))}" aria-selected="${active}" data-profile="${esc(profile.id)}" data-tab-session="${esc(session.sessionId)}" title="${name} · ${esc(profile.name)}"><span class="tab-dot" data-state="${running ? 'running' : 'idle'}"></span><span class="tab-label">${label}</span><button class="tab-close" type="button" data-close-session="${esc(session.sessionId)}" aria-label="关闭会话"><svg class="lucide" aria-hidden="true"><use href="/icons.svg#x"></use></svg></button></div>`;
     }).join('');
     if (box._html === html) return; // unchanged: keep the DOM, scroll position and hover state
     box._html = html; box.innerHTML = html;
@@ -61,7 +62,7 @@ export function createSessionTabs({ state, selectInstance, loadSession, archiveS
       if (!menu.classList.contains('hidden')) return closeMenu();
       const view = box.getBoundingClientRect(), fade = 28;
       const hiddenTabs = [...box.querySelectorAll('.session-tab')].filter(tab => { const r = tab.getBoundingClientRect(); return r.left < view.left + (box.scrollLeft > 1 ? fade : 0) - 1 || r.right > view.right - (box.scrollLeft < box.scrollWidth - box.clientWidth - 1 ? fade : 0) + 1; });
-      menu.innerHTML = hiddenTabs.map(tab => `<button type="button" role="menuitem" class="${tab.classList.contains('active') ? 'active' : ''}" data-profile="${esc(tab.dataset.profile)}" data-session="${esc(tab.dataset.tabSession)}">${esc(tab.querySelector('.tab-label')?.textContent || '会话')}</button>`).join('');
+      menu.innerHTML = hiddenTabs.map(tab => `<button type="button" role="menuitem" class="${tab.classList.contains('active') ? 'active' : ''}" data-profile="${esc(tab.dataset.profile)}" data-session="${esc(tab.dataset.tabSession)}"><span>${esc(tab.querySelector('.tab-label')?.textContent || '会话')}</span></button>`).join('');
       menu.style.left = `${Math.max(0, button.offsetLeft + button.offsetWidth - 220)}px`;
       menu.classList.remove('hidden'); button.setAttribute('aria-expanded', 'true');
       menu.querySelector('.active')?.scrollIntoView({ block: 'nearest' });
@@ -77,6 +78,7 @@ export function createSessionTabs({ state, selectInstance, loadSession, archiveS
   }
   function openSessionTab(profileId, sessionId) {
     if (profileId !== state.selected) {
+      if (switchLinkedTab?.(profileId, sessionId)) return;
       const target = state.instances.find(x => x.id === profileId);
       if (!target) return;
       target.sessionId = sessionId; // selectInstance loads the profile's current session

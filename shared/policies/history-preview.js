@@ -6,7 +6,7 @@ export function previewMessages(events = []) {
   const messages = [];
   for (const packet of events) {
     const u = packet.update || packet, kind = u.sessionUpdate;
-    const origin = packet.historyOrigin ? { historyOrigin: packet.historyOrigin } : {};
+    const origin = packet.historyOrigin ? { historyOrigin: packet.historyOrigin, historyProvider: packet.historyProvider } : {};
     if (kind === 'fox_compaction') {
       messages.push({ role: 'status', text: compactionText(u), compaction: true, ...origin });
     } else if (kind === 'user_message_chunk') {
@@ -29,7 +29,7 @@ export function previewMessages(events = []) {
     } else if (kind === 'session_info_update') {
       const meta = updateMetadata(u);
       if (meta.kind === 'message_completed') { const message = messages.find(m => m.messageId === meta.messageId && m.historyOrigin === packet.historyOrigin); if (message) message.final = true; }
-      if (meta.kind === 'turn_completion') { const message = [...messages].reverse().find(m => m.role === 'assistant'); if (message) { message.final = true; const credits = turnCredits(u); if (credits !== undefined) { message.credits = credits; delete message.creditsEstimated; } } }
+      if (meta.kind === 'turn_completion') { const message = messages.findLast(m => m.role === 'assistant' && m.historyOrigin === packet.historyOrigin); if (message) { message.final = true; const credits = turnCredits(u); if (credits !== undefined) { message.credits = credits; delete message.creditsEstimated; } } }
       const estimate = creditEstimate(u); if (estimate) applyCreditEstimate(messages, estimate);
     }
   }

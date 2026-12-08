@@ -1,3 +1,5 @@
+import { providerFor } from './providers.js';
+
 export function uniqueProfileName(value, profiles, excludeId) {
   const base = String(value || '').trim().slice(0, 48) || 'Kiro 配置';
   const names = new Set(Array.from(profiles).filter(item => !item.archived && item.id !== excludeId).map(item => item.name));
@@ -9,12 +11,13 @@ export function uniqueProfileName(value, profiles, excludeId) {
   return name;
 }
 
-export function defaultProfileName(provider, profiles) {
-  const prefix = provider === 'claude' ? 'claude' : provider === 'antigravity' ? 'agy' : provider === 'ccr' ? 'ccr' : provider === 'deepseek' ? 'ds' : provider === 'codex' ? 'codex' : 'kiro';
-  const names = new Set(Array.from(profiles).filter(item => !item.archived).map(item => item.name));
-  const first = provider === 'claude' ? 'Claude Code' : provider === 'antigravity' ? 'Antigravity' : provider === 'ccr' ? 'CCR' : provider === 'deepseek' ? 'DeepSeek' : provider === 'codex' ? 'Codex' : 'Kiro';
-  if (!names.has(first)) return first;
-  let index = 1;
-  while (names.has(`${prefix}-${index}`)) index++;
-  return `${prefix}-${index}`;
+export function defaultProfileName(provider, profiles, systemMode = false) {
+  const label = provider === 'claude' ? 'Claude' : provider === 'ccr' ? 'CCR' : providerFor({ provider }).name;
+  const base = systemMode ? `${label} Local` : label;
+  const names = new Set(Array.from(profiles).filter(item => !item.archived).map(item => item.name.toLowerCase()));
+  let name = base;
+  for (let index = 1; names.has(name.toLowerCase()); index++) {
+    name = `${base}-${index}`;
+  }
+  return name;
 }

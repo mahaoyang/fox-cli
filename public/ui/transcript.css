@@ -132,7 +132,7 @@
 .output-fold[open] > summary .output-expand-hint { display: none; }
 .output-fold-body { margin: 6px 0px 10px 5px; padding-left: 12px; border-left: 2px solid color-mix(in srgb, var(--line) 70%, transparent); }
 :is(.output-fold, .output-detail):not([open]) > :not(summary) { display: none; }
-.tool-card > summary .tool-title { min-width: 0px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-left: 0px; }
+.tool-card > summary .tool-title { min-width: 0px; overflow: hidden; white-space: nowrap; margin-left: 0px; }
 .tool-card > summary .tool-status { flex: 0 0 auto; margin-left: auto; }
 .messages .receiving-preview { align-items: center; min-width: 0px; min-height: 24px; margin-bottom: 14px; }
 .receiving-preview .ai-marker { margin-top: 0; position: relative; top: var(--icon-cjk-offset, 0em); }

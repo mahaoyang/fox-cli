@@ -11,6 +11,7 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { addFile } from '../server/infrastructure/files/attachments.mjs';
 import { moveTransferFiles, createTransferContextPlanner } from '../server/application/sessions/transfer-files.mjs';
+import { handoffPromptBlocks } from '../server/application/sessions/handoff.mjs';
 import { buildTransferContext } from '../server/application/sessions/transfer-context.mjs';
 const continuationContext = entry => buildTransferContext(entry).context;
 const transferContextPlan = createTransferContextPlanner({ transferReferences, readCompactedRollout });
@@ -61,14 +62,17 @@ try {
   await moved.rollback();
   assert.equal((await fs.stat(entry.files[upload.token].path)).ino, uploadInode);
   const data = path.join(root, 'data');
-  child = spawn(process.execPath, ['server.mjs'], { env: { ...process.env, FOX_DATA_DIR: data, PORT: '0' }, stdio: ['ignore', 'pipe', 'pipe'] });
-  let output = '', errors = '';
-  child.stderr.on('data', chunk => errors += chunk);
-  const port = await new Promise((resolve, reject) => {
-    const timeout = setTimeout(() => reject(new Error('server startup timeout ' + errors)), 15000);
-    child.stdout.on('data', chunk => { output += chunk; const match = output.match(/FOX_READY:(\d+)/); if (match) { clearTimeout(timeout); resolve(match[1]); } });
-    child.once('exit', () => { clearTimeout(timeout); reject(new Error(errors)); });
-  });
+  async function startServer() {
+    child = spawn(process.execPath, ['server.mjs'], { env: { ...process.env, FOX_DATA_DIR: data, PORT: '0' }, stdio: ['ignore', 'pipe', 'pipe'] });
+    let output = '', errors = '';
+    child.stderr.on('data', chunk => errors += chunk);
+    return new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => reject(new Error('server startup timeout ' + errors)), 15000);
+      child.stdout.on('data', chunk => { output += chunk; const match = output.match(/FOX_READY:(\d+)/); if (match) { clearTimeout(timeout); resolve(match[1]); } });
+      child.once('exit', () => { clearTimeout(timeout); reject(new Error(errors)); });
+    });
+  }
+  let port = await startServer();
   const api = async (url, body, method = 'POST') => {
     const res = await fetch(`http://127.0.0.1:${port}${url}`, { method, headers: { 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });
     const value = await res.json(); assert.ok(res.ok, JSON.stringify(value)); return value;
@@ -142,6 +146,56 @@ try {
     assert.ok(history.sessions.some(entry => entry.sessionId === sibling.sessionId && entry.keep), 'same-name permanent history remains independent');
     currentId = cleared.sessionId;
   }
+  const c = (await api('/api/instances', { name: 'C', provider: 'kiro', simulation: true })).instance;
+  const handoff = (source, sid, target) => api(`/api/instances/${source.id}/transfer`, { sessionId: sid, targetId: target.id, mode: 'handoff' });
+  const getSession = (profile, sid) => api(`/api/instances/${profile.id}/select-session`, { sessionId: sid, connect: false });
+  const send = (profile, sid, text) => api(`/api/instances/${profile.id}/prompt`, { sessionId: sid, text });
+  await api(`/api/instances/${a.id}/queue`, { sessionId: currentId, action: 'pause' });
+  await api(`/api/instances/${a.id}/work-state`, { sessionId: currentId, value: { draft: 'keep A draft', queue: [{ id: 'keep', text: 'keep A queue' }] } }, 'PATCH');
+  await send(a, currentId, 'A produced a first draft');
+  await assert.rejects(
+    () => api(`/api/instances/${a.id}/transfer`, { sessionId: currentId, targetId: b.id, mode: 'invalid' }),
+    /会话切换模式无效/,
+  );
+  const review = await handoff(a, currentId, b);
+  assert.deepEqual(review.profiles.map(profile => profile.id), [a.id, b.id]);
+  assert.ok(review.profiles[1].conversations.some(entry => entry.sessionId === review.sessionId && entry.handoffGroup));
+  const bEntry = await getSession(b, review.sessionId);
+  assert.equal(bEntry.cwd, returned.cwd);
+  assert.equal(bEntry.workState.draft, undefined);
+  const reviewContext = (await handoffPromptBlocks(bEntry, transferReferences))[0].text;
+  assert.match(reviewContext, /A produced a first draft/);
+  assert.match(reviewContext, new RegExp(`"provider":"${a.provider}"`));
+  assert.doesNotMatch(reviewContext, /未取得可迁移的压缩摘要/);
+
+  child.kill('SIGTERM');
+  await once(child, 'exit');
+  port = await startServer();
+  assert.equal((await handoff(a, currentId, b)).sessionId, review.sessionId, 'linked session ID survives restart');
+  await api(`/api/instances/${b.id}/select-session`, { sessionId: review.sessionId, connect: true });
+  await send(b, review.sessionId, 'B reviewed the first draft');
+  assert.equal((await getSession(b, review.sessionId)).handoffPending, undefined, 'successful reply consumes pending context');
+
+  assert.equal((await handoff(b, review.sessionId, a)).sessionId, currentId, 'cross-CLI handoff resumes the original session');
+  let aEntry = await getSession(a, currentId);
+  assert.equal(aEntry.workState.draft, 'keep A draft');
+  assert.equal(aEntry.workState.queue[0].text, 'keep A queue');
+  const delta = (await handoffPromptBlocks(aEntry, transferReferences))[0].text;
+  assert.match(delta, /B reviewed the first draft/);
+  assert.doesNotMatch(delta, /A produced a first draft/);
+  const eventCount = aEntry.events.length;
+  await handoff(b, review.sessionId, a);
+  aEntry = await getSession(a, currentId);
+  assert.equal(aEntry.events.length, eventCount, 'repeated handoff does not duplicate history');
+
+  const peer = await handoff(a, currentId, c);
+  await send(c, peer.sessionId, 'C checked the changes');
+  assert.equal((await handoff(c, peer.sessionId, a)).sessionId, currentId, 'same-CLI handoff resumes across accounts');
+  aEntry = await getSession(a, currentId);
+  const combined = (await handoffPromptBlocks(aEntry, transferReferences))[0].text;
+  assert.match(combined, /B reviewed the first draft/);
+  assert.match(combined, /C checked the changes/);
+  console.log('PASS: cross-CLI and same-CLI handoff, restart, incremental context, deduplication and per-session drafts/queues');
   console.log('PASS: transfer files, uploads, local paths, symlinks, cross-provider session, draft/queue, source removal, target selection and failure preservation');
 } finally {
   if (child && child.exitCode === null) { child.kill('SIGTERM'); await once(child, 'exit'); }

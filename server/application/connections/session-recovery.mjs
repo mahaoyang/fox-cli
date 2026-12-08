@@ -7,7 +7,7 @@ const conversationEvents = new Set([
 ]);
 function canReplaceMissingThread(entry, events) {
   return Boolean(entry.continuation) || !events.some(packet =>
-    conversationEvents.has((packet.update || packet).sessionUpdate));
+    !packet.historyOnly && conversationEvents.has((packet.update || packet).sessionUpdate));
 }
 
 // Own reconnect deduplication and rollback; provider adapters own native thread recovery.

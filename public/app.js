@@ -182,7 +182,7 @@ function render() {
   renderSessions(); renderMessages(); renderUsage(); renderCancelReply();
 }
 let archiveSessionTab = () => {};
-const { tabKey, tabOrder, saveTabOrder, renderSessionTabs, openSessionTab } = createSessionTabs({ state, selectInstance: (...args) => selectInstance(...args), loadSession: (...args) => loadSession(...args), archiveSessionTab: (...args) => archiveSessionTab(...args) });
+const { tabKey, tabOrder, saveTabOrder, renderSessionTabs, openSessionTab } = createSessionTabs({ state, selectInstance: (...args) => selectInstance(...args), loadSession: (...args) => loadSession(...args), archiveSessionTab: (...args) => archiveSessionTab(...args), switchLinkedTab: (...args) => switchLinkedTab(...args) });
 function renderSessions() {
   syncDraft();
   if (typeof sessionTools !== 'undefined') sessionTools.syncSession();
@@ -302,7 +302,7 @@ async function copyText(text) {
 }
 $('#copy-login').onclick = () => copyText($('#login-link').href);
 $('#copy-code').onclick = () => copyText($('#login-code').textContent);
-const { renderChatTarget, maybeAutoSwitch } = createAccountSwitching({ renderAccountUsage: components.accountUsage?.row, readAccountUsage: components.accountUsage?.read, state, selected, activityFor, composerDefaults, conversationScope, resources, focusPromptInput, loadSession, renderList, renderSessions, selectInstance, tabKey, tabOrder, saveTabOrder, carryNewDraft: (...args) => carryNewDraft(...args), clearChatWork: (...args) => clearChatWork(...args) });
+const { renderChatTarget, maybeAutoSwitch, switchLinkedTab } = createAccountSwitching({ renderAccountUsage: components.accountUsage?.row, readAccountUsage: components.accountUsage?.read, state, selected, activityFor, composerDefaults, conversationScope, resources, focusPromptInput, loadSession, renderList, renderSessions, selectInstance, tabKey, tabOrder, saveTabOrder, carryNewDraft: (...args) => carryNewDraft(...args), clearChatWork: (...args) => clearChatWork(...args) });
 $('#clear-chat').onclick = async () => {
   if (state.busy || state.queueDraining) return toast('请等待当前任务完成');
   const item = selected();

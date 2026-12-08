@@ -720,6 +720,36 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null, backgr
 
   let cachedManifest = null;
 
+  const avatarPath = id => /^[A-Za-z0-9_-]+$/.test(id) ? path.join(dataDir, 'avatars', id) : '';
+  const avatarRefreshAttempts = new Map();
+
+  async function avatarUrl(id) {
+    try {
+      const file = await fs.stat(avatarPath(id));
+      return file.isFile() ? `/api/channels/${encodeURIComponent(id)}/avatar?v=${file.mtimeMs}` : '';
+    } catch {
+      return '';
+    }
+  }
+
+  async function getAvatar(id) {
+    const missing = () => Object.assign(new Error('头像不存在'), { status: 404 });
+    let data;
+    try {
+      const filePath = avatarPath(id);
+      const file = await fs.stat(filePath);
+      if (!file.isFile() || file.size > 1024 * 1024) throw missing();
+      data = await fs.readFile(filePath);
+    } catch {
+      throw missing();
+    }
+    const mime = data.subarray(0, 8).toString('hex') === '89504e470d0a1a0a' ? 'image/png'
+      : data.subarray(0, 3).toString('hex') === 'ffd8ff' ? 'image/jpeg'
+        : data.toString('ascii', 0, 4) === 'RIFF' && data.toString('ascii', 8, 12) === 'WEBP' ? 'image/webp' : '';
+    if (!mime) throw missing();
+    return { data, mime };
+  }
+
   async function getStatus() {
     const wheel = await findBundledWheel();
     const credentials = await getCredentialsStatus();
@@ -738,11 +768,13 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null, backgr
       const channelMeta = await readChannelMeta();
       channels = await Promise.all((rawChannels || []).map(async ch => {
         const id = ch.channel_id || ch.id || '';
+        const authorized = id && ch.status === 'active' ? await hasChannelToken(id) : false;
         return {
           ...ch,
           channel_id: id,
           platform: 'youtube',
-          authorized: id && ch.status === 'active' ? await hasChannelToken(id) : false,
+          authorized,
+          avatar: await avatarUrl(id),
           proxy: id ? sanitizeProxyForUi(channelMeta[id]?.proxy) : null,
           playlists: id && Array.isArray(channelMeta[id]?.playlists) ? channelMeta[id].playlists : [],
           playlistsUpdatedAt: id ? (channelMeta[id]?.playlistsUpdatedAt || null) : null,
@@ -800,6 +832,7 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null, backgr
     const res = await runBridge(['channel', 'purge', ...confirmationArg(confirmation), '--', id]);
     if (confirmation) {
       await updateChannelMeta(meta => { delete meta[id]; });
+      avatarRefreshAttempts.delete(id);
     }
     return res;
   }
@@ -874,6 +907,12 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null, backgr
           .catch(warn('同步'));
       }
       if (channel.oauth_token_path) {
+        if (Date.now() - (avatarRefreshAttempts.get(channel.id) ?? 0) >= SYNC_MAX_AGE_S * 1000
+            && !(await avatarUrl(channel.id))) {
+          avatarRefreshAttempts.set(channel.id, Date.now());
+          await runBridge(['channel', 'verify', '--avatar-only', '--', channel.id],
+            { channelId: channel.id, timeout: 30000 }).catch(warn('头像获取'));
+        }
         const playback = isStale(channel.last_metrics_at);
         const reach = isStale(channel.last_reach_at);
         if (playback || reach) await syncMetrics(channel.id, SYNC_MAX_AGE_S, { playback, reach }).catch(warn('数据回流'));
@@ -1369,6 +1408,7 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null, backgr
     purgeChannel,
     auditAssets,
     verifyChannel,
+    getAvatar,
     transferAssets,
     collectAssets,
   };

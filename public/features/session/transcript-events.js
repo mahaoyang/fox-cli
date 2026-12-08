@@ -34,9 +34,9 @@ export function createTranscriptEventHandler({ state, selected, currentModel, se
       setContextUsage(context, { invalidate: true }); renderUsage();
     }
     if (kind === 'available_commands_update' && !packet.historyOnly && !packet.earlierPage) { state.advertisedCommands = u.availableCommands || []; rebuildCommands(); }
-    if (kind === 'config_option_update' && !isReplayingHistory() && !packet.earlierPage) { setConfigOptions(u.configOptions || []); const entry = selected()?.conversations?.find(c => c.sessionId === selected()?.sessionId); if (entry) entry.session = { ...entry.session, configOptions: state.configOptions }; rebuildCommands(); if (!$('#model-modal').classList.contains('hidden') && !state.busy) openModels(); }
+    if (kind === 'config_option_update' && !packet.historyOnly && !isReplayingHistory() && !packet.earlierPage) { setConfigOptions(u.configOptions || []); const entry = selected()?.conversations?.find(c => c.sessionId === selected()?.sessionId); if (entry) entry.session = { ...entry.session, configOptions: state.configOptions }; rebuildCommands(); if (!$('#model-modal').classList.contains('hidden') && !state.busy) openModels(); }
     if (kind === 'fox_compaction') {
-      if (!isReplayingHistory()) finishCompactionActivity(activityFor());
+      if (!packet.historyOnly && !isReplayingHistory()) finishCompactionActivity(activityFor());
       state.messages.push({ role: 'status', text: compactionText(u), compaction: true });
       scheduleMessageRender();
     }
@@ -85,7 +85,7 @@ export function createTranscriptEventHandler({ state, selected, currentModel, se
     }
     if (kind === 'session_info_update' && updateMetadata(u).kind === 'turn_completion') {
       const meta = updateMetadata(u);
-      const last = [...state.messages].reverse().find(m => m.role === 'assistant');
+      const last = state.messages.findLast(m => m.role === 'assistant' && m.historyOrigin === packet.historyOrigin);
       if (last) {
         last.final = true;
         if (!packet.historyOnly && !isReplayingHistory()) updateTokenRate(last, { outputTokens: meta.outputTokens, final: true });

@@ -68,6 +68,8 @@ const collision=[
  {update:{sessionUpdate:'agent_message_chunk',messageId:'m1',content:{type:'text',text:'new A'}}},
 ];
 assert.deepEqual(previewMessages(collision).map(message=>message.text),['old A','old B','new A']);
+const completion = { historyOrigin: 'B:s2', update: { sessionUpdate: 'session_info_update', _meta: { fox: { kind: 'turn_completion' } } } };
+assert.deepEqual(previewMessages([...collision, completion]).map(message => Boolean(message.final)), [false, true, false]);
 console.log('PASS: repeated CLI message IDs remain separate across migration origins');
 
 // UI markers stay in archived history but cannot become portable dialogue,

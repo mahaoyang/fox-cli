@@ -31,7 +31,7 @@ export function initPromptFiles({ selected, ensureSession, insertAttachment, rep
   }
   function paint() {
     menu.replaceChildren();
-    candidates.forEach((file,i) => {const row=document.createElement('button'); row.type='button'; row.setAttribute('role','option'); row.setAttribute('aria-selected',String(i===active)); row.textContent=file; row.title=file; row.onpointerdown=e=>{e.preventDefault(); void choose(i);}; menu.append(row);});
+    candidates.forEach((file,i) => {const row=document.createElement('button'); row.type='button'; row.setAttribute('role','option'); row.setAttribute('aria-selected',String(i===active)); row.append(Object.assign(document.createElement('span'),{textContent:file})); row.title=file; row.onpointerdown=e=>{e.preventDefault(); void choose(i);}; menu.append(row);});
     if(!candidates.length) {const empty=document.createElement('span'); empty.textContent='未找到文件'; menu.append(empty);}
     menu.classList.remove('hidden'); menu.children[active]?.scrollIntoView({block:'nearest'});
   }

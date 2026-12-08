@@ -3,6 +3,15 @@ import { briefContextTooltip } from '../../../shared/policies/providers.js';
 import { effortNames, effortChoices, effortOption } from '../../../shared/policies/reasoning.js';
 
 const CONTEXT_SNAPSHOT_LIMIT = 64;
+// The bar drops provider and family prefixes that carry little; the menu and hover keep full names.
+export const barModelName = name => String(name)
+  .replace(/^.*[\/,](?=.)/, '')
+  .replace(/^(gpt|gemini|claude)[- ](?=.)/i, '')
+  .replace(/^deepseek(?=$|[- ])/i, 'ds')
+  .replace(/^Orchestrator \((.+)\)$/i, 'Orch $1')
+  .replace(/\b(\d)-(\d)\b/g, '$1.$2') // a hyphenated version number, as in sonnet-4-6
+  .replace(/-/g, ' ');
+
 export function createContextState({ state, selected }) {
   const contextSnapshots = new Map();
   function currentModel() {
@@ -55,7 +64,7 @@ export function createModelUsage({ $, state, selected, modelChoices, supports, p
     const { value } = model;
     if (selected()?.provider === 'antigravity') renderCreditPlaceholder();
     const modelName = model?.name || value || '模型待确认';
-    const modelLabel = selected()?.provider === 'codex' ? modelName.replace(/^gpt-/i, '') : modelName;
+    const modelLabel = barModelName(modelName);
     const rate = value ? modelRate(model) : '';
     $('#current-model').textContent = `${modelLabel}${rate ? ` · ${rate}` : ''}`;
     $('#current-model').title = value ? `${value}${rate ? ` · ${selected()?.provider === 'codex' ? '价格估算' : '积分倍率'} ${rate}` : ''} · ${pending?.model ? '待当前任务结束后生效' : '点击切换模型'}` : '切换模型';

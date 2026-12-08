@@ -1,5 +1,6 @@
 import { channelPlaylistId, MAX_CHANNEL_PLAYLISTS, normalizeChannelMount } from '../../shared/contracts/channel-mount.js';
 import { api } from '../modules/api.js';
+import { channelAvatar } from '../modules/channel-avatar.js';
 import { mountChannelControls } from './channel-view.js';
 
 function escapeHtml(value) {
@@ -18,6 +19,7 @@ export function bindChannelMount({ $, toast, currentKey, persistCurrentMounts, l
   mountChannelControls();
   const channelControls = $('.session-channel-controls');
   const channelBtn = $('#session-channel-btn');
+  let channelFace;
   const playlistBtn = $('#session-playlist-btn');
   const channelMenu = $('#session-channel-menu');
   let activeMenuKind = ''; // '' | 'channel' | 'playlist'
@@ -76,10 +78,15 @@ export function bindChannelMount({ $, toast, currentKey, persistCurrentMounts, l
     const key = currentKey();
     const ctx = (key && channelCtxBySession.get(key)) || { channelId: '', channelName: '', playlists: [] };
 
-    const chLabelEl = channelBtn.querySelector('.session-channel-label');
     const chLabel = ctx.channelId ? (ctx.channelName || ctx.channelId) : '';
-    if (chLabelEl) chLabelEl.textContent = chLabel;
-    else channelBtn.textContent = chLabel || '频道';
+    const current = channelsCatalog.find(ch => (ch.id || ch.channel_id) === ctx.channelId);
+    const face = ctx.channelId ? channelAvatar(current, chLabel)
+      : '<svg class="lucide yt-icon" aria-hidden="true"><use href="/icons.svg#youtube"></use></svg>';
+    if (channelFace !== face) {
+      channelBtn.innerHTML = face;
+      channelFace = face;
+    }
+    channelBtn.setAttribute('aria-label', chLabel ? `当前会话频道：${chLabel}，点击切换` : '关联频道');
     channelBtn.classList.toggle('is-active', Boolean(ctx.channelId));
     channelBtn.title = chLabel ? `当前会话频道：${chLabel}（点击切换）` : '选择当前会话关联的频道（选中后自动加载 channel-bridge）';
 
@@ -138,7 +145,7 @@ export function bindChannelMount({ $, toast, currentKey, persistCurrentMounts, l
       `<button type="button" class="command-option effort-option" aria-pressed="${!channelId}" data-pick-channel=""><span>无</span></button>`,
       ...channelsCatalog.map(ch => {
         const id = ch.id || ch.channel_id || '';
-        return `<button type="button" class="command-option effort-option" aria-pressed="${channelId === id}" data-pick-channel="${escapeHtml(id)}"><span>${escapeHtml(ch.name || id)}</span></button>`;
+        return `<button type="button" class="command-option effort-option" aria-pressed="${channelId === id}" data-pick-channel="${escapeHtml(id)}">${channelAvatar(ch, ch.name || id)}<span>${escapeHtml(ch.name || id)}</span></button>`;
       }),
     ].join('');
   });

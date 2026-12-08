@@ -25,11 +25,14 @@ export function createSessionLifecycle(deps) {
     if (!entry) throw new Error('会话不存在或已删除');
     return entry;
   }
+  function requireIdle(id, sessionId) {
+    if (sessionId && deps.sessionBusy ? deps.sessionBusy(id, sessionId) : busy(id)) throw new Error('请先停止当前任务');
+  }
   const operations = createSessionOperations({
     acquire: deps.acquire,
     validate(id, sessionId, allowBusy) {
       if (!instances.has(id)) throw new Error('配置已删除');
-      if (!allowBusy && (sessionId && deps.sessionBusy ? deps.sessionBusy(id, sessionId) : busy(id))) throw new Error('请先停止当前任务');
+      if (!allowBusy) requireIdle(id, sessionId);
     },
   });
   const { exclusive: locked, isLocked, isProfileLocked, writeSession, hasProfileOperation } = operations;
@@ -312,5 +315,5 @@ export function createSessionLifecycle(deps) {
       : {};
   }
   function forgetProfile(id) { if (tombstones[id]) { delete tombstones[id]; writeJson(file, tombstones); } }
-  return { requireNoDurableTasks, retireTransferred, closeRuntime, cleanupDeletedWorkspaces, cleanupOrphanProjects, history, select, archive, restore, keep, sync, remove, cleanup, expirationPreview, archivedPreview, unkeptArchivedPreview, clearArchived, clearUnkeptArchived, forgetProfile, exclusive: locked, isLocked, isProfileLocked, writeSession };
+  return { requireIdle, requireNoDurableTasks, retireTransferred, closeRuntime, cleanupDeletedWorkspaces, cleanupOrphanProjects, history, select, archive, restore, keep, sync, remove, cleanup, expirationPreview, archivedPreview, unkeptArchivedPreview, clearArchived, clearUnkeptArchived, forgetProfile, exclusive: locked, isLocked, isProfileLocked, writeSession };
 }

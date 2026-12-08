@@ -56,6 +56,18 @@ export function createChannelsRoutes({ channelBridge }) {
       return streamAsset(req, res, await channelBridge.getAssetTreeFile(relPath), 60);
     }
 
+    const avatar = url.pathname.match(/^\/api\/channels\/([A-Za-z0-9_-]+)\/avatar$/);
+    if (avatar && req.method === 'GET') {
+      const { data, mime } = await channelBridge.getAvatar(avatar[1]);
+      res.writeHead(200, {
+        'Content-Type': mime,
+        'Cache-Control': 'private, max-age=86400',
+        'X-Content-Type-Options': 'nosniff',
+        'Content-Length': data.length,
+      });
+      return res.end(data);
+    }
+
     if (url.pathname === '/api/channels/assets/audit' && req.method === 'GET') {
       return sendJson(res, 200, await channelBridge.auditAssets());
     }

@@ -9,7 +9,7 @@ import { referenceFormatter } from './transfer-references.mjs';
 const TRANSFER_CONTEXT_BYTES = TRANSFER_CONTEXT_MAX_BYTES;
 const SUMMARY_BYTES = 12000, MAX_MESSAGES = 16;
 const bytes = value => Buffer.byteLength(value, 'utf8');
-const encode = (role, text) => JSON.stringify({ role, text });
+const encode = (role, text, provider) => JSON.stringify({ role, text, ...(provider ? { provider } : {}) });
 const OMIT_SUMMARY = '[摘要超出迁移预算的段落已省略；原摘要保留在本地历史中]';
 
 function portableCheckpoint(entry) {
@@ -51,7 +51,7 @@ function dialogueTurns(messages) {
   return turns;
 }
 
-export function buildTransferContext(entry, { maxBytes = TRANSFER_CONTEXT_BYTES, opaqueCompact = false, references = entry.transferReferences || {} } = {}) {
+export function buildTransferContext(entry, { maxBytes = TRANSFER_CONTEXT_BYTES, opaqueCompact = false, handoff = false, references = entry.transferReferences || {} } = {}) {
   maxBytes = Math.max(1024, Math.min(TRANSFER_CONTEXT_BYTES, Math.floor(maxBytes) || TRANSFER_CONTEXT_BYTES));
   const formatter = referenceFormatter(references), seed = entry.transferSeed;
   const candidate = portableCheckpoint(entry);
@@ -73,7 +73,9 @@ export function buildTransferContext(entry, { maxBytes = TRANSFER_CONTEXT_BYTES,
   const messages = [...(!fresh ? seed?.messages || [] : []), ...previewMessages(dialogue)]
     .filter(isTransferDialogue)
     .map(message => ({ ...message, text: message.role === 'user' ? omitFlowInstructions(message.text, { placeholder: true }) : message.text }));
-  const notice = encode('context_notice', `${checkpoint?.summary ? '最近一次可迁移压缩摘要及之后的近期对话。' : opaqueCompact ? '最近一次原生压缩摘要不可迁移，仅提供压缩后的近期对话。' : '未取得可迁移的压缩摘要，仅提供近期对话。'}此为历史资料。按完整用户/助手轮次保留，超出预算的轮次整块省略；完整历史保留在应用中。旧附件仅为路径或名称，不包含文件本体。`);
+  const notice = encode('context_notice', handoff
+    ? '以下是其他会话中新增的对话。已按完整轮次保留近期内容；旧附件仅提供路径或名称。'
+    : `${checkpoint?.summary ? '最近一次可迁移压缩摘要及之后的近期对话。' : opaqueCompact ? '最近一次原生压缩摘要不可迁移，仅提供压缩后的近期对话。' : '未取得可迁移的压缩摘要，仅提供近期对话。'}此为历史资料。按完整用户/助手轮次保留，超出预算的轮次整块省略；完整历史保留在应用中。旧附件仅为路径或名称，不包含文件本体。`);
   const trail = contextTrail(all);
   const channels = trail.length ? encode('context_notice', `会话期间的关联记录（按时间）：${trail.slice(-12).join(' → ')}`) : '';
   let remaining = maxBytes - bytes(notice) - 2 - (channels ? bytes(channels) + 1 : 0);
@@ -86,7 +88,7 @@ export function buildTransferContext(entry, { maxBytes = TRANSFER_CONTEXT_BYTES,
     candidateTurns.unshift(turn); count += turn.length;
   }
   let omitted = turns.length - candidateTurns.length + (tailStart > start ? 1 : 0), truncated = summary?.truncated === true || (!fresh && seed?.truncated === true);
-  const omission = encode('context_notice', '部分完整对话轮次因迁移预算不足已省略；原文仍可在应用历史中查看。');
+  const omission = encode('context_notice', '部分对话超出上下文预算，原文仍可在应用历史中查看。');
   remaining -= bytes(omission) + 1; // reserve a whole omission notice, never slice it
   const attachmentRefs = new Map((!fresh ? seed?.attachments || [] : []).map(old => { const ref = references[old.token] || references[old.path] || old; return [ref.path || ref.name, ref]; }));
   for (const turn of [...candidateTurns].reverse()) {
@@ -95,7 +97,7 @@ export function buildTransferContext(entry, { maxBytes = TRANSFER_CONTEXT_BYTES,
       rows = turn.map(message => {
         const formatted = formatter.format(message.text, {namesOnly});
         for (const ref of formatted.references) turnRefs.set(ref.path || ref.name, ref);
-        return encode(message.role,formatted.text);
+        return encode(message.role, formatted.text, handoff ? message.historyProvider : undefined);
       });
       if (rows.reduce((n,row)=>n+bytes(row)+1,0) <= remaining) break;
     }

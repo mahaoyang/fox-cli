@@ -6,7 +6,7 @@
 .instance-item.active { background: var(--palette-neutral-45); border-color: var(--palette-neutral-54); color: var(--palette-olive-65); }
 .instance-icon { width: 29px; height: 29px; border-radius: 9px; background: var(--palette-olive-85); color: var(--green); display: grid; place-items: center; font: 600 var(--font-size-13) var(--display); flex: 0 0 auto; }
 .instance-item-copy { min-width: 0px; flex: 1 1 0%; }
-.instance-item-copy b { font-size: var(--font-size-12); font-weight: 600; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.instance-item-copy b { font-size: var(--font-size-12); font-weight: 600; display: block; overflow: hidden; white-space: nowrap; }
 .instance-item-copy small { font: var(--font-size-9) var(--mono); color: var(--palette-neutral-17); margin-top: var(--space-4); display: block; }
 .mini-status { width: 6px; height: 6px; border-radius: 50%; background: var(--palette-neutral-65); }
 @media (max-width: 640px) {
@@ -70,7 +70,7 @@
 .instance-item.active .mini-status[data-state="pending"] { --indicator-color: var(--palette-amber-14); }
 .instance-item.active .mini-status[data-state="error"] { --indicator-color: var(--palette-red-05); }
 .instance-item { display: grid; grid-template-columns: 29px minmax(0px, 1fr) 14px; gap: 11px; padding-right: var(--space-12); }
-.instance-item-copy small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.instance-item-copy small { overflow: hidden; white-space: nowrap; }
 .instance-item .mini-status { margin: 0px; justify-self: center; }
 .instance-list > .instance-item { position: relative; }
 .sort-handle { position: absolute; z-index: var(--layer-guide); right: 4px; top: 50%; display: grid; place-items: center; width: 24px; height: 30px; padding: 0px; box-sizing: border-box; border: 1px solid transparent; border-radius: var(--radius-3); color: var(--muted); opacity: 0; pointer-events: none; transform: translateY(-50%); transition: opacity 0.12s, color 0.12s, background-color 0.12s, border-color 0.12s; cursor: grab; }
@@ -129,7 +129,7 @@
 .session-tab { position: relative; display: inline-flex; align-items: center; gap: 6px; flex: 0 1 auto; min-width: 64px; max-width: 180px; height: 32px; padding: 0 6px 0 12px; border: 0; border-radius: 8px 8px 0 0; background: transparent; color: var(--muted); font-size: var(--font-size-13); cursor: pointer; }
 .session-tab:not(.active):hover { background: color-mix(in oklch, var(--bg), var(--text) 5%); color: var(--text); }
 .session-tab.active { background: color-mix(in oklch, var(--bg), var(--text) 9%); color: var(--text); }
-.session-tab .tab-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1 1 auto; text-align: left; }
+.session-tab .tab-label { overflow: hidden; white-space: nowrap; flex: 1 1 auto; text-align: left; }
 .session-tab .tab-dot { display: none; box-sizing: border-box; flex: 0 0 4px; width: 4px; min-width: 4px; max-width: 4px; height: 4px; min-height: 4px; max-height: 4px; aspect-ratio: 1 / 1; padding: 0; border-radius: 50%; background: var(--dot-selected-connected); }
 .session-tab .tab-dot[data-state="running"] { display: block; animation: tab-dot-breathe 2.2s ease-in-out infinite; }
 @keyframes tab-dot-breathe {

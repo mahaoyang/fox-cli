@@ -78,7 +78,7 @@
 .compact-threshold input::-webkit-inner-spin-button { appearance: none; }
 .composer-input textarea { grid-area: 1 / 2; }
 .composer-input .prompt-placeholder { grid-area: 1 / 2; }
-.composer-input .prompt-placeholder { display: none; min-width: 0px; font-size: var(--font-size-12); line-height: 1.85; color: var(--palette-neutral-26); pointer-events: none; user-select: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.composer-input .prompt-placeholder { display: none; min-width: 0px; font-size: var(--font-size-12); line-height: 1.85; color: var(--palette-neutral-26); pointer-events: none; user-select: none; white-space: nowrap; overflow: hidden; }
 .composer-input textarea:placeholder-shown + .prompt-placeholder { display: block; }
 [data-tone="dark"] .composer-input .prompt-placeholder { color: var(--palette-amber-20); }
 .chat-body .composer { background: color-mix(in srgb,var(--green) var(--composer-tint),transparent); }
@@ -90,15 +90,17 @@
   padding-inline-start: var(--space-10);
   background: linear-gradient(var(--line), var(--line)) left center / 1px 12px no-repeat;
 }
-#account-select, #current-model {
+/* Long names fade out instead of ending in "…"; each sets --name-max, hover shows the full name. */
+#account-select, #current-model, .session-playlist-label {
+  max-inline-size: var(--name-max);
   overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
+  mask-image: linear-gradient(to right, var(--mask-opaque) calc(var(--name-max) - 1.5em), transparent var(--name-max));
 }
-#account-select { max-inline-size: 9em; }
-#current-model { max-inline-size: 13em; }
+#account-select { --name-max: 9em; }
+#current-model { --name-max: 13em; }
 @container composer-toolbar (max-width: 1200px) {
-  #account-select { max-inline-size: 7.5em; }
+  #account-select { --name-max: 7.5em; }
 }
 /* Both groups are 20px tall rows on the same bottom edge, so their text sits level. */
 .composer-bottom .usage-status { align-self: end; }
@@ -136,7 +138,7 @@
 
 
 @layer semantics {
-.composer-input .prompt-history-preview { grid-area: 1 / 2; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--muted); font: inherit; cursor: pointer; z-index: 1; }
+.composer-input .prompt-history-preview { grid-area: 1 / 2; min-width: 0; overflow: hidden; white-space: nowrap; color: var(--muted); font: inherit; cursor: pointer; z-index: 1; }
 .composer-input .is-history-preview { opacity: 0; height: 1.85em; min-height: 0; max-height: 1.85em; overflow: hidden; }
 .composer-input:has(.is-history-preview) .prompt-placeholder { display: none; }
 }
@@ -144,6 +146,6 @@
 @layer semantics {
 .prompt-history-dialog { width: min(720px, 90vw); max-height: 80vh; overflow: auto; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 12px; padding: 20px; }
 .prompt-history-list { display: grid; gap: 10px; margin-block: 12px; }
-.prompt-history-list summary { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; cursor: pointer; }
+.prompt-history-list summary { overflow: hidden; white-space: nowrap; cursor: pointer; }
 .prompt-history-list pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 35vh; overflow: auto; }
 }

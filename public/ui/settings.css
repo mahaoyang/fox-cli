@@ -8,7 +8,7 @@
 .login-copy span { color: var(--palette-neutral-31); font-size: var(--font-size-10); }
 .login-link-wrap { display: flex; align-items: center; gap: var(--space-8); }
 .login-code-wrap { display: flex; align-items: center; gap: var(--space-8); }
-.login-link-wrap a { font: var(--font-size-10) var(--mono); color: var(--green); max-width: 210px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.login-link-wrap a { font: var(--font-size-10) var(--mono); color: var(--green); max-width: 210px; overflow: hidden; white-space: nowrap; }
 .login-code-wrap { padding: 0px var(--space-10); border-left: 1px solid var(--palette-olive-94); }
 .login-code-wrap small { font-size: var(--font-size-9); color: var(--palette-neutral-27); }
 .login-code-wrap b { font: var(--font-size-13) var(--mono); color: var(--green); letter-spacing: 1px; }

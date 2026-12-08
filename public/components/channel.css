@@ -258,7 +258,6 @@
   margin-top: 4px;
   white-space: nowrap;
   overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .channel-card-meta code {
@@ -266,6 +265,21 @@
   font-size: 11.5px;
   color: var(--muted);
 }
+
+.channel-avatar {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  inline-size: 28px;
+  block-size: 28px;
+  border-radius: 50%;
+  object-fit: cover;
+  background: color-mix(in srgb, var(--channel-overlay-text) 10%, transparent);
+  font-size: 13px;
+}
+#session-channel-btn .channel-avatar { inline-size: 18px; block-size: 18px; font-size: 10px; }
+#session-channel-menu .channel-avatar { inline-size: 22px; block-size: 22px; font-size: 11px; }
+#session-channel-menu .effort-option[data-pick-channel] { display: flex; align-items: center; justify-content: flex-start; gap: 8px; }
 
 .channel-card-actions {
   display: flex;
@@ -730,7 +744,6 @@
   color: var(--text);
   white-space: nowrap;
   overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .asset-card-controls {
@@ -764,7 +777,6 @@
   color: var(--muted);
   white-space: nowrap;
   overflow: hidden;
-  text-overflow: ellipsis;
   min-width: 0;
 }
 
@@ -803,7 +815,6 @@
   min-width: 0;
   white-space: nowrap;
   overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .asset-recent-row .asset-cat-select,
@@ -933,7 +944,6 @@
   flex: 1;
   min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
@@ -986,19 +996,12 @@
   display: block;
 }
 
-.session-channel-label,
-.session-playlist-label {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.session-channel-label { max-inline-size: 6em; }
-.session-playlist-label { max-inline-size: 7em; }
+/* Truncation fade is shared with the other composer names (ui/composer.css). */
+.session-playlist-label { --name-max: 7em; }
 @container composer-toolbar (max-width: 1200px) {
-  .session-channel-label, .session-playlist-label { max-inline-size: 5em; }
+  .session-playlist-label { --name-max: 5em; }
 }
 
-.session-channel-label:empty,
 .session-playlist-label:empty {
   display: none;
 }
@@ -1046,7 +1049,6 @@
 .session-playlist-title {
   min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .session-playlist-row .playlist-kind-badge {
@@ -1074,3 +1076,8 @@
   color: var(--accent, var(--session-tool-accent));
   flex-shrink: 0;
 }
+
+/* Name and badges stay on one line; a narrow window moves the whole action group down instead. */
+.channel-card[data-channel-id] .channel-card-head { flex-wrap: wrap; }
+.channel-card[data-channel-id] .channel-card-info { flex: 1 0 auto; max-inline-size: 100%; }
+.channel-card[data-channel-id] .channel-card-actions { flex-wrap: wrap; margin-inline-start: auto; }

@@ -59,6 +59,19 @@ try {
   assert.equal(created.value.instance.systemMode, true);
   assert.equal(created.value.instance.simulation, false);
 
+  assert.equal(created.value.instance.name, 'Host Claude');
+
+  for (const [systemMode, name] of [
+    [false, 'Claude'],
+    [false, 'Claude-1'],
+    [true, 'Claude Local'],
+    [true, 'Claude Local-1'],
+    [false, 'Claude-2'],
+  ]) {
+    const result = await register({ operation: 'create-profile', input: { provider: 'claude', systemMode } });
+    assert.equal(result.value.instance.name, name);
+  }
+
   // Rejects systemMode for API providers, simulation combo, and importPath
   await assert.rejects(() => register({ operation: 'create-profile', input: { provider: 'deepseek', systemMode: true } }), /不支持本机系统模式/);
   await assert.rejects(() => register({ operation: 'create-profile', input: { provider: 'codex', systemMode: true, simulation: true } }), /不能同时开启/);

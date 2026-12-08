@@ -55,7 +55,7 @@
 .chat-heading { position: relative; }
 .tab-list .lucide { width: 14px; height: 14px; }
 .tab-menu { position: absolute; top: 100%; z-index: 50; width: 220px; max-height: 360px; overflow-y: auto; margin-top: 4px; padding: 4px; display: grid; gap: 1px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px color-mix(in srgb, var(--mask-opaque) 28%, transparent); }
-.tab-menu > button { display: block; width: 100%; padding: 6px 10px; border: 0; border-radius: 5px; background: transparent; color: var(--muted); font-size: var(--font-size-13); text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.tab-menu > button { display: block; width: 100%; padding: 6px 10px; border: 0; border-radius: 5px; background: transparent; color: var(--muted); font-size: var(--font-size-13); text-align: left; white-space: nowrap; overflow: hidden; cursor: pointer; }
 .tab-menu > button:hover { background: color-mix(in oklch, var(--bg), var(--text) 6%); color: var(--text); }
 .tab-menu > button.active { background: color-mix(in oklch, var(--bg), var(--text) 10%); color: var(--text); }
 .session-tab { flex: 0 0 auto; min-width: 64px; max-width: 168px; padding: 0 12px; }
@@ -427,3 +427,15 @@ html[data-glass="on"] .file-search {
   .modal-backdrop,
   .modal-card { animation: none; }
 }
+
+/* Single-line overflow fades out. The end padding holds the fade, so text that fits stays solid. */
+.ui-truncate, .session-tab .tab-label, .tab-menu > button > span, .file-search button > span, .instance-item-copy b, .instance-item-copy small,
+.workspace-head h1, .login-link-wrap a, .file-preview-header b, .theme-select > span, .theme-select-label > span, .slash-search button > span,
+.queue-edit, .tool-card > summary .tool-title, .composer-input .prompt-placeholder, .composer-input .prompt-history-preview, .prompt-history-list summary,
+.session-tool-path, .session-tool-desc, .asset-card-name, .asset-card-scope, .asset-recent-name span, .asset-tree-name, .session-playlist-title {
+  overflow: hidden;
+  white-space: nowrap;
+  padding-inline-end: 1.25em;
+  mask-image: linear-gradient(to right, var(--mask-opaque) calc(100% - 1.25em), transparent);
+}
+.tab-menu > button > span, .file-search button > span { display: block; }

@@ -3,6 +3,7 @@ import { hasPendingAttachments } from '../../../shared/contracts/pending-attachm
 import { appendHistory, editHistory } from '../../domain/history.mjs';
 import { TRANSFER_PROTOCOL_VERSION, transferHistoryBlocks } from '../../../shared/contracts/session-transfer.js';
 import { buildTransferContext, preparePendingTransfer } from '../sessions/transfer-context.mjs';
+import { handoffPromptBlocks, handoffStart } from '../sessions/handoff.mjs';
 import { ApplicationError } from '../../../shared/contracts/errors.js';
 import { lastContextKey, readMounts } from '../../domain/session-mounts.mjs';
 
@@ -111,15 +112,18 @@ export function createPromptService({ transferReferences, runner, promptBlocks, 
         if (entry.continuation) {
           const references = await transferReferences(entry);
           preparePendingTransfer(entry, references);
-          const plan = buildTransferContext({ ...entry, transferReferences: references });
+          const start = handoffStart(entry);
+          const events = start < 0 ? entry.events : entry.events.slice(0, start);
+          const plan = buildTransferContext({ ...entry, events, transferReferences: references });
           Object.assign(entry, { continuation: plan.context, continuationVersion: TRANSFER_PROTOCOL_VERSION, transferSeed: plan.seed, transferReferences: references, transferContextInfo: plan.info });
         }
+        const handoff = await handoffPromptBlocks(entry, transferReferences);
         const capabilities = { ...(initializations.get(id)?.agentCapabilities?.promptCapabilities || { image: false }), provider: item.provider };
         const mountResolution = await resolveMountBlocks(entry);
         const blocks = await promptBlocks(content, entry, capabilities);
         if (cancellingPrompts.has(`${id}:${sessionId}`)) return { stopReason: 'cancelled' };
         const queueCommandId = data.queueCommandId;
-        const priorPacket = queueCommandId && entry.events?.find(event => event.update?._meta?.foxQueueCommandId === queueCommandId);
+        const priorPacket = queueCommandId && entry.events?.find(event => !event.historyOnly && event.update?._meta?.foxQueueCommandId === queueCommandId);
         let message = priorPacket;
         if (!message) {
           const packet = { sessionId, update: { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: content }, ...(queueCommandId ? { _meta: { foxQueueCommandId: queueCommandId } } : {}) } };
@@ -136,11 +140,12 @@ export function createPromptService({ transferReferences, runner, promptBlocks, 
         }
         if (cancellingPrompts.has(`${id}:${sessionId}`)) return { stopReason: 'cancelled' };
         const launchBlocks = launch ? [{ type: 'text', text: launch.text }] : [];
-        const result = await rpc(id, 'session/prompt', { sessionId, prompt: [...context, ...mountResolution.blocks, ...launchBlocks, ...blocks], ...(item.simulation ? { queued: data.queued === true } : {}) });
+        const result = await rpc(id, 'session/prompt', { sessionId, prompt: [...context, ...handoff, ...mountResolution.blocks, ...launchBlocks, ...blocks], ...(item.simulation ? { queued: data.queued === true } : {}) });
         if (result?.stopReason !== 'cancelled') {
           mountResolution.commit();
           markContexts(id, sessionId, entry, message, mountResolution.notes);
           delete entry.continuation;
+          delete entry.handoffPending;
         }
         // The provider adapter reports foreground completion here. The queue
         // records failures separately and does not automatically repeat them.
