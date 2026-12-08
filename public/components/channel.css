@@ -989,9 +989,13 @@
   display: none;
 }
 
+#session-channel-btn,
+#session-playlist-btn { color: var(--muted); }
+#session-channel-btn:hover:enabled,
+#session-playlist-btn:hover:enabled,
 #session-channel-btn.is-active,
 #session-playlist-btn.is-active {
-  color: var(--accent, var(--session-tool-accent));
+  color: var(--text);
   font-weight: 500;
 }
 

@@ -165,6 +165,7 @@ export function createSessionProcesses({ spawn, initialize, dispatch, retired, l
     task.then(clear, clear);
     return task;
   };
+  pool.listBackgroundTasks = id => workers.get(id)?.v2?.listBackgroundTasks(id) || [];
   pool.settleCancelledPrompt = sessionId => {
     let settled = false;
     const candidates = new Set([workers.get(sessionId), ...all].filter(Boolean));

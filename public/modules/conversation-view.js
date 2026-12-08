@@ -1,3 +1,4 @@
+import { createBackgroundTasksView } from './background-tasks.js';
 import { transcriptKey } from './transcript-key.js';
 import { createTokenTicker } from './token-ticker.js';
 import { createTranscriptWindow } from './transcript-window.js';
@@ -7,6 +8,7 @@ import { $ } from './ui.js';
 
 // Own transcript rendering and scroll-window behavior; message data stays in the app state.
 export function createConversationView({ syncConversationExtensions, renderSessionUsage, hasEarlierHistory = () => false, loadEarlierHistory, quiet = () => false, state, selected, renderQueue, isCompacting, compactElapsed, aiMarker, icon, esc }) {
+  const renderBackgroundTasks = createBackgroundTasksView();
   const transcriptWindow = createTranscriptWindow();
   let replayingHistory = false;
   let loadingEarlier = null, historyRequest = null, owner, source;
@@ -206,6 +208,7 @@ export function createConversationView({ syncConversationExtensions, renderSessi
     const position = viewport.begin(currentOwner());
     syncSource();
     renderQueue();
+    renderBackgroundTasks(selected(), state.backgroundLifecycleRevision);
     const key = currentOwner();
     if (syncConversationExtensions) {
       const syncPanels = () => {

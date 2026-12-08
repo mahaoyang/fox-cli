@@ -1,6 +1,9 @@
 /* Per-session on-demand tools picker */
+/* Same white and grey as the model and quota readout beside it. */
+#session-tools-btn { color: var(--muted); }
+#session-tools-btn:hover,
 #session-tools-btn.is-active {
-  color: var(--accent, var(--session-tool-accent));
+  color: var(--text);
   font-weight: 600;
 }
 
@@ -155,3 +158,15 @@
 .session-tools-count.hidden {
   display: none;
 }
+
+.text-button.background-tasks { display: inline-flex; align-items: center; gap: 3px; padding: 2px 5px; font-size: 11px; line-height: 1; font-weight: 600; color: var(--text); }
+.background-tasks.hidden { display: none; }
+.background-tasks .lucide { width: 14px; height: 14px; }
+.background-task-dialog { margin: auto; width: min(560px, calc(100vw - 40px)); max-height: min(80vh, 650px); padding: 0; color: var(--text); }
+.background-task-dialog::backdrop { background: color-mix(in srgb, var(--mask-opaque) 45%, transparent); }
+.background-task-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 0px; }
+.background-task-row > span { flex: 1 1 0%; min-width: 0px; overflow-wrap: anywhere; }
+.background-task-row > pre { flex-basis: 100%; margin: 0px; max-height: 40vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 11px; color: var(--muted); }
+.background-task-row > pre:empty { display: none; }
+.background-task-command { padding: 0; border: 0; background: transparent; text-align: left; font-family: monospace; flex-basis: 100%; min-width: 0px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--muted); cursor: pointer; }
+.background-task-command.is-open { white-space: pre-wrap; overflow-wrap: anywhere; }

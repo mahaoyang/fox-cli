@@ -75,13 +75,25 @@ export function createV2Lifecycle({ acquireBackground, onAutomaticTurn, dispatch
       if (session.background?.length === 0) {
         session.release?.(); session.release = undefined;
       }
-      const emitTool = (id, update) => dispatch({ ...packet, params: { sessionId, update: { toolCallId: id, ...update } } });
-      for (const item of session.background || []) {
-        if (item.type !== 'terminal') continue;
-        const terminal = session.terminals.get(item.terminalId);
-        if (!terminal || terminal.exitStatus != null || terminal.visible) continue;
-        terminal.visible = true;
-        emitTool('acp-terminal:' + item.terminalId, { sessionUpdate: 'tool_call', title: terminal.command || '后台终端', kind: 'execute', status: 'in_progress', _meta: { fox: { backgroundLifecycle: true } } });
+      if (session.background) {
+        const terminalIds = new Set(session.background.filter(item => item.type === 'terminal').map(item => item.terminalId));
+        for (const [terminalId, terminal] of session.terminals) {
+          if (terminal.background && !terminalIds.has(terminalId)) {
+            terminal.background = false;
+            reportTerminal(sessionId, terminalId, { sessionUpdate: 'tool_call_update' });
+          }
+        }
+        for (const terminalId of terminalIds) {
+          const terminal = session.terminals.get(terminalId) || {};
+          if (terminal.exitStatus != null || terminal.background) continue;
+          session.terminals.set(terminalId, terminal);
+          terminal.background = true;
+          reportTerminal(sessionId, terminalId, {
+            sessionUpdate: terminal.visible ? 'tool_call_update' : 'tool_call',
+            title: terminal.command || '后台终端', kind: 'execute', status: 'in_progress',
+          });
+          terminal.visible = true;
+        }
       }
       if (active(update.state) && !session.parent && !session.prompt && !session.automatic) {
         const turn = session.automatic = deferred();
@@ -111,12 +123,12 @@ export function createV2Lifecycle({ acquireBackground, onAutomaticTurn, dispatch
       if ('exitStatus' in update) terminal.exitStatus = update.exitStatus;
       session.terminals.set(update.terminalId, terminal);
       if (terminal.visible && update.exitStatus != null) {
-        dispatch({ ...packet, params: { sessionId, update: {
-          sessionUpdate: 'tool_call_update', toolCallId: 'acp-terminal:' + update.terminalId,
-          status: update.exitStatus.exitCode === 0 ? 'completed' : 'failed',
-          _meta: { fox: { backgroundLifecycle: true } },
-        } } });
+        reportTerminal(sessionId, update.terminalId, {
+          sessionUpdate: 'tool_call_update', status: update.exitStatus.exitCode === 0 ? 'completed' : 'failed',
+        });
         session.terminals.delete(update.terminalId);
+      } else if (terminal.visible && typeof update.command === 'string') {
+        reportTerminal(sessionId, update.terminalId, { sessionUpdate: 'tool_call_update', title: update.command });
       }
       return;
     }
@@ -165,6 +177,11 @@ export function createV2Lifecycle({ acquireBackground, onAutomaticTurn, dispatch
     }
     states.clear();
   }
+  function reportTerminal(sessionId, terminalId, update) {
+    dispatch({ method: 'session/update', params: { sessionId, update: {
+      ...update, toolCallId: 'acp-terminal:' + terminalId, _meta: { fox: { backgroundLifecycle: true } },
+    } } });
+  }
   function reportEnd(sessionId, toolCallId, status) {
     dispatch({ method: 'session/update', params: { sessionId, update: {
       sessionUpdate: 'tool_call_update', toolCallId, status: status || 'failed',
@@ -172,6 +189,10 @@ export function createV2Lifecycle({ acquireBackground, onAutomaticTurn, dispatch
     } } });
   }
   return { prompt, update, close,
+    listBackgroundTasks(id) {
+      return Array.from(states.get(id)?.terminals || []).filter(([, terminal]) => terminal.background && terminal.exitStatus == null)
+        .map(([id, terminal]) => ({ toolCallId: 'acp-terminal:' + id, title: terminal.command || '后台终端', command: terminal.command, actions: [] }));
+    },
     busy: () => [...states.values()].some(session => session.prompt || session.state !== 'idle' || session.release || session.background?.length),
     settleCancelledPrompt(id) {
       const turn = states.get(id)?.prompt;

@@ -40,9 +40,10 @@ rl.on('line', line => {
    const type = params.prompt?.[0]?.text;
    if (type === 'preview') {
      terminal = spawn(process.execPath, ['-e', "process.on('SIGTERM',()=>{});setInterval(()=>{},1000)"], {stdio:'ignore'});
-     update({sessionUpdate:'terminal_update',terminalId:'preview',command:'Remotion Studio'});
+
    }
    state('running', background());
+   if (type === 'preview') update({sessionUpdate:'terminal_update',terminalId:'preview',command:'Remotion Studio'});
    if (type === 'held') {
      state('idle', background(), 'end_turn');
      state('running', background());
@@ -103,6 +104,8 @@ try {
   assert.equal(finished, false, 'acceptance keeps the foreground runner busy');
   assert.equal((await first).stopReason, 'end_turn');
   assert.equal(leases, 1, 'background keeps its lease after foreground ends');
+  assert.deepEqual(pool.listBackgroundTasks(a.sessionId), [{ toolCallId: 'acp-terminal:preview', title: 'Remotion Studio', command: 'Remotion Studio', actions: [] }]);
+  assert.deepEqual(pool.listBackgroundTasks('another-session'), []);
   const worker = await pool.call('ping', { sessionId: a.sessionId });
   await delay(1700);
   assert.equal((await pool.call('ping', { sessionId: a.sessionId })).pid, worker.pid, 'reaper skips background work');
@@ -117,6 +120,7 @@ try {
   assert.equal((await automatic[0].promise).stopReason, 'end_turn');
   assert.equal(leases, 0);
   assert.ok(packets.some(p => p.params?.update?.content?.text === 'background completed'));
+  assert.deepEqual(pool.listBackgroundTasks(a.sessionId), []);
   const resumed = await pool.call('session/load', { sessionId: 'previous', cwd: dir });
   assert.equal(resumed.sessionId, 'previous');
   assert.ok(packets.some(p => p.params?.update?.content?.text === 'history'));

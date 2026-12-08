@@ -1,9 +1,10 @@
+import { open } from 'node:fs/promises';
 import { backgroundGuidance } from './background-guidance.mjs';
 import { createOutputProgress, estimateOutputTokens } from '../../../shared/policies/output-progress.js';
 import { UnconfirmedResultError } from '../../../shared/contracts/errors.js';
 import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
-import { existsSync, lstatSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { constants, existsSync, lstatSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { contextPacket, count } from '../../../shared/policies/context-usage/common.js';
 import { claudeContext } from '../../../shared/policies/context-usage/adapters/claude.js';
@@ -31,6 +32,19 @@ export function claudeModelOptions(model, effort, advertised) {
     options: choices.map(value => ({ value, name: effortLabels[value] || value })),
   }] : [];
 }
+
+async function readTail(file, limit = 16384) {
+  const handle = await open(file, constants.O_RDONLY | constants.O_NONBLOCK);
+  try {
+    const info = await handle.stat();
+    if (!info.isFile()) throw new Error('后台任务输出不是普通文件');
+    const buffer = Buffer.alloc(Math.min(info.size, limit));
+    const { bytesRead } = await handle.read(buffer, 0, buffer.length, info.size - buffer.length);
+    return buffer.toString('utf8', 0, bytesRead);
+  } finally { await handle.close(); }
+}
+
+const backgroundMeta = { fox: { backgroundLifecycle: true } };
 
 export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, configDirectory, emit, redact, defaultModel, controlCwd, log = () => {}, onUsage = () => {}, acquireBackground = () => () => {}, onAutomaticTurn = () => {}, usageCacheFile }) {
   const sessions = new Map();
@@ -135,7 +149,7 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
     ];
     const child = spawn(state.binary, args, state.cwd);
     state.recoverNative = true;
-    const connection = { child, background: new Map(), stderr: '', marker };
+    const connection = { child, background: new Map(), requests: new Map(), commands: new Map(), stderr: '', marker };
     connections.set(id, connection);
     const update = value => emit({ sessionId: id, update: value });
     const fail = error => { connection.error ||= error; child.kill(); };
@@ -146,9 +160,10 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
       if (connections.get(id) === connection) connections.delete(id);
       clearTimeout(connection.idleTimer);
       for (const task of connection.background.values()) {
-        update({ sessionUpdate: 'tool_call_update', toolCallId: task.id, status: 'failed' });
+        update({ sessionUpdate: 'tool_call_update', toolCallId: task.id, status: 'failed', _meta: backgroundMeta });
       }
       connection.background.clear();
+      for (const waiting of connection.requests.values()) waiting({ subtype: 'error', error: 'Claude Code 已断开' });
       connection.releaseBackground?.();
       const waitingTurn = connection.waitingTurn;
       connection.waitingTurn = undefined;
@@ -165,6 +180,10 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
           return;
         }
         if (event.session_id && event.session_id !== state.nativeId) return;
+        if (event.type === 'control_response') {
+          const waiting = connection.requests.get(event.response?.request_id);
+          if (waiting) { waiting(event.response); return; }
+        }
         const turn = connection.turn;
         if (event.type === 'control_response' && turn?.interruptId && event.response?.request_id === turn.interruptId) {
           if (event.response.subtype === 'success') {
@@ -186,23 +205,47 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
             connection.background.set(taskId, current);
           }
           if ((event.subtype === 'task_started' || event.subtype === 'task_updated') && (event.is_backgrounded ?? event.patch?.is_backgrounded ?? ['local_agent', 'mcp_task', 'remote_agent'].includes(event.task_type)) && !current) {
-            registerBackground(connection, update, event.task_id, taskId, event.description || event.patch?.description);
+            registerBackground(connection, update, event.task_id, taskId, event.description || event.patch?.description, event.tool_use_id);
           } else if (event.subtype === 'task_notification' && current) {
             connection.background.delete(current.key);
             connection.followUpExpected = true;
             update({
-              sessionUpdate: 'tool_call_update', toolCallId: current.id, status: event.status === 'completed' ? 'completed' : 'failed',
+              sessionUpdate: 'tool_call_update', toolCallId: current.id, status: event.status === 'completed' ? 'completed' : event.status === 'stopped' ? 'cancelled' : 'failed',
+              _meta: backgroundMeta,
               ...(event.summary ? { content: [{ type: 'content', content: { type: 'text', text: redact(event.summary) } }] } : {}),
             });
             scheduleIdleClose(id, connection);
           }
         }
-        if (defaultModel && event.type === 'user') {
-          const backgroundId = event.tool_use_result?.backgroundTaskId;
-          if (typeof backgroundId === 'string' && ![...connection.background.values()].some(task => task.taskId === backgroundId)) {
-            registerBackground(connection, update, backgroundId, backgroundId);
+        if (defaultModel && event.type === 'assistant' && !event.parent_tool_use_id) {
+          for (const block of Array.isArray(event.message?.content) ? event.message.content : []) {
+            if (block.type !== 'tool_use' || block.name !== 'Bash' || typeof block.input?.command !== 'string') continue;
+            connection.commands.set(block.id, block.input);
           }
         }
+        if (defaultModel && event.type === 'user' && !event.isReplay) {
+          const result = event.tool_use_result;
+          const backgroundId = result?.backgroundTaskId;
+          for (const block of Array.isArray(event.message?.content) ? event.message.content : []) {
+            if (block.type !== 'tool_result') continue;
+            const input = connection.commands.get(block.tool_use_id);
+            connection.commands.delete(block.tool_use_id);
+            if (block.is_error || typeof backgroundId !== 'string') continue;
+            const task = [...connection.background.values()].find(task => task.taskId === backgroundId)
+              || registerBackground(connection, update, backgroundId, backgroundId);
+            const file = result.backgroundOutputPath;
+            if (typeof file === 'string' && path.isAbsolute(file) && path.basename(file) === backgroundId + '.output'
+                && path.basename(path.dirname(file)) === 'tasks'
+                && path.basename(path.dirname(path.dirname(file))) === state.nativeId) task.outputFile = file;
+            if (input) {
+              task.command = redact(input.command);
+              if (typeof input.description === 'string' && input.description) task.title = redact(input.description);
+            }
+            update({ sessionUpdate: 'tool_call_update', toolCallId: task.id, title: task.title,
+              rawInput: task.command, _meta: backgroundMeta });
+          }
+        }
+        if (event.type === 'result') connection.commands.clear();
         if (defaultModel) {
           const nativeFollowUp = ['task-notification', 'auto-continuation'].includes(event.origin?.kind)
             && (event.type === 'user' || event.type === 'result');
@@ -229,12 +272,59 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
     return connection;
   }
 
-  function registerBackground(connection, update, taskId, key, title = 'Claude 后台任务') {
-    const task = { id: 'claude-background:' + key, taskId, key };
+  function registerBackground(connection, update, taskId, key, title = 'Claude 后台任务', toolUseId) {
+    const input = connection.commands.get(toolUseId);
+    const task = { id: 'claude-background:' + key, taskId, key, title: redact(title), command: input && redact(input.command) };
     connection.background.set(key, task);
     connection.releaseBackground ||= acquireBackground();
     clearTimeout(connection.idleTimer);
-    update({ sessionUpdate: 'tool_call', toolCallId: task.id, title: redact(title), status: 'in_progress' });
+    update({ sessionUpdate: 'tool_call', toolCallId: task.id, title: task.title, status: 'in_progress', _meta: backgroundMeta });
+    return task;
+  }
+
+  // Looking at or ending one background task, on the connection that owns it.
+  async function backgroundTask(id, { toolCallId, action }) {
+    const connection = connections.get(id);
+    const task = [...connection?.background.values() || []].find(task => task.id === toolCallId);
+    const rejected = message => Object.assign(new Error(message), { rpcRejected: true });
+    if (!task) throw rejected('后台任务已结束');
+    if (action === 'output') {
+      if (!task.outputFile) return { output: null };
+      try { return { output: redact(await readTail(task.outputFile)) }; }
+      catch (error) {
+        if (error.code === 'ENOENT') return { output: null };
+        throw rejected('无法读取后台任务输出');
+      }
+    }
+    if (action !== 'stop') throw rejected('不支持的后台任务操作');
+    if (task.stopping) return task.stopping;
+    task.stopping = stopBackgroundTask(id, connection, task, rejected).finally(() => { task.stopping = null; });
+    return task.stopping;
+  }
+
+  async function stopBackgroundTask(id, connection, task, rejected) {
+    const requestId = randomUUID();
+    const response = await new Promise(resolve => {
+      const finish = value => {
+        clearTimeout(timer);
+        connection.requests.delete(requestId);
+        resolve(value);
+      };
+      const timer = setTimeout(() => finish({ subtype: 'error', error: '结束后台任务超时' }), 10000);
+      connection.requests.set(requestId, finish);
+      try {
+        connection.child.stdin.write(JSON.stringify({ type: 'control_request', request_id: requestId,
+          request: { subtype: 'stop_task', task_id: task.taskId } }) + '\n',
+        error => { if (error) finish({ subtype: 'error', error: 'Claude Code 已断开' }); });
+      } catch { finish({ subtype: 'error', error: 'Claude Code 已断开' }); }
+    });
+    if (response.subtype !== 'success') throw rejected(redact(response.error || '无法结束后台任务'));
+    // A completion notification may already have closed the card.
+    if (connection.background.delete(task.key)) {
+      emit({ sessionId: id, update: { sessionUpdate: 'tool_call_update', toolCallId: task.id, status: 'cancelled', _meta: backgroundMeta } });
+      scheduleIdleClose(id, connection);
+    }
+    return { stopped: true };
   }
 
   function scheduleIdleClose(id, connection) {
@@ -575,5 +665,12 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
     if (method === 'session/compact') return prompt(sessionId, state, [{ type: 'text', text: '/compact' }], true);
     throw new Error(`Claude Code 不支持操作 ${method}`);
   };
+  if (defaultModel) {
+    adapter.listBackgroundTasks = id => Array.from(connections.get(id)?.background.values() || [], task => ({
+      toolCallId: task.id, title: task.title, command: task.command,
+      actions: task.outputFile ? ['output', 'stop'] : ['stop'],
+    }));
+    adapter.backgroundTask = backgroundTask;
+  }
   return adapter;
 }

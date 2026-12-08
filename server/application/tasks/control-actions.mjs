@@ -66,6 +66,18 @@ export function createTaskControlActions({ runner, promptBlocks, modeService, co
         return actionResult( 200, { requested: true });
       }
 
+      if (command === 'background-task') {
+        const proc = acpProcesses.get(id);
+        const { action, sessionId, toolCallId } = input;
+        if (action === 'list') return actionResult(200, { tasks: proc?.listBackgroundTasks?.(sessionId) || [] });
+        if (!['output', 'stop'].includes(action) || typeof toolCallId !== 'string' || !toolCallId) {
+          return actionResult(400, { error: '无效的后台任务操作' });
+        }
+        if (!proc?.backgroundTask) return actionResult(409, { error: '当前 CLI 不支持操作此后台任务' });
+        try { return actionResult(200, await proc.backgroundTask(sessionId, { toolCallId, action })); }
+        catch (error) { if (error.rpcRejected) return actionResult(409, { error: error.message }); throw error; }
+      }
+
       if (command === 'steer') {
         // Only a definite rejection permits enqueueing. Transport failures leave
         // acceptance unknown and must not cause a second delivery.

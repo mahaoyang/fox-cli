@@ -5,7 +5,7 @@ import { createTaskControlActions } from './control-actions.mjs';
 import { createTaskExecutionActions } from './execution-actions.mjs';
 
 const executionCommands = new Set(['prompt', 'compact', 'model', 'mode']);
-const sessionCommands = new Set([...executionCommands, 'cancel', 'steer']);
+const sessionCommands = new Set([...executionCommands, 'cancel', 'steer', 'background-task']);
 
 export function createTaskActions(deps) {
   const control = createTaskControlActions(deps);

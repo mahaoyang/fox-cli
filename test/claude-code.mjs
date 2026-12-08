@@ -188,6 +188,31 @@ console.log('PASS: Claude streamed blocks, resume without marker, advertised mod
     assert.equal((await third).stopReason, 'cancelled');
     assert.equal(child.stdin.writableEnded, false, 'a native interrupt leaves the session connected');
 
+    const outputDir = path.join(root, 'output', nativeSessionId, 'tasks');
+    await mkdir(outputDir, { recursive: true });
+    const outputFile = path.join(outputDir, 'dev.output');
+    await writeFile(outputFile, 'ready on 5173');
+    send({ type: 'assistant', message: { id: 'launch', content: [{ type: 'tool_use', id: 'bash-1', name: 'Bash', input: { command: 'npm run dev', description: '启动预览服务' } }] } });
+    send({ type: 'user', tool_use_result: { backgroundTaskId: 'dev', backgroundOutputPath: outputFile }, message: { content: [{ type: 'tool_result', tool_use_id: 'bash-1', content: `Command running in background with ID: dev. Output is being written to: ${outputFile}` }] } });
+    await new Promise(resolve => setImmediate(resolve));
+    const background = action => backgroundAdapter.backgroundTask(sessionId, { toolCallId: 'claude-background:dev', action });
+    assert.deepEqual(backgroundAdapter.listBackgroundTasks(sessionId), [{ toolCallId: 'claude-background:dev', title: '启动预览服务', command: 'npm run dev', actions: ['output', 'stop'] }]);
+    assert.deepEqual(backgroundAdapter.listBackgroundTasks('other-session'), []);
+    assert.equal((await background('output')).output, 'ready on 5173');
+    const described = packets.findLast(packet => packet.update.toolCallId === 'claude-background:dev').update;
+    assert.deepEqual([described.title, described.rawInput], ['启动预览服务', 'npm run dev']);
+    const stopping = background('stop');
+    const duplicateStop = background('stop');
+    await new Promise(resolve => setImmediate(resolve));
+    const stopRequest = child.messages.at(-1);
+    assert.deepEqual(stopRequest.request, { subtype: 'stop_task', task_id: 'dev' });
+    send({ type: 'control_response', response: { request_id: stopRequest.request_id, subtype: 'success' } });
+    assert.equal((await stopping).stopped, true);
+    assert.equal((await duplicateStop).stopped, true);
+    assert.deepEqual(backgroundAdapter.listBackgroundTasks(sessionId), []);
+    assert.equal(packets.findLast(packet => packet.update.toolCallId === 'claude-background:dev').update.status, 'cancelled');
+    await assert.rejects(background('stop'), /已结束/);
+
     send({ type: 'system', subtype: 'task_started', task_type: 'local_bash', is_backgrounded: true, task_id: 'validate' });
     send({ type: 'system', subtype: 'task_notification', task_id: 'validate', status: 'completed' });
     let fourthFinished = false;
