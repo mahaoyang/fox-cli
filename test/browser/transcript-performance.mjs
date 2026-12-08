@@ -84,6 +84,38 @@ try {
     assert.ok(group.centerDelta < 0.5, JSON.stringify(group));
     assert.ok(Math.abs((group.textX - group.iconX) - (steps[0].textX - steps[0].iconX)) < 0.5);
   }
+  const quietRun = await page.evaluate(async () => {
+    const { createTranscriptRenderer } = await import('/modules/transcript-renderer.js');
+    const box = document.createElement('div');
+    box.className = 'messages';
+    document.body.append(box);
+    const render = createTranscriptRenderer();
+    const messages = [
+      { role: 'user', text: '开始' },
+      { role: 'tool', title: 'Bash', status: 'completed' },
+      { role: 'thought', text: '思考内容' },
+      { role: 'assistant', text: '回复' },
+    ];
+    const renderQuiet = () => render(box, messages, 0, { quiet: true, busy: true });
+    renderQuiet();
+    const summary = box.querySelector('.quiet-summary');
+    const folded = summary.previousElementSibling.matches('.user')
+      && summary.nextElementSibling.matches('.quiet-hidden')
+      && box.lastElementChild.matches('.assistant')
+      && getComputedStyle(box.lastElementChild).marginTop === '0px';
+    summary.focus();
+    summary.click();
+    messages.at(-1).text += '续写';
+    renderQuiet();
+    const expanded = summary.isConnected && document.activeElement === summary
+      && summary.getAttribute('aria-expanded') === 'true'
+      && box.querySelectorAll('.quiet-step-open').length === 2
+      && box.lastElementChild.textContent.includes('回复续写')
+      && getComputedStyle(box.lastElementChild).marginTop === '6px';
+    summary.click();
+    return { folded, expanded, collapsed: box.querySelectorAll('.quiet-hidden').length === 2 };
+  });
+  assert.deepEqual(quietRun, { folded: true, expanded: true, collapsed: true });
   const markerOffsets = await page.evaluate(async () => {
     const { renderTranscriptMessage } = await import('/modules/transcript.js');
     const messages = document.querySelector('#messages');

@@ -5,10 +5,13 @@ import { transcriptKey } from './transcript-key.js';
 export function createTranscriptRenderer() {
   let source, records = new Map(), pendingNode;
   const expanded = new Set();
+  const summaries = new Map();
   const isProcess = message => message.role === 'tool' || message.role === 'thought';
   // Quiet mode: a run of tool/thought rows that is still running shows only its last step (earlier ones fold into it).
   // A finished run folds away entirely behind one summary button.
   function labelMore(button, text, open, icon = true) {
+    if (button.dataset.label === text && button.getAttribute('aria-expanded') === String(open)) return;
+    button.dataset.label = text;
     button.setAttribute('aria-expanded', String(open));
     if (!icon) { button.replaceChildren(document.createTextNode(text)); return; }
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -22,7 +25,7 @@ export function createTranscriptRenderer() {
   }
   function foldRuns(messages, start, quiet, busy) {
     const box = lastArgs[0];
-    box.querySelectorAll('.quiet-summary').forEach(node => node.remove());
+    const visibleSummaries = new Set();
     const keyOf = transcriptKey;
     const nodeAt = index => index < messages.length ? records.get(keyOf(messages[index], index))?.node : undefined;
     // Re-establishes message order, so DOM moves made by earlier renders or clicks cannot leave steps out of place.
@@ -43,17 +46,19 @@ export function createTranscriptRenderer() {
       for (let i = index; i <= end; i++) nodes.push(nodeAt(i));
       const runKey = keyOf(messages[index], index), open = expanded.has(runKey);
       const live = busy && end === messages.length - 1, finished = quiet && !live, folded = quiet && live && end > index;
-      if (finished && nodes.every(node => node?.parentNode === box)) {
-        const nextAssistant = end + 1 < messages.length && messages[end + 1]?.role === 'assistant' ? nodeAt(end + 1) : null;
-        if (nextAssistant) place(nextAssistant);
-        const summary = document.createElement('button');
-        summary.type = 'button'; summary.className = 'quiet-more quiet-summary transcript-disclosure'; summary.dataset.run = runKey;
-        labelMore(summary, `${nodes.length} 个步骤`, open, true);
+      if (finished) {
+        let summary = summaries.get(runKey);
+        if (!summary) {
+          summary = document.createElement('button');
+          summary.type = 'button'; summary.className = 'quiet-more quiet-summary transcript-disclosure'; summary.dataset.run = runKey;
+          summaries.set(runKey, summary);
+        }
+        visibleSummaries.add(runKey);
+        labelMore(summary, `${nodes.length} 个步骤`, open);
         summary.setAttribute('aria-label', `${open ? '收起' : '展开'} ${nodes.length} 个步骤`);
         place(summary);
-        nodes.forEach(place);
-        if (nextAssistant) end++;
-      } else nodes.forEach(place);
+      }
+      nodes.forEach(place);
       nodes.forEach((node, i) => {
         if (!node) return;
         const last = i === nodes.length - 1;
@@ -73,6 +78,11 @@ export function createTranscriptRenderer() {
       });
       index = end + 1;
     }
+    for (const [key, summary] of summaries) {
+      if (visibleSummaries.has(key)) continue;
+      summary.remove();
+      summaries.delete(key);
+    }
   }
   let lastArgs;
   return (box, messages, start, { busy = false, pending = '', owner = messages, quiet = false } = {}) => {
@@ -88,7 +98,7 @@ export function createTranscriptRenderer() {
         foldRuns(lastArgs[1], lastArgs[2], lastArgs[3], lastArgs[4]);
       });
     }
-    if (source !== owner) { source = owner; records.clear(); expanded.clear(); pendingNode = null; box.replaceChildren(); }
+    if (source !== owner) { source = owner; records.clear(); summaries.clear(); expanded.clear(); pendingNode = null; box.replaceChildren(); }
     // A session reload may render an empty state without changing its owner.
     // Invalidate detached records before rebuilding the transcript.
     if ([...records.values()].some(record => record.node.parentNode !== box)) {
@@ -96,7 +106,6 @@ export function createTranscriptRenderer() {
     }
     if (!records.size) box.replaceChildren();
     const visible = new Set();
-    let previous = null;
     for (let index = start; index < messages.length; index++) {
       const message = messages[index];
       const key = transcriptKey(message, index);
@@ -113,8 +122,7 @@ export function createTranscriptRenderer() {
         if (record) record.node.replaceWith(node);
         record = { node, values }; records.set(key, record);
       }
-      if (record.node.previousSibling !== previous || record.node.parentNode !== box) box.insertBefore(record.node, previous ? previous.nextSibling : box.firstChild);
-      previous = record.node; visible.add(key);
+      visible.add(key);
     }
     for (const [index, record] of records) if (!visible.has(index)) { record.node.remove(); records.delete(index); }
     foldRuns(messages, start, quiet, busy);
