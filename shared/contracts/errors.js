@@ -8,6 +8,8 @@ export class ApplicationError extends Error {
   }
 }
 
+// The queue owns execution for this session and the direct request did not start.
+export const QUEUE_BUSY = 'queue_busy';
 export const RESULT_UNCONFIRMED = 'result_unconfirmed';
 
 export class UnconfirmedResultError extends ApplicationError {

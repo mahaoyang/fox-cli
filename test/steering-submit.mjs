@@ -124,6 +124,13 @@ activities.get('a:one').queueMayContinue = false;
 await vm.runInContext('addPromptToQueue("失败后提交", {id:"a",sessionId:"one"})', queueContext);
 assert.equal(resumed.length, 2, 'a failure pause survives new input');
 
+input.value = '下一份草稿';
+await vm.runInContext('addPromptToQueue("已捕获", {id:"b",sessionId:"two"}, {requestId:"captured"})', queueContext);
+await vm.runInContext('addPromptToQueue("已捕获", {id:"b",sessionId:"two"}, {requestId:"captured"})', queueContext);
+assert.equal(input.value, '下一份草稿');
+assert.equal(queues.get('b:two').length, 1, 'an already captured submission retains its identity');
+assert.equal(queues.get('b:two')[0].id, 'captured');
+
 // Exercise Enter with a live staging queue and an upload that finishes later.
 const { createStagingQueue } = await import('../public/features/composer/staging-queue.js');
 const { randomUUID } = await import('node:crypto');
@@ -145,7 +152,8 @@ const sendContext = vm.createContext({
   consumeSnapshot: () => { input.value = ''; },
   ensureSession: async () => true, renderMessages() {}, renderCancelReply() {},
   promptHistory: { record() {} },
-  executePrompt: async text => { delivered.push(text); sendState.busy = false; },
+  executePrompt: async text => { delivered.push(text); sendState.busy = false; return 'completed'; },
+  resources: { get: () => ({}) }, restoreRunningTask() {},
   addPromptToQueue: async text => { delivered.push(text); queuedCommands.push(text); },
   hasPendingAttachments: text => text.includes(attachment),
   resolvePendingAttachments: () => upload,
@@ -190,3 +198,49 @@ assert.equal(input.value, '请看这张图');
 assert.equal(notices.at(-1).message, '附件上传失败');
 assert.deepEqual(delivered, ['AGY 普通消息', '已上传的附件', '后一条', '/mode plan 后续指令']);
 console.log('PASS: upload failure restores the draft without sending an incomplete prompt');
+
+input.value = '发送准备被打断';
+sendContext.executePrompt = async () => undefined;
+const messagesBeforePreflight = sendState.messages.length;
+await send();
+assert.equal(input.value, '发送准备被打断');
+assert.equal(sendState.messages.length, messagesBeforePreflight);
+assert.equal(sendState.busy, false);
+
+const executionSource = source.slice(source.indexOf('async function executePrompt('), source.indexOf('const { consumeDraft'));
+const originalMessage = { role: 'assistant', text: '前一轮' };
+const pendingMessage = { role: 'user', text: '然后是封面' };
+const submission = { id: 'cover-request', key: 'a:one', body: pendingMessage.text };
+current = { id: 'a', sessionId: 'one', status: 'running' };
+activities.set(submission.key, { busy: true, queueMayContinue: false });
+queues.set(submission.key, [{ id: 'earlier', text: '待处理' }]);
+const transcript = { messages: [originalMessage, pendingMessage] };
+let finishDirect;
+Object.assign(queueContext, {
+  annotations, state: transcript, renderCancelReply() {}, renderMessages() {}, restoreRunningTask() {},
+  applyPendingModelOptions: async () => true, refreshCredits() {},
+  consumeSnapshot() {},
+  restoreDraft: (_key, text) => { input.value = text; },
+  QUEUE_BUSY: 'queue_busy', RESULT_UNCONFIRMED: 'result_unconfirmed',
+  promptRequest: () => new Promise((_resolve, reject) => { finishDirect = reject; }),
+  submission, pendingMessage,
+});
+vm.runInContext(executionSource, queueContext);
+const execute = () => vm.runInContext('executePrompt(pendingMessage.text, false, submission, pendingMessage)', queueContext);
+const wakeCount = resumed.length;
+const activeSend = execute();
+await new Promise(resolve => setImmediate(resolve));
+finishDirect(Object.assign(new Error('队列忙'), { code: 'queue_busy' }));
+assert.equal(await activeSend, 'queued');
+assert.deepEqual(transcript.messages, [originalMessage], 'remove only the optimistic message');
+assert.deepEqual(queues.get(submission.key).map(command => command.id).join(','), 'earlier,cover-request');
+assert.equal(resumed.length, wakeCount, 'automatic handoff respects a paused queue');
+
+transcript.messages.push(pendingMessage);
+const uncertainSend = execute();
+await new Promise(resolve => setImmediate(resolve));
+finishDirect(Object.assign(new Error('发送结果待核实'), { code: 'result_unconfirmed' }));
+assert.equal(await uncertainSend, 'completed');
+assert.equal(queues.get(submission.key).length, 2, 'uncertain submissions must never be enqueued again');
+assert.equal(transcript.messages.at(-1).text, '发送结果待核实');
+console.log('PASS: explicit queue ownership defers a direct send without a duplicate transcript entry or queue resume');

@@ -20,25 +20,23 @@ export function describeCommand(command) {
 
 const element = (tag, className = '', text = '') => Object.assign(document.createElement(tag), { className, textContent: text });
 
-function commandLine(command) {
-  const line = element('button', 'background-task-command', command);
-  line.type = 'button';
-  line.setAttribute('aria-expanded', 'false');
-  line.onclick = () => line.setAttribute('aria-expanded', String(line.classList.toggle('is-open')));
-  return line;
-}
-
 function taskRow(task, request) {
   const row = element('div', 'background-task-row'), output = element('pre');
   output.setAttribute('role', 'status');
   const command = task.command || '';
   const name = command && command === task.title ? describeCommand(command) : task.title;
   const port = commandPort(command);
-  row.append(element('span', '', [name, port].filter(Boolean).join(' · ')));
-  for (const [action, label] of [['output', '查看输出'], ['stop', '结束']]) {
+  const label = element('span', '', [name, port].filter(Boolean).join(' · '));
+  // The command is only a hint: enough to recognise it, never a block in the panel.
+  label.title = command.length > 160 ? `${command.slice(0, 160)}…` : command;
+  row.append(label);
+  for (const [action, hint, icon] of [['output', '查看输出', 'terminal'], ['stop', '结束', 'square']]) {
     if (!task.actions.includes(action)) continue;
-    const button = element('button', 'text-button', label);
+    const button = element('button', 'text-button background-task-action');
     button.type = 'button';
+    button.title = hint;
+    button.setAttribute('aria-label', hint);
+    button.innerHTML = `<svg class="lucide" aria-hidden="true"><use href="/icons.svg#${icon}"></use></svg>`;
     button.onclick = async () => {
       button.disabled = true;
       try {
@@ -53,7 +51,6 @@ function taskRow(task, request) {
     row.append(button);
   }
   if (!task.actions.length) row.append(element('small', 'settings-note', '此 CLI 不支持查看或结束'));
-  if (command) row.append(commandLine(command));
   row.append(output);
   return row;
 }
@@ -138,7 +135,10 @@ export function createBackgroundTasksView() {
             if (action === 'stop' && scope === target) void refresh(trigger);
             return result;
           });
-          if (current) current.row.replaceWith(row);
+          if (current) {
+            if (current.row.contains(document.activeElement)) close.focus();
+            current.row.replaceWith(row);
+          }
           else content.append(row);
           rows.set(task.toolCallId, { row, signature });
         }

@@ -1,4 +1,4 @@
-import { RESULT_UNCONFIRMED } from '../../../shared/contracts/errors.js';
+import { QUEUE_BUSY, RESULT_UNCONFIRMED } from '../../../shared/contracts/errors.js';
 import { createComposerHistory } from './history-controller.js';
 import { createQueueView } from '../composer/queue-view.js';
 import { createStagingQueue } from '../composer/staging-queue.js';
@@ -72,7 +72,7 @@ export function createPrompting({ annotations, state, selected, activityFor, res
       },
       commit: async resolvedText => {
         void promptHistory.record(resolvedText, target);
-        await addPromptToQueue(resolvedText, target, { preserveDraft: true });
+        await addPromptToQueue(resolvedText, target, { requestId: sent.id });
       },
       onError: error => {
         annotations.restoreSubmission(sent);
@@ -97,8 +97,8 @@ export function createPrompting({ annotations, state, selected, activityFor, res
       throw Object.assign(new Error(task?.error || error.message), { code: RESULT_UNCONFIRMED });
     } finally { activity.localRequest = false; activity.replyPending = false; restoreRunningTask(activity); if (queueKey() === key) renderCancelReply(); }
   }
-  async function executePrompt(text, queued = false, sent = null, { alreadyDisplayed = false } = {}) {
-    if (!text || (!alreadyDisplayed && state.busy)) return; const item = selected(); if (!item || item.status !== 'running') return toast('请先连接');
+  async function executePrompt(text, queued = false, sent = null, optimisticMessage = null) {
+    if (!text || (!optimisticMessage && state.busy)) return; const item = selected(); if (!item || item.status !== 'running') return toast('请先连接');
     if (!item.sessionId) return toast('请先新建会话');
     const current = conversationScope.capture();
     if (!await applyPendingModelOptions() || !current()) return;
@@ -122,15 +122,16 @@ export function createPrompting({ annotations, state, selected, activityFor, res
       finally { activity.busy = false; if (isCurrent()) { renderCancelReply(); renderQueue(); focusPromptInput(); } }
       return;
     }
-    if (!alreadyDisplayed) {
+    const displayed = optimisticMessage || { role: 'user', text };
+    if (!optimisticMessage) {
       if (sent && !queued) consumeSnapshot(sent);
-      if (!queued && !sent) $('#prompt-input').value = ''; saveDraft(); state.messages.push({ role: 'user', text }); state.busy = true; renderMessages(true);
+      if (!queued && !sent) $('#prompt-input').value = ''; saveDraft(); state.messages.push(displayed); state.busy = true; renderMessages(true);
     }
     if (text === '/help') { if (sent && queued) consumeSnapshot(sent); state.messages.push({ role: 'assistant', text: `快捷命令\n${state.commands.map(c => `${c.name}  ${c.description}`).join('\n')}\n\n其他 / 命令作为文本发送，具体支持由当前 CLI 决定。` }); state.busy = false; renderMessages(true); renderQueue(); return 'completed'; }
 
     const sessionId = item.sessionId, key = `${item.id}:${sessionId}`, activity = activityFor(key);
     const mode = text.match(/^\/mode\s+(\S+)$/);
-    let outcome;
+    let outcome, deferred = false;
     try {
       if (mode) await api(`/api/instances/${item.id}/mode`, 'POST', { modeId: mode[1], sessionId, requestId: sent?.id });
       if (!mode) {
@@ -145,31 +146,54 @@ export function createPrompting({ annotations, state, selected, activityFor, res
         if (current()) state.messages.push({ role: 'assistant', text: `已切换模式：${mode[1]}` });
       }
     } catch (e) {
-      const unconfirmed = e.code === RESULT_UNCONFIRMED;
-      if (sent && !queued && unconfirmed) consumeSnapshot(sent);
-      if (sent && !queued && !unconfirmed) {
-        annotations.restoreSubmission(sent);
-        restoreDraft(sent.key, sent.body);
-      }
-      if ((unconfirmed || !activity.cancelRequested) && current()) {
-        state.messages.push({ role: 'assistant', text: unconfirmed ? e.message : `请求失败：${e.message}`, error: !unconfirmed });
-        if (!sent && /rate.?limit|too many requests|throttl|sending requests faster/i.test(String(e.message || '')) && !$('#prompt-input').value.trim()) {
-          // A provider throttle is an explicit rejection. Keep the text available
-          // for retry instead of making the user reconstruct a cleared draft.
-          $('#prompt-input').value = text;
-          saveDraft();
-          toast('请求受到限流，消息已保留在输入框；请稍后重试。');
+      if (e.code === QUEUE_BUSY && sent && !queued) {
+        if (current()) {
+          const index = state.messages.indexOf(displayed);
+          if (index >= 0) state.messages.splice(index, 1);
+          renderMessages(true);
+        }
+        try {
+          await addPromptToQueue(text, { ...item, sessionId }, { requestId: sent.id });
+          deferred = true;
+        } catch (error) {
+          e = error;
         }
       }
+      if (!deferred) reportPromptFailure(e, sent, queued, activity, current, text);
     }
     const cancelled = activity.cancelRequested;
-    activity.busy = false; activity.cancelRequested = false; restoreRunningTask(activity);
+    activity.busy = false;
+    if (!deferred || !activity.serverTask) activity.cancelRequested = false;
+    restoreRunningTask(activity);
+    if (deferred) {
+      if (current()) { renderCancelReply(); renderQueue(); }
+      return 'queued';
+    }
     if (!current()) return cancelled ? 'cancelled' : 'completed';
     const last = [...state.messages].reverse().find(m => m.role === 'assistant'); if (last) last.final = true;
     await applyPendingModelOptions();
     if (!current()) return cancelled ? 'cancelled' : 'completed';
     renderCancelReply(); renderMessages(true); renderQueue(); refreshCredits();
     return cancelled ? 'cancelled' : 'completed';
+  }
+
+  function reportPromptFailure(e, sent, queued, activity, current, text) {
+    const unconfirmed = e.code === RESULT_UNCONFIRMED;
+    if (sent && !queued && unconfirmed) consumeSnapshot(sent);
+    if (sent && !queued && !unconfirmed) {
+      annotations.restoreSubmission(sent);
+      restoreDraft(sent.key, sent.body);
+    }
+    if ((unconfirmed || !activity.cancelRequested) && current()) {
+      state.messages.push({ role: 'assistant', text: unconfirmed ? e.message : `请求失败：${e.message}`, error: !unconfirmed });
+      if (!sent && /rate.?limit|too many requests|throttl|sending requests faster/i.test(String(e.message || '')) && !$('#prompt-input').value.trim()) {
+        // A provider throttle is an explicit rejection. Keep the text available
+        // for retry instead of making the user reconstruct a cleared draft.
+        $('#prompt-input').value = text;
+        saveDraft();
+        toast('请求受到限流，消息已保留在输入框；请稍后重试。');
+      }
+    }
   }
 
   const { consumeDraft, restoreDraft, promptQueues, saveDraft, syncDraft, persistChatWork, clearChatWork, migrateNewDraft, carryNewDraft, insertAttachment, replaceAttachment } = createChatStorage({
@@ -227,41 +251,42 @@ export function createPrompting({ annotations, state, selected, activityFor, res
   function shouldResumeQueue(key) {
     return activityFor(key).queueMayContinue !== false;
   }
-  async function addPromptToQueue(text, target = selected(), { resume = true, sent = null, preserveDraft = false } = {}) {
+  async function addPromptToQueue(text, target = selected(), { resume = true, sent = null, requestId = null } = {}) {
     const sessionId = target?.sessionId;
     const input = $('#prompt-input'), key = sessionId ? `${target.id}:${sessionId}` : null;
     if (!text || !key) return;
-    if (text === '/compact' && queueKey() === key) { input.value = ''; saveDraft(); void requestCompression(); return; }
+    if (text === '/compact' && !requestId && queueKey() === key) { input.value = ''; saveDraft(); void requestCompression(); return; }
     const current = conversationScope.capture();
     try {
       await sessionTools.flushMounts(target.id, sessionId);
     } catch (error) {
-      if (preserveDraft) throw error; // Staging restores its captured draft on failure.
+      if (requestId) throw error;
       if (current()) toast(error);
       return;
     }
     const activity = activityFor(key), queue = promptQueues.get(key) || [];
-    const start = resume && shouldResumeQueue(key);
-    if (!promptQueues.has(key)) promptQueues.set(key, []);
     if (sent && !annotations.begin(sent)) return;
-    if (!sent || !queue.some(entry => entry.id === sent.id)) queue.push({ id: sent?.id || crypto.randomUUID(), text });
-    promptQueues.set(key, queue);
-    if (!sent && !preserveDraft && queueKey() === key && input.value.trim() === text) { input.value = ''; saveDraft(); }
-    persistChatWork(); renderQueue();
-    if (sent) {
-      try {
+    try {
+      const id = sent?.id || requestId || crypto.randomUUID();
+      if (!queue.some(entry => entry.id === id)) queue.push({ id, text });
+      promptQueues.set(key, queue);
+      if (!sent && !requestId && queueKey() === key && input.value.trim() === text) { input.value = ''; saveDraft(); }
+      persistChatWork(); renderQueue();
+      if (sent || requestId) {
         if (!await resources.flush()) {
-          activity.queueAttention = '队列尚未保存，草稿已保留；请等待保存完成';
+          activity.queueAttention = sent ? '队列尚未保存，草稿已保留；请等待保存完成' : '队列尚未保存，请等待保存完成';
           if (queueKey() === key) renderQueue();
           return;
         }
-        consumeSnapshot(sent);
-      } finally { annotations.end(sent); }
+        if (sent) consumeSnapshot(sent);
+      }
+      if (resume && shouldResumeQueue(key)) void queueClient.wake(target, sessionId);
+      else void resources.flush();
+    } finally {
+      if (sent) annotations.end(sent);
     }
-    if (start) void queueClient.wake(target, sessionId);
-    else void resources.flush();
   }
-  async function ensureSession(item, { optimistic = false, pendingUserText = null } = {}) {
+  async function ensureSession(item, { optimistic = false, pendingUserMessage = null } = {}) {
     if (!item || selected()?.id !== item.id) return false;
     const originalSessionId = item.sessionId, isCurrent = conversationScope.capture();
     try { await (originalSessionId ? composerDefaults.flush(item) : composerDefaults.refresh(item)); } catch (error) { if (isCurrent()) toast(error, { prefix: '默认值尚未保存：', suffix: '' }); return false; }
@@ -283,7 +308,7 @@ export function createPrompting({ annotations, state, selected, activityFor, res
         acceptSession(entry.session);
         if (Array.isArray(entry.events)) {
           replaceHistory(entry);
-          if (pendingUserText) state.messages.push({ role: 'user', text: pendingUserText });
+          if (pendingUserMessage) state.messages.push(pendingUserMessage);
           renderMessages(true);
         }
         return true;
@@ -401,6 +426,7 @@ export function createPrompting({ annotations, state, selected, activityFor, res
         !state.queueDraining &&
         !activeQueue().length &&
         !stagingQueue.has(initial.key) &&
+        !resources.get(initial.key).pendingModelOptions &&
         !['/compact', '/model', '/clear', '/help'].includes(initial.text) &&
         !initial.text.startsWith('/model ') &&
         !/^\/mode\s+\S+\s+[\s\S]+$/.test(initial.text)
@@ -420,19 +446,20 @@ export function createPrompting({ annotations, state, selected, activityFor, res
         submitting.delete(initial.key);
         try {
           void promptHistory.record(text, item);
-          if (!current() || !await ensureSession(item, { optimistic: true, pendingUserText: text }) || !current()) {
-            annotations.restoreSubmission(sent);
-            restoreDraft(sent.key, sent.body);
-            activity.busy = false;
-            if (queueKey() === key) {
-              const idx = state.messages.lastIndexOf(optimisticMessage);
-              if (idx >= 0) state.messages.splice(idx, 1);
-              renderCancelReply();
-              renderMessages(true);
-            }
-            return;
+          if (current() && await ensureSession(item, { optimistic: true, pendingUserMessage: optimisticMessage }) && current()) {
+            const result = await executePrompt(text, false, sent, optimisticMessage);
+            if (result) return;
           }
-          await executePrompt(text, false, sent, { alreadyDisplayed: true });
+          annotations.restoreSubmission(sent);
+          restoreDraft(sent.key, sent.body);
+          activity.busy = false;
+          restoreRunningTask(activity);
+          if (queueKey() === key) {
+            const idx = state.messages.indexOf(optimisticMessage);
+            if (idx >= 0) state.messages.splice(idx, 1);
+            renderCancelReply();
+            renderMessages(true);
+          }
         } finally { annotations.end(sent); }
         return;
       }

@@ -159,7 +159,8 @@
 .background-task-dialog::backdrop { background: color-mix(in srgb, var(--mask-opaque) 45%, transparent); }
 .background-task-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 0px; }
 .background-task-row > span { flex: 1 1 0%; min-width: 0px; overflow-wrap: anywhere; }
+.background-task-action { display: inline-flex; padding: 4px; color: var(--muted); }
+.background-task-action:is(:hover, :focus-visible):enabled { color: var(--text); }
+.background-task-action .lucide { width: 13px; height: 13px; }
 .background-task-row > pre { flex-basis: 100%; margin: 0px; max-height: 40vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 11px; color: var(--muted); }
 .background-task-row > pre:empty { display: none; }
-.background-task-command { padding: 0; border: 0; background: transparent; text-align: left; font-family: monospace; flex-basis: 100%; min-width: 0px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--muted); cursor: pointer; }
-.background-task-command.is-open { white-space: pre-wrap; overflow-wrap: anywhere; }

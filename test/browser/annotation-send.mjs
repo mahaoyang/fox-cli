@@ -17,6 +17,10 @@ try {
     assert.ok(response.ok, `${url}: ${response.status}`); return response.json();
   };
   const { instance } = await request('/api/instances', { name: 'Annotation', simulation: true });
+  const settings = await fetch(base + '/api/settings', {
+    method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sessionComponents: { flow: true } }),
+  });
+  assert.ok(settings.ok);
   const created = await request(`/api/instances/${instance.id}/sessions`, {});
   const sessionId = created.sessionId;
   const note = { id: 'note', graph: '旧图', graphId: 'old', nodeId: 'n', label: '截图', instruction: '完整中文批注' };

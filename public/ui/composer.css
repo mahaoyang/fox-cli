@@ -31,7 +31,6 @@
 }
 .context-percentage { color: var(--green); font-weight: 600; font-variant-numeric: tabular-nums; }
 .usage-high .context-percentage { color: var(--palette-red-08); }
-.composer-input { position: relative; }
 }
 @layer paper {
 .composer-wrap { padding: var(--space-10) var(--space-20) var(--space-16); }
@@ -56,11 +55,10 @@
 .chat-body .composer-wrap { padding-left: calc(var(--chat-indent) + 9px); }
 .chat-body .composer { position: relative; background: var(--palette-amber-32); box-shadow: none; border-color: var(--line); }
 [data-tone="dark"] .chat-body .composer { border-color: var(--line); }
-.composer-input { position: static; display: grid; grid-template-columns: 14px minmax(0px, 1fr); gap: var(--space-8); align-items: start; font: var(--font-size-12)/1.85 var(--sans); }
+.composer-input { position: static; display: grid; grid-template-columns: 14px minmax(0px, 1fr); gap: var(--space-8); align-items: start; font: var(--font-size-12)/1.85 var(--sans); padding-right: var(--space-40); }
 .composer-input > .user-marker { grid-area: 1 / 1; align-self: start; font-size: inherit; line-height: inherit; }
 .composer-input textarea { font-size: var(--font-size-12); line-height: 1.85; padding: 0px; }
-.cancel-reply { position: absolute; right: 12px; bottom: 12px; display: grid; place-items: center; width: 28px; height: 28px; padding: 0px; border: 0px; border-radius: var(--radius-999); background: color-mix(in oklch, var(--text) 14%, transparent); color: var(--text); cursor: pointer; transition: background 150ms ease, opacity 150ms ease, transform 120ms ease; }
-.chat-body .composer:has(.cancel-reply:not(.hidden)) .composer-bottom { padding-right: var(--space-40); }
+.cancel-reply { position: absolute; right: 12px; top: 12px; display: grid; place-items: center; width: 28px; height: 28px; padding: 0px; border: 0px; border-radius: var(--radius-999); background: color-mix(in oklch, var(--text) 14%, transparent); color: var(--text); cursor: pointer; transition: background 150ms ease, opacity 150ms ease, transform 120ms ease; }
 .cancel-reply:hover:not(:disabled) { background: color-mix(in oklch, var(--text) 22%, transparent); }
 .cancel-reply:active:not(:disabled) { transform: scale(0.94); }
 .cancel-reply:disabled { opacity: 0.65; cursor: wait; }

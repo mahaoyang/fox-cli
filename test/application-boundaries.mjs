@@ -57,7 +57,7 @@ const reservedActions = createTaskActions({
   queueService: { busy: (id, sessionId) => id === 'p' && sessionId === 's' },
 });
 for (const operation of ['prompt', 'compact', 'model', 'mode']) {
-  await assert.rejects(reservedActions({ operation, id: 'p', input: { sessionId: 's' } }), { code: 'session_busy', status: 409 });
+  await assert.rejects(reservedActions({ operation, id: 'p', input: { sessionId: 's' } }), { code: 'queue_busy', status: 409 });
 }
 
 const taskTargets = [];
