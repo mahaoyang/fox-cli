@@ -38,10 +38,11 @@ function buildMediaPostprocessContract(homeDir, binPath) {
   \`\`\`bash
   "${binPath}" --envelope probe <input_file>
   \`\`\`
-- **图像后处理**（去元数据 + 非对称裁剪 + 非等比缩放 + lenscorrection + 微噪声 + setsar=1 + JPEG 导出）：
+- **图像后处理**（保留原尺寸和构图，去元数据并导出 JPEG）：
   \`\`\`bash
-  "${binPath}" --envelope image <input_image> [-o <output.jpg>]
+  "${binPath}" --envelope image <input_image> [-o <output.jpg>] [--edge-pixels 4]
   \`\`\`
+  默认保留原边缘。指定边缘宽度后，从相邻画面镜像填补四边，保持原画布。
 - **音频后处理**（auto/speech/music 分流、rubberband 变速变调、声学/M/S 扰动、2-pass loudnorm、转 pcm_s24le WAV）：
   \`\`\`bash
   "${binPath}" --envelope audio <input_audio> [-o <output.wav>]
