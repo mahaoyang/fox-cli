@@ -59,7 +59,8 @@ function taskRow(task, request) {
 }
 
 export function createBackgroundTasksView() {
-  let scope, revision, tasks = [], dialog, refreshRequest;
+  let scope, revision, tasks = [], dialog, refreshRequest, boundTrigger;
+  let listStatus = '';
 
   function request(target, action, toolCallId, signal) {
     return api(`/api/instances/${encodeURIComponent(target.profileId)}/background-task`, 'POST',
@@ -67,35 +68,39 @@ export function createBackgroundTasksView() {
   }
 
   function draw(trigger) {
-    trigger.classList.toggle('hidden', !tasks.length);
-    trigger.querySelector('span').textContent = String(tasks.length);
-    trigger.title = `后台任务 ${tasks.length} 个进行中`;
+    trigger.querySelector('span').textContent = tasks.length ? String(tasks.length) : '';
+    trigger.title = listStatus || (tasks.length ? `后台任务 ${tasks.length} 个进行中` : '暂无后台任务');
     trigger.setAttribute('aria-label', trigger.title);
-    if (tasks.length) dialog?.sync(tasks);
-    else dialog?.close();
+    dialog?.sync(tasks, listStatus);
   }
 
   async function refresh(trigger) {
     refreshRequest?.abort();
+    refreshRequest = undefined;
     const target = scope;
     if (!target) return;
     const controller = refreshRequest = new AbortController();
+    listStatus = tasks.length ? '' : '正在读取后台任务…';
+    draw(trigger);
     try {
       const query = new URLSearchParams({ sessionId: target.sessionId });
       const result = await api(`/api/instances/${encodeURIComponent(target.profileId)}/background-task?${query}`,
         'GET', undefined, { retry: false, timeout: 4000, signal: controller.signal });
       if (controller.signal.aborted) return;
       tasks = result.tasks;
+      listStatus = '';
       draw(trigger);
     } catch {
       if (controller.signal.aborted) return;
-      tasks = [];
+      listStatus = '后台任务读取失败，请重新打开面板重试';
       draw(trigger);
+    } finally {
+      if (refreshRequest === controller) refreshRequest = undefined;
     }
   }
 
   function openDialog(trigger) {
-    if (dialog || !scope || !tasks.length) return;
+    if (dialog) return;
     const target = scope;
     const modal = element('dialog', 'background-task-dialog modal-card');
     modal.setAttribute('aria-label', '后台任务');
@@ -105,6 +110,9 @@ export function createBackgroundTasksView() {
     head.append(element('h2', '', '后台任务'), close);
     modal.append(head, content);
     const rows = new Map(), controller = new AbortController();
+    const status = element('p', 'settings-note');
+    status.setAttribute('role', 'status');
+    content.append(status);
     const view = {
       close() {
         dialog = null;
@@ -112,10 +120,14 @@ export function createBackgroundTasksView() {
         modal.close();
         modal.remove();
       },
-      sync(next) {
+      sync(next, message) {
         const ids = new Set(next.map(task => task.toolCallId));
         for (const [id, entry] of rows) {
-          if (!ids.has(id)) { entry.row.remove(); rows.delete(id); }
+          if (!ids.has(id)) {
+            if (entry.row.contains(document.activeElement)) close.focus();
+            entry.row.remove();
+            rows.delete(id);
+          }
         }
         for (const task of next) {
           const signature = JSON.stringify(task);
@@ -130,6 +142,9 @@ export function createBackgroundTasksView() {
           else content.append(row);
           rows.set(task.toolCallId, { row, signature });
         }
+        const text = message || (next.length ? '' : '暂无后台任务');
+        if (status.textContent !== text) status.textContent = text;
+        status.hidden = !text;
       },
     };
     dialog = view;
@@ -137,9 +152,10 @@ export function createBackgroundTasksView() {
     modal.oncancel = event => { event.preventDefault(); view.close(); };
     modal.onclick = event => { if (event.target === modal) view.close(); };
     document.body.append(modal);
-    view.sync(tasks);
+    view.sync(tasks, listStatus);
     modal.showModal();
     close.focus();
+    if (listStatus && !refreshRequest) void refresh(trigger);
   }
 
   return (profile, nextRevision) => {
@@ -147,16 +163,21 @@ export function createBackgroundTasksView() {
     if (!trigger) return;
     const sessionId = profile?.status === 'running' ? profile.sessionId || undefined : undefined;
     const changed = scope?.profileId !== (sessionId ? profile.id : undefined) || scope?.sessionId !== sessionId;
-    if (!changed && revision === nextRevision) return;
+    const rebound = trigger !== boundTrigger;
+    if (rebound) {
+      boundTrigger = trigger;
+      trigger.onclick = () => openDialog(trigger);
+    }
+    if (!changed && !rebound && revision === nextRevision) return;
     revision = nextRevision;
     if (changed) {
       refreshRequest?.abort();
       dialog?.close();
       scope = sessionId ? { profileId: profile.id, sessionId } : undefined;
       tasks = [];
-      draw(trigger);
+      listStatus = '';
     }
-    trigger.onclick = () => openDialog(trigger);
+    draw(trigger);
     void refresh(trigger);
   };
 }

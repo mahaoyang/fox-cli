@@ -159,8 +159,8 @@
   display: none;
 }
 
-.text-button.background-tasks { display: inline-flex; align-items: center; gap: 3px; padding: 2px 5px; font-size: 11px; line-height: 1; font-weight: 600; color: var(--text); }
-.background-tasks.hidden { display: none; }
+.text-button.background-tasks { display: inline-flex; align-items: center; gap: 3px; padding: 2px 5px; font-size: 11px; line-height: 1; font-weight: 600; color: var(--muted); }
+.text-button.background-tasks:hover, .text-button.background-tasks:has(span:not(:empty)) { color: var(--text); }
 .background-tasks .lucide { width: 14px; height: 14px; }
 .background-task-dialog { margin: auto; width: min(560px, calc(100vw - 40px)); max-height: min(80vh, 650px); padding: 0; color: var(--text); }
 .background-task-dialog::backdrop { background: color-mix(in srgb, var(--mask-opaque) 45%, transparent); }

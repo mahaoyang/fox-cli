@@ -28,18 +28,20 @@ try {
   const page = await browser.newPage(), errors = [];
   page.on('pageerror', error => errors.push(error.message));
   let tasks = [{ toolCallId: 'preview', title: '预览', command: 'vite --port=5173', actions: ['output', 'stop'] }];
+  let failList = false;
   let releaseSlow;
   const delayed = new Promise(resolve => { releaseSlow = resolve; });
   const operations = [];
   await page.route('**/background-fixture', route => route.fulfill({
     contentType: 'text/html',
-    body: '<button id="background-tasks" class="hidden"><span></span></button>',
+    body: '<button id="background-tasks"><span></span></button>',
   }));
   await page.route('**' + listPath + '*', async route => {
     const request = route.request();
     if (request.method() === 'GET') {
       const session = new URL(request.url()).searchParams.get('sessionId');
       if (session === 'slow') { await delayed; await route.fulfill({ json: { tasks: [{ ...tasks[0], title: '旧会话任务' }] } }).catch(() => {}); return; }
+      if (failList) return route.fulfill({ status: 503, json: { error: '临时不可用' } });
       return route.fulfill({ json: { tasks } });
     }
     const operation = request.postDataJSON();
@@ -51,7 +53,13 @@ try {
   await page.goto(base + '/background-fixture');
   await page.evaluate(async () => {
     window.renderBackgroundTasks = (await import('/modules/background-tasks.js')).createBackgroundTasksView();
+    window.renderBackgroundTasks(undefined, 0);
   });
+  const dialog = page.getByRole('dialog', { name: '后台任务' });
+  const close = dialog.getByRole('button', { name: '关闭' });
+  await page.getByRole('button', { name: '暂无后台任务' }).click();
+  await dialog.getByText('暂无后台任务').waitFor();
+  await close.click();
   const show = (sessionId, revision) => page.evaluate(({ profileId, sessionId, revision }) => {
     window.renderBackgroundTasks({ id: profileId, sessionId, status: 'running' }, revision);
   }, { profileId: instance.id, sessionId, revision });
@@ -61,13 +69,20 @@ try {
   await show('current', 1);
   const trigger = page.getByRole('button', { name: '后台任务 1 个进行中' });
   await trigger.click();
-  const dialog = page.getByRole('dialog', { name: '后台任务' });
   releaseSlow();
   await dialog.getByText('预览 · 5173', { exact: true }).waitFor();
+  failList = true;
+  await show('current', 2);
+  await dialog.getByText('后台任务读取失败，请重新打开面板重试').waitFor();
+  await dialog.getByText('预览 · 5173', { exact: true }).waitFor();
+  await close.click();
+  failList = false;
+  await page.getByRole('button', { name: /后台任务读取失败/ }).click();
+  await dialog.getByText('后台任务读取失败，请重新打开面板重试').waitFor({ state: 'hidden' });
   await dialog.getByRole('button', { name: '查看输出' }).click();
   await dialog.getByText('ready on 5173').waitFor();
   await dialog.getByRole('button', { name: '结束', exact: true }).click();
-  await dialog.waitFor({ state: 'detached' });
+  await dialog.getByText('暂无后台任务').waitFor();
   assert.deepEqual(operations.map(({ sessionId, action }) => [sessionId, action]), [['current', 'output'], ['current', 'stop']]);
   assert.deepEqual(errors, []);
   console.log('PASS browser: task list ignores obsolete sessions and supports output and targeted stop');
