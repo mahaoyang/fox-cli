@@ -155,7 +155,7 @@ export function createBackgroundTasksView() {
     view.sync(tasks, listStatus);
     modal.showModal();
     close.focus();
-    if (listStatus && !refreshRequest) void refresh(trigger);
+    if (target && !refreshRequest) void refresh(trigger);
   }
 
   return (profile, nextRevision) => {

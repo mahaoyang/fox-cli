@@ -150,7 +150,12 @@ console.log('PASS: Claude streamed blocks, resume without marker, advertised mod
     const [child] = children;
     const send = data => child.send({ session_id: nativeSessionId, ...data });
     const result = origin => send({ type: 'result', subtype: 'success', is_error: false, origin });
-    send({ type: 'system', subtype: 'task_started', task_type: 'local_bash', is_backgrounded: true, task_id: 'render', run_id: 'render-1', description: '渲染' });
+    const renderTask = { task_type: 'local_bash', task_id: 'render', run_id: 'render-1', description: '渲染' };
+    send({ type: 'system', subtype: 'background_tasks_changed', tasks: [renderTask] });
+    assert.deepEqual(backgroundAdapter.listBackgroundTasks(sessionId).map(task => task.title), ['渲染']);
+    send({ type: 'system', subtype: 'task_started', ...renderTask, is_backgrounded: true });
+    send({ type: 'system', subtype: 'background_tasks_changed', tasks: [renderTask] });
+    assert.equal(packets.filter(packet => packet.update.toolCallId === 'claude-background:render-1').length, 1);
     result();
     assert.equal((await original).stopReason, 'end_turn');
     assert.equal(child.stdin.writableEnded, false);
@@ -163,6 +168,8 @@ console.log('PASS: Claude streamed blocks, resume without marker, advertised mod
     await second;
 
     send({ type: 'system', subtype: 'task_notification', task_id: 'render', run_id: 'render-1', status: 'completed', summary: '渲染完成' });
+    send({ type: 'system', subtype: 'background_tasks_changed', tasks: [] });
+    assert.deepEqual(backgroundAdapter.listBackgroundTasks(sessionId), []);
     const origin = { kind: 'task-notification' };
     // The native CLI may stream the continuation without a synthetic user echo.
     send({ type: 'stream_event', event: { type: 'message_start', message: { id: 'follow-up' } } });

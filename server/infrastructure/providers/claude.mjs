@@ -196,9 +196,18 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
           } else stop(id);
           return;
         }
+        if (defaultModel && event.type === 'system' && event.subtype === 'background_tasks_changed' && Array.isArray(event.tasks)) {
+          for (const task of event.tasks) {
+            if (typeof task?.task_id !== 'string' || !task.task_id || task.ambient) continue;
+            const key = task.run_id || task.task_id;
+            if (!findBackground(connection, task.task_id, task.run_id)) {
+              registerBackground(connection, update, task.task_id, key, task.description, task.tool_use_id);
+            }
+          }
+        }
         if (defaultModel && event.type === 'system' && !event.ambient && typeof event.task_id === 'string') {
           const taskId = event.run_id || event.task_id;
-          const current = connection.background.get(taskId) || [...connection.background.values()].find(task => task.taskId === event.task_id && (!event.run_id || task.key === task.taskId));
+          const current = findBackground(connection, event.task_id, event.run_id);
           if (current && event.subtype === 'task_started' && event.run_id && current.key !== taskId) {
             connection.background.delete(current.key);
             current.key = taskId;
@@ -231,7 +240,7 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
             const input = connection.commands.get(block.tool_use_id);
             connection.commands.delete(block.tool_use_id);
             if (block.is_error || typeof backgroundId !== 'string') continue;
-            const task = [...connection.background.values()].find(task => task.taskId === backgroundId)
+            const task = findBackground(connection, backgroundId)
               || registerBackground(connection, update, backgroundId, backgroundId);
             const file = result.backgroundOutputPath;
             if (typeof file === 'string' && path.isAbsolute(file) && path.basename(file) === backgroundId + '.output'
@@ -270,6 +279,11 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
       } catch (error) { fail(error); }
     }, fail);
     return connection;
+  }
+
+  function findBackground(connection, taskId, runId) {
+    return connection.background.get(runId || taskId)
+      || [...connection.background.values()].find(task => task.taskId === taskId && (!runId || task.key === task.taskId));
   }
 
   function registerBackground(connection, update, taskId, key, title = 'Claude 后台任务', toolUseId) {

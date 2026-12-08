@@ -83,6 +83,10 @@ try {
   await dialog.getByText('ready on 5173').waitFor();
   await dialog.getByRole('button', { name: '结束', exact: true }).click();
   await dialog.getByText('暂无后台任务').waitFor();
+  await close.click();
+  tasks = [{ toolCallId: 'late', title: '新后台任务', actions: ['stop'] }];
+  await page.getByRole('button', { name: '暂无后台任务' }).click();
+  await dialog.getByText('新后台任务', { exact: true }).waitFor();
   assert.deepEqual(operations.map(({ sessionId, action }) => [sessionId, action]), [['current', 'output'], ['current', 'stop']]);
   assert.deepEqual(errors, []);
   console.log('PASS browser: task list ignores obsolete sessions and supports output and targeted stop');
