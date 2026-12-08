@@ -27,12 +27,20 @@ function mergeContexts(target, source, normalize) {
   }
 }
 
+const contextFields = value => Object.entries(record(value))
+  .filter(([key]) => /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(key));
+const textFields = fields => fields.filter(([, value]) => typeof value === 'string')
+  .slice(0, 16)
+  .map(([key, value]) => [key, value.trim().slice(0, 256)]);
+
+// Preserve bounded lists of flat records even when the owning component is disabled.
 function contextRecord(_id, value) {
-  const fields = Object.entries(record(value))
-    .filter(([key, text]) => /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(key) && typeof text === 'string')
-    .slice(0, 16)
-    .map(([key, text]) => [key, text.trim().slice(0, 256)]);
-  return fields.length ? Object.fromEntries(fields) : null;
+  const fields = contextFields(value);
+  const entries = textFields(fields);
+  for (const [key, items] of fields.filter(([, value]) => Array.isArray(value)).slice(0, 4)) {
+    entries.push([key, items.slice(0, 32).map(item => Object.fromEntries(textFields(contextFields(item))))]);
+  }
+  return entries.length ? Object.fromEntries(entries) : null;
 }
 
 export function readMounts(raw) {

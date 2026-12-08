@@ -134,6 +134,7 @@ export function createPrompting({ annotations, state, selected, activityFor, res
     try {
       if (mode) await api(`/api/instances/${item.id}/mode`, 'POST', { modeId: mode[1], sessionId, requestId: sent?.id });
       if (!mode) {
+        await sessionTools.flushMounts(item.id, sessionId);
         const response = await promptRequest(item, text, queued, sessionId, sent?.id);
         outcome = response.result?.stopReason;
         if (sent && queued) consumeSnapshot(sent);
@@ -227,9 +228,18 @@ export function createPrompting({ annotations, state, selected, activityFor, res
     return activityFor(key).queueMayContinue !== false;
   }
   async function addPromptToQueue(text, target = selected(), { resume = true, sent = null, preserveDraft = false } = {}) {
-    const input = $('#prompt-input'), key = target?.sessionId ? `${target.id}:${target.sessionId}` : null;
+    const sessionId = target?.sessionId;
+    const input = $('#prompt-input'), key = sessionId ? `${target.id}:${sessionId}` : null;
     if (!text || !key) return;
     if (text === '/compact' && queueKey() === key) { input.value = ''; saveDraft(); void requestCompression(); return; }
+    const current = conversationScope.capture();
+    try {
+      await sessionTools.flushMounts(target.id, sessionId);
+    } catch (error) {
+      if (preserveDraft) throw error; // Staging restores its captured draft on failure.
+      if (current()) toast(error);
+      return;
+    }
     const activity = activityFor(key), queue = promptQueues.get(key) || [];
     const start = resume && shouldResumeQueue(key);
     if (!promptQueues.has(key)) promptQueues.set(key, []);
@@ -248,7 +258,7 @@ export function createPrompting({ annotations, state, selected, activityFor, res
         consumeSnapshot(sent);
       } finally { annotations.end(sent); }
     }
-    if (start) void queueClient.wake(target, target.sessionId);
+    if (start) void queueClient.wake(target, sessionId);
     else void resources.flush();
   }
   async function ensureSession(item, { optimistic = false, pendingUserText = null } = {}) {

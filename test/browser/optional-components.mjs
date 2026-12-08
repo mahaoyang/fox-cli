@@ -48,9 +48,91 @@ try {
   const { sessionId } = await request(`${profile}/sessions`, 'POST', {});
   const channel = { channelId: 'test-channel' };
   const initial = await request(`${profile}/work-state`, 'PATCH', { sessionId, value: { mounts: { channel } } });
-  const savedChannel = initial.workState.mounts.contexts['channel-bridge'];
+  let savedChannel = initial.workState.mounts.contexts['channel-bridge'];
   assert.equal(savedChannel.channelId, channel.channelId);
   await request(`${profile}/prompt`, 'POST', { sessionId, text: '组件开关前的历史' });
+  browser = await chromium.launch({ executablePath: process.env.FOX_CHROMIUM_PATH, args: ['--no-sandbox'] });
+  const mountPage = await browser.newPage();
+  await mountPage.addInitScript(() => localStorage.setItem('fox:ui:video-tools', '1'));
+  const other = await request(`${profile}/sessions`, 'POST', {});
+  await request(`${profile}/work-state`, 'PATCH', { sessionId: other.sessionId, value: { mounts: { channel } } });
+  await request(`${profile}/select-session`, 'POST', { sessionId, connect: false });
+  await mountPage.route('**/api/channels/status', route => route.fulfill({ json: { channels: [{ ...channel, id: channel.channelId }] } }));
+  let catalog = [{ id: 'list_a', title: '常规' }, { id: 'list_b', title: '播客', is_podcast: true }];
+  let failCatalog = false;
+  await mountPage.route('**/api/channels/test-channel/playlists', route =>
+    failCatalog ? route.fulfill({ status: 503, json: { error: 'offline' } }) : route.fulfill({ json: { playlists: catalog } }));
+  await mountPage.goto(base);
+  const playlistButton = mountPage.locator('#session-playlist-btn');
+  const menu = mountPage.locator('#session-channel-menu');
+  const listA = menu.locator('[data-pick-playlist="list_a"]');
+  const listB = menu.locator('[data-pick-playlist="list_b"]');
+  await playlistButton.click();
+  for (const list of [listA, listB]) {
+    const pending = mountPage.waitForResponse(response => response.url().endsWith('/work-state')
+      && response.request().method() === 'PATCH' && response.request().postDataJSON()?.value?.mounts);
+    await list.check();
+    const response = await pending;
+    assert.ok(response.ok());
+    savedChannel = (await response.json()).workState.mounts.contexts['channel-bridge'];
+  }
+  assert.deepEqual(savedChannel.playlists, catalog.map(({ id, title }) => ({ id, title })));
+  await mountPage.locator(`[data-tab-session="${other.sessionId}"]`).click();
+  await menu.waitFor({ state: 'hidden' });
+  await mountPage.locator(`[data-tab-session="${sessionId}"]`).click();
+  await mountPage.reload();
+  failCatalog = true;
+  await playlistButton.click();
+  await menu.getByText('读取播放列表失败，请重新打开重试').waitFor();
+  assert.ok(await listA.isChecked());
+  assert.ok(await listB.isChecked());
+  failCatalog = false;
+  catalog = [catalog[0]];
+  await playlistButton.click();
+  await playlistButton.click();
+  await menu.getByText('未列出').waitFor();
+  const removed = mountPage.waitForResponse(response => response.url().endsWith('/work-state')
+    && response.request().method() === 'PATCH' && response.request().postDataJSON()?.value?.mounts);
+  await listB.uncheck();
+  savedChannel = (await (await removed).json()).workState.mounts.contexts['channel-bridge'];
+  assert.deepEqual(savedChannel.playlists, catalog);
+  assert.equal(await listB.isEnabled(), false);
+  catalog = [...catalog, { id: 'list_b', title: '播客', is_podcast: true }];
+  await playlistButton.click();
+  await playlistButton.click();
+  let releaseWrite, sawWrite;
+  const writeGate = new Promise(resolve => { releaseWrite = resolve; });
+  const writeStarted = new Promise(resolve => { sawWrite = resolve; });
+  let mountsSaved = false;
+  await mountPage.route('**/work-state', async route => {
+    if (route.request().method() !== 'PATCH' || !route.request().postDataJSON()?.value?.mounts) return route.continue();
+    sawWrite();
+    await writeGate;
+    const response = await route.fetch();
+    mountsSaved = response.ok();
+    await route.fulfill({ response });
+  });
+  let savedBeforePrompt;
+  await mountPage.route('**/prompt', route => {
+    savedBeforePrompt = mountsSaved;
+    return route.continue();
+  });
+  const response = mountPage.waitForResponse(value => value.url().endsWith('/prompt'));
+  try {
+    await listB.check();
+    await writeStarted;
+    const input = mountPage.locator('#prompt-input');
+    await input.fill('挂载保存后发送');
+    await input.press('Enter');
+    await mountPage.locator('#messages .message.user').getByText('挂载保存后发送', { exact: true }).waitFor();
+  } finally {
+    releaseWrite();
+  }
+  assert.ok((await response).ok());
+  assert.equal(savedBeforePrompt, true);
+  savedChannel = { ...savedChannel, playlists: catalog.map(({ id, title }) => ({ id, title })) };
+  console.log('PASS: multiple playlist defaults survive reload, stay session-scoped, and save before sending');
+  await mountPage.close();
   await stop();
 
   await start(componentIds);
@@ -61,7 +143,6 @@ try {
     assert.equal((await fetch(base + route, { method })).status, 404);
   }
 
-  browser = await chromium.launch({ executablePath: process.env.FOX_CHROMIUM_PATH, args: ['--no-sandbox'] });
   const page = await browser.newPage(), pageErrors = [];
   page.on('pageerror', error => pageErrors.push(error.message));
   await page.goto(base);

@@ -78,29 +78,38 @@ console.log('PASS: definite rejection fallback, captured conversation and stoppe
 // work and drafts edited during an in-flight request are covered together.
 const queueSource = source.slice(source.indexOf('function shouldResumeQueue('), source.indexOf('async function ensureSession('));
 const activities = new Map(), queues = new Map(), resumed = [];
+let mountWrite = Promise.resolve();
 current = { id: 'a', sessionId: 'one' };
 const queueContext = vm.createContext({
   selected: () => current, $: () => input, crypto: { randomUUID: () => String(Math.random()) },
   queueKey: () => `${current.id}:${current.sessionId}`, promptQueues: queues,
   activityFor: key => { if (!activities.has(key)) activities.set(key, {}); return activities.get(key); },
   saveDraft() {}, persistChatWork() {}, renderQueue() {}, resources: { flush: async () => true },
+  conversationScope: { capture: () => () => true },
+  sessionTools: { flushMounts: () => mountWrite },
+  toast: error => { throw error; },
   queueClient: { wake: (item, sid) => resumed.push(`${item.id}:${sid}`) },
 });
 vm.runInContext(queueSource, queueContext);
 input.value = '第一条';
-vm.runInContext('addPromptToQueue("第一条")', queueContext);
+let releaseMountWrite;
+mountWrite = new Promise(resolve => { releaseMountWrite = resolve; });
+const firstEnqueue = vm.runInContext('addPromptToQueue("第一条")', queueContext);
+assert.equal(queues.size, 0, 'the message waits for the session mount write');
+releaseMountWrite();
+await firstEnqueue;
 assert.equal(resumed.length, 1, 'an idle new queue starts automatically');
 activities.get('a:one').queueMayContinue = false;
 input.value = '暂停队列追加';
-vm.runInContext('addPromptToQueue("暂停队列追加")', queueContext);
+await vm.runInContext('addPromptToQueue("暂停队列追加")', queueContext);
 assert.equal(resumed.length, 1, 'adding to a paused queue does not resume it');
 activities.get('a:one').busy = true;
 activities.get('a:one').cancelRequested = true;
 input.value = '停止期间追加';
-vm.runInContext('addPromptToQueue("停止期间追加")', queueContext);
+await vm.runInContext('addPromptToQueue("停止期间追加")', queueContext);
 assert.equal(resumed.length, 1, 'stopping always retains the queue');
 current = { id: 'b', sessionId: 'two' }; input.value = '后来编辑的草稿';
-vm.runInContext('addPromptToQueue("迟到拒绝", {id:"a",sessionId:"one"}, {resume:false})', queueContext);
+await vm.runInContext('addPromptToQueue("迟到拒绝", {id:"a",sessionId:"one"}, {resume:false})', queueContext);
 assert.equal(input.value, '后来编辑的草稿');
 assert.equal(queues.get('a:one').at(-1).text, '迟到拒绝');
 assert.equal(queues.has('b:two'), false);
@@ -109,10 +118,10 @@ console.log('PASS: automatic idle queue, paused additions, stop retention and ba
 activities.get('a:one').cancelRequested = false;
 activities.get('a:one').busy = false;
 activities.get('a:one').queueMayContinue = true;
-vm.runInContext('addPromptToQueue("自动压缩后提交", {id:"a",sessionId:"one"})', queueContext);
+await vm.runInContext('addPromptToQueue("自动压缩后提交", {id:"a",sessionId:"one"})', queueContext);
 assert.equal(resumed.length, 2, 'existing work without an explicit pause must resume even after the reply has ended');
 activities.get('a:one').queueMayContinue = false;
-vm.runInContext('addPromptToQueue("失败后提交", {id:"a",sessionId:"one"})', queueContext);
+await vm.runInContext('addPromptToQueue("失败后提交", {id:"a",sessionId:"one"})', queueContext);
 assert.equal(resumed.length, 2, 'a failure pause survives new input');
 
 // Exercise Enter with a live staging queue and an upload that finishes later.

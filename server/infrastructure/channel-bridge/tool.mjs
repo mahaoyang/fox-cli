@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { normalizeChannelMount } from '../../../shared/contracts/channel-mount.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { ensureHostEntry } from './entry.mjs';
@@ -140,28 +142,19 @@ export function describeChannelBridge(DATA) {
   };
 }
 
-const MAX_PLAYLISTS = 20;
-
-// Sessions saved before multi-select carry a single playlistId / playlistTitle.
-function playlistsOf(value) {
-  const list = Array.isArray(value?.playlists) ? value.playlists : [{ id: value?.playlistId, title: value?.playlistTitle }];
-  const text = field => typeof field === 'string' ? field.trim().slice(0, 256) : '';
-  const byId = new Map();
-  for (const item of list) {
-    const id = text(item?.id);
-    if (id) byId.set(id, { id, title: text(item.title) || id });
-  }
-  return [...byId.values()].slice(0, MAX_PLAYLISTS);
+function playlistKey(playlists) {
+  const ids = playlists.map(item => item.id).sort();
+  if (ids.length < 2) return ids[0] || '';
+  return '#' + createHash('sha256').update(ids.join(',')).digest('hex');
 }
-
-const playlistKey = context => playlistsOf(context).map(item => item.id).sort().join(',');
 
 // "channel|playlists" while one is selected, "|channel" after it is cleared, so that
 // clearing and then picking another channel still counts as a switch.
 const lastChannelId = signature => signature.split('|').find(Boolean) || '';
 
 export function describeChannelMount(DATA, channel, previousSignature = '') {
-  if (!channel?.channelId) {
+  channel = normalizeChannelMount(channel);
+  if (!channel) {
     return '[本会话已取消关联频道上下文（后续请勿再默认操作之前的频道或播放列表）]';
   }
   const bridge = describeChannelBridge(DATA);
@@ -171,12 +164,12 @@ export function describeChannelMount(DATA, channel, previousSignature = '') {
     `- ${bridge.displayName} (${bridge.name}): ${bridge.path}${contract}`,
     `- 当前频道: ${channel.channelName || channel.channelId} (channel_id: ${channel.channelId})`,
   ];
-  const playlists = playlistsOf(channel);
+  const { playlists } = channel;
   const previousId = lastChannelId(previousSignature);
   if (playlists.length) {
-    lines.push('- 本期建议投放的播放列表（缺省值，非强制）:');
+    lines.push('- 本期默认播放列表（替换此前的默认选择）:');
     for (const item of playlists) lines.push(`  · ${item.title} (playlist_id: ${item.id})`);
-    lines.push(`  用户在对话中指定了别的目标时，以对话为准；没提到时，上传用 --playlists ${playlists.map(item => item.id).join(',')}`);
+    lines.push(`  以用户在对话中指定的目标为准；使用默认列表前核对它们仍属于当前频道，确认后上传用 --playlists ${playlists.map(item => item.id).join(',')}`);
   } else if (previousSignature.startsWith(`${channel.channelId}|`) && previousSignature !== `${channel.channelId}|`) {
     lines.push('- 本期没有预设播放列表，此前的缺省列表作废（用户在对话中指定的目标仍然有效）。');
   }
@@ -186,22 +179,12 @@ export function describeChannelMount(DATA, channel, previousSignature = '') {
   return `[本会话关联频道上下文（已自动加载 channel-bridge）]\n${lines.join('\n')}`;
 }
 
-function normalizeChannelMount(value) {
-  const text = key => typeof value?.[key] === 'string' ? value[key].trim().slice(0, 256) : '';
-  const channelId = text('channelId');
-  if (!channelId) return null;
-  return {
-    channelId,
-    channelName: text('channelName') || channelId,
-    playlists: playlistsOf(value),
-  };
-}
-
 export function createChannelMountAdapter(DATA) {
   return {
     normalize: normalizeChannelMount,
     signature: (context, previous = '') => {
-      if (context?.channelId) return `${context.channelId}|${playlistKey(context)}`;
+      const channel = normalizeChannelMount(context);
+      if (channel) return `${channel.channelId}|${playlistKey(channel.playlists)}`;
       return previous ? `|${lastChannelId(previous)}` : '';
     },
     note: (context, previous) => {

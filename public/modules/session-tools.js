@@ -1,4 +1,5 @@
 import { api } from './api.js';
+import { captureNotificationScope, scopedNotificationError } from './notifications.js';
 
 function escapeHtml(value) {
   return String(value ?? '')
@@ -102,12 +103,13 @@ export function createSessionTools({ $, toast, selected, bindMountContext }) {
         },
       };
     }
+    const scope = captureNotificationScope();
     const previous = mountWrites.get(cur.key);
     const write = (previous ? previous.catch(() => {}) : Promise.resolve())
       .then(() => api(`/api/instances/${encodeURIComponent(cur.item.id)}/work-state`, 'PATCH', {
         sessionId: cur.sessionId,
         value: { mounts: mountsPayload },
-      }));
+      })).catch(error => { throw scopedNotificationError(error, scope); });
     mountWrites.set(cur.key, write);
     try {
       await write;
@@ -120,7 +122,14 @@ export function createSessionTools({ $, toast, selected, bindMountContext }) {
 
   async function flushMounts(profileId, sessionId) {
     const key = `${profileId}:${sessionId || '__new__'}`;
-    while (mountWrites.has(key)) await mountWrites.get(key);
+    while (mountWrites.has(key)) {
+      const write = mountWrites.get(key);
+      try {
+        await write;
+      } catch (error) {
+        if (!mountWrites.has(key) || mountWrites.get(key) === write) throw error;
+      }
+    }
   }
 
   const getSelectedSet = (key = currentKey(), create = false) => {
