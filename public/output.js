@@ -1,5 +1,7 @@
 import { localPath, webUrl } from '../shared/policies/local-paths.js';
 let markdownExtension;
+// Common prose punctuation can terminate a bare URL without a separating space.
+const BARE_WEB_URL = /^(?:https?:\/\/|www\.)[^\s，。！？；：、（）「」『』《》【】〈〉〔〕“”‘’…—]+/i;
 export function registerMarkdownExtension(extension) {
   markdownExtension = extension;
 }
@@ -25,9 +27,14 @@ export function renderMarkdown(text) {
     const code = globalThis.marked.Renderer.prototype.code.call(this, token);
     return markdownExtension?.code(token, code, escape) ?? code;
   };
+  const tokenizer = new globalThis.marked.Tokenizer();
+  tokenizer.url = function(src) {
+    const candidate = BARE_WEB_URL.exec(src)?.[0];
+    return globalThis.marked.Tokenizer.prototype.url.call(this, candidate ?? src);
+  };
   const textSource = String(text || '');
   const source = markdownExtension?.source(textSource) ?? textSource;
-  const html = globalThis.marked.parse(source, { gfm: true, breaks: true, renderer });
+  const html = globalThis.marked.parse(source, { gfm: true, breaks: true, renderer, tokenizer });
   return globalThis.DOMPurify.sanitize(html, {
     ALLOWED_TAGS: ['p','br','strong','em','del','code','pre','blockquote','ul','ol','li','h1','h2','h3','h4','h5','h6','hr','table','thead','tbody','tr','th','td','a','input','button','div','svg','use'],
     ALLOWED_ATTR: ['href','target','rel','title','class','start','type','checked','disabled','align','data-local-path',...(markdownExtension?.attributes ?? []),'aria-label','aria-hidden'],

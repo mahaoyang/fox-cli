@@ -12,6 +12,23 @@ try {
     await route.fulfill({ contentType, body });
   });
   await page.goto('http://fox.test/');
+  const links = await page.evaluate(async () => {
+    const { renderMarkdown } = await import('/output.js');
+    const output = document.createElement('div');
+    output.innerHTML = renderMarkdown('访问 https://example.com/指南，继续。 www.example.com！ user@example.com。 [详情](https://example.com/甲，乙) https://example.com/ａｂ。');
+    return {
+      text: output.textContent.trim(),
+      urls: [...output.querySelectorAll('a')].map(link => decodeURI(link.getAttribute('href'))),
+    };
+  });
+  assert.equal(links.text, '访问 https://example.com/指南，继续。 www.example.com！ user@example.com。 详情 https://example.com/ａｂ。');
+  assert.deepEqual(links.urls, [
+    'https://example.com/指南',
+    'http://www.example.com/',
+    'mailto:user@example.com',
+    'https://example.com/甲，乙',
+    'https://example.com/ａｂ',
+  ]);
   const result = await page.evaluate(async () => {
     const { createTranscriptRenderer } = await import('/modules/transcript-renderer.js');
     const render = createTranscriptRenderer(), box = document.querySelector('#messages');
