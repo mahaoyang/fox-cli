@@ -46,3 +46,6 @@ if [[ $(read_remote_asset) != "$expected" ]]; then
 fi
 [[ $(read_remote_asset) == "$expected" ]] || fail 'GitHub 安装包的状态、大小或 SHA256 不匹配，Release 保留为草稿'
 gh release edit "$tag" --repo "$repo" --draft=false --latest
+
+# 发布成功后清理本地打包产物
+rm -rf -- release/windows
