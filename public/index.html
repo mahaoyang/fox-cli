@@ -50,19 +50,6 @@
 </nav>
 <div class="settings-panels">
   <div class="settings-pane" data-settings-pane="general" role="tabpanel">
-    <section id="desktop-appearance" class="settings-section hidden"><h3>窗口外观 <span id="desktop-appearance-value" class="settings-note">关闭</span></h3><div class="appearance-controls"><select id="desktop-material" aria-label="毛玻璃材质"><option value="none">关闭（实色）</option><option value="acrylic">亚克力（Acrylic）</option><option value="mica">云母（Mica）</option><option value="tabbed">云母 Alt（Tabbed）</option></select><label class="appearance-slider"><span>不透明度</span><input id="desktop-opacity" type="range" min="20" max="100" step="1" value="80" aria-label="背景不透明度"></label></div><p class="settings-note">跟随当前浅色/深色主题着色，需 Windows 11 桌面环境；调低不透明度可增强毛玻璃通透感。</p></section>
-    <section class="settings-section" id="video-tools-section"><div class="runtime-section-heading"><h3>视频工具</h3><label class="checkbox-label"><input id="video-tools-toggle" type="checkbox" role="switch" aria-label="启用视频工具">启用</label></div><p class="settings-note">默认关闭。开启后显示顶部频道管理入口、输入框下方本地工具挂载与频道/列表选择器，以及下方本地工具库。</p></section>
-    <section class="settings-section" id="global-tools-section"><h3>本地工具库</h3><p class="settings-note">全局管理可按需挂载到会话的本地工具目录；各会话在输入框下方「工具」中单独开关。</p><div id="global-tools-list" class="session-tools-list"></div><div class="session-tool-add-bar"><input id="global-tool-path" data-role="path" autocomplete="off" placeholder="输入本地工具目录路径，如 /home/ha/workspace/my-tool" /><input id="global-tool-name" data-role="name" autocomplete="off" placeholder="名称（可选）" /><button id="global-tool-add" class="primary-button small" type="button">添加</button></div></section>
-    <section class="settings-section" id="session-component-settings">
-      <h3>会话扩展</h3>
-      <div class="appearance-controls">
-        <label class="checkbox-label"><input type="checkbox" role="switch" data-session-component="storybook" disabled>故事板</label>
-        <label class="checkbox-label"><input type="checkbox" role="switch" data-session-component="flow" disabled>框图</label>
-        <label class="checkbox-label"><input type="checkbox" role="switch" data-session-component="fox-live" disabled>Fox Live</label>
-      </div>
-      <button id="session-components-reload" class="secondary-button small hidden" type="button">重新加载界面以应用</button>
-    </section>
-    <template data-component-slot="general-settings"></template>
     <section class="settings-section" id="app-update">
       <div class="app-update-row">
         <h3>Fox CLI <span id="app-version" class="settings-note"></span></h3>
@@ -77,6 +64,19 @@
         <button id="app-update-install" class="secondary-button small hidden" type="button">升级</button>
       </div>
     </section>
+    <section id="desktop-appearance" class="settings-section hidden"><h3>窗口外观 <span id="desktop-appearance-value" class="settings-note">关闭</span></h3><div class="appearance-controls"><select id="desktop-material" aria-label="毛玻璃材质"><option value="none">关闭（实色）</option><option value="acrylic">亚克力（Acrylic）</option><option value="mica">云母（Mica）</option><option value="tabbed">云母 Alt（Tabbed）</option></select><label class="appearance-slider"><span>不透明度</span><input id="desktop-opacity" type="range" min="20" max="100" step="1" value="80" aria-label="背景不透明度"></label></div><p class="settings-note">跟随当前浅色/深色主题着色，需 Windows 11 桌面环境；调低不透明度可增强毛玻璃通透感。</p></section>
+    <section class="settings-section" id="video-tools-section"><div class="runtime-section-heading"><h3>视频工具</h3><label class="checkbox-label"><input id="video-tools-toggle" type="checkbox" role="switch" aria-label="启用视频工具">启用</label></div><p class="settings-note">默认关闭。开启后显示顶部频道管理入口、输入框下方本地工具挂载与频道/列表选择器，以及下方本地工具库。</p></section>
+    <section class="settings-section" id="global-tools-section"><h3>本地工具库</h3><p class="settings-note">全局管理可按需挂载到会话的本地工具目录；各会话在输入框下方「工具」中单独开关。</p><div id="global-tools-list" class="session-tools-list"></div><div class="session-tool-add-bar"><input id="global-tool-path" data-role="path" autocomplete="off" placeholder="输入本地工具目录路径，如 /home/ha/workspace/my-tool" /><input id="global-tool-name" data-role="name" autocomplete="off" placeholder="名称（可选）" /><button id="global-tool-add" class="primary-button small" type="button">添加</button></div></section>
+    <section class="settings-section" id="session-component-settings">
+      <h3>会话扩展</h3>
+      <div class="appearance-controls">
+        <label class="checkbox-label"><input type="checkbox" role="switch" data-session-component="storybook" disabled>故事板</label>
+        <label class="checkbox-label"><input type="checkbox" role="switch" data-session-component="flow" disabled>框图</label>
+        <label class="checkbox-label"><input type="checkbox" role="switch" data-session-component="fox-live" disabled>Fox Live</label>
+      </div>
+      <button id="session-components-reload" class="secondary-button small hidden" type="button">重新加载界面以应用</button>
+    </section>
+    <template data-component-slot="general-settings"></template>
   </div>
   <div class="settings-pane hidden" data-settings-pane="sessions" role="tabpanel">
     <section class="settings-section"><h3>新会话全局默认值</h3><p class="settings-note">只影响使用全局默认的账号之后新建的会话；已记住账号设置的账号和已有会话不变。输入框的手动调整会记为该账号的新会话默认值。</p><div id="cli-templates"></div></section>
