@@ -1,4 +1,4 @@
-import { agentFeatureMethod } from '../shared/policies/agent-features.js';
+import { agentFeatureMethod, currentAgentSession } from '../shared/policies/agent-features.js';
 import { createProfileModelCatalog } from './features/models/profile-catalog.js';
 import { createClearConversation } from './features/session/clear.js';
 import { createSessionResultHandler } from './features/session/session-result.js';
@@ -106,7 +106,7 @@ const { focus: focusPromptInput } = createComposerFocus({
   surfaces: ['#model-modal', '#effort-menu', '#target-menu', '#compact-threshold'].map(selector => $(selector)),
 });
 
-function supports(feature) { return !!agentFeatureMethod(state.initialized, feature, selected()?.provider); }
+function supports(feature) { return !!agentFeatureMethod(state.initialized, feature, selected()?.provider, currentAgentSession(selected())); }
 function selected() { return state.instances.find(x => x.id === state.selected); }
 // Account focus belongs to the account panel only. It never changes the chat's account.
 function focused() { return state.instances.find(x => x.id === state.focus) || selected(); }

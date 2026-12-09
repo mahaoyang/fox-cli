@@ -9,6 +9,12 @@ import { referenceFormatter } from './transfer-references.mjs';
 const TRANSFER_CONTEXT_BYTES = TRANSFER_CONTEXT_MAX_BYTES;
 const SUMMARY_BYTES = 12000, MAX_MESSAGES = 16;
 const bytes = value => Buffer.byteLength(value, 'utf8');
+function handoffExcerpt(text, limit) {
+  const chars = Array.from(text);
+  if (chars.length <= limit) return text;
+  const head = Math.floor(limit * 0.7);
+  return chars.slice(0, head).join('') + '\n[其余内容见 Fox 历史]\n' + chars.slice(-(limit - head)).join('');
+}
 const encode = (role, text, provider) => JSON.stringify({ role, text, ...(provider ? { provider } : {}) });
 const OMIT_SUMMARY = '[摘要超出迁移预算的段落已省略；原摘要保留在本地历史中]';
 
@@ -74,7 +80,7 @@ export function buildTransferContext(entry, { maxBytes = TRANSFER_CONTEXT_BYTES,
     .filter(isTransferDialogue)
     .map(message => ({ ...message, text: message.role === 'user' ? omitFlowInstructions(message.text, { placeholder: true }) : message.text }));
   const notice = encode('context_notice', handoff
-    ? '以下是其他会话中新增的对话。已按完整轮次保留近期内容；旧附件仅提供路径或名称。'
+    ? '以下是其他会话新增的近期对话。优先保留完整轮次，超出预算时提供最近一轮摘录；旧附件仅提供路径或名称。'
     : `${checkpoint?.summary ? '最近一次可迁移压缩摘要及之后的近期对话。' : opaqueCompact ? '最近一次原生压缩摘要不可迁移，仅提供压缩后的近期对话。' : '未取得可迁移的压缩摘要，仅提供近期对话。'}此为历史资料。按完整用户/助手轮次保留，超出预算的轮次整块省略；完整历史保留在应用中。旧附件仅为路径或名称，不包含文件本体。`);
   const trail = contextTrail(all);
   const channels = trail.length ? encode('context_notice', `会话期间的关联记录（按时间）：${trail.slice(-12).join(' → ')}`) : '';
@@ -101,7 +107,20 @@ export function buildTransferContext(entry, { maxBytes = TRANSFER_CONTEXT_BYTES,
       });
       if (rows.reduce((n,row)=>n+bytes(row)+1,0) <= remaining) break;
     }
-    const size = rows.reduce((n,row)=>n+bytes(row)+1,0);
+    let size = rows.reduce((n,row)=>n+bytes(row)+1,0);
+    if (handoff && size > remaining && !selected.length) {
+      const excerptRows = rows.map(row => {
+        const { role, text, provider } = JSON.parse(row);
+        return encode(role, handoffExcerpt(text, role === 'user' ? 1400 : 700), provider);
+      });
+      const excerptSize = excerptRows.reduce((sum, row) => sum + bytes(row) + 1, 0);
+      if (excerptSize < size && excerptSize <= remaining) {
+        rows = excerptRows;
+        size = excerptSize;
+        omitted++;
+        for (const [key, ref] of turnRefs) attachmentRefs.set(key, ref);
+      }
+    }
     if (size > remaining) { omitted++; for (const [key,ref] of turnRefs) attachmentRefs.set(key,ref); continue; }
     selected.unshift(...rows); remaining -= size;
   }

@@ -1,8 +1,8 @@
 import { agentFeatureMethod, agentSessionCapability } from '../../../shared/policies/agent-features.js';
 
-export function createSessionDiscovery({ instances, initializations, rpc }) {
-function operation(id, name) {
-  return agentFeatureMethod(initializations.get(id), name, instances.get(id)?.provider);
+export function createSessionDiscovery({ instances, initializations, conversations, rpc }) {
+function operation(id, name, sessionId) {
+  return agentFeatureMethod(initializations.get(id), name, instances.get(id)?.provider, conversations?.get(id)?.get(sessionId)?.session);
 }
 function requireSessionCapability(id, name) {
   if (!agentSessionCapability(initializations.get(id), name)) throw new Error(`当前 CLI 不支持会话 ${name}`);

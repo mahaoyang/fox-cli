@@ -1,18 +1,21 @@
 import { createOutputProgress, estimateOutputTokens } from '../../../shared/policies/output-progress.js';
 import appInfo from '../../../shared/app-info.cjs';
-import { codexContext } from '../../../shared/policies/context-usage/adapters/codex.js';
+import { backgroundTaskName, backgroundTaskDescription, backgroundTaskSchema } from '../../../shared/contracts/background-task.js';
+import { addRequestUsage } from '../../../shared/policies/context-usage/request-usage.js';
+import { codexContext, codexRequestUsage } from '../../../shared/policies/context-usage/adapters/codex.js';
 import { contextPacket } from '../../../shared/policies/context-usage/common.js';
 import { EventEmitter } from 'node:events';
 import { createJsonLines } from '../rpc/json-lines.mjs';
 import { UnconfirmedResultError } from '../../../shared/contracts/errors.js';
 
+const backgroundNamespace = 'fox_background';
 const textContent = text => ({ type: 'text', text: String(text || '') });
 export const codexInput = blocks => blocks.map(b => b.type === 'image' ? {type:'image',url:`data:${b.mimeType};base64,${b.data}`} : {type:'text',text:b.type === 'resource' ? b.resource.text : b.text, text_elements:[]});
 const input = text => codexInput([{type:'text',text}]);
 const textOf = values => (values || []).map(v => v.text || (['image','localImage'].includes(v.type) ? '[图片]' : '')).join('\n');
 
 // Converts Codex items to the application's chat updates, not to the ACP wire protocol.
-export function createCodexAdapter(child, { emit, permission, trustSession = () => false, notification = () => {}, log = () => {}, initialSessions = [], cwd, discoverGatewayModels }) {
+export function createCodexAdapter(child, { emit, permission, trustSession = () => false, notification = () => {}, log = () => {}, initialSessions = [], cwd, discoverGatewayModels, startBackgroundTask }) {
   const adapter = new EventEmitter();
   const aliases = new Map(), reverseAliases = new Map();
   for (const session of initialSessions) if (session.nativeSessionId && session.sessionId) { aliases.set(session.sessionId, session.nativeSessionId); reverseAliases.set(session.nativeSessionId, session.sessionId); }
@@ -21,8 +24,12 @@ export function createCodexAdapter(child, { emit, permission, trustSession = () 
   const itemText = new Map(), toolOutput = new Map(), completedItems = new Set();
   let models = [], defaultModel, dead, modelDiscovery, configReady, gatewayCatalog = false, refreshAfter = 0;
   const contextByThread = new Map();
+  const dynamicTools = [{ type: 'namespace', name: backgroundNamespace, description: 'Fox managed background tasks',
+    tools: [{ type: 'function', name: backgroundTaskName, description: backgroundTaskDescription,
+      inputSchema: backgroundTaskSchema, deferLoading: true }] }];
   function publishContext(id) {
-    const state = states.get(id), context = codexContext(state?.usage, state?.model);
+    const state = states.get(id), task = turns.get(id);
+    const context = codexContext(state?.usage, state?.model, task ? task.usage : state?.turnUsage);
     if (context) emit(contextPacket(id, context));
     return context;
   }
@@ -40,7 +47,10 @@ export function createCodexAdapter(child, { emit, permission, trustSession = () 
     const task = turns.get(id);
     if (!task || (task.turnId && turn.id !== task.turnId)) return;
     turns.delete(id);
-    const lastOutput = states.get(id)?.usage?.last?.outputTokens;
+    task.abort.abort();
+    const state = states.get(id);
+    if (state) state.turnUsage = task.usage;
+    const lastOutput = task.usage?.output;
     const outputTokens = Number.isFinite(lastOutput) && lastOutput >= 0 ? lastOutput : undefined;
     info(id, 'turn_completion', { status: turn.status, ...(outputTokens != null ? { outputTokens } : {}) });
     if (task.compact) {
@@ -48,13 +58,14 @@ export function createCodexAdapter(child, { emit, permission, trustSession = () 
       info(id, status, { error: turn.error?.message || (task.compactionSeen ? undefined : '未收到压缩完成确认') });
     }
     if (turn.status === 'failed') task.reject(new Error(turn.error?.message || task.error || 'Codex 任务失败'));
-    else task.resolve({ stopReason: turn.status === 'interrupted' ? 'cancelled' : 'end_turn', status: turn.status });
+    else task.resolve({ stopReason: turn.status === 'interrupted' ? 'cancelled' : 'end_turn', status: turn.status, ...(task.compactionSeen && { compacted: true }) });
     for (const [key] of itemText) if (key.startsWith(id + ':')) itemText.delete(key);
     for (const [key] of toolOutput) if (key.startsWith(id + ':')) toolOutput.delete(key);
     for (const key of completedItems) if (key.startsWith(id + ':')) completedItems.delete(key);
   }
   function completeCompaction(id) {
     const task = turns.get(id);
+    if (task?.compactionSeen) return;
     if (task) task.compactionSeen = true;
     if (task?.compact) finish(id, { id: task.turnId, status: 'completed' });
     else info(id, 'summarization_completed');
@@ -108,6 +119,13 @@ export function createCodexAdapter(child, { emit, permission, trustSession = () 
         approvals.set(String(msg.id), msg.id);
         if (trustSession(id)) { wire.respond(msg.id, { decision: 'accept' }); approvals.delete(String(msg.id)); }
         else permission({ id: msg.id, params: { sessionId: id, toolCall: { title: p.command || p.reason || '文件修改' }, options: [{ optionId: 'accept', name: '允许一次', kind: 'allow_once' }, { optionId: 'decline', name: '拒绝', kind: 'reject_once' }] } });
+      } else if (msg.method === 'item/tool/call' && p.tool === backgroundTaskName && p.namespace === backgroundNamespace && startBackgroundTask) {
+        const task = turns.get(id);
+        const valid = task?.turnId && task.turnId === p.turnId && !task.cancelled && states.get(id)?.foxBackgroundTool && trustSession(id);
+        const answer = (success, text) => wire.respond(msg.id, { success, contentItems: [{ type: 'inputText', text }] });
+        if (!valid) answer(false, '当前轮次未授权登记后台任务');
+        else void Promise.resolve().then(() => startBackgroundTask(id, p.arguments, task.abort.signal))
+          .then(result => answer(true, JSON.stringify(result)), error => answer(false, error.message || '后台任务登记失败'));
       } else if (msg.method === 'item/tool/requestUserInput') {
         approvals.set(String(msg.id), { id: msg.id, questions: p.questions });
         permission({ id: msg.id, params: { sessionId: id, questions: p.questions } });
@@ -134,7 +152,12 @@ export function createCodexAdapter(child, { emit, permission, trustSession = () 
     if (msg.method === 'thread/tokenUsage/updated') {
       const usage = p.tokenUsage;
       // A repeated snapshot of the same model call must not be counted twice.
-      if (usage?.total?.totalTokens !== contextByThread.get(p.threadId)?.total?.totalTokens && Number.isFinite(usage?.last?.outputTokens)) progressFor(id)?.finish(usage.last.outputTokens);
+      const task = turns.get(id);
+      const changed = usage?.total?.totalTokens !== contextByThread.get(p.threadId)?.total?.totalTokens;
+      if (task && (!p.turnId || !task.turnId || task.turnId === p.turnId) && changed) {
+        task.usage = addRequestUsage(task.usage, codexRequestUsage(usage?.last));
+        if (Number.isFinite(usage?.last?.outputTokens)) progressFor(id)?.finish(usage.last.outputTokens);
+      }
       contextByThread.set(p.threadId, usage);
       if (states.has(id)) { states.get(id).usage = usage; publishContext(id); }
     }
@@ -143,7 +166,7 @@ export function createCodexAdapter(child, { emit, permission, trustSession = () 
   function disconnect(error) {
     if (dead) return;
     dead = error;
-    for (const task of turns.values()) { task.reject(new UnconfirmedResultError(error)); }
+    for (const task of turns.values()) { task.abort.abort(); task.reject(new UnconfirmedResultError(error)); }
     turns.clear(); adapter.emit('exit');
   }
   adapter.kill = (signal = 'SIGTERM') => {
@@ -156,6 +179,7 @@ export function createCodexAdapter(child, { emit, permission, trustSession = () 
     const task = turns.get(sessionId);
     if (!task) return false;
     task.unconfirmed = true;
+    task.abort.abort();
     task.reject(new UnconfirmedResultError('提供商未确认停止'));
     return true;
   };
@@ -204,7 +228,7 @@ export function createCodexAdapter(child, { emit, permission, trustSession = () 
     if (dead) throw dead;
     const id = params.sessionId;
     if (method === 'initialize') {
-      await wire.request('initialize', { clientInfo: { name: 'fox_cli_manager', title: 'Fox CLI', version: appInfo.version }, capabilities: { experimentalApi: false } });
+      await wire.request('initialize', { clientInfo: { name: 'fox_cli_manager', title: 'Fox CLI', version: appInfo.version }, capabilities: { experimentalApi: Boolean(startBackgroundTask) } });
       wire.notify('initialized');
       // Model discovery may involve a network refresh; it must not hold the connection open.
       configReady = wire.request('config/read', { includeLayers: false, ...(cwd ? { cwd } : {}) }, 5000).then(result => {
@@ -227,17 +251,38 @@ export function createCodexAdapter(child, { emit, permission, trustSession = () 
     }
     if (method === 'session/new' || method === 'session/load') {
       const trusted = params._meta?.kiro?.policyPreset?.includes('allow-all') || false;
+      let foxBackgroundTool = Boolean(startBackgroundTask && trusted && (method === 'session/new' || params.foxBackgroundTool));
       params = { ...params, model: modelOptions(params.model || defaultModel)[0].currentValue || undefined };
-      let r; try { r = await wire.request(method === 'session/new' ? 'thread/start' : 'thread/resume', { ...(method === 'session/load' ? { threadId: params.nativeSessionId || physical(id) } : {}), cwd: params.cwd, ...((params.model || (method === 'session/new' && defaultModel)) ? { model: params.model || defaultModel } : {}), approvalPolicy: trusted ? 'never' : 'on-request', sandbox: trusted ? 'danger-full-access' : 'workspace-write', ...(method === 'session/load' ? { excludeTurns: params.skipHistory === true } : {}) });
-      } catch (error) {
-        if (method !== 'session/load' || !params.allowEmpty || !/no rollout found/i.test(error.message)) throw error;
-        r = await wire.request('thread/start', { cwd: params.cwd, ...(params.model ? { model: params.model } : {}), approvalPolicy: trusted ? 'never' : 'on-request', sandbox: trusted ? 'danger-full-access' : 'workspace-write' });
+      const threadOptions = {
+        cwd: params.cwd, ...(params.model ? { model: params.model } : {}),
+        approvalPolicy: trusted ? 'never' : 'on-request',
+        sandbox: trusted ? 'danger-full-access' : 'workspace-write',
+      };
+      async function startThread() {
+        if (!foxBackgroundTool) return wire.request('thread/start', threadOptions);
+        try { return await wire.request('thread/start', { ...threadOptions, dynamicTools }); }
+        catch (error) {
+          if (!/dynamic.?tools?[^\n]*(?:experimental|unsupported|not supported)|unknown (?:field|variant)[^\n]*(?:dynamicTools|namespace)/i.test(error.message)) throw error;
+          foxBackgroundTool = false;
+          return wire.request('thread/start', threadOptions);
+        }
+      }
+      let r;
+      if (method === 'session/new') r = await startThread();
+      else {
+        try {
+          r = await wire.request('thread/resume', { ...threadOptions, threadId: params.nativeSessionId || physical(id), excludeTurns: params.skipHistory === true });
+        } catch (error) {
+          if (!params.allowEmpty || !/no rollout found/i.test(error.message)) throw error;
+          foxBackgroundTool = Boolean(startBackgroundTask && trusted);
+          r = await startThread();
+        }
       }
       const sid = id || r.thread.id;
       if (id) { aliases.set(id, r.thread.id); reverseAliases.set(r.thread.id, id); }
-      states.set(sid, { usage: contextByThread.get(r.thread.id), cwd: r.cwd || params.cwd, model: r.model, effort: params.reasoningEffort || r.reasoningEffort, trusted });
+      states.set(sid, { usage: contextByThread.get(r.thread.id), cwd: r.cwd || params.cwd, model: r.model, effort: params.reasoningEffort || r.reasoningEffort, trusted, foxBackgroundTool });
       if (id && !params.skipHistory) for (const turn of r.thread.turns || []) for (const item of turn.items || []) itemEvent(sid, item, true, true);
-      return { sessionId: sid, nativeSessionId: r.thread.id, cwd: r.cwd || params.cwd, configOptions: modelOptions(r.model, states.get(sid).effort) };
+      return { sessionId: sid, nativeSessionId: r.thread.id, cwd: r.cwd || params.cwd, foxBackgroundTool, configOptions: modelOptions(r.model, states.get(sid).effort) };
     }
     if (method === 'session/list') {
       const r = await wire.request('thread/list', { limit: 100, ...(params.cursor ? { cursor: params.cursor } : {}), sourceKinds: [], modelProviders: [] });
@@ -257,7 +302,7 @@ export function createCodexAdapter(child, { emit, permission, trustSession = () 
       const state = states.get(id); if (!state) throw new Error('会话未连接');
       const option = modelOptions(state.model, state.effort).find(o => o.id === params.configId);
       if (!option?.options.some(o => o.value === params.value)) throw new Error('当前模型不支持此选项');
-      if (params.configId === 'model') { if (state.model !== params.value) { state.usage = undefined; contextByThread.delete(physical(id)); emit(contextPacket(id, null)); } state.model = params.value; state.effort = modelOptions(state.model).find(o => o.id === 'reasoning_effort')?.currentValue; }
+      if (params.configId === 'model') { if (state.model !== params.value) { state.usage = undefined; state.turnUsage = undefined; contextByThread.delete(physical(id)); emit(contextPacket(id, null)); } state.model = params.value; state.effort = modelOptions(state.model).find(o => o.id === 'reasoning_effort')?.currentValue; }
       else state.effort = params.value;
       return { configOptions: modelOptions(state.model, state.effort) };
     }
@@ -271,6 +316,7 @@ export function createCodexAdapter(child, { emit, permission, trustSession = () 
     if (method === 'session/cancel') {
       const task = turns.get(id); if (!task) return {};
       task.cancelled = true;
+      task.abort.abort();
       if (task.turnId) await wire.request('turn/interrupt', { threadId: physical(id), turnId: task.turnId }, 5000);
       return {};
     }
@@ -280,7 +326,7 @@ export function createCodexAdapter(child, { emit, permission, trustSession = () 
       const completion = new Promise((a,b) => { resolve=a; reject=b; });
       // Attach a handler before awaiting the RPC to avoid an unhandled early failure.
       completion.catch(() => {});
-      const task = { resolve, reject, startedAt: Date.now(), compact: method === 'session/compact' }; turns.set(id, task);
+      const task = { resolve, reject, startedAt: Date.now(), abort: new AbortController(), compact: method === 'session/compact' }; turns.set(id, task);
       try {
         const r = await wire.request(task.compact ? 'thread/compact/start' : 'turn/start', task.compact ? { threadId: physical(id) } : { threadId: physical(id), ...(params.foxLiveDirectory && !states.get(id)?.trusted ? { sandboxPolicy: { type: 'workspaceWrite', writableRoots: [states.get(id)?.cwd, params.foxLiveDirectory].filter(Boolean), networkAccess: false } } : {}), input: codexInput(params.prompt), model: states.get(id)?.model, effort: modelOptions(states.get(id)?.model, states.get(id)?.effort).find(o => o.id === 'reasoning_effort')?.currentValue });
         if (turns.get(id) === task) {

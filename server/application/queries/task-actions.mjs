@@ -19,7 +19,7 @@ export function createTaskQueryActions({ runner, queueService, providerSessions,
         const entry = conversations.get(id)?.get(sessionId);
         if (!entry) return actionResult( 409, { error: '请先创建会话' });
         if (entry.disconnected) await reconnectSession(id, entry);
-        const method = operation(id, 'context');
+        const method = operation(id, 'context', sessionId);
         if (!method) return actionResult( 409, { error: '当前 CLI 未提供上下文查询' });
         const result = await rpc(id, method, agentContextParams(method, sessionId), 20000);
         return actionResult( 200, { result });

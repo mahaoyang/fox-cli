@@ -5,15 +5,20 @@ import crypto from 'node:crypto';
 function findContractFile(dirPath) {
   for (const name of ['CONTRACT.md', 'SKILL.md', 'README.md']) {
     const full = path.join(dirPath, name);
-    if (fs.existsSync(full) && fs.statSync(full).isFile()) return full;
+    const stat = fs.statSync(full, { throwIfNoEntry: false });
+    if (stat?.isFile()) return { path: full, revision: `${stat.mtimeMs}:${stat.size}` };
   }
-  return '';
+  return null;
 }
 
 function readSummary(filePath) {
-  if (!filePath || !fs.existsSync(filePath)) return '';
+  if (!filePath) return '';
+  let fd;
   try {
-    const text = fs.readFileSync(filePath, 'utf8').slice(0, 1500);
+    fd = fs.openSync(filePath, 'r');
+    const bytes = Buffer.alloc(6000);
+    const size = fs.readSync(fd, bytes, 0, bytes.length, 0);
+    const text = bytes.toString('utf8', 0, size).slice(0, 1500);
     const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
     for (const line of lines) {
       if (line.startsWith('#')) continue;
@@ -25,13 +30,16 @@ function readSummary(filePath) {
     return heading ? heading.replace(/^#+\s*/, '').trim().slice(0, 100) : '';
   } catch {
     return '';
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
   }
 }
 
 function hydrateTool(entry, labels, descriptions) {
   const dirPath = String(entry.path || '').trim();
   const exists = Boolean(dirPath && fs.existsSync(dirPath) && fs.statSync(dirPath).isDirectory());
-  const contractPath = exists ? findContractFile(dirPath) : '';
+  const contract = exists ? findContractFile(dirPath) : null;
+  const contractPath = contract?.path || '';
   const description = entry.description || descriptions[path.basename(dirPath)] || (contractPath ? readSummary(contractPath) : '');
   const baseName = dirPath ? path.basename(dirPath) : '';
   const name = entry.name || baseName || 'tool';
@@ -43,6 +51,7 @@ function hydrateTool(entry, labels, descriptions) {
     path: dirPath,
     description,
     contractPath,
+    contractRevision: contract?.revision,
     exists,
   };
 }

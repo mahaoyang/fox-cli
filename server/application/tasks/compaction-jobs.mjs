@@ -15,7 +15,7 @@ export function createCompactionManager({ waiters, rpc, operation }) {
   function clearCancel(id, sessionId) { cancelling.delete(keyFor(id, sessionId)); }
   function prepare(id, sessionId) {
     const key = keyFor(id, sessionId);
-    const method = operation(id, 'compact');
+    const method = operation(id, 'compact', sessionId);
     let settle, timer;
     const terminal = new Promise(resolve => { settle = resolve; });
     waiters.set(key, settle);

@@ -24,6 +24,7 @@ try {
   await page.goto(base);await page.waitForFunction(()=>document.querySelector('#context-usage').textContent==='上下文 12.0%');
   const title=await page.locator('#context-usage').getAttribute('title');
   assert.match(title,/已用 22,560 tokens/);assert.match(title,/余量 77,440 tokens/);assert.match(title,/总量 100,000 tokens/);assert.match(title,/12,000 token 固定基线/);
+  assert.match(title,/最近请求.*未命中输入 1,000.*缓存读 19,000/);
   await page.reload();await page.waitForFunction(()=>document.querySelector('#context-usage').textContent==='上下文 12.0%');
   await page.locator('#current-model').click();await page.locator('#model-options button').filter({hasText:'Model B'}).click();
   await page.waitForFunction(()=>document.querySelector('#context-usage').textContent==='上下文 —');

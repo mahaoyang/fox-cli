@@ -6,13 +6,13 @@ import { pendingResultError } from '../rpc/pending-result.mjs';
 
 // A v1 profile shares one worker. Each v2 conversation owns a worker so
 // stopping its process tree leaves sibling conversations intact.
-export function createSessionProcesses({ spawn, initialize, dispatch, retired, log, diagnose = () => {}, idleMs = 600000, acquireBackground, onAutomaticTurn, dismissPermission }) {
+export function createSessionProcesses({ spawn, initialize, dispatch, retired, log, diagnose = () => {}, idleMs = 600000, acquireBackground, onAutomaticTurn, dismissPermission, prepareSession, preferResume = false }) {
   const pool = new EventEmitter(), workers = new Map(), all = new Set(), permissions = new Map(), loads = new Map();
   let sequence = 0, stopped = false, control;
   function worker() {
     if (stopped) throw new Error('会话运行器已停止');
     const child = spawn(), pending = new Map();
-    const w = { child, pending, touched: Date.now(), sessions: new Map(), lifecycle: Promise.resolve(), closed: false };
+    const w = { child, pending, touched: Date.now(), sessions: new Map(), sessionResources: new Map(), turns: new Map(), lifecycle: Promise.resolve(), closed: false };
     all.add(w);
     const write = packet => {
       if (w.closed) throw new Error('会话进程已断开');
@@ -26,7 +26,10 @@ export function createSessionProcesses({ spawn, initialize, dispatch, retired, l
       pending.clear();
       for (const [key, request] of permissions) if (request.worker === w) { permissions.delete(key); dismissPermission?.(key); }
       for (const sid of w.sessions.keys()) if (workers.get(sid) === w) { workers.delete(sid); retired(sid); }
+      for (const release of w.sessionResources.values()) release();
+      w.sessionResources.clear();
       w.sessions.clear();
+      w.turns.clear();
       if (control === w) control = null;
     };
     w.call = (method, params = {}) => new Promise((resolve, reject) => {
@@ -74,7 +77,12 @@ export function createSessionProcesses({ spawn, initialize, dispatch, retired, l
       } else if (w.v2 && packet.method === 'session/update' && packet.params?.sessionId && packet.params?.update) {
         w.touched = Date.now();
         w.v2.update(packet);
-      } else dispatch(packet);
+      } else {
+        const update = packet.method === 'session/update' && packet.params?.update;
+        const turn = w.turns.get(packet.params?.sessionId);
+        if (turn && update?.sessionUpdate === 'compaction_update' && update.status === 'completed') turn.compacted = true;
+        dispatch(packet);
+      }
     }, error => { close(error); child.kill(); });
     child.once('error', close);
     child.once('exit', (code, signal) => close(new Error(`会话进程已退出 (${signal || code})`)));
@@ -117,21 +125,46 @@ export function createSessionProcesses({ spawn, initialize, dispatch, retired, l
       wireMethod = 'session/resume';
       wireParams = { ...params, replayFrom: { type: 'start' } };
     }
+    if (preferResume && !w.v2 && method === 'session/load' && params.skipHistory && initialized.agentCapabilities?.sessionCapabilities?.resume) wireMethod = 'session/resume';
+    let resource;
+    if (opening && prepareSession) {
+      try { resource = await prepareSession(wireParams, initialized); }
+      catch (error) { diagnose({ event: 'session-tool-unavailable', reason: error.code || error.name }); }
+      if (resource) wireParams = resource.params;
+    }
     if (w.v2 && opening && initialized.capabilities?.session?.systemPrompt && !wireParams.systemPrompt) {
       wireParams = { ...wireParams, systemPrompt: { mode: 'append', content: [{ type: 'text', text: backgroundGuidance }] } };
     }
     if (w.v2 && method === 'session/set_config_option') {
       wireParams = { ...params, type: typeof params.value === 'boolean' ? 'boolean' : 'id' };
     }
+    if (method === 'session/close' || method === 'session/delete') {
+      w.sessionResources.get(params.sessionId)?.();
+      w.sessionResources.delete(params.sessionId);
+    }
     const dedicated = w.v2 && w !== controller && (method === 'session/close' || method === 'session/delete');
     let result;
     try {
       if (lifecycleMethod) {
-        const operation = w.lifecycle.then(() => w.call(wireMethod, wireParams));
+        const operation = w.lifecycle.then(async () => {
+          try { return await w.call(wireMethod, wireParams); }
+          catch (error) {
+            if (w.v2 || method !== 'session/load' || wireMethod !== 'session/resume' || error.rpcCode !== -32601) throw error;
+            return w.call('session/load', wireParams);
+          }
+        });
         w.lifecycle = operation.catch(() => {});
         result = await operation;
+      } else if (method === 'session/prompt') {
+        const turn = {};
+        w.turns.set(params.sessionId, turn);
+        try {
+          result = await w.call(wireMethod, wireParams);
+          if (turn.compacted) result = { ...result, compacted: true };
+        } finally { if (w.turns.get(params.sessionId) === turn) w.turns.delete(params.sessionId); }
       } else result = await w.call(wireMethod, wireParams);
     } catch (error) {
+      resource?.dispose();
       if (!dedicated || method !== 'session/close') throw error;
       // Even an unresponsive provider can be closed locally by ending its tree.
       result = {};
@@ -144,6 +177,12 @@ export function createSessionProcesses({ spawn, initialize, dispatch, retired, l
     if (w.v2 && result?.configOptions) result.configOptions = normalizeV2Options(result.configOptions);
     if (method === 'session/new' || method === 'session/load') {
       const sid = result.sessionId || params.sessionId;
+      if (resource) {
+        resource.attach(sid);
+        w.sessionResources.get(sid)?.();
+        w.sessionResources.set(sid, resource.dispose);
+        result = { ...result, foxBackgroundTool: true };
+      }
       w.sessions.set(sid, result); workers.set(sid, w);
     } else {
       const session = w.sessions.get(params.sessionId);

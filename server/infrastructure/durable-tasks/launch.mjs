@@ -2,7 +2,7 @@
 import http from 'node:http';
 
 try {
-  const [socketPath, capability] = process.argv.slice(2);
+  const [socketPath = process.env.FOX_BACKGROUND_SOCKET, capability = process.env.FOX_BACKGROUND_CAPABILITY] = process.argv.slice(2);
   if (!socketPath || !capability) throw new Error('缺少 Fox 会话启动凭据');
   const chunks = [];
   let length = 0;

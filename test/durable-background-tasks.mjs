@@ -28,9 +28,27 @@ if (simulate === 'launcher') {
     executionEnvironment: () => ({ PATH: process.env.PATH }),
     changed: (profileId, session) => assert.deepEqual([profileId, session], [profile, sessionId]),
   });
-  const grant = await launch.forPrompt(profile, session, new Map([[toolId, '视频制作']]));
-  process.send(grant.text.split('\n').find(line => line.startsWith('ELECTRON_RUN_AS_NODE=')));
-  process.on('message', message => { if (message === 'revoke') { grant.dispose(); process.send('revoked'); } });
+  const connection = await launch.forConnection(profile, sessionId);
+  const other = await launch.forConnection(profile, 'other-session');
+  process.send({ env: connection.env, otherEnv: other.env });
+  let grant;
+  process.on('message', async message => {
+    if (message === 'activate') {
+      grant = await launch.forPrompt(profile, session, new Map([[toolId, '视频制作']]), { connection: true });
+      assert.equal(grant.text, undefined);
+      process.send('active');
+    }
+    if (message?.declaration) {
+      const signal = new AbortController().signal;
+      await assert.rejects(launch.startForProvider(profile, 'other-session', message.declaration, signal), /已过期/);
+      const task = await launch.startForProvider(profile, sessionId, message.declaration, signal);
+      process.send(task.toolCallId);
+    }
+    if (message === 'revoke') {
+      grant.dispose();
+      process.send('revoked');
+    }
+  });
   process.on('SIGTERM', async () => { await launch.close(); process.exit(0); });
 } else {
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'fox-durable-test-'));
@@ -49,15 +67,23 @@ if (simulate === 'launcher') {
   }
   async function start() {
     launcher = spawn(process.execPath, [file, 'launcher', cwd], { stdio: ['ignore', 'ignore', 'inherit', 'ipc'] });
-    const [command] = await once(launcher, 'message');
-    return declaration => new Promise((resolve, reject) => {
-      const child = execFile('/bin/sh', ['-c', command], (error, stdout) => {
+    const [{ env, otherEnv }] = await once(launcher, 'message');
+    return (declaration, otherSession = false) => new Promise((resolve, reject) => {
+      const scope = otherSession ? otherEnv : env;
+      const child = execFile(scope.FOX_BACKGROUND_NODE, [scope.FOX_BACKGROUND_LAUNCHER], {
+        env: { ...process.env, ...scope, ELECTRON_RUN_AS_NODE: '1' },
+      }, (error, stdout) => {
         if (error) reject(error);
         else resolve(JSON.parse(stdout));
       });
       child.stdin.on('error', () => {});
       child.stdin.end(JSON.stringify(declaration));
     });
+  }
+  async function activate() {
+    const active = once(launcher, 'message');
+    launcher.send('activate');
+    await active;
   }
   async function quit(signal) {
     const done = once(launcher, 'exit');
@@ -74,11 +100,17 @@ if (simulate === 'launcher') {
          fs.writeFileSync(${JSON.stringify(previewPath)}, String(server.address().port), {flag:'wx'});
          console.log('preview listening');
        });`] };
+    await assert.rejects(register(preview), /已过期/);
+    await activate();
+    await assert.rejects(register(preview, true), /已过期/);
     await assert.rejects(register({ ...preview, toolId: 'unmounted' }), /未挂载/);
     const task = await register(preview);
     assert.equal(task.source, '视频制作');
     assert.equal(task.kind, 'preview');
     assert.equal((await register(preview)).toolCallId, task.toolCallId);
+    const nativeReceipt = once(launcher, 'message');
+    launcher.send({ declaration: preview });
+    assert.equal((await nativeReceipt)[0], task.toolCallId, 'provider registration shares the same active scope and receipt');
     await assert.rejects(register({ ...preview, title: '另一个任务' }), /requestId/);
     const port = await until(async () => fs.readFile(previewPath, 'utf8').catch(() => ''));
     assert.equal(await (await fetch('http://127.0.0.1:' + port)).text(), 'preview');
@@ -90,6 +122,7 @@ if (simulate === 'launcher') {
     assert.equal(await (await fetch('http://127.0.0.1:' + port)).text(), 'preview');
 
     const reRegister = await start();
+    await activate();
     assert.equal((await reRegister(preview)).toolCallId, task.toolCallId);
     const render = await reRegister({ requestId: randomUUID(), toolId, kind: 'render', title: '视频渲染', command: process.execPath, args: ['-e',
       `const fs = require('node:fs');

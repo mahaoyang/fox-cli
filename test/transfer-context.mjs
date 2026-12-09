@@ -121,13 +121,24 @@ const emptyEntry = {
   workState: { mounts: { selectedTools: ['local-test'] } },
 };
 let stopReason = 'cancelled';
+let launchChecks = 0;
+let contractRevision = 'original';
 const emptyService = createPromptService({
   transferReferences, promptBlocks,
   runner: { start: (_id, _sid, _kind, run) => ({ promise: run() }) },
   conversations: new Map([['p', new Map([['empty', emptyEntry]])]]),
   lifecycle: { isLocked: () => false }, initializations: new Map(), saveConversations() {},
   cancellingPrompts: new Set(), publish() {},
-  listTools: () => [{ id: 'local-test', displayName: '本机工具', exists: true, path: '/tool/path' }],
+  listTools: () => [{ id: 'local-test', displayName: '本机工具', exists: true, path: '/tool/path', contractPath: '/tool/path/SKILL.md', contractRevision }],
+  durableLaunch: {
+    connectionGuidance: 'Stable Fox background entry',
+    async forPrompt(_profile, _entry, tools, options) {
+      assert.equal(options.connection, true);
+      assert(tools.has('local-test'));
+      launchChecks++;
+      return { dispose() {} };
+    },
+  },
   rpc: async (_id, _method, params) => {
     outgoing = params.prompt;
     return { stopReason };
@@ -136,6 +147,8 @@ const emptyService = createPromptService({
 await emptyService.start({ id: 'p', provider: 'claude' }, 'empty', { text: 'hi' }).promise;
 assert.equal(outgoing.length, 2);
 assert.match(outgoing[0].text, /<session_capabilities>[\s\S]*本机工具/);
+assert.match(outgoing[0].text, /Stable Fox background entry/);
+assert.match(outgoing[0].text, /toolId: local-test/);
 assert.equal(outgoing[1].text, 'hi');
 assert.equal(emptyEntry.workState.mounts.injectedTools, undefined);
 assert(emptyEntry.continuation);
@@ -147,6 +160,10 @@ assert.deepEqual(emptyEntry.workState.mounts.injectedTools, ['local-test']);
 assert.equal(emptyEntry.continuation, undefined);
 await emptyService.start({ id: 'p', provider: 'claude' }, 'empty', { text: 'which workspace?' }).promise;
 assert.deepEqual(outgoing.map(block => block.text), ['which workspace?'], 'an unchanged tool index is not repeated');
+assert.equal(launchChecks, 3, 'turn registration stays active without another prompt block');
+contractRevision = 'changed';
+await emptyService.start({ id: 'p', provider: 'claude' }, 'empty', { text: 'after contract edit' }).promise;
+assert.match(outgoing[0].text, /已挂载工具/, 'changes to the contract resend the index even when the tool description is unchanged');
 resetEntryMounts(emptyEntry);
 await emptyService.start({ id: 'p', provider: 'claude' }, 'empty', { text: 'after compaction' }).promise;
 assert.match(outgoing[0].text, /已挂载工具[\s\S]*本机工具/);
@@ -155,3 +172,12 @@ await emptyService.start({ id: 'p', provider: 'claude' }, 'empty', { text: 'disa
 assert.match(outgoing[0].text, /已取消挂载：本机工具/);
 assert.doesNotMatch(outgoing[0].text, /\/tool\/path/);
 assert.deepEqual(emptyEntry.workState.mounts.injectedTools, []);
+
+const oversizedHandoff = buildTransferContext({ events: [
+  { update: { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: '继续迁移，先验证渲染，禁止发布。' } } },
+  { update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: '已移植渲染脚本。' + '长日志'.repeat(5000) + '尚未验证抽帧。' } } },
+] }, { handoff: true, maxBytes: 10000 });
+assert.match(oversizedHandoff.context, /禁止发布/);
+assert.match(oversizedHandoff.context, /尚未验证抽帧/);
+assert(oversizedHandoff.info.bytes <= 10000);
+assert(oversizedHandoff.info.truncated);

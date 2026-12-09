@@ -1,5 +1,5 @@
 import { contextTooltip } from '../../../shared/policies/context-usage/index.js';
-import { briefContextTooltip } from '../../../shared/policies/providers.js';
+import { agentAccountCapabilities } from '../../../shared/policies/agent-features.js';
 import { effortNames, effortChoices, effortOption } from '../../../shared/policies/reasoning.js';
 
 const CONTEXT_SNAPSHOT_LIMIT = 64;
@@ -83,7 +83,7 @@ export function createModelUsage({ $, state, selected, modelChoices, supports, p
     const showEstimatedPercentage = state.contextDetails?.percentageEstimated && !state.contextDetails.hideEstimateMark;
     $('#context-usage').innerHTML = percentage == null ? '上下文 —' : `上下文 <strong class="context-percentage">${showEstimatedPercentage ? '≈' : ''}${percentage.toFixed(1)}%</strong>`;
     const context = hasSession ? state.contextDetails : null;
-    $('#context-usage').title = contextTooltip(context, { brief: briefContextTooltip(selected()?.provider) });
+    $('#context-usage').title = contextTooltip(context, { brief: agentAccountCapabilities(selected()?.provider).briefContext });
     $('#context-usage').classList.toggle('usage-high', percentage >= 80);
   }
   return { composerModel, render: renderUsage };

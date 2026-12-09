@@ -13,3 +13,12 @@ export function catalogModels(configOptions) {
     .filter(model => typeof model.value === 'string' && model.value && model.value !== 'simulation')
     .map(model => ({ value: model.value, name: model.name || model.value }));
 }
+
+// A model change can also switch a relay's native client and thread.
+export function applySessionOptions(session, result) {
+  if (result.configOptions) session.configOptions = result.configOptions;
+  if (result.nativeSessionId) session.nativeSessionId = result.nativeSessionId;
+  if (result.ccrThreads) session.ccrThreads = result.ccrThreads;
+  if (result.executionClient) session.executionClient = result.executionClient;
+  if (result.foxBackgroundTool !== undefined) session.foxBackgroundTool = result.foxBackgroundTool;
+}

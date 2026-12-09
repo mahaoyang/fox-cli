@@ -1,3 +1,4 @@
+import { agentExecution, currentAgentSession } from '../../../shared/policies/agent-features.js';
 import { composerWorkSettings } from '../../../shared/policies/settings.js';
 import { $, toast } from '../../modules/ui.js';
 // Per-session auto-compact, threshold and image-resize switches in the composer footer, plus the shared compaction clock.
@@ -26,7 +27,10 @@ export function createCompressionSettings({ state, selected, resources, composer
     $('#auto-compact').disabled = !selected();
     $('#compact-threshold').disabled = !selected();
     $('#compact-threshold-display').disabled = !selected();
-    $('#auto-compact').closest('label').title = '上下文用量达到阈值时自动压缩对话';
+    const nativeCompaction = agentExecution(selected()?.provider, currentAgentSession(selected())).nativeCompaction;
+    $('#auto-compact').closest('label').title = nativeCompaction
+      ? 'CLI 自行管理原生压缩。开启此开关会按设定阈值额外触发 Fox 压缩。'
+      : '上下文用量达到阈值时自动压缩对话';
     $('#auto-resize').checked = value.autoResize !== false;
     $('#auto-resize').disabled = !selected();
     $('#compact-threshold').value = compactThreshold;

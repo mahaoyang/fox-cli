@@ -6,7 +6,7 @@ import { createQueueClient } from '../../core/queue-client.js';
 import { restoreRunningTask } from '../../modules/session-activity.js';
 import { runCompaction } from '../../modules/compaction.js';
 import { sessionCreationSettings, sessionImageResize } from '../../../shared/policies/settings.js';
-import { agentFeatureMethod } from '../../../shared/policies/agent-features.js';
+import { agentFeatureMethod, currentAgentSession } from '../../../shared/policies/agent-features.js';
 import { createChatStorage } from '../../modules/chat-storage.js';
 import { captureUserInput } from '../../modules/user-input.js';
 import { hasPendingAttachments, resolvePendingAttachments, stripPendingTokens } from '../../modules/pending-attachments.js';
@@ -373,7 +373,7 @@ export function createPrompting({ clearConversation, isClearing, annotations, st
       if (steeringRequests.get(key) !== text) addPromptToQueue(text, selected(), { sent });
       return;
     }
-    if (!agentFeatureMethod(state.initialized, 'steer', item.provider)) return addPromptToQueue(text, selected(), { sent });
+    if (!agentFeatureMethod(state.initialized, 'steer', item.provider, currentAgentSession(item))) return addPromptToQueue(text, selected(), { sent });
     const activity = activityFor(key);
     if (!annotations.begin(sent)) return;
     steeringRequests.set(key, text);

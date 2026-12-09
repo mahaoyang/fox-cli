@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { claudeContext } from '../shared/policies/context-usage/adapters/claude.js';
 import { codexContext } from '../shared/policies/context-usage/adapters/codex.js';
 import { readContextUpdate, contextTooltip, latestContext } from '../shared/policies/context-usage/index.js';
 import { normalizeKiroPacket } from '../shared/policies/context-usage/adapters/kiro.js';
@@ -29,6 +30,11 @@ assert.equal(readContextUpdate({sessionUpdate:'usage_update',used:null,size:2000
 assert.equal(readContextUpdate({sessionUpdate:'usage_update',used:-1,size:0}),undefined);
 assert.match(contextTooltip(codex),/22,560 tokens/);assert.match(contextTooltip(codex),/12,000 token/);
 assert.match(contextTooltip(fallback),/模型长度表兜底/);assert.match(contextTooltip(breakdown),/折算/);
+const claude = claudeContext({ model: 'claude-test', usage: { input_tokens: 50, cache_read_input_tokens: 900, cache_creation_input_tokens: 150, output_tokens: 50 } },
+  { size: 10000, selected: 'default', turnUsage: { requests: 2, cacheRead: 1200, output: 120 } });
+assert.equal(claude.used, 1150);
+assert.match(contextTooltip(claude), /最近请求.*未命中输入 50.*缓存读 900.*缓存写 150/);
+assert.match(contextTooltip(claude, { brief: true }), /本轮累计.*2 次请求.*缓存读 1,200/);
 console.log('Context: native ACP/Kiro/Codex counts, baseline, zero/invalidation, model fallback and unknowns PASS');
 
 {

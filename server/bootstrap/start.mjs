@@ -1,3 +1,4 @@
+import { createTaskMcpEndpoint } from '../infrastructure/durable-tasks/mcp.mjs';
 import { createKiroUpdateNormalizer } from '../infrastructure/providers/kiro-update.mjs';
 import { createProviderTurnTracker } from '../application/tasks/provider-turns.mjs';
 import { createTransferReferenceResolver } from '../application/sessions/transfer-references.mjs';
@@ -9,7 +10,7 @@ import { createCodexLoginStorage } from '../infrastructure/providers/codex-login
 import { createKiroLoginStorage } from '../infrastructure/providers/kiro-login-storage.mjs';
 import { waitForPort } from '../infrastructure/network/proxy.mjs';
 import { createProxyDiagnostics } from '../infrastructure/network/proxy-diagnostics.mjs';
-import { antigravityEnv, deleteAntigravityConversation, readAntigravityUsage, resolveAntigravity } from '../infrastructure/providers/antigravity.mjs';
+import { antigravityAcpArgs, antigravityEnv, deleteAntigravityConversation, readAntigravityUsage, resolveAntigravity } from '../infrastructure/providers/antigravity.mjs';
 import { resolveSystemBinary } from '../infrastructure/processes/installed-binary.mjs';
 import { restorePendingKiroCredentials } from '../infrastructure/providers/kiro-credentials.mjs';
 import { createSimulation } from '../infrastructure/providers/simulation.mjs';
@@ -148,7 +149,7 @@ const { profileFiles, instanceHome, sharedWorkspace, newWorkspace, ensureProfile
 const { rememberSession, markDisconnected } = createConversationCatalog({ conversationState, conversations, sessions, instances, changed: id => { checkpointConversations(); publish(id, 'conversations', sanitize(instances.get(id))); }, checkpoint: () => checkpointConversations() });
 const { rpc, notify, answerPermission, handleAcpLine, rejectPending, settleCancelledPrompt } = createAcpTransport({ acpProcesses, permissionRequests, cancellingPrompts, compactWaiters, conversations, publish, logRuntime, normalizeUpdate: createKiroUpdateNormalizer(conversations), contextChanged: (id, sid) => queueService?.contextChanged(id, sid) });
 const { stopChild, stopAndWait: stopAcpAndWait } = createProcessControl({ defaultGroup: acpProcesses, onStop: (group, id) => { if (group === acpProcesses) rejectPending(id, new Error('Kiro ACP 已断开')); } });
-const { operation, requireSessionCapability, listSavedSessions } = createSessionDiscovery({ instances, initializations, rpc });
+const { operation, requireSessionCapability, listSavedSessions } = createSessionDiscovery({ instances, initializations, conversations, rpc });
 const providerSessions = createProviderSessionProtocol({ rpc, acpProcesses, kiroModels, kiroModelRefreshes, refreshKiroModels: (...args) => refreshKiroModels(...args) });
 const compaction = createCompactionManager({ waiters: compactWaiters, rpc, operation });
 
@@ -174,9 +175,12 @@ runtimes.beforeActivate = async (name, binaryPath, version) => {
   }
 };
 
-const { initializeKiroCredentials, prepareKiro, startAcp, abortStart, refreshKiroModels, queryAntigravityUsage, deleteAntigravitySession, reconnectSession, starts } = createProviderRuntime({ createCcrClientAdapter, createCcrLaunchConfig, getCcrUsage, cachedCcrModels, claudeEnv, claudeSystemEnv, resolveClaude, createClaudeAdapter, createDeepseekAdapter, ccrOrigin, deepseekCredentials, discoverKiroModelTemplate, createSessionProcesses, readCliLogs, createCcrModelDiscovery, createCodexAdapter, createSimulation, restorePendingKiroCredentials, initializeAgentDirectories, executableSearchPath, realUserHome, systemAgentEnv, resolveSystemBinary, antigravityEnv, deleteAntigravityConversation, readAntigravityUsage, resolveAntigravity,  ensureProfile, runtimes, spawn, importingProfiles, acpProcesses, proxyProcesses, loginProcesses, sessions, conversations, initializations, diagnostics, kiroModels, kiroModelRefreshes, applyProxy, assertProxy, stopChild, markDisconnected, handleAcpLine, permissionRequests, compactWaiters, rpc, providerSessions, publish, rejectPending, rememberModelCatalog: (provider, data) => rememberModelCatalog(provider, data), requireSessionCapability,
+const { initializeKiroCredentials, prepareKiro, startAcp, abortStart, refreshKiroModels, queryAntigravityUsage, deleteAntigravitySession, reconnectSession, starts } = createProviderRuntime({ createCcrClientAdapter, createCcrLaunchConfig, getCcrUsage, cachedCcrModels, claudeEnv, claudeSystemEnv, resolveClaude, createClaudeAdapter, createDeepseekAdapter, ccrOrigin, deepseekCredentials, discoverKiroModelTemplate, createSessionProcesses, readCliLogs, createCcrModelDiscovery, createCodexAdapter, createSimulation, restorePendingKiroCredentials, initializeAgentDirectories, executableSearchPath, realUserHome, systemAgentEnv, resolveSystemBinary, antigravityAcpArgs, antigravityEnv, deleteAntigravityConversation, readAntigravityUsage, resolveAntigravity,  ensureProfile, runtimes, spawn, importingProfiles, acpProcesses, proxyProcesses, loginProcesses, sessions, conversations, initializations, diagnostics, kiroModels, kiroModelRefreshes, applyProxy, assertProxy, stopChild, markDisconnected, handleAcpLine, permissionRequests, compactWaiters, rpc, providerSessions, publish, rejectPending, rememberModelCatalog: (provider, data) => rememberModelCatalog(provider, data), requireSessionCapability,
   acquireProviderBackground: id => runtimeResources.acquire(id),
   checkpointProviderEvents: () => checkpointConversations(),
+  openClaudeTaskLaunch: durableTasks && ((id, sessionId) => durableLaunch.forConnection(id, sessionId)),
+  openProviderMcp: durableTasks && ((id, sessionId) => durableLaunch.forMcp(id, sessionId)),
+  startProviderTask: durableTasks && ((id, sid, declaration, signal) => durableLaunch.startForProvider(id, sid, declaration, signal)),
   trackProviderTurn: providerTurns.track,
   logRuntime,
 });
@@ -252,7 +256,7 @@ sessionComponents = await registerSessionComponents({
   preferences: () => appSettings.sessionComponents,
 });
 const durableLaunch = durableTasks && createDurableTaskLaunch({
-  store: durableTasks, createEndpoint: createTaskLaunchEndpoint,
+  store: durableTasks, createEndpoint: createTaskLaunchEndpoint, createMcpEndpoint: createTaskMcpEndpoint,
   getSession: (id, sid) => conversations.get(id)?.get(sid), isLocked: lifecycle.isLocked,
   executionEnvironment: id => agentEnv(instanceHome(id), Object.fromEntries(
     ['PATH', 'LANG', 'LC_ALL', 'CUDA_HOME', 'VIDEO_STUDIO_HOME', 'VIDEO_STUDIO_EPISODES_ROOT']

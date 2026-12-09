@@ -55,7 +55,8 @@ export function readMounts(raw) {
       .slice(0, 32)
       .map(([id, signature]) => [id, signature.slice(0, 1024)]),
   );
-  return { selectedTools: toolIds(value.selectedTools), contexts, injectedTools: toolIds(value.injectedTools), injectedContexts };
+  const injectedToolIndex = typeof value.injectedToolIndex === 'string' ? value.injectedToolIndex.slice(0, 64) : '';
+  return { selectedTools: toolIds(value.selectedTools), contexts, injectedTools: toolIds(value.injectedTools), injectedContexts, injectedToolIndex };
 }
 
 export function normalizeMountsPatch(raw, existing, adapters = new Map()) {
@@ -77,7 +78,7 @@ export function resetInjectedMounts(mounts) {
   if (!mounts || typeof mounts !== 'object') return null;
   const reset = readMounts(mounts);
   if (!Array.isArray(mounts.selectedTools) && !Object.keys(reset.contexts).length) return null;
-  return { ...reset, injectedTools: [], injectedContexts: {} };
+  return { ...reset, injectedTools: [], injectedContexts: {}, injectedToolIndex: '' };
 }
 
 // Reset injected state on an entry after compaction; bumps the epoch so in-flight prompt commits are discarded.

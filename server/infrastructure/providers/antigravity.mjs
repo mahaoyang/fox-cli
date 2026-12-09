@@ -19,6 +19,20 @@ export function antigravityEnv(home, env) {
 }
 
 const runFile = promisify(execFile);
+const workerFlags = new Map();
+
+export async function antigravityAcpArgs(binary, { cwd, env, mcp }) {
+  if (!mcp) return ['acp'];
+  let pending = workerFlags.get(binary);
+  if (!pending) {
+    pending = runFile(binary, ['acp', '--help'], {
+      cwd, env: { ...env, AGY_CLI_DISABLE_AUTO_UPDATE: 'true' }, timeout: 2500, windowsHide: true,
+    }).then(({ stdout, stderr }) => /(?:^|\s)--process-per-session(?:\s|$)/m.test(stdout + '\n' + stderr), () => false);
+    workerFlags.set(binary, pending);
+  }
+  return await pending ? ['acp', '--process-per-session'] : ['acp'];
+}
+
 
 export async function deleteAntigravityConversation(binary, sessionId, { env }) {
   if (typeof sessionId !== 'string' || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(sessionId)) {

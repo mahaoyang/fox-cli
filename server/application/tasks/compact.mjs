@@ -19,7 +19,7 @@ export function createCompactService({ transferReferences, runner, conversations
         }
         if (compaction.isCancelling?.(id, sessionId)) return { status: 'cancelled' };
         await saveConversations();
-        if (!operation(id, 'compact')) throw new ApplicationError('当前 CLI 未提供压缩功能');
+        if (!operation(id, 'compact', sessionId)) throw new ApplicationError('当前 CLI 未提供压缩功能');
         const outcome = await compaction.prepare(id, sessionId)();
         if (outcome.status === 'completed') {
           const references = await transferReferences(entry);

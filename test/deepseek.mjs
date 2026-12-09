@@ -12,14 +12,19 @@ import { exportProfile, validateProfileEntry, restoreProfile } from '../server/i
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'fox-ds-'));
 const stream = (deltas, finish = 'stop') => Readable.from([
   ...deltas.map(delta => `data: ${JSON.stringify({ choices: [{ delta }] })}\r\n\r\n`),
-  `data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: finish }], usage: { prompt_tokens: 10, total_tokens: 20 } })}\n\n`,
+  `data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: finish }], usage: { prompt_tokens: 10, total_tokens: 20, prompt_cache_hit_tokens: 1, prompt_cache_miss_tokens: 9, completion_tokens: 10 } })}\n\n`,
   'data: [DONE]\n\n',
 ]);
 let adapter, server;
 try {
   const packets = [], calls = [], responses = [];
   let pendingApproval, trusted = false;
-  const make = directory => createDeepseekAdapter({ apiKey: 'test', directory, trustSession: () => trusted, emit: p => packets.push(p), permission: p => { pendingApproval = p; }, request: async (route, body, signal) => {
+  const background = [];
+  const make = directory => createDeepseekAdapter({ apiKey: 'test', directory, startBackgroundTask: async (id, declaration, signal) => {
+    signal.throwIfAborted();
+    background.push({ id, declaration });
+    return { task: 'registered' };
+  }, trustSession: () => trusted, emit: p => packets.push(p), permission: p => { pendingApproval = p; }, request: async (route, body, signal) => {
     calls.push({ route, body: structuredClone(body) });
     const result = responses.shift();
     if (typeof result === 'function') return result(signal);
@@ -79,8 +84,12 @@ try {
   assert.equal(calls.length, count + 1, 'rate limiting never triggers retry');
   const saved = JSON.parse(fs.readFileSync(path.join(root, 'sessions', sid + '.json')));
   assert(!JSON.stringify(saved).includes('limited'), 'explicit first-request rejection does not duplicate input on manual retry');
-  responses.push(signal => new Promise((resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true })));
+  responses.push(signal => new Promise((resolve, reject) => {
+    if (signal.aborted) reject(signal.reason);
+    else signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+  }));
   const stopped = adapter.call('session/prompt', { sessionId: sid, prompt: [{ type: 'text', text: 'stop' }] });
+  while (responses.length) await new Promise(resolve => setImmediate(resolve));
   await adapter.call('session/cancel', { sessionId: sid });
   assert.equal((await stopped).stopReason, 'cancelled');
   trusted = true;
@@ -90,12 +99,61 @@ try {
   await adapter.call('session/prompt', { sessionId: sid, prompt: retryPrompt });
   assert.equal(calls.at(-1).body.messages.filter(m => m.role === 'user' && JSON.stringify(m.content).includes('recover this turn')).length, 1, 'manual retry resumes recorded tool progress without duplicating the instruction');
   assert.equal(calls.at(-1).body.messages.at(-1).tool_call_id, 'recover1');
+  fs.writeFileSync(path.join(root, 'large.txt'), 'large-file-signature\n' + '字'.repeat(20000));
+  responses.push(
+    stream([{ tool_calls: [{ index: 0, id: 'large-read', function: { name: 'read_file', arguments: '{"path":"large.txt"}' } }] }], 'tool_calls'),
+    stream([{ tool_calls: [{ index: 0, id: 'recall-large', function: { name: 'search_history', arguments: '{"query":"large-file-signature"}' } }] }], 'tool_calls'),
+    stream([{ content: 'found it' }]),
+  );
+  await adapter.call('session/prompt', { sessionId: sid, prompt: [{ type: 'text', text: 'archive and find' }] });
+  const remembered = calls.at(-1).body.messages;
+  const pagedOutput = remembered.find(message => message.tool_call_id === 'large-read').content;
+  assert(pagedOutput.length < 4500, 'large output is bounded before first model submission');
+  assert.match(remembered.at(-1).content, /large-file-signature/);
+  const details = (await adapter.call('session/context', { sessionId: sid })).context;
+  assert.equal(details.requestUsage.cacheRead, 1);
+  assert.equal(details.turnUsage.requests, 3);
+  assert.equal(details.turnUsage.output, 30);
+  assert.equal(details.used, 20, 'latest window and cumulative turn usage remain separate');
+  const declaration = { requestId: '813cf334-3287-480f-aa5e-2ee883b8e640', toolId: 'video-studio', kind: 'job', title: 'Render', command: 'true', args: [] };
+  responses.push(stream([{ tool_calls: [{ index: 0, id: 'background-1', function: { name: 'start_background_task', arguments: JSON.stringify(declaration) } }] }], 'tool_calls'));
+  await adapter.call('session/prompt', { sessionId: sid, prompt: [{ type: 'text', text: 'register background job' }] });
+  assert.deepEqual(background, [{ id: sid, declaration }]);
+  assert.equal(calls.at(-1).body.messages.at(-1).content, '{"task":"registered"}');
   responses.push(stream([{ content: 'compact summary' }]));
   assert.equal((await adapter.call('session/compact', { sessionId: sid })).compacted, true);
   assert.equal((await adapter.call('session/context', { sessionId: sid })).context, null, 'compaction invalidates the pre-summary usage');
   responses.push(stream([{ content: 'resumed' }]));
   await adapter.call('session/prompt', { sessionId: sid, prompt: [{ type: 'text', text: 'continue' }] });
   assert.match(calls.at(-1).body.messages[0].content, /compact summary/);
+  const aged = await adapter.call('session/new', { cwd: root });
+  const agedPrompt = text => adapter.call('session/prompt', { sessionId: aged.sessionId, prompt: [{ type: 'text', text }] });
+  for (let i = 0; i < 8; i++) await agedPrompt(`history ${i} ${'内容'.repeat(3900)}`);
+  responses.push(Object.assign(new Error('summary unavailable'), { status: 503 }), stream([{ content: 'foreground answer' }]));
+  await agedPrompt('continue despite summary failure');
+  assert.deepEqual(calls.at(-2).body.messages.map(message => message.role), ['system', 'user']);
+  assert.equal(calls.at(-2).body.tools, undefined);
+  assert.match(calls.at(-2).body.messages[1].content, /## user\nhistory 0/);
+  assert.match(calls.at(-1).body.messages[0].content[0].text, /history 0/, 'failed maintenance keeps history available');
+  const beforeBackoff = calls.length;
+  await agedPrompt('one more turn');
+  assert.equal(calls.length - beforeBackoff, 1, 'failed automatic summaries back off');
+  const blocked = await adapter.call('session/new', { cwd: root });
+  const blockedFile = path.join(root, 'sessions', `${blocked.sessionId}.json`);
+  await adapter.call('session/close', { sessionId: blocked.sessionId });
+  const blockedState = JSON.parse(fs.readFileSync(blockedFile, 'utf8'));
+  blockedState.context = { requestUsage: { cacheRead: 0, uncachedInput: 20000 } };
+  blockedState.messages = Array.from({ length: 4 }, (_, i) => [
+    { role: 'user', content: `q${i}` },
+    { role: 'assistant', content: '', tool_calls: [{ id: `read-${i}`, type: 'function', function: { name: 'read_file', arguments: '{"path":"sample.txt"}' } }] },
+    { role: 'tool', tool_call_id: `read-${i}`, content: 'o'.repeat(12000) },
+  ]).flat();
+  fs.writeFileSync(blockedFile, JSON.stringify(blockedState));
+  fs.writeFileSync(blockedFile.replace(/\.json$/, '.pages'), 'page directory is unavailable');
+  const blockedStart = calls.length;
+  await adapter.call('session/prompt', { sessionId: blocked.sessionId, prompt: [{ type: 'text', text: 'continue without paging' }] });
+  assert.equal(calls.length - blockedStart, 1);
+  assert.equal(calls.at(-1).body.messages[2].content.length, 12000, 'a failed page write preserves the history and sends the prompt');
   responses.push(Readable.from([JSON.stringify({ is_available: true, balance_infos: [{ currency: 'CNY', total_balance: '12.30', topped_up_balance: '10.00', granted_balance: '2.30' }] })]));
   const { data } = await adapter.call('account/usage');
   assert.equal(quotaValues('deepseek', data).bottom, '¥12.30');

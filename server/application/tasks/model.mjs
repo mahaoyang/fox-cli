@@ -1,3 +1,4 @@
+import { applySessionOptions, optionChoices } from '../../../shared/policies/config-options.js';
 import { ApplicationError } from '../../../shared/contracts/errors.js';
 import { effortOption } from '../../../shared/policies/reasoning.js';
 
@@ -24,14 +25,10 @@ export function createModelService({ runner, conversations, providerSessions, sa
       if (lifecycle.isLocked(id, sessionId)) throw new ApplicationError('当前任务进行中，请在任务结束后切换模型或思考深度');
       if (configId === 'model') await providerSessions.refreshModelOptions(item, entry, data.value);
       const option = entry.session.configOptions?.find(o => o.id === configId);
-      const choices = (option?.options || []).flatMap(o => o.options || [o]);
+      const choices = optionChoices(option);
       if (!choices.some(o => o.value === data.value)) throw new ApplicationError('模型不在当前可用列表中', { code: 'invalid_input', status: 400 });
       const { result, reasoningEffort } = await providerSessions.setOption(item, entry, configId, data.value);
-      if (result.ccrThreads) {
-        entry.session.nativeSessionId = result.nativeSessionId;
-        entry.session.ccrThreads = result.ccrThreads;
-      }
-      if (result.configOptions) entry.session.configOptions = result.configOptions;
+      applySessionOptions(entry.session, result);
       if (reasoningEffort !== undefined) entry.settings.reasoningEffort = reasoningEffort;
       if (configId === 'model') entry.settings.model = entry.session.configOptions?.find(o => o.id === 'model')?.currentValue || data.value;
       if (configId !== 'model' && effortOption(entry.session.configOptions)?.id === configId) entry.settings.reasoningEffort = data.value;

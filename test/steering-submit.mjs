@@ -1,4 +1,4 @@
-import { agentFeatureMethod } from '../shared/policies/agent-features.js';
+import { agentFeatureMethod, currentAgentSession } from '../shared/policies/agent-features.js';
 import { createAnnotationDrafts } from '../public/modules/annotation-drafts.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -23,7 +23,7 @@ const context = vm.createContext({
   addPromptToQueue: (text, target = current, options = {}) => { queuedMessages.push({ text, target: { ...target }, options }); if (target.id === current.id && target.sessionId === current.sessionId && input.value.trim() === text) input.value = ''; },
   hasPendingAttachments: () => false, stagingQueue: { has: () => false },
   shouldResumeQueue: () => activity.lastTaskStatus !== 'cancelled',
-  selected: () => current, $: () => input, agentFeatureMethod,
+  selected: () => current, $: () => input, agentFeatureMethod, currentAgentSession,
   api: async (_url, _method, body) => { calls++; assert.equal(body.sessionId, 'one'); return new Promise((resolve, reject) => { finish = { resolve, reject }; }); },
   saveDraft: () => drafts++, toast: text => notices.push(text)
 });

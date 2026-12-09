@@ -1,3 +1,4 @@
+import { applySessionOptions, optionChoices } from '../../../shared/policies/config-options.js';
 import { createProviderModelProtocol } from './model-protocol.mjs';
 import { effortOption } from '../../../shared/policies/reasoning.js';
 import { sessionTrustAllTools } from '../../../shared/policies/settings.js';
@@ -9,9 +10,9 @@ export function createProviderSessionProtocol({ rpc, acpProcesses, kiroModels, k
   async function restoreOption(id, session, configId, value) {
     const option = session.configOptions?.find(option => option.id === configId);
     if (!value || !option || option.currentValue === value) return;
-    if (!(option.options || []).flatMap(choice => choice.options || [choice]).some(choice => choice.value === value)) return;
+    if (!optionChoices(option).some(choice => choice.value === value)) return;
     const result = await rpc(id, 'session/set_config_option', { sessionId: session.sessionId, configId, value });
-    if (result.configOptions) session.configOptions = result.configOptions;
+    applySessionOptions(session, result);
   }
 
   async function prepareCreate(item, model, { transfer = false } = {}) {
@@ -36,15 +37,17 @@ export function createProviderSessionProtocol({ rpc, acpProcesses, kiroModels, k
     if (depth) await restoreOption(id, session, depth.id, settings.reasoningEffort);
   }
 
-  async function load(id, entry, { allowEmpty }) {
+  async function load(id, entry, { allowEmpty, skipHistory } = {}) {
     const { sessionId, cwd, session } = entry;
     const ccrThreads = session?.ccrThreads;
     const switchedToCodex = Boolean(ccrThreads?.claude && ccrThreads.codex === session.nativeSessionId);
     return { ...await rpc(id, 'session/load', {
-      sessionId, cwd, nativeSessionId: session?.nativeSessionId, ccrThreads,
+      sessionId, cwd, nativeSessionId: session?.nativeSessionId, ccrThreads, executionClient: session?.executionClient,
       reasoningEffort: effortOption(session?.configOptions)?.currentValue || entry.settings?.reasoningEffort || undefined,
       model: modelOption(session)?.currentValue,
       allowEmpty: allowEmpty || switchedToCodex, mcpServers: [],
+      foxBackgroundTool: session?.foxBackgroundTool,
+      skipHistory: skipHistory === true,
       ...(sessionTrustAllTools(entry) ? { _meta: { kiro: { policyPreset: ['allow-all'] } } } : {}),
     }), sessionId, cwd };
   }

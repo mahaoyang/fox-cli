@@ -1,11 +1,18 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { ccrClientFamily } from '../../../shared/policies/providers.js';
 import { discoverCcrModels } from './ccr.mjs';
 
 const day = 24 * 60 * 60 * 1000;
 const retryInterval = day / 24;
 const refreshes = new Map();
+const validClient = client => client === 'claude' || client === 'codex';
+const catalogResult = (entries, catalogErrors = []) => ({
+  models: entries.map(entry => entry.id),
+  clients: Object.fromEntries(entries.map(entry => [entry.id, validClient(entry.client) ? entry.client : ccrClientFamily(entry.id)])),
+  catalogErrors,
+});
 
 export async function cachedCcrModels(home, options) {
   const { baseUrl, apiKey, signal } = options;
@@ -18,8 +25,8 @@ export async function cachedCcrModels(home, options) {
     ? stored.entries.filter(entry => typeof entry?.id === 'string' && Number.isFinite(entry.seenAt))
     : [];
   const now = Date.now();
-  if (previous.length && stored.sampled && now - stored.checkedAt < (stored.partial ? retryInterval : day)) {
-    return { models: previous.map(entry => entry.id), catalogErrors: [] };
+  if (previous.length && previous.every(entry => validClient(entry.client)) && stored.sampled && now - stored.checkedAt < (stored.partial ? retryInterval : day)) {
+    return catalogResult(previous);
   }
 
   let refresh = refreshes.get(file);
@@ -34,11 +41,14 @@ export async function cachedCcrModels(home, options) {
         ? first.concat(await Promise.allSettled([discoverCcrModels(options), discoverCcrModels(options)]))
         : first;
       if (signal?.aborted) throw new Error(typeof signal.reason === 'string' ? signal.reason : '已手动断开');
-      const models = new Set();
+      const models = new Map();
       const catalogErrors = new Set();
       for (const sample of samples) {
         if (sample.status === 'fulfilled') {
-          for (const id of sample.value.models) models.add(id);
+          for (const id of sample.value.models) {
+            const client = sample.value.clients[id];
+            if (!models.has(id) || client === ccrClientFamily(id)) models.set(id, client);
+          }
           for (const message of sample.value.catalogErrors) catalogErrors.add(message);
         } else {
           catalogErrors.add(sample.reason.message);
@@ -50,7 +60,7 @@ export async function cachedCcrModels(home, options) {
         .filter(entry => checkedAt - entry.seenAt < 7 * day || catalogErrors.size)
         .map(entry => [entry.id, entry]));
       const partial = !!catalogErrors.size || [...entries.keys()].some(id => !models.has(id));
-      for (const id of models) entries.set(id, { id, seenAt: checkedAt });
+      for (const [id, client] of models) entries.set(id, { id, client, seenAt: checkedAt });
       const catalog = { scope, checkedAt, partial, sampled: true, entries: [...entries.values()] };
       const temporary = path.join(directory, `model-catalog-${randomUUID()}.tmp`);
       try {
@@ -61,7 +71,7 @@ export async function cachedCcrModels(home, options) {
         // Discovery still works when the profile directory is read-only.
         await rm(temporary, { force: true }).catch(() => {});
       }
-      return { models: catalog.entries.map(entry => entry.id), catalogErrors: [...catalogErrors] };
+      return catalogResult(catalog.entries, [...catalogErrors]);
     })().finally(() => refreshes.delete(file));
     refreshes.set(file, refresh);
   }
@@ -78,5 +88,5 @@ export async function cachedCcrModels(home, options) {
     });
   }
   void refresh.catch(() => {});
-  return { models: previous.map(entry => entry.id), catalogErrors: [] };
+  return catalogResult(previous);
 }

@@ -1,3 +1,4 @@
+import { sessionTrustAllTools } from '../../../shared/policies/settings.js';
 import { readMounts } from '../../domain/session-mounts.mjs';
 
 function validate(data) {
@@ -13,8 +14,10 @@ function validate(data) {
   return { requestId: requestId.toLowerCase(), toolId, kind, title: title.trim(), command, args };
 }
 
-export function createDurableTaskLaunch({ store, createEndpoint, getSession, isLocked, executionEnvironment, changed }) {
+export function createDurableTaskLaunch({ store, createEndpoint, createMcpEndpoint, getSession, isLocked, executionEnvironment, changed }) {
   let shuttingDown = false;
+  const activeScopes = new Map();
+  const scopeKey = (profileId, sessionId) => JSON.stringify([profileId, sessionId]);
   async function launch(scope, input, authorized) {
     const declaration = validate(input);
     if (shuttingDown || !authorized()) throw new Error('后台任务启动权限已过期，请从当前会话发起');
@@ -34,17 +37,43 @@ export function createDurableTaskLaunch({ store, createEndpoint, getSession, isL
   }
 
   const endpoint = createEndpoint(launch);
+  const mcp = createMcpEndpoint?.(launch);
   return {
-    async forPrompt(profileId, entry, tools) {
+    connectionGuidance: '确需任务在退出 Fox 后继续时，通过 Bash 前台执行 ELECTRON_RUN_AS_NODE=1 "$FOX_BACKGROUND_NODE" "$FOX_BACKGROUND_LAUNCHER"，从 stdin 传 JSON：requestId（UUID，重试沿用）、toolId、kind（render|preview|job）、title、command、args[]。预览在宿主内前台常驻并独立探测就绪。由 Fox 面板跟踪，无需重复启动。',
+    async startForProvider(profileId, sessionId, declaration, signal) {
+      const key = scopeKey(profileId, sessionId);
+      const scope = activeScopes.get(key);
+      return launch(scope, declaration, () => scope && activeScopes.get(key) === scope && !signal.aborted);
+    },
+    async forMcp(profileId, sessionId) {
+      return mcp?.grant(() => {
+        const scope = activeScopes.get(scopeKey(profileId, sessionId()));
+        return scope && sessionTrustAllTools(scope.entry) ? scope : null;
+      });
+    },
+    async forConnection(profileId, sessionId) {
+      const key = scopeKey(profileId, sessionId);
+      return endpoint.grant(null, {
+        connection: true,
+        resolveScope: () => activeScopes.get(key),
+      });
+    },
+    async forPrompt(profileId, entry, tools, { connection = false } = {}) {
       if (shuttingDown || !entry.cwd || !tools.size) return;
-      const grant = await endpoint.grant({ profileId, sessionId: entry.sessionId, entry, cwd: entry.cwd, tools });
+      const scope = { profileId, sessionId: entry.sessionId, entry, cwd: entry.cwd, tools };
+      if (connection) {
+        const key = scopeKey(profileId, entry.sessionId);
+        activeScopes.set(key, scope);
+        return { dispose: () => { if (activeScopes.get(key) === scope) activeScopes.delete(key); } };
+      }
+      const grant = await endpoint.grant(scope);
       if (!grant) return;
       return {
         dispose: grant.dispose,
         text: `[Fox 跨退出后台任务]
-仅当任务需在退出 Fox 后继续时，前台运行下列命令并从 stdin 传 JSON（本轮有效，勿转述）：
+仅当独立任务需要在退出 Fox 后继续时使用。下一步依赖命令结果、凭据或交互时沿用原执行方式。前台运行下列命令并从 stdin 传 JSON（本轮有效，勿转述）：
 ${grant.command}
-字段 requestId(UUID，重试沿用)、toolId、kind(render|preview|job)、title、command、args[]；预览须前台常驻。结果在 Fox 面板，不会唤起新轮次。
+字段 requestId(UUID，核对重试时沿用 ID 和参数)、toolId、kind(render|preview|job)、title、command、args[]。登记成功后由 Fox 接管，避免重复启动。预览命令在宿主内保持前台运行，用独立且有时限的探测确认就绪。结果在 Fox 面板，不会唤起新轮次。
 toolId：${[...tools].map(([id, label]) => `${id}=${label}`).join('；')}`,
       };
     },
@@ -62,6 +91,6 @@ toolId：${[...tools].map(([id, label]) => `${id}=${label}`).join('；')}`,
         if (!confirmed) shuttingDown = false;
       }
     },
-    close: endpoint.close,
+    async close() { await Promise.all([endpoint.close(), mcp?.close()]); },
   };
 }

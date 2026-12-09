@@ -26,9 +26,13 @@ export function createNotificationHandler({ permissionRequests, cancellingPrompt
       }
       const entry = conversations.get(id)?.get(packet.sessionId);
       if (!entry || entry.archivedAt) return true;
+      if (entry.restoring) {
+        if (meta?.kind !== 'output_progress' && !meta?.live) appendStoredAcpEvent(entry.restoring, packet);
+        return true;
+      }
       // Live progress is only for open views; it is never stored in history.
       if (meta?.kind === 'output_progress' || meta?.live) {
-        if (!entry.restoring) publish(id, 'acp-update', packet);
+        publish(id, 'acp-update', packet);
         return true;
       }
       if (compactionStatus === 'completed') resetEntryMounts(entry);
@@ -41,7 +45,7 @@ export function createNotificationHandler({ permissionRequests, cancellingPrompt
       if (entry && update?.sessionUpdate === 'config_option_update') {
         entry.session.configOptions = update.configOptions;
       }
-      if (!entry.restoring) publish(id, 'acp-update', packet);
+      publish(id, 'acp-update', packet);
       return true;
     }
     if (msg.method === 'session/request_permission') {

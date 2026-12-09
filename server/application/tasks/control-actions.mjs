@@ -1,5 +1,5 @@
 import { hasPendingAttachments } from '../../../shared/contracts/pending-attachment.js';
-import { agentFeatureMethod } from '../../../shared/policies/agent-features.js';
+import { resolveAgentCapabilities } from '../../../shared/policies/agent-features.js';
 import { actionResult } from '../result.mjs';
 import { randomUUID } from 'node:crypto';
 const CANCEL_FALLBACK_MS = 5000;
@@ -10,6 +10,7 @@ export function createTaskControlActions({ durableTasks, runner, promptBlocks, m
         const data = input, sessionId = data.sessionId;
         if (!sessionId) return actionResult( 409, { error: '当前会话已切换' });
         const key = promptKey(id, sessionId);
+        const session = conversations?.get(id)?.get(sessionId)?.session;
         const cancelPermissions = () => {
           if (initializations?.get(id)?.protocolVersion === 2) return;
           for (const request of permissionRequests.values()) {
@@ -32,12 +33,12 @@ export function createTaskControlActions({ durableTasks, runner, promptBlocks, m
             settleCancelledPrompt?.(id, sessionId);
           };
           if (force) {
-            try { providerTasks.cancel(item, id, sessionId, { force: true }); } catch {}
+            try { providerTasks.cancel(item, id, sessionId, { force: true, session }); } catch {}
             fallback();
             return actionResult( 200, { requested: true, forced: true, kind: 'compact' });
           }
           try {
-            await providerTasks.cancel(item, id, sessionId, { timeout: CANCEL_FALLBACK_MS });
+            await providerTasks.cancel(item, id, sessionId, { timeout: CANCEL_FALLBACK_MS, session });
           } catch {
             fallback();
             return actionResult( 200, { requested: true, forced: true, kind: 'compact' });
@@ -50,12 +51,12 @@ export function createTaskControlActions({ durableTasks, runner, promptBlocks, m
         cancellingPrompts.add(key);
         cancelPermissions();
         if (force) {
-          try { providerTasks.cancel(item, id, sessionId, { force: true }); } catch {}
+          try { providerTasks.cancel(item, id, sessionId, { force: true, session }); } catch {}
           settleCancelledPrompt?.(id, sessionId);
           return actionResult( 200, { requested: true, forced: true });
         }
         try {
-          await providerTasks.cancel(item, id, sessionId, { timeout: CANCEL_FALLBACK_MS });
+          await providerTasks.cancel(item, id, sessionId, { timeout: CANCEL_FALLBACK_MS, session });
         } catch (error) {
           if (!isCurrent()) return actionResult(409, { code: 'task_changed', error: '原任务已结束或已切换' });
           if (settleCancelledPrompt?.(id, sessionId)) return actionResult( 200, { requested: true, forced: true });
@@ -103,15 +104,17 @@ export function createTaskControlActions({ durableTasks, runner, promptBlocks, m
         // acceptance unknown and must not cause a second delivery.
         const rejected = error => actionResult(409, { error, code: 'steer_rejected' });
         const data = input;
-        const method = agentFeatureMethod(initializations.get(id), 'steer', item.provider);
-        if (!method) return rejected('当前 CLI 未声明支持中途插话');
         const sessionId = data.sessionId, key = promptKey(id, sessionId), message = String(data.text || '').trim();
+        const entry = conversations.get(id)?.get(sessionId);
+        const capabilities = resolveAgentCapabilities(initializations.get(id), item.provider, entry?.session);
+        const method = capabilities.operations.steer;
+        if (!method) return rejected('当前 CLI 未声明支持中途插话');
         if (!hasActivePrompt(id, sessionId) || cancellingPrompts.has(key)) return rejected('当前没有可插话的运行任务');
         if (hasPendingAttachments(message)) return actionResult(409, { error: '附件尚未就绪，请重新上传后发送', code: 'attachment_not_ready' });
         if (!message || message.startsWith('/')) return rejected('插话仅支持普通消息');
         const taskId = runner?.list(id).find(task => task.sessionId === sessionId)?.taskId;
-        const prompt = await promptBlocks(message, conversations.get(id)?.get(sessionId), { ...(initializations.get(id)?.agentCapabilities?.promptCapabilities || {image:false}), provider:item.provider });
-        const payload = providerTasks.steerPayload(item, { sessionId, message, prompt });
+        const prompt = await promptBlocks(message, entry, capabilities.prompt);
+        const payload = providerTasks.steerPayload(item, { sessionId, message, prompt, session: entry?.session });
         if (!payload) return rejected('当前 CLI 插话不支持图片');
         // Attachment resolution is asynchronous: do not steer a different or finished turn.
         if (!hasActivePrompt(id, sessionId) || cancellingPrompts.has(key) || (taskId && runner.list(id).find(task => task.sessionId === sessionId)?.taskId !== taskId)) return rejected('当前回复已结束');

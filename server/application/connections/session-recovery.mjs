@@ -1,3 +1,4 @@
+import { readContextUpdate } from '../../../shared/policies/context-usage/index.js';
 import { effortOption } from '../../../shared/policies/reasoning.js';
 
 // Configuration/status events do not imply that the CLI persisted a conversation.
@@ -5,11 +6,6 @@ const conversationEvents = new Set([
   'user_message_chunk', 'agent_message_chunk', 'agent_thought_chunk',
   'tool_call', 'tool_call_update',
 ]);
-function canReplaceMissingThread(entry, events) {
-  return Boolean(entry.continuation) || !events.some(packet =>
-    !packet.historyOnly && conversationEvents.has((packet.update || packet).sessionUpdate));
-}
-
 // Own reconnect deduplication and rollback; provider adapters own native thread recovery.
 export function createSessionRecovery({ acpProcesses, requireSessionCapability, providerSessions }) {
   const reconnects = new Map();
@@ -23,18 +19,28 @@ export function createSessionRecovery({ acpProcesses, requireSessionCapability, 
     if (!entry?.disconnected || !acpProcesses.has(id)) return;
     requireSessionCapability(id, 'load');
     const previousEvents = entry.events;
-    entry.events = [];
-    entry.restoring = true;
+    const hasTranscript = previousEvents.some(packet =>
+      !packet.historyOnly && conversationEvents.has((packet.update || packet).sessionUpdate));
+    const replay = entry.restoring = [];
     try {
       const savedOptions = entry.session?.configOptions || [];
-      entry.session = await providerSessions.load(id, entry, { allowEmpty: canReplaceMissingThread(entry, previousEvents) });
-      await providerSessions.restoreSettings(id, entry.session, savedOptions);
-      entry.settings.model = entry.session.configOptions?.find(o => o.id === 'model')?.currentValue || '';
-      entry.settings.reasoningEffort = effortOption(entry.session.configOptions)?.currentValue || '';
-      if (previousEvents.length) entry.events = previousEvents;
+      const session = await providerSessions.load(id, entry, {
+        allowEmpty: Boolean(entry.continuation) || !hasTranscript,
+        skipHistory: hasTranscript,
+      });
+      await providerSessions.restoreSettings(id, session, savedOptions);
+      if (hasTranscript) {
+        const context = replay.findLast(packet => !packet.historyOnly &&
+          readContextUpdate(packet.update || packet) !== undefined);
+        if (context) entry.events = [...previousEvents, context];
+      } else if (replay.length) {
+        entry.events = [...previousEvents, ...replay];
+      }
+      entry.session = session;
+      entry.settings.model = session.configOptions?.find(o => o.id === 'model')?.currentValue || '';
+      entry.settings.reasoningEffort = effortOption(session.configOptions)?.currentValue || '';
       delete entry.disconnected;
-    } catch (error) { entry.events = previousEvents; throw error; }
-    finally { delete entry.restoring; }
+    } finally { delete entry.restoring; }
   }
   return { reconnectSession };
 }

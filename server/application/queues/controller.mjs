@@ -123,13 +123,13 @@ export function createQueueService({ runner, instances, conversations, lifecycle
     return snapshot(id, sid);
   }
   function evaluateAutoCompaction(task) {
-    if (task.kind !== 'prompt' || task.status !== 'succeeded' || task.result?.stopReason !== 'end_turn') return false;
+    if (task.kind !== 'prompt' || task.status !== 'succeeded' || task.result?.stopReason !== 'end_turn' || task.result.compacted === true) return false;
     const item = instances.get(task.profileId), entry = get(task.profileId, task.sessionId);
     const work = entry?.workState;
     if (!item || !entry || entry.archivedAt || !work?.autoCompact) return false;
     const control = state(task.profileId, task.sessionId);
     if (control.lastEvaluatedAutoCompactTaskId === task.taskId) return false;
-    if (!operation(item.id, 'compact')) return false;
+    if (!operation(item.id, 'compact', task.sessionId)) return false;
     const model = entry.session?.configOptions?.find(option => option.id === 'model')?.currentValue;
     const context = latestContext(entry.events, { provider: item.provider, model });
     if (context?.percentage == null) {
@@ -226,7 +226,7 @@ export function createQueueService({ runner, instances, conversations, lifecycle
     }
     if (command.text === '/help') {
       accepted();
-      const commands = cliCommands({ provider: item.provider, compact: Boolean(operation(item.id, 'compact')), modes: entry.session?.modes?.availableModes || [] });
+      const commands = cliCommands({ provider: item.provider, compact: Boolean(operation(item.id, 'compact', sid)), modes: entry.session?.modes?.availableModes || [] });
       const packets = [
         { sessionId: sid, update: { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: '/help' } } },
         { sessionId: sid, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: `快捷命令\n${commands.map(command => `${command.name}  ${command.description}`).join('\n')}` } } },

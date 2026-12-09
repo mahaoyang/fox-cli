@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { createHash } from 'node:crypto';
+import { resolveAgentCapabilities } from '../../../shared/policies/agent-features.js';
 import { hasPendingAttachments } from '../../../shared/contracts/pending-attachment.js';
 import { appendHistory, editHistory } from '../../domain/history.mjs';
 import { TRANSFER_PROTOCOL_VERSION, transferHistoryBlocks } from '../../../shared/contracts/session-transfer.js';
@@ -17,10 +18,8 @@ function formatToolLabel(tool) {
   return display || raw || base || 'tool';
 }
 
-const TOOL_INDEX = 'tool-index';
-
 export function createPromptService({ transferReferences, runner, promptBlocks, conversations, lifecycle, initializations, reconnectSession, rpc, saveConversations, checkpointConversations = saveConversations, cancellingPrompts, publish, listTools = () => [], mountContexts = new Map(), durableLaunch }) {
-  async function resolveMountBlocks(entry) {
+  async function resolveMountBlocks(entry, connectionLaunch, nativeLaunch) {
     const rawMounts = entry.workState?.mounts;
     if (!rawMounts || typeof rawMounts !== 'object') return { blocks: [], notes: [], commit: () => {} };
     const mountsResetEpoch = entry._mountsResetEpoch || 0;
@@ -44,16 +43,16 @@ export function createPromptService({ transferReferences, runner, promptBlocks, 
       const inside = tool.contractPath && path.dirname(tool.contractPath) === tool.path;
       const where = inside || !tool.contractPath ? tool.contractPath || tool.path : `${tool.path}（入口 ${tool.contractPath}）`;
       const desc = tool.description ? ` — ${tool.description.replace(/\s+/g, ' ').trim().slice(0, 80)}` : '';
-      return `- ${tool.displayName || formatToolLabel(tool)}: ${where}${desc}`;
+      const taskId = (connectionLaunch || nativeLaunch) && durableLaunch && tool.contractPath ? ` [toolId: ${id}]` : '';
+      return `- ${tool.displayName || formatToolLabel(tool)}${taskId}: ${where}${desc}`;
     });
     const nextInjectedContexts = { ...mounts.injectedContexts };
+    if (connectionLaunch && taskTools.size && durableLaunch?.connectionGuidance) toolLines.push(durableLaunch.connectionGuidance);
     const index = toolLines.join('\n');
-    const indexSignature = index && createHash('sha256').update(index).digest('hex');
-    if (indexSignature !== (mounts.injectedContexts[TOOL_INDEX] || '')) {
-      if (index) {
-        blocks.push(`[已挂载工具] 用途匹配时先读入口文档再动手，以现行文档为准而非历史做法。\n${index}`);
-        nextInjectedContexts[TOOL_INDEX] = indexSignature;
-      } else delete nextInjectedContexts[TOOL_INDEX];
+    const revisions = mounts.selectedTools.map(id => byId.get(id)?.contractRevision || '');
+    const indexSignature = index && createHash('sha256').update(JSON.stringify([index, revisions])).digest('hex');
+    if (index && indexSignature !== mounts.injectedToolIndex) {
+      blocks.push(`[已挂载工具] 首次使用、索引更新或需要核对时先读入口文档。旧工程迁移也按现行文档执行，可复用本会话已确认的内容。\n${index}`);
     }
 
     const toRemove = mounts.injectedTools.filter(id => !selectedSet.has(id));
@@ -87,10 +86,9 @@ export function createPromptService({ transferReferences, runner, promptBlocks, 
     }
 
     // Durable launches need the mounted tools on every prompt, even with nothing new to say.
-    if (!blocks.length) return { blocks: [], notes, taskTools, commit: () => {} };
     return {
       notes, taskTools,
-      blocks: [{ type: 'text', text: `<session_capabilities>\n${blocks.join('\n\n')}\n</session_capabilities>` }],
+      blocks: blocks.length ? [{ type: 'text', text: `<session_capabilities>\n${blocks.join('\n\n')}\n</session_capabilities>` }] : [],
       commit: () => {
         if ((entry._mountsResetEpoch || 0) !== mountsResetEpoch) return;
         entry.workState ||= {};
@@ -98,6 +96,7 @@ export function createPromptService({ transferReferences, runner, promptBlocks, 
           ...readMounts(entry.workState.mounts),
           injectedTools: [...nextInjectedTools],
           injectedContexts: nextInjectedContexts,
+          injectedToolIndex: indexSignature,
         };
       },
     };
@@ -132,9 +131,11 @@ export function createPromptService({ transferReferences, runner, promptBlocks, 
           Object.assign(entry, { continuation: plan.context, continuationVersion: TRANSFER_PROTOCOL_VERSION, transferSeed: plan.seed, transferReferences: references, transferContextInfo: plan.info });
         }
         const handoff = await handoffPromptBlocks(entry, transferReferences);
-        const capabilities = { ...(initializations.get(id)?.agentCapabilities?.promptCapabilities || { image: false }), provider: item.provider };
-        const mountResolution = await resolveMountBlocks(entry);
-        const blocks = await promptBlocks(content, entry, capabilities);
+        const capabilities = resolveAgentCapabilities(initializations.get(id), item.provider, entry.session);
+        const connectionLaunch = !item.simulation && capabilities.backgroundLaunch === 'connection';
+        const nativeLaunch = !item.simulation && capabilities.backgroundLaunch === 'provider-tool';
+        const mountResolution = await resolveMountBlocks(entry, connectionLaunch, nativeLaunch);
+        const blocks = await promptBlocks(content, entry, capabilities.prompt);
         if (cancellingPrompts.has(`${id}:${sessionId}`)) return { stopReason: 'cancelled' };
         const queueCommandId = data.queueCommandId;
         const priorPacket = queueCommandId && entry.events?.find(event => !event.historyOnly && event.update?._meta?.foxQueueCommandId === queueCommandId);
@@ -149,11 +150,11 @@ export function createPromptService({ transferReferences, runner, promptBlocks, 
         const context = transferHistoryBlocks(entry);
         if (cancellingPrompts.has(`${id}:${sessionId}`)) return { stopReason: 'cancelled' };
         if (durableLaunch && mountResolution.taskTools?.size) {
-          try { launch = await durableLaunch.forPrompt(id, entry, mountResolution.taskTools); }
+          try { launch = await durableLaunch.forPrompt(id, entry, mountResolution.taskTools, { connection: connectionLaunch || nativeLaunch }); }
           catch (error) { console.error('Cannot prepare durable task launcher:', error.message); }
         }
         if (cancellingPrompts.has(`${id}:${sessionId}`)) return { stopReason: 'cancelled' };
-        const launchBlocks = launch ? [{ type: 'text', text: launch.text }] : [];
+        const launchBlocks = launch?.text ? [{ type: 'text', text: launch.text }] : [];
         const result = await rpc(id, 'session/prompt', { sessionId, prompt: [...context, ...handoff, ...mountResolution.blocks, ...launchBlocks, ...blocks], ...(item.simulation ? { queued: data.queued === true } : {}) });
         if (result?.stopReason !== 'cancelled') {
           mountResolution.commit();

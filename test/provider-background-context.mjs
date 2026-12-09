@@ -1,0 +1,156 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { agentFeatureMethod, resolveAgentCapabilities } from '../shared/policies/agent-features.js';
+import { applySessionOptions } from '../shared/policies/config-options.js';
+import { createProviderTaskProtocol } from '../server/infrastructure/providers/task-protocol.mjs';
+import { createCodexAdapter } from '../server/infrastructure/providers/codex.mjs';
+import { createSessionProcesses } from '../server/infrastructure/processes/sessions.mjs';
+import { createTaskMcpEndpoint } from '../server/infrastructure/durable-tasks/mcp.mjs';
+
+const init = { agentCapabilities: {
+  promptCapabilities: { image: true }, loadSession: true,
+  _meta: { fox: { extensionMethods: ['session/compact', 'account/usage', '_session/steer', '_kiro/session/compact'] } },
+} };
+const withModel = (currentValue, extra = {}, promptCapabilities) => ({
+  configOptions: [{ id: 'model', currentValue, options: [{ value: currentValue, _meta: { fox: { promptCapabilities } } }] }],
+  ...extra,
+});
+const agy = resolveAgentCapabilities(init, 'antigravity', withModel('claude-sonnet-5-5', { foxBackgroundTool: true }));
+assert.equal(agy.client, 'antigravity');
+assert.equal(agy.backgroundLaunch, 'provider-tool');
+assert.equal(agy.account.usageSource, 'local-command');
+assert.equal(agy.prompt.provider, 'antigravity');
+const kiro = resolveAgentCapabilities(init, 'kiro', withModel('claude-sonnet-5-5'));
+assert.equal(kiro.client, 'kiro');
+assert.equal(kiro.backgroundLaunch, 'inline');
+assert.equal(kiro.operations.compact, '_kiro/session/compact');
+assert.equal(resolveAgentCapabilities(init, 'kiro', withModel('gpt-test')).operations.compact, kiro.operations.compact);
+
+const ccrCodex = withModel('custom-model-name', { executionClient: 'codex', foxBackgroundTool: true });
+const ccrClaude = withModel('custom-model-name', { executionClient: 'claude', foxBackgroundTool: true });
+assert.equal(resolveAgentCapabilities(init, 'ccr', ccrCodex).prompt.provider, 'codex');
+assert.equal(resolveAgentCapabilities(init, 'ccr', ccrCodex).account.usageSource, 'gateway');
+assert.equal(agentFeatureMethod(init, 'steer', 'ccr', ccrCodex), '_session/steer');
+assert.equal(agentFeatureMethod(init, 'steer', 'ccr', ccrClaude), undefined);
+assert.equal(agentFeatureMethod(init, 'steer', 'ccr', withModel('claude-opus')), undefined);
+assert.equal(agentFeatureMethod(init, 'steer', 'ccr', withModel('gpt-test')), '_session/steer');
+assert.equal(agentFeatureMethod(init, 'steer', 'ccr'), undefined);
+const advertisedAlias = { configOptions: [{ id: 'model', currentValue: 'alias', options: [
+  { value: 'alias', _meta: { fox: { executionClient: 'claude' } } },
+] }] };
+assert.equal(resolveAgentCapabilities(init, 'ccr', advertisedAlias).client, 'claude');
+assert.equal(resolveAgentCapabilities(init, 'antigravity', advertisedAlias).client, 'antigravity');
+assert.equal(resolveAgentCapabilities(init, 'ccr', ccrClaude).backgroundLaunch, 'connection');
+const narrowed = withModel('text-only', {}, { image: false, audio: true });
+assert.deepEqual(resolveAgentCapabilities(init, 'antigravity', narrowed).prompt,
+  { provider: 'antigravity', image: false, audio: false, embeddedContext: false });
+assert.equal(resolveAgentCapabilities({}, 'codex', withModel('test', {}, { image: true })).prompt.image, false);
+
+const actions = [];
+const tasks = createProviderTaskProtocol({ rpc: (...args) => actions.push(['request', ...args]), notify: (...args) => actions.push(['notify', ...args]) });
+tasks.cancel({ provider: 'ccr' }, 'p', 'same-session', { session: ccrCodex });
+tasks.cancel({ provider: 'ccr' }, 'p', 'same-session', { session: ccrClaude });
+assert.deepEqual(actions.map(action => action[0]), ['request', 'notify']);
+const image = [{ type: 'image', mimeType: 'image/png', data: 'mock' }];
+assert.equal(tasks.steerPayload({ provider: 'ccr' }, { session: ccrCodex, prompt: image }).prompt, image);
+assert.equal(tasks.steerPayload({ provider: 'antigravity' }, { session: withModel('claude-sonnet-5-5'), prompt: image }), null);
+const switching = { ...ccrClaude, nativeSessionId: 'claude-thread' };
+applySessionOptions(switching, { ...ccrCodex, nativeSessionId: 'codex-thread', ccrThreads: { claude: 'claude-thread', codex: 'codex-thread' } });
+assert.equal(switching.nativeSessionId, 'codex-thread');
+assert.equal(agentFeatureMethod(init, 'steer', 'ccr', switching), '_session/steer');
+
+const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'fox-provider-context-'));
+const options = { cwd, _meta: { kiro: { policyPreset: ['allow-all'] } } };
+let codex, pool;
+const launched = [];
+let scope;
+const mcp = createTaskMcpEndpoint(async (actual, declaration, authorized) => {
+  assert.equal(actual, scope);
+  assert(authorized());
+  return { receipt: declaration.title };
+});
+try {
+  const emitted = [];
+  const startCodex = () => createCodexAdapter(spawn(process.execPath, [path.resolve('test/fixtures/codex.mjs')], {
+    cwd, env: { ...process.env, CODEX_HOME: cwd, FOX_FIXTURE_CONTEXT: '1', FOX_FIXTURE_DUPLICATE_USAGE: '1' },
+  }), {
+    cwd, emit: packet => emitted.push(packet), permission() {}, trustSession: () => true,
+    startBackgroundTask: async (id, args, signal) => {
+      signal.throwIfAborted();
+      launched.push({ id, args });
+      return { receipt: args.title };
+    },
+  });
+  codex = startCodex();
+  await codex.call('initialize');
+  const session = await codex.call('session/new', options);
+  assert(session.foxBackgroundTool);
+  await codex.call('session/prompt', { sessionId: session.sessionId, prompt: [{ type: 'text', text: 'hello' }] });
+  const { context } = await codex.call('session/context', { sessionId: session.sessionId });
+  assert.equal(context.used, 22560);
+  assert.equal(context.turnUsage.requests, 1);
+  assert.equal(context.requestUsage.uncachedInput, 1000);
+  assert.equal(context.requestUsage.cacheRead, 19000);
+  const summaryCount = () => emitted.filter(packet => packet.update._meta?.fox?.kind === 'summarization_completed').length;
+  assert.equal((await codex.call('session/prompt', { sessionId: session.sessionId, prompt: [{ type: 'text', text: 'auto compact once' }] })).compacted, true);
+  assert.equal(summaryCount(), 1);
+  codex.kill();
+  codex = startCodex();
+  await codex.call('initialize');
+  const resumed = await codex.call('session/load', { ...session, ...options, skipHistory: true });
+  assert(resumed.foxBackgroundTool);
+  await codex.call('session/prompt', { sessionId: session.sessionId, prompt: [{ type: 'text', text: 'register test task' }] });
+  assert.equal(launched[0].id, session.sessionId);
+  assert.equal(launched[0].args.toolId, 'test-tool');
+  assert(emitted.some(packet => packet.update.content?.text === '{"receipt":"Test task"}'));
+
+  const mock = `
+    import { createInterface } from 'node:readline';
+    const send = packet => console.log(JSON.stringify({ jsonrpc: '2.0', ...packet }));
+    createInterface({ input: process.stdin }).on('line', async line => {
+      const { id, method, params } = JSON.parse(line);
+      if (method === 'initialize') return send({ id, result: { protocolVersion: 1, agentCapabilities: { sessionCapabilities: { resume: {} }, mcpCapabilities: { http: true } } } });
+      if (method === 'session/load') return send({ id, error: { code: -32601, message: 'unexpected replay' } });
+      if (method === 'session/resume') return send({ id, result: { sessionId: params.sessionId, toolServer: params.mcpServers[0] } });
+      if (method === 'session/prompt') {
+        send({ method: 'session/update', params: { sessionId: params.sessionId, update: { sessionUpdate: 'compaction_update', id: 'c', status: 'completed' } } });
+        return send({ id, result: { stopReason: 'end_turn' } });
+      }
+      send({ id, result: {} });
+    });
+  `;
+  pool = createSessionProcesses({
+    spawn: () => spawn(process.execPath, ['--input-type=module', '-e', mock]),
+    initialize: { protocolVersion: 2 }, preferResume: true, dispatch() {}, retired() {}, log() {},
+    async prepareSession(params) {
+      const grant = await mcp.grant(() => scope);
+      return { params: { ...params, mcpServers: [grant.server] }, attach() {}, dispose: grant.dispose };
+    },
+  });
+  const agy = await pool.call('session/load', { sessionId: 'agy-test', cwd, skipHistory: true });
+  assert(agy.foxBackgroundTool);
+  const server = agy.toolServer;
+  const request = async (method, params = {}, options = {}) => {
+    const headers = Object.fromEntries(server.headers.map(({ name, value }) => [name, value]));
+    return fetch(server.url, { method: 'POST', headers: { ...headers, ...options.headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) });
+  };
+  assert.equal((await (await request('tools/list')).json()).result.tools[0].name, 'start_background_task');
+  const declaration = { name: 'start_background_task', arguments: { title: 'ACP job' } };
+  assert((await (await request('tools/call', declaration)).json()).result.isError);
+  scope = {};
+  assert.equal((await (await request('tools/call', declaration)).json()).result.content[0].text, '{"receipt":"ACP job"}');
+  assert.equal((await request('tools/list', {}, { headers: { Origin: 'https://example.test' } })).status, 403);
+  assert.equal((await pool.call('session/prompt', { sessionId: 'agy-test', prompt: [] })).compacted, true);
+  await pool.call('session/close', { sessionId: 'agy-test' });
+  assert.equal((await request('tools/list')).status, 403);
+  console.log('PASS: Codex deferred task persists on resume and reports cache usage; ACP resume, compaction and scoped MCP admission');
+} finally {
+  codex?.kill();
+  pool?.kill();
+  await mcp.close();
+  await fs.rm(cwd, { recursive: true, force: true });
+}

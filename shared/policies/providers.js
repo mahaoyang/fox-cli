@@ -1,5 +1,4 @@
-// CCR is a relay: show only the figure, not which underlying CLI counted it.
-export const briefContextTooltip = provider => provider === 'ccr';
+export const ccrClientFamily = model => model?.startsWith('claude-') ? 'claude' : 'codex';
 // Shared provider catalog. Persist the provider ID, never infer it from a profile name.
 export const providers = Object.freeze({
   claude: { id: 'claude', name: 'Claude Code', binary: 'claude', protocol: 'Stream JSON', icon: '/claude.svg' },

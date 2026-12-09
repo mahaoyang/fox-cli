@@ -9,22 +9,24 @@ export function resolveClaude(runtimes) {
 // Keep the inherited provider and credentials from overriding this account.
 const claudeOverrides = /^(?:ANTHROPIC_|CLAUDE_CODE_|CLAUDE_CONFIG_DIR$|CLAUDECODE$)/i;
 // Long command output stays in context for the rest of the session; keep less of it.
-const outputLimit = base => ({ BASH_MAX_OUTPUT_LENGTH: base.BASH_MAX_OUTPUT_LENGTH || '10000' });
+export const claudeRuntimeFlags = base => ({
+  DISABLE_AUTOUPDATER: '1',
+  CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+  BASH_MAX_OUTPUT_LENGTH: base.BASH_MAX_OUTPUT_LENGTH || '10000',
+});
 
 export function claudeEnv(home, base) {
   const env = Object.fromEntries(Object.entries(base).filter(([key]) =>
     !claudeOverrides.test(key) || key.toUpperCase() === 'CLAUDE_CODE_GIT_BASH_PATH'));
   return {
-    ...env, ...outputLimit(base), HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: path.join(home, '.claude'),
-    DISABLE_AUTOUPDATER: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+    ...env, ...claudeRuntimeFlags(base), HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: path.join(home, '.claude'),
   };
 }
 
 export function claudeSystemEnv(base = process.env) {
   const env = Object.fromEntries(Object.entries(base).filter(([key]) => key.toUpperCase() !== 'CLAUDECODE'));
   return {
-    ...env, ...outputLimit(base),
-    DISABLE_AUTOUPDATER: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+    ...env, ...claudeRuntimeFlags(base),
   };
 }
 

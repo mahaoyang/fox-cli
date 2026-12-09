@@ -1,3 +1,4 @@
+import { agentExecution, currentAgentSession } from '../../shared/policies/agent-features.js';
 import { sessionImageResize } from '../../shared/policies/settings.js';
 import { resizeInlineImage } from './image-resize.js';
 import { hasPendingAttachments, hasFailedAttachments, registerPendingUpload, resolvePendingAttachments } from './pending-attachments.js';
@@ -83,11 +84,12 @@ export function bindUserInputFiles({ input, wrap, selected, ensureSession, repla
     if (!item || !files.length) return;
     const capturedFiles = files.map(file => ({ file, nativePath: nativeFilePath(file) }));
     const resizeEnabled = imageResizeEnabled(item);
+    const { attachmentProvider } = agentExecution(item.provider, currentAgentSession(item));
     const initialTokens = [];
     const pendingJobs = [];
     for (const captured of capturedFiles) {
       const { file, nativePath } = captured;
-      const mode = attachmentMode(item.provider, { name: file.name, size: file.size, native: !!nativePath });
+      const mode = attachmentMode(attachmentProvider, { name: file.name, size: file.size, native: !!nativePath });
       if (nativePath && mode === 'path') {
         initialTokens.push(`⟦路径:${encodeURIComponent(nativePath)}⟧`);
         continue;
@@ -117,7 +119,7 @@ export function bindUserInputFiles({ input, wrap, selected, ensureSession, repla
     const endpoint = `/api/instances/${item.id}/files?sessionId=${encodeURIComponent(sid)}`;
     await Promise.all(pendingJobs.map(async job => {
       try {
-        const token = await uploadFile(endpoint, job.captured, item.provider, resizeEnabled);
+        const token = await uploadFile(endpoint, job.captured, attachmentProvider, resizeEnabled);
         if (!token) throw new Error('附件上传未返回文件引用');
         job.resolve(token);
         replaceToken(job.placeholder, token);

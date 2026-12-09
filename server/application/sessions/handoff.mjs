@@ -3,6 +3,7 @@ import { updateMetadata } from '../../../shared/policies/providers.js';
 import { transferHistoryBlocks } from '../../../shared/contracts/session-transfer.js';
 import { buildTransferContext } from './transfer-context.mjs';
 
+const HANDOFF_CONTEXT_BYTES = 10000;
 const dialogueKinds = new Set(['user_message_chunk', 'agent_message_chunk']);
 const boundaryKinds = new Set(['message_completed', 'turn_completion']);
 
@@ -42,6 +43,6 @@ export async function handoffPromptBlocks(entry, resolveReferences) {
   if (start < 0) return [];
   const pending = { cwd: entry.cwd, files: entry.files, events: entry.events.slice(start).filter(packet => packet.historyOnly && packet.historyOrigin && packet.handoffId) };
   const references = await resolveReferences(pending);
-  const plan = buildTransferContext(pending, { references, handoff: true });
+  const plan = buildTransferContext(pending, { references, handoff: true, maxBytes: HANDOFF_CONTEXT_BYTES });
   return transferHistoryBlocks({ continuation: plan.context, continuationKind: 'handoff' });
 }

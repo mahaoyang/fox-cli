@@ -1,7 +1,7 @@
 import { copySettings } from '../../domain/creation-settings.mjs';
 import { sessionWorkSettings } from '../../../shared/policies/settings.js';
 import { effortOption } from '../../../shared/policies/reasoning.js';
-import { optionChoices } from '../../../shared/policies/config-options.js';
+import { applySessionOptions, optionChoices } from '../../../shared/policies/config-options.js';
 import { resetInjectedMounts } from '../../domain/session-mounts.mjs';
 
 // Cross-CLI transfers carry portable preferences, never foreign model/effort IDs.
@@ -28,7 +28,7 @@ export async function applyTransferSettings(created, settings, fallback, setOpti
     const value = [settings[key], fallback[key]].find(value => value && choices.some(choice => choice.value === value));
     if (value && option.currentValue !== value) {
       const result = await setOption(option.id, value);
-      if (result.configOptions) created.configOptions = result.configOptions;
+      applySessionOptions(created, result);
     }
   }
   return copySettings(settings, {

@@ -5,7 +5,7 @@ import { createSessionRecovery } from './session-recovery.mjs';
 import appInfo from '../../../shared/app-info.cjs';
 import path from 'node:path';
 
-export function createProviderRuntime({ createCcrClientAdapter, createCcrLaunchConfig, getCcrUsage, cachedCcrModels, claudeEnv, claudeSystemEnv, resolveClaude, createClaudeAdapter, createDeepseekAdapter, ccrOrigin, deepseekCredentials, discoverKiroModelTemplate, createSessionProcesses, readCliLogs, createCcrModelDiscovery, createCodexAdapter, createSimulation, restorePendingKiroCredentials, initializeAgentDirectories, executableSearchPath, realUserHome, systemAgentEnv, resolveSystemBinary, antigravityEnv, deleteAntigravityConversation, readAntigravityUsage, resolveAntigravity, ensureProfile, runtimes, spawn, importingProfiles, acpProcesses, proxyProcesses, loginProcesses, sessions, conversations, initializations, diagnostics, kiroModels, kiroModelRefreshes, applyProxy, assertProxy, stopChild, markDisconnected, handleAcpLine, permissionRequests, compactWaiters, rpc, providerSessions, publish, rejectPending, rememberModelCatalog, requireSessionCapability, acquireProviderBackground, trackProviderTurn, checkpointProviderEvents = () => {}, logRuntime = () => {} }) {
+export function createProviderRuntime({ createCcrClientAdapter, createCcrLaunchConfig, getCcrUsage, cachedCcrModels, claudeEnv, claudeSystemEnv, resolveClaude, createClaudeAdapter, createDeepseekAdapter, ccrOrigin, deepseekCredentials, discoverKiroModelTemplate, createSessionProcesses, readCliLogs, createCcrModelDiscovery, createCodexAdapter, createSimulation, restorePendingKiroCredentials, initializeAgentDirectories, executableSearchPath, realUserHome, systemAgentEnv, resolveSystemBinary, antigravityAcpArgs, antigravityEnv, deleteAntigravityConversation, readAntigravityUsage, resolveAntigravity, ensureProfile, runtimes, spawn, importingProfiles, acpProcesses, proxyProcesses, loginProcesses, sessions, conversations, initializations, diagnostics, kiroModels, kiroModelRefreshes, applyProxy, assertProxy, stopChild, markDisconnected, handleAcpLine, permissionRequests, compactWaiters, rpc, providerSessions, publish, rejectPending, rememberModelCatalog, requireSessionCapability, acquireProviderBackground, trackProviderTurn, checkpointProviderEvents = () => {}, logRuntime = () => {}, openClaudeTaskLaunch, startProviderTask, openProviderMcp }) {
 async function initializeKiroCredentials(item, home) {
   const env = initializeAgentDirectories(home, ensureProfile(item.id));
   await prepareKiro(item, env, true);
@@ -109,7 +109,10 @@ async function startAcpOnce(item, { signal, checkAborted = () => {} } = {}) {
   if (item.provider === 'codex') return startCodex(item, env, { checkAborted });
   const binary = agy || (item.systemMode ? resolveSystemBinary('kiro-cli', item.kiroPath) : await runtimes.resolve('kiro-cli', item.kiroPath));
   checkAborted();
-  const args = antigravity ? ['acp'] : ['acp', '--agent-engine=v3'];
+  let args = antigravity ? ['acp'] : ['acp', '--agent-engine=v3'];
+  if (antigravity && openProviderMcp) args = await antigravityAcpArgs(binary, { cwd: item.cwd, env, mcp: true });
+  checkAborted();
+  const agyMcp = antigravity && args.includes('--process-per-session');
 
   assertProxy(item, env);
   const clientInfo = { name: 'Fox CLI Manager', version: appInfo.version };
@@ -117,6 +120,19 @@ async function startAcpOnce(item, { signal, checkAborted = () => {} } = {}) {
   const p = createSessionProcesses({
     spawn: () => { assertProxy(item, env); return spawn(binary, args, { cwd: item.cwd, env, stdio: ['pipe', 'pipe', 'pipe'] }); },
     initialize,
+    preferResume: antigravity,
+    prepareSession: agyMcp && openProviderMcp ? async (params, capabilities) => {
+      if (!capabilities.agentCapabilities?.mcpCapabilities?.http ||
+          !params._meta?.kiro?.policyPreset?.includes('allow-all')) return;
+      let sid = params.sessionId;
+      const launch = await openProviderMcp(item.id, () => sid);
+      if (!launch) return;
+      return {
+        params: { ...params, mcpServers: [...(params.mcpServers || []), launch.server] },
+        attach: sessionId => { sid = sessionId; },
+        dispose: launch.dispose,
+      };
+    } : undefined,
     acquireBackground: () => acquireProviderBackground?.(item.id),
     dismissPermission: requestId => {
       if (permissionRequests.delete(`${item.id}:${requestId}`)) publish(item.id, 'permission-dismissed', { requestId });
@@ -228,6 +244,7 @@ async function startHttpProvider(item, env, { checkAborted = () => {} } = {}) {
     apiKey, proxy,
     directory: path.join(home, '.deepseek', 'sessions'),
     emit: packet => handleAcpLine(item.id, JSON.stringify({ method: 'session/update', params: packet })),
+    startBackgroundTask: startProviderTask && ((sid, declaration, signal) => startProviderTask(item.id, sid, declaration, signal)),
     trustSession: sid => sessionTrustAllTools(conversations.get(item.id)?.get(sid)),
     permission: packet => publishPermission(item, packet),
   });
@@ -262,6 +279,7 @@ async function startClaude(item, env, { checkAborted = () => {}, home: profileHo
   const adapter = createClaudeAdapter({
     directory: path.join(home, 'claude-sessions'),
     configDirectory: item.systemMode ? (isolated.CLAUDE_CONFIG_DIR || path.join(realUserHome(), '.claude')) : isolated.CLAUDE_CONFIG_DIR,
+    openTaskLaunch: openClaudeTaskLaunch && (sessionId => openClaudeTaskLaunch(item.id, sessionId)),
     defaultModel: () => item.settings.model,
     usageCacheFile: item.systemMode && !isolated.CLAUDE_CONFIG_DIR
       ? path.join(realUserHome(), '.claude.json')
@@ -278,9 +296,9 @@ async function startClaude(item, env, { checkAborted = () => {}, home: profileHo
     },
     redact: text => text,
     resolve: () => binary,
-    spawn(binary, args, cwd) {
+    spawn(binary, args, cwd, extraEnv) {
       assertProxy(item, isolated);
-      return spawn(binary, args, { cwd, env: isolated, stdio: ['pipe', 'pipe', 'pipe'] });
+      return spawn(binary, args, { cwd, env: { ...isolated, ...extraEnv }, stdio: ['pipe', 'pipe', 'pipe'] });
     },
   });
   adapter.spawnfile = binary;
@@ -318,7 +336,7 @@ async function startCcr(item, env, { signal, checkAborted = () => {} } = {}) {
   const baseUrl = ccrOrigin(item.ccrUrl);
   const { apiKey } = deepseekCredentials(home, 'ccr');
   const proxy = item.proxyUri ? env.HTTPS_PROXY : undefined;
-  const { models, catalogErrors } = await cachedCcrModels(home, { apiKey, baseUrl, proxy, signal });
+  const { models, clients, catalogErrors } = await cachedCcrModels(home, { apiKey, baseUrl, proxy, signal });
   checkAborted();
   assertProxy(item, env);
   for (const message of catalogErrors) publish(item.id, 'log', { text: message });
@@ -331,20 +349,21 @@ async function startCcr(item, env, { signal, checkAborted = () => {} } = {}) {
   const claude = createClaudeAdapter({
     directory: claudeDirectory, configDirectory: claudeEnv.CLAUDE_CONFIG_DIR, emit: update, redact,
     nativeBackground: true,
+    openTaskLaunch: openClaudeTaskLaunch && (sessionId => openClaudeTaskLaunch(item.id, sessionId)),
     acquireBackground: () => acquireProviderBackground?.(item.id) || (() => {}),
     onAutomaticTurn: (sessionId, promise, isRunning) => trackProviderTurn?.(item.id, sessionId, promise, isRunning),
     resolve: () => runtimes.resolve('claude'),
-    spawn(binary, args, cwd) {
+    spawn(binary, args, cwd, extraEnv) {
       assertProxy(item, env);
-      return spawn(binary, args, { cwd, env: claudeEnv, stdio: ['pipe', 'pipe', 'pipe'] });
+      return spawn(binary, args, { cwd, env: { ...claudeEnv, ...extraEnv }, stdio: ['pipe', 'pipe', 'pipe'] });
     },
   });
   const adapter = createCcrClientAdapter({
-    models, defaultModel: item.settings.model, claude, emit: update,
+    models, clients, defaultModel: item.settings.model, claude, emit: update,
     getUsage: () => getCcrUsage({ apiKey, baseUrl, proxy }),
     async startCodex() {
       const client = await launchCodex(item, codexEnv, {
-        overrides, redact, discoverGatewayModels: async () => models.filter(model => !model.startsWith('claude-')), publishCatalog: false,
+        overrides, redact, discoverGatewayModels: async () => models.filter(model => clients[model] === 'codex'), publishCatalog: false,
       });
       try {
         await client.call('initialize');
@@ -378,6 +397,7 @@ async function launchCodex(item, env, { overrides = [], redact = text => text, d
   readCliLogs(child.stderr, raw => { const text = redact(raw); diagnostics.set(item.id, text.slice(-4000)); publish(item.id, 'log', { text }); });
   return createCodexAdapter(child, {
     cwd: item.cwd,
+    startBackgroundTask: startProviderTask && ((sid, args, signal) => startProviderTask(item.id, sid, args, signal)),
     discoverGatewayModels: discoverGatewayModels || createCcrModelDiscovery(env, { getProxy: () => {
       assertProxy(item, env);
       return item.proxyUri ? env.HTTPS_PROXY : undefined;

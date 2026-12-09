@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { constants, existsSync, lstatSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { contextPacket, count } from '../../../shared/policies/context-usage/common.js';
-import { claudeContext } from '../../../shared/policies/context-usage/adapters/claude.js';
+import { claudeContext, claudeRequestUsage } from '../../../shared/policies/context-usage/adapters/claude.js';
 import { claudeCachedUsage, claudeControl, claudeStreamUsage, claudeUsage } from './claude-control.mjs';
 import { readLines } from '../rpc/read-lines.mjs';
 
@@ -46,10 +46,11 @@ async function readTail(file, limit = 16384) {
 
 const backgroundMeta = { fox: { backgroundLifecycle: true } };
 
-export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, configDirectory, emit, redact, defaultModel, controlCwd, log = () => {}, onUsage = () => {}, acquireBackground = () => () => {}, onAutomaticTurn = () => {}, usageCacheFile, nativeBackground = Boolean(defaultModel) }) {
+export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, configDirectory, emit, redact, defaultModel, controlCwd, log = () => {}, onUsage = () => {}, acquireBackground = () => () => {}, onAutomaticTurn = () => {}, usageCacheFile, openTaskLaunch, nativeBackground = Boolean(defaultModel) }) {
   const sessions = new Map();
   const active = new Map();
   const connections = new Map();
+  const openingConnections = new Map();
   const controls = new AbortController();
   mkdirSync(directory, { recursive: true, mode: 0o700 });
 
@@ -119,7 +120,10 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
     const native = result?.modelUsage?.[last.model]?.contextWindow ?? result?.modelUsage?.[state.model]?.contextWindow;
     if (native) state.contextWindow = { model: last.model, size: native };
     const size = native ?? (state.contextWindow?.model === last.model ? state.contextWindow.size : undefined);
-    return claudeContext(last, { size, selected: state.model });
+    const turn = claudeRequestUsage(result?.usage);
+    const requests = result?.usage?.iterations?.length;
+    const turnUsage = turn && { ...turn, ...(requests && { requests }) };
+    return claudeContext(last, { size, selected: state.model, turnUsage });
   }
 
   const controlArgs = ['--print', '--verbose', '--input-format', 'stream-json', '--output-format', 'stream-json', '--strict-mcp-config', '--setting-sources', ''];
@@ -130,15 +134,17 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
   }
 
   function closeConnection(id) {
+    openingConnections.delete(id);
     const connection = connections.get(id);
     if (!connection) return;
     connections.delete(id);
+    connection.releaseTaskLaunch?.();
     clearTimeout(connection.idleTimer);
     connection.child.stdin.end();
     connection.child.kill();
   }
 
-  function openConnection(id, state, resume, marker) {
+  function openConnection(id, state, resume, marker, launch) {
     const args = [
       ...controlArgs, '--include-partial-messages',
       ...(nativeBackground ? ['--replay-user-messages', '--append-system-prompt', backgroundGuidance + ' Use Bash run_in_background for native background execution.'] : []),
@@ -147,9 +153,11 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
       '--permission-mode', state.trusted ? 'bypassPermissions' : 'dontAsk',
       resume ? '--resume' : '--session-id', state.nativeId,
     ];
-    const child = spawn(state.binary, args, state.cwd);
+    let child;
+    try { child = spawn(state.binary, args, state.cwd, launch?.env); }
+    catch (error) { launch?.dispose(); throw error; }
     state.recoverNative = true;
-    const connection = { child, background: new Map(), requests: new Map(), commands: new Map(), stderr: '', marker };
+    const connection = { child, background: new Map(), requests: new Map(), commands: new Map(), stderr: '', marker, releaseTaskLaunch: launch?.dispose };
     connections.set(id, connection);
     const update = value => emit({ sessionId: id, update: value });
     const fail = error => { connection.error ||= error; child.kill(); };
@@ -157,6 +165,7 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
     child.stdin.on('error', fail);
     child.stderr.on('data', chunk => { connection.stderr = (connection.stderr + chunk).slice(-4000); });
     child.once('close', code => {
+      launch?.dispose();
       if (connections.get(id) === connection) connections.delete(id);
       clearTimeout(connection.idleTimer);
       for (const task of connection.background.values()) {
@@ -396,6 +405,7 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
         }
         // Automatic compaction drops earlier context; Fox sends its mounts again afterwards.
         if (event.type === 'system' && event.subtype === 'compact_boundary' && !event.parent_tool_use_id) {
+          compacted = true;
           update({ sessionUpdate: 'session_info_update', _meta: { fox: { kind: 'summarization_completed' } } });
           return;
         }
@@ -490,7 +500,7 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
         }
         const outputTokens = count(result?.usage?.output_tokens) ?? count(lastUsage?.usage?.output_tokens);
         update({ sessionUpdate: 'session_info_update', _meta: { fox: { kind: 'turn_completion', status: 'completed', ...(outputTokens != null ? { outputTokens } : {}) } } });
-        done(resolve, { stopReason: 'end_turn' });
+        done(resolve, { stopReason: 'end_turn', ...(compacted && { compacted: true }) });
       };
       if (automatic) return;
       task.inputId = nativeBackground ? randomUUID() : undefined;
@@ -517,7 +527,22 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
     const resume = lstatSync(marker, { throwIfNoEntry: false })?.isFile() ||
       (state.recoverNative && hasNativeTranscript(state.nativeId));
     if (compact && !resume) return { compacted: false, error: '当前 Claude Code 会话还没有可压缩的消息' };
-    const connection = connections.get(id) || openConnection(id, state, resume, marker);
+    let connection = connections.get(id);
+    if (!connection && openTaskLaunch) {
+      if (openingConnections.has(id)) throw Object.assign(new Error('Claude Code 会话已有运行任务'), { rpcRejected: true });
+      const opening = {};
+      openingConnections.set(id, opening);
+      let launch;
+      try { launch = await openTaskLaunch(id); }
+      catch (error) { log({ source: 'claude', event: 'background-launch-unavailable', reason: error.code || error.name }); }
+      if (openingConnections.get(id) !== opening || closed || sessions.get(id) !== state) {
+        launch?.dispose();
+        return { stopReason: 'cancelled' };
+      }
+      openingConnections.delete(id);
+      connection = openConnection(id, state, resume, marker, launch);
+    }
+    connection ||= openConnection(id, state, resume, marker);
     const content = blocks.map(block => block.type === 'image'
       ? { type: 'image', source: { type: 'base64', media_type: block.mimeType, data: block.data } }
       : { type: 'text', text: block.type === 'resource' ? block.resource.text : block.text });
@@ -645,6 +670,7 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
     }
     if (method === 'session/close') { stop(sessionId); closeConnection(sessionId); sessions.delete(sessionId); return {}; }
     if (method === 'session/cancel') {
+      openingConnections.delete(sessionId);
       const task = active.get(sessionId);
       if (nativeBackground && task && !task.interruptId) {
         task.interruptId = randomUUID();
