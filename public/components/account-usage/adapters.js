@@ -71,9 +71,9 @@ const balance = (label, refreshTitle, describe) => ({
 });
 
 function formatCcrPoints(micros) {
-  const value = BigInt(micros);
-  const fraction = (value % 1000000n).toString().padStart(6, '0').replace(/0{1,4}$/, '');
-  return `${value / 1000000n}.${fraction}`;
+  const centis = (BigInt(micros) + 5000n) / 10000n;
+  const fraction = (centis % 100n).toString().padStart(2, '0');
+  return `${centis / 100n}.${fraction}`;
 }
 
 function ccrQuota(usage) {
