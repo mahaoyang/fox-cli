@@ -52,6 +52,11 @@ export async function registerComponents({ ROOT, DATA, runtimes, local }) {
         'assets-downloader': '素材下载',
         'demo-recorder': '录屏演示',
       },
+      descriptions: {
+        'video-studio': '视频制作、分镜、渲染、质检、旧工程迁移与工作区选择',
+        'assets-downloader': '下载素材',
+        'demo-recorder': '录屏做演示',
+      },
     }),
     toolSettings: new Map(components.filter(component => component.settings).map(component => [
       component.settings.key, component.settings,

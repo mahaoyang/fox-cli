@@ -14,6 +14,7 @@ export function createCcrLaunchConfig({ env, home, baseUrl, apiKey }) {
     ANTHROPIC_AUTH_TOKEN: apiKey,
     ANTHROPIC_CUSTOM_HEADERS: 'X-CCR-Usage: raw',
     DISABLE_AUTOUPDATER: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+    BASH_MAX_OUTPUT_LENGTH: env.BASH_MAX_OUTPUT_LENGTH || '10000',
   });
   const codexEnv = { ...env, FOX_CCR_API_KEY: apiKey };
   const overrides = [

@@ -9,6 +9,8 @@ import path from 'node:path';
 import { readJson, writeJson } from '../persistence/json.mjs';
 import { deepseekTransport, deepseekEvents } from './deepseek-http.mjs';
 import { deepseekTools, executeDeepseekTool } from './deepseek-tools.mjs';
+import { fadeHistory, layerHistory, needsLayering } from './deepseek-memory.mjs';
+import { createPageStore } from './deepseek-pages.mjs';
 
 export const DEEPSEEK_MODELS = ['deepseek-flash', 'deepseek-v4-pro'];
 const text = value => ({ type: 'text', text: value });
@@ -42,6 +44,7 @@ export function createDeepseekAdapter({ apiKey, directory, proxy, emit, permissi
     }
     return states.get(id);
   }
+  const pages = id => createPageStore(file(id).replace(/\.json$/, '.pages'));
   const save = id => writeJson(file(id), state(id));
   const options = s => [
     { id: 'model', name: '模型', type: 'select', currentValue: s.model, options: DEEPSEEK_MODELS.map(value => ({ value, name: value })) },
@@ -77,6 +80,7 @@ export function createDeepseekAdapter({ apiKey, directory, proxy, emit, permissi
     });
   }
   async function completion(s, messages, signal, onDelta, tools = true, progress) {
+    s.lastRequestAt = Date.now();
     const response = await transport.request('/chat/completions', {
       model: s.model, messages, stream: true, stream_options: { include_usage: true }, reasoning_effort: s.effort,
       ...(tools ? { tools: deepseekTools } : {}),
@@ -103,11 +107,24 @@ export function createDeepseekAdapter({ apiKey, directory, proxy, emit, permissi
     if (calls.size) message.tool_calls = [...calls.values()];
     return { message, usage, finish };
   }
+  // Runs between turns only. A failed summary leaves the history as it was.
+  async function age(id, s, signal) {
+    try {
+      const layered = await layerHistory(s.messages, async (history, instruction) => {
+        const { message, finish } = await completion(s, [...history, { role: 'user', content: instruction }], signal, null, false);
+        if (!message.content || finish !== 'stop') throw new Error('记忆摘要未完整返回');
+        return message.content;
+      }, pages(id));
+      // Summarised history may have lost mounted-tool notes; let Fox send them again.
+      if (layered !== s.messages) { s.messages = layered; info(id, 'summarization_completed'); }
+    } catch (error) { if (signal.aborted) throw error; }
+  }
   async function run(id, compact, prompt) {
     const s = state(id);
     if (active.has(id)) throw reject('当前会话正在执行');
     const controller = new AbortController(); active.set(id, controller);
-    const signal = controller.signal, before = s.messages.length;
+    const signal = controller.signal;
+    let before = s.messages.length;
     let appended = false;
     try {
       if (compact) {
@@ -123,7 +140,7 @@ export function createDeepseekAdapter({ apiKey, directory, proxy, emit, permissi
       const inputKey = createHash('sha256').update(JSON.stringify(content)).digest('hex');
       // Manual recovery of the same failed turn resumes after recorded tools,
       // rather than appending its user instruction and executing the work twice.
-      if (s.pendingInput !== inputKey) { s.messages.push({ role: 'user', content }); appended = true; }
+      if (s.pendingInput !== inputKey) { s.messages = fadeHistory(s.messages, pages(id), { idle: Date.now() - (s.lastRequestAt || 0) }); if (needsLayering(s.messages)) await age(id, s, signal); before = s.messages.length; s.messages.push({ role: 'user', content }); appended = true; }
       s.pendingInput = inputKey; save(id);
       // Continue tool results until the model finishes or the user stops.
       let outputTokens = 0, hasOutputTokens = false;
@@ -180,7 +197,7 @@ export function createDeepseekAdapter({ apiKey, directory, proxy, emit, permissi
     }
     if (method === 'session/cancel') { active.get(p.sessionId)?.abort(); stopProcesses(p.sessionId); return {}; }
     if (method === 'session/close') { active.get(p.sessionId)?.abort(); stopProcesses(p.sessionId); states.delete(p.sessionId); return {}; }
-    if (method === 'session/delete') { if (active.has(p.sessionId)) throw reject('会话正在执行'); stopProcesses(p.sessionId); fs.rmSync(file(p.sessionId), { force: true }); states.delete(p.sessionId); return {}; }
+    if (method === 'session/delete') { if (active.has(p.sessionId)) throw reject('会话正在执行'); stopProcesses(p.sessionId); fs.rmSync(file(p.sessionId), { force: true }); pages(p.sessionId).drop(); states.delete(p.sessionId); return {}; }
     const s = state(p.sessionId);
     if (method === 'session/load') { publishContext(p.sessionId); return session(p.sessionId, s); }
     if (method === 'session/context') return { context: publishContext(p.sessionId) };

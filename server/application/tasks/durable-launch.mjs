@@ -42,11 +42,10 @@ export function createDurableTaskLaunch({ store, createEndpoint, getSession, isL
       return {
         dispose: grant.dispose,
         text: `[Fox 跨退出后台任务]
-仅在用户希望预览或独立任务在退出 Fox 后继续时使用。需要本轮马上读结果、凭据或交互的步骤继续使用原有执行方式。以下入口只在本轮有效，请勿转述凭据。
-在前台短调用以下命令，将任务声明 JSON 写到标准输入。登记成功后，该任务由 Fox 面板管理，不再从原生后台重复启动。
+仅当任务需在退出 Fox 后继续时，前台运行下列命令并从 stdin 传 JSON（本轮有效，勿转述）：
 ${grant.command}
-JSON 字段为 requestId（为这次意图生成 UUID，超时仅用相同 ID 和相同参数核对）、toolId（见下表）、kind（render、preview 或 job）、title（可辨识的简短名称）、command（可执行文件）、args（参数数组）。工作目录由会话固定。预览命令在宿主内保持前台运行，禁止自守护化。使用独立且有时限的探测确认预览可用。任务结束后到面板看结果，宿主不会自动发起新模型轮次。
-${[...tools].map(([id, label]) => `- ${id} · ${label}`).join('\n')}`,
+字段 requestId(UUID，重试沿用)、toolId、kind(render|preview|job)、title、command、args[]；预览须前台常驻。结果在 Fox 面板，不会唤起新轮次。
+toolId：${[...tools].map(([id, label]) => `${id}=${label}`).join('；')}`,
       };
     },
     async prepareShutdown() {

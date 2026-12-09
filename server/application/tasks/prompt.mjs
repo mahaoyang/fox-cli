@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { hasPendingAttachments } from '../../../shared/contracts/pending-attachment.js';
 import { appendHistory, editHistory } from '../../domain/history.mjs';
 import { TRANSFER_PROTOCOL_VERSION, transferHistoryBlocks } from '../../../shared/contracts/session-transfer.js';
@@ -16,6 +17,8 @@ function formatToolLabel(tool) {
   return display || raw || base || 'tool';
 }
 
+const TOOL_INDEX = 'tool-index';
+
 export function createPromptService({ transferReferences, runner, promptBlocks, conversations, lifecycle, initializations, reconnectSession, rpc, saveConversations, checkpointConversations = saveConversations, cancellingPrompts, publish, listTools = () => [], mountContexts = new Map(), durableLaunch }) {
   async function resolveMountBlocks(entry) {
     const rawMounts = entry.workState?.mounts;
@@ -30,18 +33,28 @@ export function createPromptService({ transferReferences, runner, promptBlocks, 
     const blocks = [], taskTools = new Map();
     const nextInjectedTools = new Set(mounts.injectedTools);
 
-    // Delivery history tracks removals. Each request still needs the current
-    // tool index because native agents can truncate or reload their own context.
+    // The index is sent once, then again only when it changes or after compaction
+    // and session transfer reset the delivery record.
     const toolLines = mounts.selectedTools.map(id => {
       const tool = byId.get(id);
-      if (!tool?.exists) return `- ${tool ? formatToolLabel(tool) : id}：已选择，当前入口不可用`;
+      if (!tool?.exists) return `- ${tool ? formatToolLabel(tool) : id}：当前不可用`;
       nextInjectedTools.add(id);
       if (tool.contractPath) taskTools.set(id, formatToolLabel(tool));
-      const contract = tool.contractPath ? `（入口：${tool.contractPath}）` : '';
-      const desc = tool.description ? ` — ${tool.description.replace(/\s+/g, ' ').trim().slice(0, 160)}` : '';
-      return `- ${formatToolLabel(tool)}: ${tool.path}${contract}${desc}`;
+      // An entry document inside the tool directory already says where the tool is.
+      const inside = tool.contractPath && path.dirname(tool.contractPath) === tool.path;
+      const where = inside || !tool.contractPath ? tool.contractPath || tool.path : `${tool.path}（入口 ${tool.contractPath}）`;
+      const desc = tool.description ? ` — ${tool.description.replace(/\s+/g, ' ').trim().slice(0, 80)}` : '';
+      return `- ${tool.displayName || formatToolLabel(tool)}: ${where}${desc}`;
     });
-    if (toolLines.length) blocks.push(`[本会话按需挂载的本地工具]\n${toolLines.join('\n')}`);
+    const nextInjectedContexts = { ...mounts.injectedContexts };
+    const index = toolLines.join('\n');
+    const indexSignature = index && createHash('sha256').update(index).digest('hex');
+    if (indexSignature !== (mounts.injectedContexts[TOOL_INDEX] || '')) {
+      if (index) {
+        blocks.push(`[已挂载工具] 用途匹配时先读入口文档再动手，以现行文档为准而非历史做法。\n${index}`);
+        nextInjectedContexts[TOOL_INDEX] = indexSignature;
+      } else delete nextInjectedContexts[TOOL_INDEX];
+    }
 
     const toRemove = mounts.injectedTools.filter(id => !selectedSet.has(id));
     if (toRemove.length) {
@@ -50,10 +63,9 @@ export function createPromptService({ transferReferences, runner, promptBlocks, 
         const found = byId.get(id);
         return found ? formatToolLabel(found) : id;
       });
-      blocks.push(`[本会话已取消挂载的本地工具：${names.join('、')}（后续请勿再默认使用）]`);
+      blocks.push(`[已取消挂载：${names.join('、')}，勿再默认使用]`);
     }
 
-    const nextInjectedContexts = { ...mounts.injectedContexts };
     const notes = [];
     for (const [id, adapter] of mountContexts) {
       const context = mounts.contexts[id] ?? null;
@@ -74,10 +86,11 @@ export function createPromptService({ transferReferences, runner, promptBlocks, 
       }
     }
 
-    if (!blocks.length) return { blocks: [], notes, commit: () => {} };
+    // Durable launches need the mounted tools on every prompt, even with nothing new to say.
+    if (!blocks.length) return { blocks: [], notes, taskTools, commit: () => {} };
     return {
       notes, taskTools,
-      blocks: [{ type: 'text', text: `<session_capabilities>\n以下是 Fox 提供的当前会话能力与配置。先判断本轮是否匹配已挂载工具的用途。匹配时，先阅读相关入口，再检查目录、给出方案或执行；核对旧项目、切换工作区和迁移规划也适用。历史会话的做法和当前工作目录仅供参考，请结合当前工具契约确定本轮流程。\n${blocks.join('\n\n')}\n</session_capabilities>` }],
+      blocks: [{ type: 'text', text: `<session_capabilities>\n${blocks.join('\n\n')}\n</session_capabilities>` }],
       commit: () => {
         if ((entry._mountsResetEpoch || 0) !== mountsResetEpoch) return;
         entry.workState ||= {};

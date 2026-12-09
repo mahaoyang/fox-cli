@@ -28,11 +28,11 @@ function readSummary(filePath) {
   }
 }
 
-function hydrateTool(entry, labels) {
+function hydrateTool(entry, labels, descriptions) {
   const dirPath = String(entry.path || '').trim();
   const exists = Boolean(dirPath && fs.existsSync(dirPath) && fs.statSync(dirPath).isDirectory());
   const contractPath = exists ? findContractFile(dirPath) : '';
-  const description = entry.description || (contractPath ? readSummary(contractPath) : '');
+  const description = entry.description || descriptions[path.basename(dirPath)] || (contractPath ? readSummary(contractPath) : '');
   const baseName = dirPath ? path.basename(dirPath) : '';
   const name = entry.name || baseName || 'tool';
   const displayName = labels[name.toLowerCase()] || labels[baseName.toLowerCase()] || name;
@@ -47,7 +47,7 @@ function hydrateTool(entry, labels) {
   };
 }
 
-export function createToolsService({ DATA, components = [], defaultDirectories = [], labels = {} }) {
+export function createToolsService({ DATA, components = [], defaultDirectories = [], labels = {}, descriptions = {} }) {
   const storePath = path.join(DATA, 'tools.json');
 
   const saveStore = ({ tools, defaultTools }) => {
@@ -86,7 +86,7 @@ export function createToolsService({ DATA, components = [], defaultDirectories =
     }
   };
 
-  const describeLocalTool = entry => hydrateTool(entry, labels);
+  const describeLocalTool = entry => hydrateTool(entry, labels, descriptions);
   const list = () => {
     const store = loadStore();
     const defaultSet = new Set(store.defaultTools);

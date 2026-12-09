@@ -1,3 +1,4 @@
+import { resetEntryMounts } from '../server/domain/session-mounts.mjs';
 import { referencePathExists } from '../server/infrastructure/files/paths.mjs';
 import { createTransferReferenceResolver } from '../server/application/sessions/transfer-references.mjs';
 const transferReferences = createTransferReferenceResolver(referencePathExists);
@@ -145,10 +146,12 @@ await emptyService.start({ id: 'p', provider: 'claude' }, 'empty', { text: 'cont
 assert.deepEqual(emptyEntry.workState.mounts.injectedTools, ['local-test']);
 assert.equal(emptyEntry.continuation, undefined);
 await emptyService.start({ id: 'p', provider: 'claude' }, 'empty', { text: 'which workspace?' }).promise;
-assert.match(outgoing[0].text, /迁移规划也适用[\s\S]*本机工具/);
-assert.equal(outgoing[1].text, 'which workspace?');
+assert.deepEqual(outgoing.map(block => block.text), ['which workspace?'], 'an unchanged tool index is not repeated');
+resetEntryMounts(emptyEntry);
+await emptyService.start({ id: 'p', provider: 'claude' }, 'empty', { text: 'after compaction' }).promise;
+assert.match(outgoing[0].text, /已挂载工具[\s\S]*本机工具/);
 emptyEntry.workState.mounts.selectedTools = [];
 await emptyService.start({ id: 'p', provider: 'claude' }, 'empty', { text: 'disable tool' }).promise;
-assert.match(outgoing[0].text, /已取消挂载的本地工具：本机工具/);
+assert.match(outgoing[0].text, /已取消挂载：本机工具/);
 assert.doesNotMatch(outgoing[0].text, /\/tool\/path/);
 assert.deepEqual(emptyEntry.workState.mounts.injectedTools, []);

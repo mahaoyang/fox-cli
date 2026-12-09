@@ -394,6 +394,11 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
           }
           return;
         }
+        // Automatic compaction drops earlier context; Fox sends its mounts again afterwards.
+        if (event.type === 'system' && event.subtype === 'compact_boundary' && !event.parent_tool_use_id) {
+          update({ sessionUpdate: 'session_info_update', _meta: { fox: { kind: 'summarization_completed' } } });
+          return;
+        }
         if (event.type === 'stream_event') {
           const stream = event.event;
           if (event.parent_tool_use_id) return;
