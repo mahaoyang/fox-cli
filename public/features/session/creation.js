@@ -1,8 +1,29 @@
-import { $ } from '../../modules/ui.js';
+import { $, toast } from '../../modules/ui.js';
 import { api } from '../../modules/api.js';
 import { sessionCreationSettings } from '../../../shared/policies/settings.js';
 
 export function bindSessionCreation({ selected, conversationScope, sessionDialogScope, disconnectProfile, composerDefaults, ensureConnected, applyCreatedSession, focusPromptInput, sessionTools }) {
+  $('#session-tab-new').onclick = async () => {
+    sessionDialogScope.invalidate();
+    const item = selected(), isCurrent = conversationScope.capture(), dialogCurrent = sessionDialogScope.capture();
+    if (!item) return;
+    try {
+      await composerDefaults.refresh(item);
+    } catch (error) {
+      if (isCurrent() && dialogCurrent()) toast(error, { prefix: '默认值读取失败：', suffix: '' });
+      return;
+    }
+    if (!isCurrent() || !dialogCurrent()) return;
+    $('#session-resize').checked = item.settings.autoResize !== false;
+    $('#session-auto').checked = item.settings.autoCompact;
+    $('#session-threshold').value = item.settings.threshold;
+    $('#session-cwd').value = '';
+    $('#session-trust-tools').checked = item.settings.trustAllTools;
+    $('#session-error').classList.add('hidden');
+    $('#session-modal').classList.remove('hidden');
+    $('#session-cwd').focus();
+  };
+  $('#session-close').onclick = $('#session-cancel').onclick = () => { sessionDialogScope.invalidate(); $('#session-modal').classList.add('hidden'); };
   $('#session-create').onclick = async () => {
     const button = $('#session-create');
     if (button.disabled) return;

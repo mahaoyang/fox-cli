@@ -110,7 +110,7 @@ Kiro 对被中断的回复和上下文压缩不返回积分。服务端在这两
 
 停止按钮或输入框内的 Esc 发送 `session/cancel` 通知。管理器继续接收尾部更新，等原 `session/prompt` 返回后释放当前轮次；已生成内容和会话保留，不拼接或重发旧消息。停止会暂停队列，已发出的任务不会重新入队。点击队列运行按钮继续尚未发送的任务。
 
-Enter 空闲时发送、运行时插话，Tab 任务排队。运行时 Enter 通过 Kiro 声明的 `_session/steer` 插入普通文本，插话在 Kiro 的执行边界被接收，不等于另开一轮请求。未声明支持或提交失败时保留输入。会话完成以原 prompt 响应为准，不以文本流停顿或 turn_end 通知为准。
+Enter 在空闲时发送，当前任务执行中或已有待处理消息时追加到会话队尾。Shift+Enter 换行。会话完成以原 prompt 响应为准，不以文本流停顿或 turn_end 通知为准。
 
 协议依据：https://kiro.dev/docs/cli/v3/acp-migration/ 、https://agentclientprotocol.com/protocol/prompt-turn
 

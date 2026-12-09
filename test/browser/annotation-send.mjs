@@ -68,13 +68,22 @@ try {
   await input.press('Enter');
   await page.waitForFunction(() => document.querySelector('#prompt-input').value === '' && !document.querySelector('[data-annotation-projection]'));
   assert.equal(draftCites((await sent).postDataJSON().text)[0].instruction, '发送期间修改批注');
+  // Hold a reply so the annotation-only submission must go through the queue.
+  mode = 'delay';
+  release = null;
+  await input.fill('占用当前会话');
+  await input.press('Enter');
+  await page.locator('#cancel-reply').waitFor({ state: 'visible' });
+  for (let i = 0; !release && i < 100; i++) await new Promise(resolve => setTimeout(resolve, 20));
+  assert.ok(release);
   // Annotation-only queueing uses a durable, immutable encoded snapshot.
   await input.fill(citeToken({ title: '旧图', items: [note] }));
   await page.locator('[data-annotation-projection]').waitFor();
   assert.equal(await input.evaluate(el => el.value), '', 'legacy inline token migrates out of the body');
   await request(`/api/instances/${instance.id}/queue`, { sessionId, action: 'pause' });
-  await input.press('Tab');
+  await input.press('Enter');
   await page.waitForFunction(() => !document.querySelector('[data-annotation-projection]') && document.querySelectorAll('.queue-row').length === 1);
+  release();
   await page.reload();
   await page.waitForFunction(() => document.querySelectorAll('.queue-row').length === 1);
   assert.equal(await page.locator('[data-annotation-projection]').count(), 0);

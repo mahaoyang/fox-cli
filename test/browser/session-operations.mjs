@@ -8,7 +8,7 @@ import { once } from 'node:events';
 const { chromium } = await import(process.env.FOX_PLAYWRIGHT_PATH || 'playwright');
 const data = await fs.mkdtemp(path.join(os.tmpdir(), 'fox-operation-ui-'));
 const base = 'http://127.0.0.1:14227';
-const server = spawn(process.execPath, ['server.mjs'], { env: { ...process.env, FOX_DATA_DIR: data, PORT: '14227', HOST: '127.0.0.1' }, stdio: ['ignore', 'pipe', 'pipe'] });
+const server = spawn(process.execPath, ['server.mjs'], { env: { ...process.env, FOX_DATA_DIR: data, FOX_DESKTOP: '0', FOX_HOME_MODE: 'isolated', PORT: '14227', HOST: '127.0.0.1' }, stdio: ['ignore', 'pipe', 'pipe'] });
 let browser, releaseCompact, releaseReply, releaseModel;
 async function api(route, body) {
   const res = await fetch(base + '/api/' + route, { method: body ? 'POST' : 'GET', headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
@@ -23,11 +23,16 @@ try {
   const page = await browser.newPage(), errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(base);
+  await page.locator(`[data-tab-session="${first.sessionId}"]`).waitFor();
   await page.locator('#prompt-input').fill('长时间任务');
   await page.locator('#prompt-input').press('Enter');
   await page.locator('#cancel-reply').waitFor({ state: 'visible' });
   await page.locator('#prompt-input').fill('后台队列继续执行');
   await page.locator('#prompt-input').press('Tab');
+  assert.equal(await page.locator('#prompt-input').evaluate(element => element.value), '后台队列继续执行');
+  const wake = page.waitForRequest(request => request.url().endsWith('/queue') && request.postDataJSON()?.action === 'wake');
+  await page.locator('#prompt-input').press('Enter');
+  await wake;
   await page.locator('#session-tab-new').click();
   await page.locator('#session-create').click();
   await page.locator('#session-modal').waitFor({ state: 'hidden' });

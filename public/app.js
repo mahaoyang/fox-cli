@@ -325,8 +325,8 @@ $('#composer-defaults').onclick = async () => {
 const sessionTools = createSessionTools({ $, toast, selected, bindMountContext: components.bindMountContext && (options => components.bindMountContext({ $, toast, ...options, captureView: () => conversationScope.capture(),
   isBusy: () => state.replyPending || state.busy || state.compacting || hasQueued(),
 })) });
-const { stagedCount, waitForStaged, pauseQueue, saveDraft, syncDraft, persistChatWork, clearChatWork, migrateNewDraft, carryNewDraft, insertAttachment, replaceAttachment, queueKey, hasQueued, renderQueue, ensureSession, acceptQueueSnapshot, drainQueue } = createPrompting({
-  clearConversation, isClearing, annotations, state, selected, activityFor, resources, composerDefaults, compression, acceptInit, acceptSession, cancelReply, changeModel, compressionKey, openModels, refreshCredits, replaceHistory, currentHistoryVersion, sessionDialogScope, sessionLoads, renderMessages, renderUsage, renderSaveStatus, renderCancelReply, applyPendingModelOptions, ensureConnected, supports, focusPromptInput, applyCreatedSession: (...args) => applyCreatedSession(...args), renderSessions, conversationScope, sessionTools,
+const { stagedCount, waitForStaged, pauseQueue, saveDraft, syncDraft, persistChatWork, clearChatWork, migrateNewDraft, carryNewDraft, insertAttachment, replaceAttachment, queueKey, hasQueued, renderQueue, ensureSession, acceptQueueSnapshot, reportQueueAttention, drainQueue } = createPrompting({
+  clearConversation, isClearing, annotations, state, selected, activityFor, resources, composerDefaults, acceptInit, acceptSession, cancelReply, changeModel, openModels, refreshCredits, replaceHistory, currentHistoryVersion, sessionLoads, renderMessages, renderUsage, renderSaveStatus, renderCancelReply, applyPendingModelOptions, ensureConnected, focusPromptInput, applyCreatedSession: (...args) => applyCreatedSession(...args), renderSessions, conversationScope, sessionTools,
 });
 const applyCreatedSession = createSessionResultHandler({
   $, state, resources, saveTabOrder, tabOrder, tabKey, renderSessions,
@@ -337,7 +337,7 @@ function bindProfileExtensions(item, onEvent) {
   components.bindConversationEvents?.(item, onEvent);
   bindAccountEvents?.(item, onEvent);
 }
-const { connectEvents } = createSessionEvents({ bindProfileExtensions, acceptInit, acceptQueueSnapshot, acceptSession, activityFor, applyCreatedSession, composerDefaults, conversationScope, focused, handleUpdate, hasSessionLoad, loginInfo, openModels, queueKey, rebuildCommands, refreshProfileModels, rememberActiveTab, renderCancelReply, renderCreditPlaceholder, renderList, renderMessages, renderQueue, renderSessions, replaceHistory, resetLogin, resources, sessionActivity, setConfigOptions, setContextUsage, setStatus, showExternalUrl, showLogin, showPermission, dismissPermission, state });
+const { connectEvents } = createSessionEvents({ bindProfileExtensions, acceptInit, acceptQueueSnapshot, acceptSession, activityFor, applyCreatedSession, composerDefaults, conversationScope, focused, handleUpdate, hasSessionLoad, loginInfo, openModels, queueKey, rebuildCommands, refreshProfileModels, rememberActiveTab, reportQueueAttention, renderCancelReply, renderCreditPlaceholder, renderList, renderMessages, renderQueue, renderSessions, replaceHistory, resetLogin, resources, sessionActivity, setConfigOptions, setContextUsage, setStatus, showExternalUrl, showLogin, showPermission, dismissPermission, state });
 bindSessionCreation({ selected, conversationScope, sessionDialogScope, disconnectProfile, composerDefaults, ensureConnected, applyCreatedSession, focusPromptInput, sessionTools });
 // The account page opens on the chat's own account.
 const closeAccounts = () => $('#accounts-modal').classList.add('hidden');

@@ -5,7 +5,7 @@
 本次相关验证通过：
 
 - `node test/annotation-drafts.mjs`：结构化草稿、不可变快照、字段顺序无关比较、重复提交保护、重试身份、旧 token 迁移、服务端持久化、账号迁移、新会话归属、延迟清理。
-- `node test/steering-submit.mjs`：插话去重、失败恢复、延迟确认、跨会话隔离及排队回退。测试夹具补齐历史记录和草稿事务依赖。
+- `node test/steering-submit.mjs`：空闲发送、忙时入列、失败恢复及跨会话隔离。
 - `node test/chat-storage.mjs`、`node test/flow-cites.mjs`：正文草稿与协议兼容。
 - 浏览器 `flow-cite-input.mjs`：首字、连续数字、真实 Chromium 中文 IME、独立撤销、图刷新、跨会话隔离、编辑/移除、实时调整失败与发送期间修改。
 - 浏览器 `annotation-send.mjs`：真实应用中的发送失败保留、延迟成功期间修改、刷新恢复、成功消费、旧 token 迁移、仅批注排队持久化。

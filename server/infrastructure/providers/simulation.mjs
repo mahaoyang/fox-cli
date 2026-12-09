@@ -108,7 +108,7 @@ console.log('模拟完成');
         reply = `**模拟测试**：${reply}
 
 - 状态：正常
-- 支持 \`Tab\` 排队`;
+- 忙时按 \`Enter\` 自动排队`;
       }
       const chunks = reply.match(/[\s\S]{1,16}/gu) || [reply];
       const duration = params.queued ? 5000 + Math.random() * 5000 : isLong ? 3000 + Math.random() * 3000 : 900 + Math.random() * 1700;

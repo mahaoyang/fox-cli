@@ -5,7 +5,7 @@ import { api } from '../../modules/api.js';
 import { $ } from '../../modules/ui.js';
 
 // The per-account server-sent event stream: tasks, activity, queue, status and ACP updates for the selected account.
-export function createSessionEvents({ bindProfileExtensions, acceptInit, acceptQueueSnapshot, acceptSession, activityFor, applyCreatedSession, composerDefaults, conversationScope, focused, handleUpdate, hasSessionLoad, loginInfo, openModels, queueKey, rebuildCommands, refreshProfileModels, rememberActiveTab, renderCancelReply, renderCreditPlaceholder, renderList, renderMessages, renderQueue, renderSessions, replaceHistory, resetLogin, resources, sessionActivity, setConfigOptions, setContextUsage, setStatus, showExternalUrl, showLogin, showPermission, dismissPermission, state }) {
+export function createSessionEvents({ bindProfileExtensions, acceptInit, acceptQueueSnapshot, acceptSession, activityFor, applyCreatedSession, composerDefaults, conversationScope, focused, handleUpdate, hasSessionLoad, loginInfo, openModels, queueKey, rebuildCommands, refreshProfileModels, rememberActiveTab, reportQueueAttention, renderCancelReply, renderCreditPlaceholder, renderList, renderMessages, renderQueue, renderSessions, replaceHistory, resetLogin, resources, sessionActivity, setConfigOptions, setContextUsage, setStatus, showExternalUrl, showLogin, showPermission, dismissPermission, state }) {
   function connectEvents(item) {
     const { source, on: onEvent } = connectProfileEvents(item.id, source => state.source === source && state.selected === item.id);
     state.source = source;
@@ -48,7 +48,7 @@ export function createSessionEvents({ bindProfileExtensions, acceptInit, acceptQ
     });
     onEvent('session-defaults', data => composerDefaults.accept(item, data));
     onEvent('queue', data => acceptQueueSnapshot(item, data));
-    onEvent('queue-attention', data => { activityFor(`${item.id}:${data.sessionId}`).queueAttention = data.message; if (data.sessionId === item.sessionId) renderQueue(); });
+    onEvent('queue-attention', ({ sessionId, message }) => reportQueueAttention(`${item.id}:${sessionId}`, message));
     onEvent('session-created', data => { applyCreatedSession(item, data, item.sessionId === data.previousSessionId); });
     onEvent('task', task => acceptTaskSnapshot(item, task));
     bindProfileExtensions?.(item, onEvent);

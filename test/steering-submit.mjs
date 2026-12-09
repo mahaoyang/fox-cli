@@ -1,81 +1,14 @@
-import { agentFeatureMethod, currentAgentSession } from '../shared/policies/agent-features.js';
 import { createAnnotationDrafts } from '../public/modules/annotation-drafts.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 
 const source = fs.readFileSync(new URL('../public/features/composer/prompting.js', import.meta.url), 'utf8');
-const implementation = source.slice(source.indexOf('const steeringRequests = new Map();'), source.indexOf('async function sendPrompt()'));
-let current = { id: 'a', sessionId: 'one' }, finish, calls = 0, drafts = 0;
-const activity = {};
-const queuedMessages = [];
-const input = { value: '补充要求', style: {} }, notices = [];
+let current = { id: 'a', sessionId: 'one' };
+const input = { value: '' }, notices = [];
 const work = new Map();
 const annotations = createAnnotationDrafts({ get: key => work.get(key) || {}, set: (key, patch) => work.set(key, { ...work.get(key), ...patch }) });
-const initialize = extensionMethods => ({ agentCapabilities: { _meta: { fox: { extensionMethods } } } });
-const context = vm.createContext({
-  annotations,
-  prepareSnapshot: () => annotations.snapshot(`${current.id}:${current.sessionId}`, input.value),
-  consumeSnapshot: sent => { annotations.consume(sent); if (sent.key === `${current.id}:${current.sessionId}` && input.value === sent.body) { input.value = ''; drafts++; } },
-  promptHistory: { record: async () => {} },
-  state: { replyPending: true, cancelRequested: false, initialized: initialize(['_session/steer']) }, compacting: false,
-  activityFor: () => activity,
-  addPromptToQueue: (text, target = current, options = {}) => { queuedMessages.push({ text, target: { ...target }, options }); if (target.id === current.id && target.sessionId === current.sessionId && input.value.trim() === text) input.value = ''; },
-  hasPendingAttachments: () => false, stagingQueue: { has: () => false },
-  shouldResumeQueue: () => activity.lastTaskStatus !== 'cancelled',
-  selected: () => current, $: () => input, agentFeatureMethod, currentAgentSession,
-  api: async (_url, _method, body) => { calls++; assert.equal(body.sessionId, 'one'); return new Promise((resolve, reject) => { finish = { resolve, reject }; }); },
-  saveDraft: () => drafts++, toast: text => notices.push(text)
-});
-vm.runInContext(implementation, context);
-const submit = () => vm.runInContext('steerPrompt()', context);
-const first = submit(); await submit(); assert.equal(calls, 1, 'repeated Enter must not duplicate in-flight steering');
-current = { id: 'b', sessionId: 'two' }; finish.resolve({}); await first;
-assert.equal(input.value, '补充要求'); assert.equal(drafts, 0, 'late acknowledgement must not clear another draft');
-current = { id: 'a', sessionId: 'one' };
-const failed = submit(); finish.reject(new Error('任务已结束')); await failed;
-assert.equal(input.value, '补充要求', 'rejected steering preserves input');
-assert.equal(notices.at(-1).message, '任务已结束', 'failure keeps the Error object so notification scope survives');
-const accepted = submit(); finish.resolve({}); await accepted;
-assert.equal(input.value, ''); assert.equal(drafts, 1);
-assert.equal(notices.length, 1, 'successful steering does not announce or imply injection');
-input.value = '压缩时保留'; context.state.compacting = true; await submit(); assert.equal(calls, 3); assert.equal(queuedMessages.at(-1).text, '压缩时保留');
-context.state.compacting = false; context.state.cancelRequested = true; input.value = '停止期间'; await submit(); assert.equal(calls, 3); assert.equal(queuedMessages.at(-1).text, '停止期间');
-console.log('PASS: steering deduplication, session isolation, failure recovery, silent acceptance and busy guards');
-context.state.cancelRequested = false;
-context.state.initialized = initialize([]);
-let queued = '';
-context.addPromptToQueue = text => { queued = text; input.value = ''; };
-input.value = '协议不支持时排队';
-await submit();
-assert.equal(queued, '协议不支持时排队');
-assert.equal(input.value, '');
-assert.equal(calls, 3, 'unsupported steering must not call RPC');
-assert.equal(notices.length, 1, 'queue fallback must not show a notice');
 
-context.addPromptToQueue = (text, target, options) => queuedMessages.push({ text, target, options });
-context.state.initialized = initialize(['_session/steer']);
-input.value = 'CLI 明确拒绝';
-const rejected = submit();
-current = { id: 'b', sessionId: 'two' };
-input.value = '新会话草稿';
-finish.reject(Object.assign(new Error('不接受插话'), { code: 'steer_rejected' }));
-await rejected;
-assert.equal(queuedMessages.at(-1).target.id, 'a');
-assert.equal(queuedMessages.at(-1).target.sessionId, 'one');
-assert.equal(input.value, '新会话草稿');
-current = { id: 'a', sessionId: 'one' };
-input.value = '停止后拒绝';
-const stopped = submit(); activity.lastTaskStatus = 'cancelled';
-finish.reject(Object.assign(new Error('任务结束'), { code: 'steer_rejected' }));
-// Restore the real queue spy after the unsupported-extension scenario.
-context.addPromptToQueue = (text, target, options) => queuedMessages.push({ text, target, options });
-await stopped;
-assert.equal(queuedMessages.at(-1).options.resume, false, 'late rejection cannot restart cancelled work');
-console.log('PASS: definite rejection fallback, captured conversation and stopped-queue preservation');
-
-// Exercise the real enqueue path as well as the steering decision, so paused
-// work and drafts edited during an in-flight request are covered together.
 const queueSource = source.slice(source.indexOf('function shouldResumeQueue('), source.indexOf('async function ensureSession('));
 const activities = new Map(), queues = new Map(), resumed = [];
 let mountWrite = Promise.resolve();
@@ -84,7 +17,7 @@ const queueContext = vm.createContext({
   selected: () => current, $: () => input, crypto: { randomUUID: () => String(Math.random()) },
   queueKey: () => `${current.id}:${current.sessionId}`, promptQueues: queues,
   activityFor: key => { if (!activities.has(key)) activities.set(key, {}); return activities.get(key); },
-  saveDraft() {}, persistChatWork() {}, renderQueue() {}, resources: { flush: async () => true },
+  saveDraft() {}, persistChatWork() {}, renderQueue() {}, resources: { flush: async () => true, records: { has: () => true } },
   conversationScope: { capture: () => () => true },
   sessionTools: { flushMounts: () => mountWrite },
   toast: error => { throw error; },
@@ -94,22 +27,22 @@ vm.runInContext(queueSource, queueContext);
 input.value = '第一条';
 let releaseMountWrite;
 mountWrite = new Promise(resolve => { releaseMountWrite = resolve; });
-const firstEnqueue = vm.runInContext('addPromptToQueue("第一条")', queueContext);
+const firstEnqueue = vm.runInContext('addPromptToQueue("第一条", selected(), {requestId:"第一条"})', queueContext);
 assert.equal(queues.size, 0, 'the message waits for the session mount write');
 releaseMountWrite();
 await firstEnqueue;
 assert.equal(resumed.length, 1, 'an idle new queue starts automatically');
 activities.get('a:one').queueMayContinue = false;
 input.value = '暂停队列追加';
-await vm.runInContext('addPromptToQueue("暂停队列追加")', queueContext);
+await vm.runInContext('addPromptToQueue("暂停队列追加", selected(), {requestId:"暂停队列追加"})', queueContext);
 assert.equal(resumed.length, 1, 'adding to a paused queue does not resume it');
 activities.get('a:one').busy = true;
 activities.get('a:one').cancelRequested = true;
 input.value = '停止期间追加';
-await vm.runInContext('addPromptToQueue("停止期间追加")', queueContext);
+await vm.runInContext('addPromptToQueue("停止期间追加", selected(), {requestId:"停止期间追加"})', queueContext);
 assert.equal(resumed.length, 1, 'stopping always retains the queue');
 current = { id: 'b', sessionId: 'two' }; input.value = '后来编辑的草稿';
-await vm.runInContext('addPromptToQueue("迟到拒绝", {id:"a",sessionId:"one"}, {resume:false})', queueContext);
+await vm.runInContext('addPromptToQueue("迟到拒绝", {id:"a",sessionId:"one"}, {requestId:"late"})', queueContext);
 assert.equal(input.value, '后来编辑的草稿');
 assert.equal(queues.get('a:one').at(-1).text, '迟到拒绝');
 assert.equal(queues.has('b:two'), false);
@@ -118,10 +51,10 @@ console.log('PASS: automatic idle queue, paused additions, stop retention and ba
 activities.get('a:one').cancelRequested = false;
 activities.get('a:one').busy = false;
 activities.get('a:one').queueMayContinue = true;
-await vm.runInContext('addPromptToQueue("自动压缩后提交", {id:"a",sessionId:"one"})', queueContext);
+await vm.runInContext('addPromptToQueue("自动压缩后提交", {id:"a",sessionId:"one"}, {requestId:"after-compact"})', queueContext);
 assert.equal(resumed.length, 2, 'existing work without an explicit pause must resume even after the reply has ended');
 activities.get('a:one').queueMayContinue = false;
-await vm.runInContext('addPromptToQueue("失败后提交", {id:"a",sessionId:"one"})', queueContext);
+await vm.runInContext('addPromptToQueue("失败后提交", {id:"a",sessionId:"one"}, {requestId:"after-failure"})', queueContext);
 assert.equal(resumed.length, 2, 'a failure pause survives new input');
 
 input.value = '下一份草稿';
@@ -152,13 +85,13 @@ const sendContext = vm.createContext({
   conversationScope: { capture: () => () => true },
   queueKey: () => key, activityFor: () => sendState, activeQueue: () => [], stagingQueue: staged,
   captureSnapshot: () => annotations.snapshot(key, input.value),
-  prepareSnapshot: () => annotations.snapshot(key, input.value),
+  prepareSnapshot: snapshot => snapshot,
   consumeSnapshot: () => { input.value = ''; },
   ensureSession: async () => true, renderMessages() {}, renderCancelReply() {},
   promptHistory: { record() {} },
   executePrompt: async text => { delivered.push(text); sendState.busy = false; return 'completed'; },
-  resources: { get: () => ({}) }, restoreRunningTask() {},
-  addPromptToQueue: async text => { delivered.push(text); queuedCommands.push(text); },
+  resources: { get: () => ({}), records: { has: () => true } }, restoreRunningTask() {},
+  addPromptToQueue: async (text, _target, options) => { delivered.push(text); queuedCommands.push(text); options?.onQueued?.(); },
   hasPendingAttachments: text => text.includes(attachment),
   resolvePendingAttachments: () => upload,
   captureUserInput: text => ({ resolve: async () => text.includes(attachment) ? upload : text }),
@@ -203,6 +136,23 @@ await send();
 assert.deepEqual(queuedCommands, ['已上传的附件', '后一条', '/mode plan 后续指令']);
 console.log('PASS: Enter submits a compound mode and prompt as one command to the server queue');
 
+sendState.busy = true;
+sendState.replyPending = true;
+input.value = '回复中提交';
+let releaseSession;
+sendContext.ensureSession = () => new Promise(resolve => { releaseSession = resolve; });
+const pendingSend = send();
+input.value = '准备连接期间输入的新草稿';
+releaseSession(true);
+await pendingSend;
+sendContext.ensureSession = async () => true;
+assert.equal(queuedCommands.at(-1), '回复中提交');
+assert.equal(input.value, '准备连接期间输入的新草稿');
+assert.equal(sendState.messages.some(message => message.text === '回复中提交'), false);
+sendState.busy = false;
+sendState.replyPending = false;
+
+
 let rejectUpload;
 upload = new Promise((_resolve, reject) => { rejectUpload = reject; });
 input.value = `请看这张图 ${attachment}`;
@@ -212,8 +162,19 @@ await new Promise(resolve => setImmediate(resolve));
 assert.equal(staged.list(key).length, 0);
 assert.equal(input.value, '请看这张图');
 assert.equal(notices.at(-1).message, '附件上传失败');
-assert.deepEqual(delivered, ['AGY 普通消息', '已上传的附件', '后一条', '/mode plan 后续指令']);
+assert.deepEqual(delivered, ['AGY 普通消息', '已上传的附件', '后一条', '/mode plan 后续指令', '回复中提交']);
 console.log('PASS: upload failure restores the draft without sending an incomplete prompt');
+
+const realEnqueue = sendContext.addPromptToQueue;
+sendContext.addPromptToQueue = async () => { throw new Error('挂载未保存'); };
+upload = Promise.resolve('已上传的附件');
+input.value = attachment;
+await send();
+await staged.wait(key);
+assert.equal(input.value, '已上传的附件', 'a failed handoff preserves the resolved attachment in the draft');
+assert.equal(notices.at(-1).message, '挂载未保存');
+assert.equal(staged.list(key).length, 0);
+sendContext.addPromptToQueue = realEnqueue;
 
 input.value = '发送准备被打断';
 sendContext.executePrompt = async () => undefined;
@@ -260,3 +221,57 @@ assert.equal(await uncertainSend, 'completed');
 assert.equal(queues.get(submission.key).length, 2, 'uncertain submissions must never be enqueued again');
 assert.equal(transcript.messages.at(-1).text, '发送结果待核实');
 console.log('PASS: explicit queue ownership defers a direct send without a duplicate transcript entry or queue resume');
+
+
+const stagedHandoff = createStagingQueue();
+let cleaned = 0, attempted = 0;
+const canceledBeforeStart = stagedHandoff.enqueue('b:two', {
+  text: 'cancel before upload',
+  resolve: async () => { attempted++; return 'unused'; },
+  commit: async () => assert.fail('canceled work must not commit'),
+  onFinally: () => cleaned++,
+});
+stagedHandoff.cancel('b:two', canceledBeforeStart.id);
+await stagedHandoff.wait('b:two');
+assert.equal(attempted, 0);
+assert.equal(cleaned, 1, 'cancel before start still releases the submission');
+
+let beginUpload;
+const uploadStarted = new Promise(resolve => { beginUpload = resolve; });
+const stalled = stagedHandoff.enqueue('b:two', {
+  text: 'stalled upload',
+  resolve: () => { beginUpload(); return new Promise(() => {}); },
+  commit: () => assert.fail('canceled upload must not commit'),
+});
+await uploadStarted;
+let followerCommitted = false;
+stagedHandoff.enqueue('b:two', {
+  text: 'following message',
+  resolve: async () => 'following message',
+  commit: () => { followerCommitted = true; },
+});
+stagedHandoff.cancel('b:two', stalled.id);
+await new Promise(resolve => setImmediate(resolve));
+assert.equal(followerCommitted, true, 'canceled upload must release the following submission');
+
+let enterCommit, finishMounts;
+const committing = new Promise(resolve => { enterCommit = resolve; });
+mountWrite = new Promise(resolve => { finishMounts = resolve; });
+const queueLength = queues.get('b:two').length;
+stagedHandoff.enqueue('b:two', {
+  text: 'uploaded attachment',
+  resolve: async () => 'resolved attachment',
+  async commit(text, handoff) {
+    Object.assign(queueContext, { stagedText: text, handoff });
+    const commit = vm.runInContext('addPromptToQueue(stagedText, {id:"b",sessionId:"two"}, {requestId:"aborted-handoff", ...handoff})', queueContext);
+    enterCommit();
+    await commit;
+  },
+});
+await committing;
+assert.equal(stagedHandoff.list('b:two').length, 1, 'handoff remains visible until the queue owns it');
+stagedHandoff.discard('b', 'two');
+finishMounts();
+await stagedHandoff.wait('b:two');
+assert.equal(queues.get('b:two').length, queueLength, 'clear during handoff cannot resurrect the submission');
+console.log('PASS: waiting submissions release on cancel and are discarded during mount persistence');

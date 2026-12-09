@@ -164,7 +164,7 @@ try {
     element.dispatchEvent(new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true, cancelable: true }));
   });
   const wake = page.waitForResponse(response => response.url().endsWith('/queue') && response.request().postDataJSON()?.action === 'wake');
-  await input.press('Tab');
+  await input.press('Enter');
   await wake;
   await page.locator('#messages .message.user').filter({ hasText: '组件关闭后走队列发送' }).getByText('core-note.txt').waitFor();
   const saved = await request(`${profile}/work-state`, 'PATCH', { sessionId, value: { mounts: { selectedTools: [] } } });

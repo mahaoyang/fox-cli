@@ -5,7 +5,7 @@ import { $, icon } from '../../modules/ui.js';
 import { browserPreference, rememberBrowserPreference } from '../../modules/preferences.js';
 import { bindSortable } from '../../modules/sortable.js';
 
-export function createQueueView({ state, selected, activeQueue, pendingQueue = () => [], cancelPending = () => {}, saveDraft, persistChatWork, beginEdit, activityFor, ensureSession, imageResizeEnabled }) {
+export function createQueueView({ state, selected, activeQueue, pendingQueue = () => [], cancelPending = () => {}, captureView, persistChatWork, beginEdit, activityFor, ensureSession, imageResizeEnabled }) {
   let queueCollapsed = false;
   try { queueCollapsed = browserPreference('queue-collapsed') === 'true'; } catch {}
   let activeQueueEditor = null, openingEditor = false;
@@ -15,13 +15,14 @@ export function createQueueView({ state, selected, activeQueue, pendingQueue = (
       event.preventDefault();
       if (openingEditor || entry.editing || entry.staging || entry.kind === 'compact') return;
       openingEditor = true;
+      const isCurrent = captureView();
       let finishEdit;
       try {
         await activeQueueEditor?.finish(true);
-        if (!button.isConnected || !activeQueue().includes(entry)) return;
+        if (!isCurrent() || !button.isConnected || !activeQueue().includes(entry)) return;
         finishEdit = await beginEdit(entry);
         if (!finishEdit) return;
-        if (!button.isConnected || !activeQueue().includes(entry)) { await finishEdit(); return; }
+        if (!isCurrent() || !button.isConnected || !activeQueue().includes(entry)) { await finishEdit(); return; }
       } finally {
         openingEditor = false;
       }
@@ -31,7 +32,7 @@ export function createQueueView({ state, selected, activeQueue, pendingQueue = (
       button.replaceWith(placeholder);
       const editor = initPromptEditor(placeholder);
       editor.classList.add('queue-editor');
-      editor.setAttribute('aria-label', '编辑队列，Tab、Enter 或 Esc 保存');
+      editor.setAttribute('aria-label', '编辑队列，Enter 或离开时保存');
       editor.value = entry.text;
       let finished = false;
       const fitEditor = () => {
@@ -75,7 +76,7 @@ export function createQueueView({ state, selected, activeQueue, pendingQueue = (
       editor.addEventListener('keydown', e => {
         if (e.isComposing) return;
         if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(true); }
-        if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) { e.preventDefault(); finish(true); }
+        if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); finish(true); }
       });
       editor.addEventListener('input', fitEditor);
       // Allow a click on another queue item or its cancel button to run first.
@@ -94,11 +95,14 @@ export function createQueueView({ state, selected, activeQueue, pendingQueue = (
     };
   }
   function renderQueue() {
-    saveDraft();
     const panel = $('#prompt-queue');
     const entries = [...activeQueue(), ...pendingQueue()];
-    const { queueAttention, queuePauseReason } = activityFor(`${selected()?.id}:${selected()?.sessionId || '@new'}`);
-    const message = queueAttention || (queuePauseReason === 'attachment' ? '队列首项的附件尚未就绪，请编辑后重新上传' : entries.length && queuePauseReason === 'user' ? '队列已暂停' : '');
+    const { queueAttention, queuePauseReason, queueResultAttention } = activityFor(`${selected()?.id}:${selected()?.sessionId || '@new'}`);
+    const pauseNotice = entries.length && {
+      attachment: '队列首项的附件尚未就绪，请编辑后重新上传',
+      user: '队列已暂停',
+    }[queuePauseReason];
+    const message = queueAttention || pauseNotice || (!state.queueDraining && queueResultAttention) || '';
     const notice = $('#queue-attention');
     notice.textContent = message; notice.classList.toggle('hidden', !message);
     panel.classList.toggle('hidden', !entries.length && !message);
@@ -133,7 +137,11 @@ export function createQueueView({ state, selected, activeQueue, pendingQueue = (
         cancel.onclick = () => {
           if (entry.staging) { cancelPending(entry); return; }
           if (activeQueueEditor?.entry === entry) void activeQueueEditor.finish(false);
-          const current = activeQueue(), i = current.findIndex(row => row.id === entry.id); if (i !== -1) current.splice(i, 1); renderQueue();
+          const current = activeQueue(), index = current.findIndex(row => row.id === entry.id);
+          if (index === -1) return;
+          current.splice(index, 1);
+          persistChatWork();
+          renderQueue();
         };
         bindQueueEditButton(edit, entry, row, panel);
       }
@@ -170,18 +178,16 @@ export function createQueueView({ state, selected, activeQueue, pendingQueue = (
     renderQueue();
   };
 
-  const itemKey = () => { const item = selected(); return `${item?.id}:${item?.sessionId}`; };
-
   // Drag a row by its grip to reorder. The server queue is paused around the change, like a text edit.
   bindSortable('#prompt-queue', '.queue-row', async ids => {
     const order = new Map(ids.map((id, index) => [id, index]));
-    const key = itemKey();
+    const isCurrent = captureView();
     if (openingEditor || activeQueueEditor) { renderQueue(); return; }
     openingEditor = true;
     try {
       const finishEdit = await beginEdit();
       if (!finishEdit) { renderQueue(); return; }
-      if (key !== itemKey()) { await finishEdit(); return; }
+      if (!isCurrent()) { await finishEdit(); return; }
       const entries = activeQueue();
       const next = [...entries].sort((a, b) => (order.get(a.id) ?? entries.length) - (order.get(b.id) ?? entries.length));
       entries.splice(0, entries.length, ...next);

@@ -7,7 +7,7 @@ try {
   page.on('pageerror', error => errors.push(error.message));
   await page.route('http://fox.test/**', async route => {
     const url = new URL(route.request().url());
-    if(url.pathname === '/') return route.fulfill({ contentType:'text/html', body:'<meta charset="utf-8"><div class="chat-body"><div id="prompt-queue"><div class="queue-heading"><span id="queue-attention"></span><button id="queue-collapse"><svg><use></use></svg><span></span></button><button id="queue-resume"></button></div></div></div>' });
+    if(url.pathname === '/') return route.fulfill({ contentType:'text/html', body:'<meta charset="utf-8"><style>.hidden{display:none}</style><div class="chat-body"><div id="prompt-queue"><div class="queue-heading"><span id="queue-attention"></span><button id="queue-collapse"><svg><use></use></svg><span></span></button><button id="queue-resume"></button></div></div></div>' });
     return route.fulfill({contentType:'text/javascript',body:await readPublicAsset(url.pathname)});
   });
   await page.goto('http://fox.test/');
@@ -16,7 +16,8 @@ try {
     window.queueState={busy:true,queueDraining:true,queueMayContinue:true};
     window.queueEntries=[{id:'a',text:'pending'}];
     window.queueActivity={};
-    window.view=createQueueView({state:queueState,selected:()=>({id:'p',sessionId:'s',status:'running'}),activeQueue:()=>queueEntries,saveDraft(){},persistChatWork(){},beginEdit:async()=>()=>{},activityFor:()=>queueActivity});
+    window.queueSaves=0;
+    window.view=createQueueView({state:queueState,selected:()=>({id:'p',sessionId:'s',status:'running'}),activeQueue:()=>queueEntries,captureView:()=>()=>true,persistChatWork(){queueSaves++;},beginEdit:async()=>()=>{},activityFor:()=>queueActivity});
     view.renderQueue();
   });
   const button=page.locator('#queue-resume');
@@ -35,11 +36,37 @@ try {
   assert.equal(await page.locator('#queue-attention').textContent(), '队列已暂停');
   await page.evaluate(() => {
     queueEntries.length = 0;
-    queueActivity.queueAttention = '队列任务结果待核实';
+    queueActivity.queueResultAttention = '请求结果待核实：提供商未确认停止';
     view.renderQueue();
   });
-  assert.ok(await page.locator('#prompt-queue').isVisible());
-  assert.equal(await page.locator('#queue-attention').textContent(), '队列任务结果待核实');
+  assert.ok(!(await page.locator('#prompt-queue').isVisible()), 'previous result stays out of the header during the next reply');
+  await page.evaluate(() => {
+    queueState.queueDraining = false;
+    view.renderQueue();
+  });
+  assert.ok(await page.locator('#prompt-queue').isVisible(), 'a terminal uncertainty remains visible when no successor has started');
+  assert.equal(await page.locator('#queue-attention').textContent(), '请求结果待核实：提供商未确认停止');
+  await page.evaluate(() => {
+    queueState.queueDraining = true;
+    queueActivity.queueAttention = '队列编辑未保存';
+    view.renderQueue();
+  });
+  assert.equal(await page.locator('#queue-attention').textContent(), '队列编辑未保存', 'live queue errors stay visible during execution');
+  await page.evaluate(() => {
+    queueState.queueDraining = false;
+    queueActivity.queueAttention = '';
+    queueActivity.queueResultAttention = '';
+    view.renderQueue();
+  });
+  assert.ok(!(await page.locator('#prompt-queue').isVisible()), 'successful completion leaves the empty queue hidden');
+  assert.equal(await page.evaluate(() => queueSaves), 0, 'queue snapshots and layout changes do not save work');
+  await page.evaluate(() => {
+    queueEntries.push({ id: 'b', text: 'remove this item' });
+    view.renderQueue();
+  });
+  await page.locator('.queue-cancel').click();
+  assert.equal(await page.evaluate(() => queueSaves), 1, 'removing an entry explicitly saves the queue');
+  assert.equal(await page.locator('.queue-row').count(), 0);
   assert.deepEqual(errors,[]);
   console.log('PASS: queue header Lucide run/stop reflects intent while busy and collapsed');
 } finally {await browser.close();}

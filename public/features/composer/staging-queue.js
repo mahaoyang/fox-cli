@@ -36,46 +36,56 @@ export function createStagingQueue({ onChange = () => {} } = {}) {
     if (!items) return false;
     const entry = items.find(item => item.id === id);
     if (!entry) return false;
-    entry.canceled = true;
+    entry.cancel();
     return remove(key, entry);
   }
 
   function enqueue(key, { text, resolve, commit, onError, onFinally }) {
-    const entry = { id: crypto.randomUUID(), text, staging: true, canceled: false };
+    let stopWaiting;
+    const canceled = new Promise(resolve => { stopWaiting = resolve; });
+    const entry = {
+      id: crypto.randomUUID(), text, staging: true, canceled: false,
+      cancel() {
+        entry.canceled = true;
+        stopWaiting();
+      },
+    };
     let items = lists.get(key);
     if (!items) { items = []; lists.set(key, items); }
     items.push(entry);
     onChange(key);
 
+    const isCanceled = () => entry.canceled;
     const prev = chains.get(key) || Promise.resolve();
     const next = prev.catch(() => {}).then(async () => {
-      if (entry.canceled) return;
+      let resolvedText;
       try {
-        const resolvedText = await resolve();
         if (entry.canceled) return;
-        remove(key, entry);
-        await commit(resolvedText);
+        resolvedText = await Promise.race([resolve(), canceled]);
+        if (entry.canceled) return;
+        await commit(resolvedText, {
+          isCanceled,
+          onQueued: () => remove(key, entry),
+        });
       } catch (error) {
-        if (!entry.canceled) {
-          remove(key, entry);
-          onError?.(error);
-        }
+        if (!entry.canceled) await onError?.(error, resolvedText, isCanceled);
       } finally {
         remove(key, entry);
         onFinally?.();
       }
     });
     chains.set(key, next);
-    next.finally(() => {
+    const release = () => {
       if (chains.get(key) === next) chains.delete(key);
-    });
+    };
+    next.then(release, release);
     return entry;
   }
 
   function discard(profileId, sessionId) {
     for (const [key, entries] of lists) {
       if (sessionId ? key !== `${profileId}:${sessionId}` : !key.startsWith(`${profileId}:`)) continue;
-      for (const entry of entries) entry.canceled = true;
+      for (const entry of entries) entry.cancel();
       lists.delete(key);
       onChange(key);
     }
