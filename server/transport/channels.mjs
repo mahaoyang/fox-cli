@@ -115,10 +115,13 @@ export function createChannelsRoutes({ channelBridge }) {
       if (req.method === 'POST' && !confirmation) throw Object.assign(new Error('请先预览清理内容'), { status: 400 });
       return sendJson(res, 200, await channelBridge.collectAssets(confirmation));
     }
-    const maintenance = url.pathname.match(/^\/api\/channels\/([^/]+)\/(purge|transfer-assets|verify)$/);
+    const maintenance = url.pathname.match(/^\/api\/channels\/([^/]+)\/(purge|transfer-assets|verify|sync-name)$/);
     if (maintenance && ['GET', 'POST'].includes(req.method)) {
       const id = decodeURIComponent(maintenance[1]);
       if (maintenance[2] === 'verify' && req.method === 'POST') return sendJson(res, 200, await channelBridge.verifyChannel(id));
+      if (maintenance[2] === 'sync-name' && req.method === 'POST') {
+        return sendJson(res, 200, await channelBridge.verifyChannel(id, { syncName: true }));
+      }
       if (maintenance[2] === 'purge') {
         const confirmation = req.method === 'POST' ? (await body(req))?.confirmation : '';
         if (req.method === 'POST' && !confirmation) throw Object.assign(new Error('请先预览清理内容'), { status: 400 });
@@ -197,9 +200,13 @@ export function createChannelsRoutes({ channelBridge }) {
       return sendJson(res, 200, await channelBridge.deletePlaylist(channelId, playlistId));
     }
 
-    const delMatch = url.pathname.match(/^\/api\/channels\/([^/]+)$/);
-    if (delMatch && req.method === 'DELETE') {
-      const channelId = decodeURIComponent(delMatch[1]);
+    const channelMatch = url.pathname.match(/^\/api\/channels\/([^/]+)$/);
+    if (channelMatch && req.method === 'PATCH') {
+      const payload = await body(req);
+      return sendJson(res, 200, await channelBridge.renameChannel(decodeURIComponent(channelMatch[1]), payload?.name));
+    }
+    if (channelMatch && req.method === 'DELETE') {
+      const channelId = decodeURIComponent(channelMatch[1]);
       return sendJson(res, 200, await channelBridge.deleteChannel(channelId));
     }
 

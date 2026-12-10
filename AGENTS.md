@@ -12,7 +12,7 @@
     ```bash
     /mnt/c/Users/99263/AppData/Roaming/fnm/node-versions/v26.13.0/installation/node.exe scripts/build-windows.mjs < /dev/null
     ```
-  - **正式发布 SOP**：递增版本号并提交到干净的 `main` 分支后，执行 `bash scripts/release-windows.sh`（可传 release notes 文件路径）。脚本会自动完成 Windows 打包、SHA256 校验、推送标签与创建 GitHub Release，并在发布成功后自动清理本地 `release/windows/` 产物。
+  - **正式发布 SOP**：递增版本号并提交到干净的 `main` 分支后，执行 `bash scripts/release-windows.sh`（可传 release notes 文件路径）。脚本会自动完成 Windows 打包、SHA256 校验、推送标签与创建 GitHub Release。发布成功后，本地 `release/windows/` 只保留本次发布的安装包。
 
 ## 历史 Bug 复盘
 

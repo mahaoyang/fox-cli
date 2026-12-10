@@ -1121,8 +1121,14 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null, backgr
     return runBridge(['asset', 'audit']);
   }
 
-  function verifyChannel(id) {
-    return runBridge(['channel', 'verify', '--', id], { channelId: id });
+  function renameChannel(id, name) {
+    const displayName = typeof name === 'string' ? name.trim() : '';
+    if (!displayName) throw Object.assign(new Error('频道名称不能为空'), { status: 400 });
+    return runBridge(['channel', 'rename', `--name=${displayName}`, '--', id]);
+  }
+
+  function verifyChannel(id, { syncName = false } = {}) {
+    return runBridge(['channel', 'verify', ...(syncName ? ['--sync-name'] : []), '--', id], { channelId: id });
   }
 
   function transferAssets(id, { target = '', shared = false } = {}) {
@@ -1670,6 +1676,7 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null, backgr
     importChannelBundle,
     saveChannelProxy,
     addChannel,
+    renameChannel,
     deleteChannel,
     syncChannel,
     listEpisodes,
