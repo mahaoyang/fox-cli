@@ -103,8 +103,11 @@
 .runtime-versions { display: flex; align-items: center; gap: var(--space-10); }
 .runtime-heading b { margin-right: auto; }
 .runtime-heading span { color: var(--muted); font-size: var(--font-size-12); }
+.runtime-heading b, .runtime-heading span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.runtime-heading button { flex-shrink: 0; white-space: nowrap; }
 .runtime-row small { color: var(--muted); font-size: var(--font-size-12); }
 .runtime-row small { display: block; margin: var(--space-8) 0px; overflow-wrap: anywhere; }
+.runtime-row .runtime-detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .runtime-versions select { flex: 1 1 0%; min-width: 0px; }
 .resource-body .proxy-bar { border: 0px; border-radius: 0px; background: transparent; box-shadow: none; padding: var(--space-8) 0px; margin: 0px; }
 #proxy-exit { cursor: pointer; font-variant-numeric: tabular-nums; color: var(--text-secondary,var(--palette-blue-04)); }

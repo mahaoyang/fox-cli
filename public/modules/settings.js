@@ -130,11 +130,40 @@ export function initSettings({ onProfilesImported = () => {} } = {}) {
   desktopAppearance();
   // Resolve packaged platform before opening settings, avoiding a late section insertion.
   void desktopRuntime();
+  const runtimeSources = new Map();
+  const runtimeNames = { 'kiro-cli': 'Kiro CLI', 'sing-box': 'sing-box', codex: 'Codex CLI', claude: 'Claude Code', agy: 'Antigravity CLI' };
+  function runtimeRow(r, choices) {
+    const managed = r.current;
+    const system = Boolean(r.systemInstall) && (r.busy ? r.systemOperation === true
+      : (runtimeSources.get(r.name) ?? (managed ? 'managed' : 'system')) === 'system');
+    const current = system ? r.systemInstall.version : managed;
+    const target = r.latest?.version;
+    const order = current && target ? target.localeCompare(current, undefined, { numeric: true }) : null;
+    const status = current ? '当前 ' + current : system ? '版本未知' : '未安装';
+    const label = system ? (target && (order === null || order > 0) ? '升级 ' + target : order === 0 || order < 0 ? '已是最新' : '更新系统版')
+      : target ? (current ? versionAction(current, target) : '安装') + ' ' + target : current ? '拉取最新版' : '安装';
+    const download = r.busy && r.phase?.includes('下载') && r.downloaded != null;
+    const percent = r.busy ? r.percent ?? (download && r.total > 0 ? Math.min(100, Math.floor(r.downloaded / r.total * 100)) : null) : null;
+    const bytes = download && (r.downloaded || r.total) ? ` · ${(r.downloaded / 1048576).toFixed(1)} MB${r.total ? ' / ' + (r.total / 1048576).toFixed(1) + ' MB' : ''}` : '';
+    const sameSource = Boolean(r.systemOperation) === system;
+    const detail = (sameSource && (r.error || r.cleanupError || r.phase)) || r.latest?.error ||
+      (system ? r.systemInstall.path : current ? '' : '首次使用按需下载');
+    const progress = percent == null ? '' : ` ${percent}%`;
+    const selected = choices[r.name] || current || r.versions[0]?.version;
+    return `<div class="runtime-row" data-key="${esc(r.name)}"><div class="runtime-heading"><b>${esc(runtimeNames[r.name] || r.name)}</b>
+      ${r.systemInstall ? `<button class="text-button" data-runtime-source="${esc(r.name)}" data-source="${system ? 'system' : 'managed'}" title="切换系统版与托管版" ${r.busy ? 'disabled' : ''}>${system ? '系统版' : '托管版'}</button>` : ''}
+      <span>${esc(status + (current && !system ? r.currentValidated ? ' · 已校验' : ' · 非程序校验版' : ''))}</span>
+      <button class="secondary-button small" data-install="${esc(r.name)}" data-system="${system}" ${r.busy || (system && order !== null && order <= 0) ? 'disabled' : ''}>${esc(r.busy ? (r.phase || '处理中') + progress : label)}</button>
+      ${!system && managed ? `<button class="text-button" data-uninstall="${esc(r.name)}" ${r.busy ? 'disabled' : ''}>卸载</button>` : ''}</div>
+      <small class="runtime-detail" title="${esc(detail + bytes)}">${esc(detail + bytes)}</small>
+      ${!system && r.versions.length ? `<div class="runtime-versions"><select data-name="${esc(r.name)}" aria-label="${esc(r.name)} 目标版本" ${r.busy ? 'disabled' : ''}>${runtimeOptions(r, selected)}</select><button class="text-button" data-rollback="${esc(r.name)}" ${r.busy ? 'disabled' : ''}>${versionAction(current, selected)}</button></div>` : ''}</div>`;
+  }
+
   let runtimeTimer;
   async function refreshRuntimes() {
     clearTimeout(runtimeTimer);
     if ($('#runtime-modal').classList.contains('hidden')) return;
-    const done = loadingRegion($('#runtime-list'), ['Kiro CLI', 'Codex CLI', 'sing-box'].map(name => `<div class="runtime-row loading-placeholder"><b>${name}</b><small>版本 —</small></div>`).join(''));
+    const done = loadingRegion($('#runtime-list'), Object.values(runtimeNames).map(name => `<div class="runtime-row loading-placeholder"><b>${name}</b><small>版本 —</small></div>`).join(''));
     try {
       const { runtimes } = await api('/api/runtimes');
       const list = $('#runtime-list');
@@ -145,8 +174,16 @@ export function initSettings({ onProfilesImported = () => {} } = {}) {
       }
       // Preserve a user's version selection while download progress is polled.
       const choices = Object.fromEntries([...list.querySelectorAll('select')].map(s => [s.dataset.name, s.value]));
-      reconcileRows(list, runtimes.map(r => `<div class="runtime-row" data-key="${esc(r.name)}"><div class="runtime-heading"><b>${r.name === 'kiro-cli' ? 'Kiro CLI' : r.name === 'sing-box' ? 'sing-box' : r.name === 'codex' ? 'Codex CLI' : r.name === 'claude' ? 'Claude Code' : r.name === 'agy' ? 'Antigravity CLI' : esc(r.name)}</b><span>${r.current ? '当前 ' + esc(r.current) + (r.system ? ' · 系统已安装' : r.currentValidated ? ' · 已校验' : ' · 非程序校验版') : '未安装'}</span><button class="secondary-button small" data-install="${r.name}" ${r.busy ? 'disabled' : ''}>${r.busy ? '处理中…' : r.latest?.version ? (r.current ? versionAction(r.current, r.latest.version) : '安装') + ' ' + esc(r.latest.version) : r.current ? '拉取最新版' : '安装'}</button>${r.current ? `<button class="text-button" data-uninstall="${r.name}" ${r.busy ? 'disabled' : ''}>卸载</button>` : ''}</div><small>${esc(r.error || r.latest?.error || r.cleanupError || r.phase || (r.system && r.systemPath ? '已关联系统：' + r.systemPath : '首次使用按需下载'))}${r.busy && r.downloaded ? ` · ${(r.downloaded / 1048576).toFixed(1)} MB${r.total ? ' / ' + (r.total / 1048576).toFixed(1) + ' MB' : ''}` : ''}</small>${r.versions.length ? `<div class="runtime-versions"><select data-name="${r.name}" aria-label="${r.name} 目标版本" ${r.busy ? 'disabled' : ''}>${runtimeOptions(r, choices[r.name] || r.current)}</select><button class="text-button" data-rollback="${r.name}" ${r.busy ? 'disabled' : ''}>${versionAction(r.current, choices[r.name] || r.current || r.versions[0].version)}</button></div>` : ''}</div>`).join(''));
-      list.querySelectorAll('[data-install]').forEach(b => b.onclick = async () => { b.disabled = true; try { await api(`/api/runtimes/${b.dataset.install}/install`, 'POST', {}); await refreshRuntimes(); } catch (e) { settingsNotice(e); b.disabled = false; } });
+      reconcileRows(list, runtimes.map(r => runtimeRow(r, choices)).join(''));
+      list.querySelectorAll('[data-runtime-source]').forEach(b => b.onclick = () => {
+        runtimeSources.set(b.dataset.runtimeSource, b.dataset.source === 'system' ? 'managed' : 'system');
+        void refreshRuntimes();
+      });
+      list.querySelectorAll('[data-install]').forEach(b => b.onclick = async () => {
+        b.disabled = true;
+        try { await api(`/api/runtimes/${b.dataset.install}/install`, 'POST', { system: b.dataset.system === 'true' }); await refreshRuntimes(); }
+        catch (e) { settingsNotice(e); b.disabled = false; }
+      });
       list.querySelectorAll('[data-uninstall]').forEach(b => b.onclick = async () => {
         b.disabled = true;
         try { await api(`/api/runtimes/${b.dataset.uninstall}/uninstall`, 'POST', {}); await refreshRuntimes(); }

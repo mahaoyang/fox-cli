@@ -118,6 +118,7 @@ export function createCcrClientAdapter({ models, clients = {}, defaultModel, cla
     claude.kill(signal);
     adapter.emit('exit');
   };
+  adapter.activeBinaries = () => [claude.spawnfile, codex?.spawnfile].filter(Boolean);
   adapter.answerPermission = (...args) => codex?.answerPermission(...args);
   adapter.listBackgroundTasks = sessionId => sessions.get(sessionId)?.linked.get('claude')?.listBackgroundTasks(sessionId) || [];
   adapter.backgroundTask = (sessionId, params) => {

@@ -38,6 +38,11 @@ if (!manifest) {
   manifest = execFileSync('curl.exe', ['--fail', '--location', '--silent', '--show-error', '--retry', '2', '--connect-timeout', '15', '--max-time', '90', `https://github.com/electron/electron/releases/download/v${version}/SHASUMS256.txt`], {encoding:'utf8', timeout:300000});
   await fs.mkdir(path.dirname(manifestCache), {recursive:true});
   await fs.writeFile(manifestCache, manifest);
+  for (const entry of await fs.readdir(path.dirname(manifestCache)).catch(() => [])) {
+    if (entry.startsWith('SHASUMS256-') && entry !== path.basename(manifestCache)) {
+      await fs.rm(path.join(path.dirname(manifestCache), entry), { force: true });
+    }
+  }
 }
 const checksums = Object.fromEntries(manifest.trim().split(/\r?\n/).map(line => {
   const match = line.match(/^([a-f0-9]{64})\s+\*?(.+)$/i);
@@ -47,8 +52,8 @@ const checksums = Object.fromEntries(manifest.trim().split(/\r?\n/).map(line => 
 if (!checksums[`electron-v${version}-win32-x64.zip`]) throw new Error('官方清单缺少 Windows x64 校验值');
 
 const compressionThreads = Math.min(availableParallelism(), 16);
-// The fast LZMA2 preset keeps packaging time close to the previous store-only build.
-process.env.ELECTRON_BUILDER_COMPRESSION_LEVEL ??= '1';
+// Compress the bundled Electron and WSL Node binaries without changing offline startup.
+process.env.ELECTRON_BUILDER_COMPRESSION_LEVEL ??= '5';
 // electron-builder has no 7-Zip thread option. Scope the override to its NSIS payload.
 const builderUtil = require('builder-util');
 const builderExec = builderUtil.exec;

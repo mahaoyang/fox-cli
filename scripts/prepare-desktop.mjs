@@ -13,7 +13,8 @@ if (!process.argv.includes('--linux')) {
   // WSL mode has its own Linux runtime and does not depend on the distro's Node install.
   if (process.platform !== 'linux' || process.arch !== 'x64') throw new Error('Windows 双模式包请在 Linux x64 中构建');
   const digest = createHash('sha256').update(await fs.readFile(process.execPath)).digest('hex');
-  const cache = path.resolve('.desktop/runtime-cache', digest, 'node-linux');
+  const cacheRoot = path.resolve('.desktop/runtime-cache');
+  const cache = path.join(cacheRoot, digest, 'node-linux');
   try {
     await fs.access(cache);
   } catch {
@@ -27,6 +28,9 @@ if (!process.argv.includes('--linux')) {
     } finally {
       await fs.rm(temporary, { force: true });
     }
+  }
+  for (const entry of await fs.readdir(cacheRoot).catch(() => [])) {
+    if (entry !== digest) await fs.rm(path.join(cacheRoot, entry), { recursive: true, force: true });
   }
   await fs.copyFile(cache, path.join(destination, 'node-linux'));
   await fs.chmod(path.join(destination, 'node-linux'), 0o755);

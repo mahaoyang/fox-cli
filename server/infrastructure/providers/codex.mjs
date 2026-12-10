@@ -17,6 +17,7 @@ const textOf = values => (values || []).map(v => v.text || (['image','localImage
 // Converts Codex items to the application's chat updates, not to the ACP wire protocol.
 export function createCodexAdapter(child, { emit, permission, trustSession = () => false, notification = () => {}, log = () => {}, initialSessions = [], cwd, discoverGatewayModels, startBackgroundTask }) {
   const adapter = new EventEmitter();
+  adapter.spawnfile = child.spawnfile;
   const aliases = new Map(), reverseAliases = new Map();
   for (const session of initialSessions) if (session.nativeSessionId && session.sessionId) { aliases.set(session.sessionId, session.nativeSessionId); reverseAliases.set(session.nativeSessionId, session.sessionId); }
   const physical = id => aliases.get(id) || id;

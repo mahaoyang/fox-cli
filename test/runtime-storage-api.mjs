@@ -25,7 +25,7 @@ try {
     });
     return { status: response.status, body: await response.json() };
   };
-  assert.ok((await call('')).body.runtimes.every(item => item.versions.length === 0 && (!item.current || item.system)));
+  assert.ok((await call('')).body.runtimes.every(item => item.versions.length === 0 && !item.current));
   assert.equal((await call('/cleanup', { kind: 'versions' })).body.cleaned, 0);
   assert.equal((await call('/cleanup', { kind: 'packages' })).body.cleaned, 0);
   assert.equal((await call('/cleanup', { kind: '../profiles' })).status, 500);
@@ -34,7 +34,7 @@ try {
   await fs.writeFile(path.join(cache, 'package.zip'), 'partial');
   assert.equal((await call('/cleanup', { kind: 'packages' })).body.cleaned, 1);
   assert.equal((await call('/codex/uninstall', {})).status, 200);
-  assert.ok((await call('')).body.runtimes.every(item => item.versions.length === 0 && (!item.current || item.system)));
+  assert.ok((await call('')).body.runtimes.every(item => item.versions.length === 0 && !item.current));
   assert.deepEqual((await fs.readdir(path.join(data, 'runtimes'))).filter(name => name !== 'versions.json'), []);
   child.kill('SIGTERM'); await exited; child = null;
   console.log('PASS: runtime cleanup/uninstall API, validation and lazy startup without managed components');

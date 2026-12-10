@@ -112,13 +112,15 @@ try {
   check(manager.records['kiro-cli'].versions.length === 1);
   check(manager.records['kiro-cli'].current === '1.4.0');
   const parent = path.join(root, 'runtimes/kiro-cli');
+  check(!(await fs.readdir(parent)).some(n => n.startsWith('.package-')));
   await fs.mkdir(path.join(parent, '.download-interrupted'));
   await fs.writeFile(path.join(parent, '.download-interrupted/package.zip'), 'partial');
+  await fs.writeFile(path.join(parent, '.package-1.4.0-' + 'a'.repeat(64)), 'cached');
   await fs.mkdir(path.join(parent, '1.4.0/.companions-interrupted'));
   manager.jobs.set('kiro-cli', Promise.resolve());
   check(manager.cleanup('packages').skipped === 1);
   manager.jobs.delete('kiro-cli');
-  check(manager.cleanup('packages').cleaned === 2);
+  check(manager.cleanup('packages').cleaned === 3);
   check(manager.cleanup('packages').cleaned === 0);
   check(await manager.resolve('kiro-cli') === manager.binary('kiro-cli'));
   manager.inUse = () => true;
@@ -132,6 +134,88 @@ try {
   const untouched = path.join(root, 'unused');
   let queried = false;
   const lazy = new RuntimeManager(untouched, { fetcher: async () => { queried = true; throw new Error('unexpected download'); } });
+  const systemBinary = path.join(root, 'sys-codex');
+  await fs.writeFile(systemBinary, '#!/bin/sh\necho codex-cli 1.0.0\n', { mode: 0o700 });
+  let finishUpdate;
+  let reportProgress;
+  const systemManager = new RuntimeManager(path.join(root, 'system-fixture'), {
+    fetcher,
+    findSystemBinary: name => name === 'codex' ? systemBinary : null,
+    runSystemUpdate: (_name, _binary, report) => new Promise(resolve => { reportProgress = report; finishUpdate = resolve; }),
+  });
+  const systemRow = () => systemManager.status().find(row => row.name === 'codex');
+  systemManager.release = async () => ({ version: '1.1.0' });
+  check(systemRow().systemInstall.version === '1.0.0');
+  check((await systemManager.checkUpdates()).map(row => row.name).join(',') === 'kiro-cli,sing-box,codex,claude,agy');
+  const upgrading = systemManager.start('codex', { user: true, system: true });
+  await Promise.resolve();
+  reportProgress('Downloading 48%');
+  check(systemRow().busy && systemRow().systemOperation && systemRow().percent === 48);
+  reportProgress('Installing 10%');
+  check(systemRow().phase === '安装中' && systemRow().percent === 10);
+  await fs.writeFile(systemBinary, '#!/bin/sh\necho codex-cli 1.1.0\n');
+  finishUpdate();
+  await upgrading;
+  check(systemRow().systemInstall.version === '1.1.0' && !systemRow().busy && systemRow().versions.length === 0);
+  systemManager.uninstall('codex');
+  check((await fs.stat(systemBinary)).isFile());
+  const userInfo = os.userInfo;
+  os.userInfo = () => ({ homedir: root });
+  try {
+    const bin = path.join(root, '.local', 'bin');
+    await fs.mkdir(bin, { recursive: true });
+    const binary = path.join(bin, 'sing-box');
+    let packageRequests = 0;
+    let latest = '1.1.0';
+    const packageBytes = () => tar([['sing-box', `#!/bin/sh\necho sing-box version ${latest}\n`]]);
+    const shared = new RuntimeManager(path.join(root, 'shared-package'), {
+      findSystemBinary: name => name === 'sing-box' ? binary : null,
+      fetcher: async () => { packageRequests++; return new Response(packageBytes()); },
+    });
+    shared.release = async () => ({
+      version: latest, url: 'https://example.invalid/package',
+      sha256: createHash('sha256').update(packageBytes()).digest('hex'),
+    });
+    await fs.writeFile(binary, '#!/bin/sh\necho sing-box version 1.0.0\n', { mode: 0o700 });
+    const directory = path.join(shared.root, 'sing-box');
+    const cachedPackages = async () => (await fs.readdir(directory)).filter(file => file.startsWith('.package-'));
+    // Order 1: update system first (retains package for managed), then install managed (both on 1.1.0 -> cleans package immediately)
+    await shared.start('sing-box', { system: true });
+    check((await cachedPackages()).length === 1);
+    await shared.start('sing-box', { user: true });
+    check(packageRequests === 1);
+    check(shared.detectSystem('sing-box').version === latest);
+    check(shared.records['sing-box'].current === latest);
+    check((await cachedPackages()).length === 0);
+    // Order 2: update managed first (retains package because standalone system is still 1.1.0), then update system (both on 1.2.0 -> cleans package immediately)
+    latest = '1.2.0';
+    await shared.start('sing-box', { user: true });
+    check((await cachedPackages()).length === 1);
+    // Corrupted cached package falls back to re-downloading cleanly
+    await fs.writeFile(path.join(directory, (await cachedPackages())[0]), 'corrupted cached archive');
+    await shared.start('sing-box', { system: true });
+    check(packageRequests === 3 && shared.detectSystem('sing-box').version === latest);
+    check((await cachedPackages()).length === 0);
+    // Reverse reuse without corruption: managed 1.3.0 -> system 1.3.0 downloads once and leaves zero package files
+    latest = '1.3.0';
+    await shared.start('sing-box', { user: true });
+    check(packageRequests === 4 && (await cachedPackages()).length === 1);
+    await shared.start('sing-box', { system: true });
+    check(packageRequests === 4 && shared.detectSystem('sing-box').version === latest);
+    check((await cachedPackages()).length === 0);
+    // Stale package left for reuse is evicted immediately as soon as checkUpdates() sees a newer version (1.4.0), never hoarding old installers
+    latest = '1.4.0';
+    await fs.writeFile(binary, '#!/bin/sh\necho sing-box version 1.2.0\n');
+    await shared.start('sing-box', { user: true });
+    check(packageRequests === 5 && (await cachedPackages()).length === 1);
+    latest = '1.5.0';
+    await shared.checkUpdates();
+    check((await cachedPackages()).length === 0);
+    // Managed-only install when system is already up-to-date does not retain any package
+    await fs.writeFile(binary, '#!/bin/sh\necho sing-box version 1.5.0\n');
+    await shared.start('sing-box', { user: true });
+    check(packageRequests === 6 && (await cachedPackages()).length === 0);
+  } finally { os.userInfo = userInfo; }
   lazy.status(); lazy.cleanup('versions'); lazy.cleanup('packages');
   check(!queried);
   check(!(await fs.readdir(path.join(untouched, 'runtimes'))).includes('codex'));

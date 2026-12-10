@@ -103,14 +103,12 @@ const streams = new Map();
 const loginProcesses = new Map();
 const proxyProcesses = new Map();
 const acpProcesses = new Map();
-runtimes.inUse = name => [acpProcesses, loginProcesses, proxyProcesses].some(group => [...group.values()].some(child => {
-  const binary = child.spawnfile || child.spawnargs?.[0] || '';
-  if (binary.startsWith(path.join(runtimes.root, name) + path.sep)) return true;
-  if (name === 'agy') {
-    const sys = runtimes.detectSystem('agy');
-    if (sys && binary === sys.binary) return true;
-  }
-  return false;
+runtimes.inUse = (name, systemBinary) => [acpProcesses, loginProcesses, proxyProcesses].some(group => [...group.values()].some(child => {
+  const binaries = child.activeBinaries ? child.activeBinaries() : [child.spawnfile || child.spawnargs?.[0] || ''];
+  const sys = systemBinary || ((name === 'agy' || name === 'claude') ? runtimes.detectSystem(name)?.binary : null);
+  return binaries.some(binary =>
+    binary.startsWith(path.join(runtimes.root, name) + path.sep) || (Boolean(sys) && binary === sys)
+  );
 }));
 const promptKey = (id, sid) => `${id}:${sid}`;
 const activeSessionIds = id => runner.list(id).filter(task => task.kind === 'prompt').map(task => task.sessionId);

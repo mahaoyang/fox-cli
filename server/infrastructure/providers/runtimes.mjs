@@ -1,5 +1,7 @@
 import { probeRuntime } from './runtime-probe.mjs';
 import { installedBinary } from '../processes/installed-binary.mjs';
+import { inspectStandaloneSystemTarget, replaceStandaloneSystemBinary, systemRuntimeEnvironment, updateSystemRuntime } from './system-runtime-update.mjs';
+import { fetchRuntime } from './runtime-download.mjs';
 import { writeJson } from '../persistence/json.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -12,6 +14,13 @@ import { promisify } from 'node:util';
 const execute = promisify(execFile);
 const names = ['kiro-cli', 'sing-box', 'codex', 'claude', 'agy'];
 const validVersion = v => /^\d+\.\d+\.\d+$/.test(v);
+
+async function packageDigest(file, algorithm) {
+  const hash = createHash(algorithm);
+  for await (const chunk of fs.createReadStream(file)) hash.update(chunk);
+  return hash.digest('hex');
+}
+
 
 // Extract only regular executable files to fixed destinations; never trust archive paths.
 export async function extractBinaries(archive, destination, wanted) {
@@ -53,8 +62,10 @@ export async function extractBinaries(archive, destination, wanted) {
 }
 
 export class RuntimeManager {
-  constructor(data, { fetcher = fetch, platform = process.platform, arch = process.arch, runtimeProbe = probeRuntime } = {}) {
+  constructor(data, { fetcher = fetchRuntime, platform = process.platform, arch = process.arch, runtimeProbe = probeRuntime, findSystemBinary = installedBinary, runSystemUpdate = updateSystemRuntime } = {}) {
     this.probe = runtimeProbe;
+    this.findSystemBinary = findSystemBinary;
+    this.runSystemUpdate = runSystemUpdate;
     this.root = path.join(data, 'runtimes'); this.fetch = fetcher; this.platform = platform; this.arch = arch;
     fs.mkdirSync(this.root, { recursive: true, mode: 0o700 });
     this.file = path.join(this.root, 'versions.json');
@@ -62,16 +73,22 @@ export class RuntimeManager {
     this.jobs = new Map(); this.repairs = new Map(); this.activity = {}; this.latest = {}; this.systemCache = new Map();
   }
   detectSystem(name) {
-    if (name !== 'agy') return null;
-    const binary = installedBinary('agy');
+    const binary = this.findSystemBinary(name);
     if (!binary) { this.systemCache.delete(name); return null; }
     try {
-      const mtimeMs = fs.statSync(binary).mtimeMs;
+      const actual = fs.realpathSync(binary);
+      if (actual.startsWith(path.resolve(this.root) + path.sep)) return null;
+      const stat = fs.statSync(binary);
       const cached = this.systemCache.get(name);
-      if (cached && cached.binary === binary && cached.mtimeMs === mtimeMs) return cached;
-      const stdout = execFileSync(binary, ['--version'], { timeout: 5000, windowsHide: true, encoding: 'utf8' });
-      const match = stdout.match(/\d+\.\d+\.\d+/);
-      const result = { binary, version: match ? match[0] : stdout.trim() || '已安装', mtimeMs };
+      if (cached && cached.binary === binary && cached.mtimeMs === stat.mtimeMs && cached.ino === stat.ino) return cached;
+      let version = null;
+      try {
+        const stdout = execFileSync(binary, [name === 'sing-box' ? 'version' : '--version'], {
+          timeout: 2500, windowsHide: true, encoding: 'utf8', env: systemRuntimeEnvironment(), stdio: ['ignore', 'pipe', 'pipe'],
+        });
+        version = stdout.match(/\d+\.\d+\.\d+/)?.[0] || null;
+      } catch {}
+      const result = { binary, version, mtimeMs: stat.mtimeMs, ino: stat.ino };
       this.systemCache.set(name, result);
       return result;
     } catch { return null; }
@@ -104,14 +121,13 @@ export class RuntimeManager {
   status() {
     return names.map(name => {
       const record = this.records[name];
-      const sys = !record?.current ? this.detectSystem(name) : null;
+      const systemInstall = this.detectSystem(name);
       return {
         name,
         ...this.versionGroups(record),
         currentValidated: this.versionGroups(record).validated.includes(record?.current),
-        current: record?.current || sys?.version || null,
-        system: Boolean(sys),
-        systemPath: sys?.binary || null,
+        current: record?.current || null,
+        systemInstall: systemInstall && { path: systemInstall.binary, version: systemInstall.version },
         versions: record?.versions || [],
         validatedVersion: record?.validatedVersion || null,
         userVersion: record?.userVersion || null,
@@ -123,10 +139,36 @@ export class RuntimeManager {
   }
   async checkUpdates() {
     return Promise.all(names.map(async name => {
-      try { const release = await this.release(name); this.latest[name] = { version: release.version }; }
-      catch (error) { this.latest[name] = { error: error.message }; }
+      try {
+        const release = await this.release(name);
+        this.latest[name] = { version: release.version };
+        if (!this.jobs.has(name) && !this.repairs.has(name)) await this.evictStalePackages(name, release.version);
+      } catch (error) { this.latest[name] = { error: error.message }; }
       return { name, ...this.latest[name] };
     }));
+  }
+  async evictStalePackages(name, targetVersion) {
+    if (!validVersion(targetVersion || '')) return;
+    const parent = this.safeParent(name);
+    if (!fs.existsSync(parent)) return;
+    for (const entry of await fs.promises.readdir(parent)) {
+      const match = /^\.(?:package|download)-(\d+\.\d+\.\d+)-/.exec(entry);
+      if (match && match[1] !== targetVersion) {
+        await fs.promises.rm(path.join(parent, entry), { recursive: true, force: true }).catch(() => {});
+      }
+    }
+  }
+  packageNeededForReuse(name, version, systemInstalledVersion) {
+    const managedDone = this.records[name]?.current === version;
+    const systemVersion = systemInstalledVersion ?? this.detectSystem(name)?.version;
+    let standaloneTarget = null;
+    try {
+      const sys = this.detectSystem(name);
+      if (sys) standaloneTarget = inspectStandaloneSystemTarget(name, sys.binary);
+    } catch {}
+    const systemPending = Boolean(standaloneTarget) && systemVersion !== version;
+    const managedPending = Boolean(this.records[name]?.current) && !managedDone;
+    return systemPending || managedPending;
   }
   // Only direct managed children are removable; never traverse replaced roots.
   safeParent(name) {
@@ -155,7 +197,19 @@ export class RuntimeManager {
     record.validatedVersion = record.validatedVersions[0] || null;
     record.userVersion = record.userVersions[0] || null;
     let cleaned = 0;
+    const latestKnown = this.latest[name]?.version;
     for (const entry of fs.existsSync(parent) ? fs.readdirSync(parent) : []) {
+      const pkg = /^\.(?:package|download)-(\d+\.\d+\.\d+)-/.exec(entry);
+      if (pkg) {
+        const pkgVersion = pkg[1];
+        const staleByLatest = validVersion(latestKnown || '') && pkgVersion !== latestKnown;
+        const staleByCurrent = record.current && pkgVersion.localeCompare(record.current, undefined, { numeric: true }) < 0;
+        const fulfilledBoth = entry.startsWith('.package-') && pkgVersion === record.current && !this.packageNeededForReuse(name, pkgVersion);
+        if (staleByLatest || staleByCurrent || fulfilledBoth) {
+          fs.rmSync(path.join(parent, entry), { recursive: true, force: true });
+        }
+        continue;
+      }
       if (!validVersion(entry) || keep.has(entry)) continue;
       fs.rmSync(path.join(parent, entry), { recursive: true, force: true }); cleaned++;
     }
@@ -166,15 +220,6 @@ export class RuntimeManager {
   uninstall(name) {
     this.check(name);
     if (this.jobs.has(name) || this.repairs.has(name) || this.inUse?.(name)) throw new Error('组件正在使用，请先断开并等待安装结束');
-    if (!this.records[name]?.current) {
-      const sys = this.detectSystem(name);
-      if (sys) {
-        fs.rmSync(sys.binary, { force: true });
-        this.systemCache.delete(name);
-        delete this.activity[name];
-        return;
-      }
-    }
     const parent = this.safeParent(name);
     fs.rmSync(parent, { recursive: true, force: true });
     delete this.records[name]; delete this.activity[name]; this.save();
@@ -190,7 +235,7 @@ export class RuntimeManager {
         if (kind === 'versions') { cleaned += this.prune(name, 0); continue; }
         // Remove resumable package files and abandoned installation staging directories.
         for (const entry of fs.existsSync(parent) ? fs.readdirSync(parent) : []) {
-          if (!entry.startsWith('.download-')) continue;
+          if (!entry.startsWith('.download-') && !entry.startsWith('.package-')) continue;
           try { fs.rmSync(path.join(parent, entry), { recursive: true, force: true }); cleaned++; }
           catch (error) { errors.push(`${name}/${entry}：${error.message}`); }
         }
@@ -269,7 +314,7 @@ export class RuntimeManager {
     }
     return { version, url: a.browser_download_url, sha256 };
   }
-  async ensureCompanions(name, directory, version, release) {
+  async ensureCompanions(name, directory, version, release, activity) {
     if (name !== 'codex') return;
     const marker = path.join(directory, '.companions.json');
     try {
@@ -285,14 +330,11 @@ export class RuntimeManager {
     try {
       for (const asset of release.companions || []) {
         if (!/^[a-f0-9]{64}$/i.test(asset.sha256 || '') || !asset.url.startsWith('https://github.com/openai/codex/releases/download/')) throw new Error('配套程序校验信息无效');
-        const response = await this.fetch(asset.url, { signal: AbortSignal.timeout(600000) });
-        if (!response.ok || !response.body) throw new Error(`配套程序下载失败 HTTP ${response.status}`);
-        const archive = path.join(stage, 'archive'), hash = createHash('sha256');
-        let received = 0;
-        await pipeline(Readable.from((async function* () {
-          for await (const chunk of response.body) { received += chunk.length; if (received > 1024 ** 3) throw new Error('配套程序过大'); hash.update(chunk); yield chunk; }
-        })()), fs.createWriteStream(archive, { mode: 0o600 }));
-        if (hash.digest('hex') !== asset.sha256.toLowerCase()) throw new Error('配套程序 SHA256 校验失败');
+        const archive = path.join(stage, asset.name + '.part');
+        const download = activity || {};
+        Object.assign(download, { phase: '下载配套程序', downloaded: 0, total: null });
+        await this.downloadPackage(asset, archive, download);
+        download.phase = '安装配套程序';
         if (this.platform === 'win32') {
           const zip = archive + '.zip'; await fs.promises.rename(archive, zip);
           await execute('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', 'Expand-Archive -LiteralPath $env:FOX_ARCHIVE -DestinationPath $env:FOX_EXTRACT'], { env: { ...process.env, FOX_ARCHIVE: zip, FOX_EXTRACT: stage }, windowsHide: true, timeout: 180000 });
@@ -314,28 +356,69 @@ export class RuntimeManager {
     }
     if (name === 'codex' || name === 'kiro-cli') await this.probe(name, path.join(directory, name + (this.platform === 'win32' ? '.exe' : '')));
   }
-  start(name, { user = false } = {}) {
+  start(name, { user = false, system = false } = {}) {
     this.check(name);
     if (this.jobs.has(name)) return this.jobs.get(name);
-    this.activity[name] = { phase: '查询版本', error: null, downloaded: 0 };
-    const job = this.install(name, { user }).catch(error => {
+    this.activity[name] = { phase: '查询版本', error: null, downloaded: 0, systemOperation: system };
+    const job = (system ? this.installSystem(name) : this.install(name, { user })).catch(error => {
       const cleanupError = this.activity[name]?.cleanupError;
-      this.activity[name] = { phase: '失败', error: cleanupError ? `${error.message}；${cleanupError}` : error.message, cleanupError };
+      this.activity[name] = { phase: '失败', systemOperation: system, error: cleanupError ? `${error.message}；${cleanupError}` : error.message, cleanupError };
       throw error;
     }).finally(() => this.jobs.delete(name));
     this.jobs.set(name, job); return job;
   }
+  async installSystem(name) {
+    const current = this.detectSystem(name);
+    if (!current) throw new Error('未找到系统安装');
+    if (this.inUse?.(name, current.binary)) throw new Error('该程序正在使用，请先断开连接');
+    const release = await this.release(name);
+    this.latest[name] = { version: release.version };
+    if (current.version && current.version.localeCompare(release.version, undefined, { numeric: true }) >= 0) {
+      await this.evictStalePackages(name, release.version);
+      if (!this.packageNeededForReuse(name, release.version, current.version)) {
+        await this.clearDownloads(this.safeParent(name), []);
+      }
+      this.activity[name] = { phase: '系统版本已是最新', systemOperation: true };
+      return;
+    }
+    const standaloneTarget = inspectStandaloneSystemTarget(name, current.binary);
+    if (standaloneTarget) {
+      return this.install(name, { release, systemTarget: standaloneTarget });
+    }
+    const activity = this.activity[name];
+    if (this.inUse?.(name, current.binary) || this.detectSystem(name)?.binary !== current.binary) {
+      throw new Error('系统程序正在使用或安装路径已变化');
+    }
+    activity.phase = '官方更新中';
+    await this.runSystemUpdate(name, current.binary, line => {
+      const phase = /installing|extracting|unpacking|安装中|解压/i.test(line) ? '安装中'
+        : /download|下载/i.test(line) ? '下载中' : null;
+      if (phase && phase !== activity.phase) {
+        activity.phase = phase;
+        delete activity.percent;
+      }
+      const percent = line.match(/(?:^|[^\d])(\d{1,3}(?:\.\d+)?)\s*%/);
+      if (percent && Number(percent[1]) <= 100) activity.percent = Math.max(activity.percent ?? 0, Math.round(Number(percent[1])));
+    });
+    activity.phase = '验证安装';
+    delete activity.percent;
+    this.systemCache.delete(name);
+    const installed = this.detectSystem(name);
+    if (!installed?.version || (current.version && installed.version.localeCompare(current.version, undefined, { numeric: true }) <= 0)) {
+      throw new Error('系统版本未更新，请检查原安装方式或权限');
+    }
+    await this.evictStalePackages(name, release.version);
+    this.activity[name] = { phase: '系统更新完成', systemOperation: true };
+  }
   async downloadPackage(release, file, activity) {
     const algo = release.hashAlgo === 'sha512' ? 'sha512' : 'sha256';
     const expected = (algo === 'sha512' ? release.sha512 : release.sha256).toLowerCase();
-    const digest = async () => {
-      const hash = createHash(algo);
-      for await (const chunk of fs.createReadStream(file)) hash.update(chunk);
-      return hash.digest('hex');
-    };
     for (let attempt = 0; attempt < 3; attempt++) {
-      let offset = fs.existsSync(file) ? fs.statSync(file).size : 0;
-      if (offset && await digest() === expected) return;
+      let offset = 0;
+      const stat = await fs.promises.lstat(file).catch(error => { if (error.code !== 'ENOENT') throw error; });
+      if (stat?.isFile() && stat.nlink === 1) offset = stat.size;
+      else if (stat) await fs.promises.unlink(file);
+      if (offset && await packageDigest(file, algo) === expected) return;
       const controller = new AbortController();
       let timer;
       const touch = () => { clearTimeout(timer); timer = setTimeout(() => controller.abort(new Error('下载连续 90 秒无进展，已保留断点，请重试')), 90000); };
@@ -362,7 +445,7 @@ export class RuntimeManager {
             activity.downloaded = received; yield part;
           }
         })()), fs.createWriteStream(file, { flags: offset ? 'a' : 'w', mode: 0o600 }));
-        if (await digest() !== expected) {
+        if (await packageDigest(file, algo) !== expected) {
           await fs.promises.rm(file, { force: true });
           throw new Error(`${algo.toUpperCase()} 校验失败，重新下载；已保留原版本`);
         }
@@ -374,41 +457,58 @@ export class RuntimeManager {
       } finally { clearTimeout(timer); }
     }
   }
-  async clearDownloads(parent, exclude = null) {
+  async clearDownloads(parent, exclude) {
     if (!fs.existsSync(parent)) return;
     for (const entry of await fs.promises.readdir(parent)) {
-      if (!entry.startsWith('.download-') || entry === exclude) continue;
+      if ((!entry.startsWith('.download-') && !entry.startsWith('.package-')) || exclude.includes(entry)) continue;
       await fs.promises.rm(path.join(parent, entry), { recursive: true, force: true });
     }
   }
-  async install(name, { user = false } = {}) {
-    const release = await this.release(name);
+  async install(name, { user = false, release, systemTarget } = {}) {
+    release ||= await this.release(name);
+    this.latest[name] = { version: release.version };
     const algo = release.hashAlgo === 'sha512' ? 'sha512' : 'sha256';
     const checksum = (algo === 'sha512' ? release.sha512 : release.sha256) || '';
     const validChecksum = algo === 'sha512' ? /^[a-f0-9]{128}$/i.test(checksum) : /^[a-f0-9]{64}$/i.test(checksum);
     if (!validVersion(release.version) || !validChecksum) throw new Error(`官方版本或 ${algo.toUpperCase()} 校验信息无效`);
     const previous = this.records[name] || { versions: [] };
-    const parent = path.join(this.root, name), destination = path.join(parent, release.version);
-    if (previous.versions.some(v => v.version === release.version) && fs.existsSync(this.binary(name, release.version))) {
-      await this.ensureCompanions(name, destination, release.version, release);
+    const parent = this.safeParent(name), destination = path.join(parent, release.version);
+    const packageName = `.package-${release.version}-${checksum.toLowerCase()}`;
+    if (!systemTarget && previous.versions.some(v => v.version === release.version) && fs.existsSync(this.binary(name, release.version))) {
+      this.activity[name].phase = '验证安装';
+      await this.ensureCompanions(name, destination, release.version, release, this.activity[name]);
+      this.activity[name].phase = '验证安装';
       await this.verify(name, destination, release.version);
       if (this.beforeActivate) await this.beforeActivate(name, this.binary(name, release.version), release.version);
       this.records[name] = this.installedRecord(previous, release.version, user);
       try { this.save(); } catch (e) { this.records[name] = previous; throw e; }
       this.prune(name);
-      await this.clearDownloads(parent);
+      await this.clearDownloads(parent, this.packageNeededForReuse(name, release.version) ? [packageName] : []);
       this.activity[name] = { phase: '已是最新稳定版', error: null }; return;
     }
     await fs.promises.mkdir(parent, { recursive: true, mode: 0o700 });
     const stage = await fs.promises.mkdtemp(path.join(parent, '.download-'));
     const archive = path.join(stage, 'package.tar.gz'), unpacked = path.join(stage, 'bin');
     const partial = path.join(parent, '.download-' + release.version + '-' + checksum.slice(0, 64).toLowerCase() + '.part');
+    const cached = path.join(parent, packageName);
     try {
       await fs.promises.mkdir(unpacked);
-      this.activity[name] = { phase: '下载中', error: null, downloaded: 0 };
-      await this.downloadPackage(release, partial, this.activity[name]);
-      await fs.promises.copyFile(partial, archive);
-      this.activity[name].phase = '校验程序';
+      this.activity[name] = { phase: '下载中', error: null, downloaded: 0, systemOperation: Boolean(systemTarget) };
+      // Keep one verified package per component so either install target can reuse it.
+      // An invalid cached file is removed before falling back to the resumable download.
+      let useCache = false;
+      const cachedStat = await fs.promises.lstat(cached).catch(error => { if (error.code !== 'ENOENT') throw error; });
+      if (cachedStat) {
+        useCache = cachedStat.isFile() && await packageDigest(cached, algo) === checksum.toLowerCase();
+        if (!useCache) await fs.promises.unlink(cached);
+      }
+      if (!useCache) {
+        await this.downloadPackage(release, partial, this.activity[name]);
+        await fs.promises.rename(partial, cached);
+      }
+      await fs.promises.copyFile(cached, archive, fs.constants.COPYFILE_FICLONE);
+      await this.clearDownloads(parent, [path.basename(stage), packageName]);
+      this.activity[name].phase = '安装中';
       if (release.raw) {
         const executable = path.basename(this.binary(name, release.version));
         await fs.promises.rename(archive, path.join(unpacked, executable));
@@ -429,27 +529,20 @@ export class RuntimeManager {
         await extractBinaries(archive, unpacked, name === 'codex' || name === 'agy' ? [release.executable] : name === 'kiro-cli' ? ['kiro-cli'] : ['sing-box']);
         if (name === 'codex' || name === 'agy') await fs.promises.rename(path.join(unpacked, release.executable), path.join(unpacked, name));
       }
-      await this.ensureCompanions(name, unpacked, release.version, release);
+      await this.ensureCompanions(name, unpacked, release.version, release, this.activity[name]);
+      this.activity[name].phase = '验证安装';
       await this.verify(name, unpacked, release.version);
       if (this.beforeActivate) await this.beforeActivate(name, path.join(unpacked, path.basename(this.binary(name, release.version))), release.version);
-      // If agy is currently system-linked, try upgrading the system binary in place first.
-      if (name === 'agy' && !previous.current) {
-        const sys = this.detectSystem('agy');
-        if (sys) {
-          const src = path.join(unpacked, path.basename(this.binary(name, release.version)));
-          const tmp = path.join(path.dirname(sys.binary), `.agy-upgrade-${process.pid}-${Date.now()}`);
-          try {
-            await fs.promises.copyFile(src, tmp);
-            await fs.promises.chmod(tmp, 0o755);
-            await fs.promises.rename(tmp, sys.binary);
-            this.systemCache.delete('agy');
-            await this.clearDownloads(parent, path.basename(stage));
-            this.activity[name] = { phase: '就绪', error: null };
-            return;
-          } catch {
-            try { await fs.promises.rm(tmp, { force: true }); } catch {}
-          }
-        }
+      if (systemTarget) {
+        await replaceStandaloneSystemBinary(
+          path.join(unpacked, path.basename(this.binary(name, release.version))),
+          systemTarget,
+          target => this.inUse?.(name, target),
+        );
+        this.systemCache.delete(name);
+        await this.clearDownloads(parent, [path.basename(stage), ...(this.records[name]?.current === release.version ? [] : [packageName])]);
+        this.activity[name] = { phase: '系统更新完成', systemOperation: true };
+        return;
       }
       // Recover an uncommitted directory left by an interrupted install.
       if (!previous.versions.some(v => v.version === release.version)) await fs.promises.rm(destination, { recursive: true, force: true });
@@ -457,7 +550,7 @@ export class RuntimeManager {
       this.records[name] = { ...this.installedRecord(previous, release.version, user), versions: [...previous.versions, { version: release.version, installedAt: new Date().toISOString(), [algo]: checksum }] };
       try { this.save(); } catch (error) { this.records[name] = previous; await fs.promises.rm(destination, { recursive: true, force: true }); throw error; }
       this.prune(name);
-      await this.clearDownloads(parent, path.basename(stage));
+      await this.clearDownloads(parent, [path.basename(stage), ...(this.packageNeededForReuse(name, release.version) ? [packageName] : [])]);
       this.activity[name] = { phase: '就绪', error: null };
     } finally {
       try { await fs.promises.rm(stage, { recursive: true, force: true }); }

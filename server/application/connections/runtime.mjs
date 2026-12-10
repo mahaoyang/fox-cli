@@ -354,6 +354,7 @@ async function startCcr(item, env, { signal, checkAborted = () => {} } = {}) {
     onAutomaticTurn: (sessionId, promise, isRunning) => trackProviderTurn?.(item.id, sessionId, promise, isRunning),
     resolve: () => runtimes.resolve('claude'),
     spawn(binary, args, cwd, extraEnv) {
+      claude.spawnfile = binary;
       assertProxy(item, env);
       return spawn(binary, args, { cwd, env: { ...claudeEnv, ...extraEnv }, stdio: ['pipe', 'pipe', 'pipe'] });
     },
