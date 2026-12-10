@@ -1,4 +1,4 @@
-import { resetEntryMounts } from '../server/domain/session-mounts.mjs';
+import { requestMountRefresh } from '../server/domain/session-mounts.mjs';
 import { referencePathExists } from '../server/infrastructure/files/paths.mjs';
 import { createTransferReferenceResolver } from '../server/application/sessions/transfer-references.mjs';
 const transferReferences = createTransferReferenceResolver(referencePathExists);
@@ -118,18 +118,27 @@ const emptyPlan = buildTransferContext({ events: [] });
 const emptyEntry = {
   sessionId: 'empty', cwd: '/work', events: [], continuation: emptyPlan.context,
   continuationVersion: TRANSFER_PROTOCOL_VERSION, transferSeed: emptyPlan.seed,
+  trustAllTools: true,
   workState: { mounts: { selectedTools: ['local-test'] } },
 };
 let stopReason = 'cancelled';
 let launchChecks = 0;
 let contractRevision = 'original';
+let channelAvailable = true;
 const emptyService = createPromptService({
   transferReferences, promptBlocks,
   runner: { start: (_id, _sid, _kind, run) => ({ promise: run() }) },
   conversations: new Map([['p', new Map([['empty', emptyEntry]])]]),
   lifecycle: { isLocked: () => false }, initializations: new Map(), saveConversations() {},
   cancellingPrompts: new Set(), publish() {},
-  listTools: () => [{ id: 'local-test', displayName: '本机工具', exists: true, path: '/tool/path', contractPath: '/tool/path/SKILL.md', description: '工具详细介绍', contractRevision }],
+  mountContexts: new Map([['channel-bridge', {
+    signature: context => context?.channelId || '',
+    describe: () => channelAvailable ? '频道入口' : null,
+  }]]),
+  listTools: ids => {
+    assert.deepEqual(ids, ['local-test']);
+    return [{ id: 'local-test', displayName: '本机工具', exists: true, path: '/tool/path', contractPath: '/docs/SKILL.md', description: '查本机环境。' + '详细说明'.repeat(10) + '超出索引范围', contractRevision }];
+  },
   durableLaunch: {
     connectionGuidance: 'Stable Fox background entry',
     async forPrompt(_profile, _entry, tools, options) {
@@ -149,6 +158,8 @@ assert.equal(outgoing.length, 2);
 assert.match(outgoing[0].text, /<session_capabilities>[\s\S]*本机工具/);
 assert.match(outgoing[0].text, /Stable Fox background entry/);
 assert.match(outgoing[0].text, /toolId: local-test/);
+assert.match(outgoing[0].text, /\/docs\/SKILL\.md.*查本机环境/);
+assert.doesNotMatch(outgoing[0].text, /\/tool\/path|超出索引范围/);
 assert.equal(outgoing[1].text, 'hi');
 assert.equal(emptyEntry.workState.mounts.injectedTools, undefined);
 assert(emptyEntry.continuation);
@@ -164,24 +175,40 @@ assert.equal(launchChecks, 3, 'turn registration stays active without another pr
 contractRevision = 'changed';
 await emptyService.start({ id: 'p', provider: 'claude' }, 'empty', { text: 'after contract edit' }).promise;
 assert.match(outgoing[0].text, /已挂载工具/, 'changes to the contract resend the index even when the tool description is unchanged');
-resetEntryMounts(emptyEntry);
+requestMountRefresh(emptyEntry);
 emptyEntry.workState.mounts = JSON.parse(JSON.stringify(emptyEntry.workState.mounts));
 stopReason = 'cancelled';
 await emptyService.start({ id: 'p', provider: 'claude' }, 'empty', { text: 'cancel after compaction' }).promise;
-assert.equal(emptyEntry.workState.mounts.refreshAfterCompaction, true);
+assert.equal(emptyEntry.workState.mounts.pendingRefresh.tools, true);
 stopReason = 'end_turn';
 await emptyService.start({ id: 'p', provider: 'claude' }, 'empty', { text: 'after compaction' }).promise;
 assert.match(outgoing[0].text, /已挂载工具[\s\S]*本机工具/);
 assert.match(outgoing[0].text, /toolId: local-test[\s\S]*SKILL\.md[\s\S]*Stable Fox background entry/);
-assert.doesNotMatch(outgoing[0].text, /工具详细介绍/);
+assert.doesNotMatch(outgoing[0].text, /超出索引范围/);
 await emptyService.start({ id: 'p', provider: 'claude' }, 'empty', { text: 'next turn' }).promise;
 assert.deepEqual(outgoing.map(block => block.text), ['next turn']);
-resetEntryMounts(emptyEntry);
+requestMountRefresh(emptyEntry);
 emptyEntry.workState.mounts.selectedTools = [];
 await emptyService.start({ id: 'p', provider: 'claude' }, 'empty', { text: 'disable tool' }).promise;
 assert.match(outgoing[0].text, /已取消挂载：本机工具/);
 assert.doesNotMatch(outgoing[0].text, /\/tool\/path/);
 assert.deepEqual(emptyEntry.workState.mounts.injectedTools, []);
+
+emptyEntry.workState.mounts.selectedTools = ['local-test'];
+emptyEntry.workState.mounts.contexts = { 'channel-bridge': { channelId: 'test-channel' } };
+await emptyService.start({ id: 'p', provider: 'claude' }, 'empty', { text: 'mount both' }).promise;
+emptyEntry.workState.mounts.refreshAfterCompaction = true;
+channelAvailable = false;
+await emptyService.start({ id: 'p', provider: 'claude' }, 'empty', { text: 'restore tools only' }).promise;
+assert.match(outgoing[0].text, /已挂载工具/);
+assert.deepEqual(emptyEntry.workState.mounts.pendingRefresh, { tools: false, contexts: ['channel-bridge'] });
+await emptyService.start({ id: 'p', provider: 'claude' }, 'empty', { text: 'channel still unavailable' }).promise;
+assert.deepEqual(outgoing.map(block => block.text), ['channel still unavailable']);
+channelAvailable = true;
+await emptyService.start({ id: 'p', provider: 'claude' }, 'empty', { text: 'channel recovered' }).promise;
+assert.match(outgoing[0].text, /频道入口/);
+assert.doesNotMatch(outgoing[0].text, /已挂载工具/);
+assert.equal(emptyEntry.workState.mounts.pendingRefresh, undefined);
 
 const oversizedHandoff = buildTransferContext({ events: [
   { update: { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: '继续迁移，先验证渲染，禁止发布。' } } },

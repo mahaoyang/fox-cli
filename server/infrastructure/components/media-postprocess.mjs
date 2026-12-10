@@ -6,6 +6,7 @@ import { promisify } from 'node:util';
 
 const execFileAsync = promisify(execFile);
 const IS_WIN = process.platform === 'win32';
+const toolId = 'builtin:media-postprocess';
 
 function buildMediaPostprocessContract(homeDir, binPath) {
   return `# media-postprocess (Fox CLI 内置运行时)
@@ -100,11 +101,10 @@ function findBundledWheelSync(wheelDir) {
   }
 }
 
-function getBuiltinMediaPostprocessTool(DATA) {
+function publishMediaContract(DATA) {
   const homeDir = path.join(DATA, 'media-postprocess');
   const binPath = venvBinPath(path.join(homeDir, 'venv'), 'media-postprocess');
   const contractPath = path.join(homeDir, 'CONTRACT.md');
-  const binExists = fs.existsSync(binPath);
 
   try {
     fs.mkdirSync(homeDir, { recursive: true });
@@ -115,9 +115,16 @@ function getBuiltinMediaPostprocessTool(DATA) {
   } catch {
     // ignore write errors
   }
+}
+
+function getBuiltinMediaPostprocessTool(DATA) {
+  const homeDir = path.join(DATA, 'media-postprocess');
+  const binPath = venvBinPath(path.join(homeDir, 'venv'), 'media-postprocess');
+  const contractPath = path.join(homeDir, 'CONTRACT.md');
+  const binExists = fs.existsSync(binPath);
 
   return {
-    id: 'builtin:media-postprocess',
+    id: toolId,
     name: 'media-postprocess',
     displayName: '媒体后处理',
     path: homeDir,
@@ -183,15 +190,10 @@ export function createMediaPostprocessComponent({ ROOT, DATA }) {
     return mediaPostprocessInstallPromise;
   };
 
+  publishMediaContract(DATA);
   if (mediaPostprocessWheelDir) {
-    ensureMediaPostprocessInstalled();
+    void ensureMediaPostprocessInstalled();
   }
 
-  return {
-    describe() {
-      const tool = getBuiltinMediaPostprocessTool(DATA);
-      if (!tool.exists && mediaPostprocessWheelDir) void ensureMediaPostprocessInstalled();
-      return tool;
-    },
-  };
+  return { id: toolId, describe: () => getBuiltinMediaPostprocessTool(DATA) };
 }

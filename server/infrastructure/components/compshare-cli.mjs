@@ -174,7 +174,7 @@ export function clearCompshareConfig({ profile } = {}) {
   return getCompshareConfig();
 }
 
-export function getBuiltinCompshareCliTool({ ROOT = '', DATA }) {
+function publishSkill({ ROOT = '', DATA }) {
   const homeDir = path.join(DATA, 'compshare-cli');
   const skillPath = path.join(homeDir, 'SKILL.md');
   const bundledPath = ROOT ? path.join(ROOT, 'vendor', 'compshare-cli', 'SKILL.md') : '';
@@ -190,6 +190,12 @@ export function getBuiltinCompshareCliTool({ ROOT = '', DATA }) {
   } catch {
     // ignore sync errors
   }
+}
+
+export function getBuiltinCompshareCliTool({ ROOT = '', DATA }) {
+  const homeDir = path.join(DATA, 'compshare-cli');
+  const skillPath = path.join(homeDir, 'SKILL.md');
+  const bundledPath = ROOT ? path.join(ROOT, 'vendor', 'compshare-cli', 'SKILL.md') : '';
 
   const effectiveSkillPath = fs.existsSync(skillPath) ? skillPath : (bundledPath && fs.existsSync(bundledPath) ? bundledPath : '');
   return {
@@ -205,7 +211,9 @@ export function getBuiltinCompshareCliTool({ ROOT = '', DATA }) {
 }
 
 export function createCompshareComponent(paths) {
+  publishSkill(paths);
   return {
+    id: BUILTIN_COMPSHARE_CLI_ID,
     describe: () => getBuiltinCompshareCliTool(paths),
     settings: {
       key: 'compshare-config',

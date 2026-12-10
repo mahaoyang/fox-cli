@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+const toolId = 'local:github-radar';
 const contract = directory => `# github-radar 趋势雷达（本机项目）
 
 目录：\`${directory}\`。命令都在该目录下用 \`python3\` 执行。用途只有两类：更新数据、读取数据。
@@ -31,9 +32,7 @@ const contract = directory => `# github-radar 趋势雷达（本机项目）
 密钥由脚本自行读取，不要打开或输出 \`API-KEYS/\` 与 \`.env\`。
 `;
 
-// A project that only some machines have: the entry exists only where the checkout does.
-export function describeGithubRadar({ DATA, directory }) {
-  if (!fs.existsSync(path.join(directory, 'github', 'radar.py'))) return null;
+export function createGithubRadarComponent({ DATA, directory }) {
   const contractPath = path.join(DATA, 'github-radar', 'CONTRACT.md');
   const content = contract(directory);
   if (!fs.existsSync(contractPath) || fs.readFileSync(contractPath, 'utf8') !== content) {
@@ -41,13 +40,19 @@ export function describeGithubRadar({ DATA, directory }) {
     fs.writeFileSync(contractPath, content, 'utf8');
   }
   return {
-    id: 'local:github-radar',
-    name: 'github-radar',
-    displayName: '趋势雷达',
-    path: directory,
-    description: '本机趋势雷达：更新采集与读取数据',
-    contractPath,
-    exists: true,
-    detected: true,
+    id: toolId,
+    describe: () => {
+      if (!fs.existsSync(path.join(directory, 'github', 'radar.py')) || !fs.existsSync(contractPath)) return null;
+      return {
+        id: toolId,
+        name: 'github-radar',
+        displayName: '趋势雷达',
+        path: directory,
+        description: '本机趋势雷达：更新采集与读取数据',
+        contractPath,
+        exists: true,
+        detected: true,
+      };
+    },
   };
 }

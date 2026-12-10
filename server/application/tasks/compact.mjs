@@ -1,7 +1,7 @@
 import { appendHistory } from '../../domain/history.mjs';
 import { ApplicationError } from '../../../shared/contracts/errors.js';
 import { buildTransferContext } from '../sessions/transfer-context.mjs';
-import { resetEntryMounts } from '../../domain/session-mounts.mjs';
+import { requestMountRefresh } from '../../domain/session-mounts.mjs';
 
 export function createCompactService({ transferReferences, runner, conversations, lifecycle, reconnectSession, operation, compaction, saveConversations, publish = () => {} }) {
   async function run(item, sessionId, data = {}) {
@@ -30,7 +30,7 @@ export function createCompactService({ transferReferences, runner, conversations
           entry.transferSeed = checkpoint.seed;
           entry.transferReferences = references;
           entry.transferContextInfo = checkpoint.info;
-          resetEntryMounts(entry);
+          requestMountRefresh(entry);
         }
         const packet = { sessionId, update: { sessionUpdate: 'fox_compaction', status: outcome.status, error: outcome.error } };
         appendHistory(entry, packet);

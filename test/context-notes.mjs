@@ -66,8 +66,8 @@ assert.equal(entry.workState.mounts.contexts['channel-bridge'].channelId, 'b');
   assert.deepEqual(apply({ channelId: 'a', playlistId: 'old', playlists: [] }, restored).contexts[id].playlists, []);
   assert.equal(adapter.signature(lists([...allIds].reverse())), signature);
   assert.notEqual(adapter.signature(lists(allIds.slice(1))), signature);
-  const { describeChannelMount } = await import('../server/infrastructure/channel-bridge/tool.mjs');
-  const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = await import('node:fs');
+  const { describeChannelMount, publishChannelDocuments } = await import('../server/infrastructure/channel-bridge/tool.mjs');
+  const { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } = await import('node:fs');
   const { tmpdir } = await import('node:os');
   const { join } = await import('node:path');
   const data = mkdtempSync(join(tmpdir(), 'fox-channel-'));
@@ -75,17 +75,35 @@ assert.equal(entry.workState.mounts.contexts['channel-bridge'].channelId, 'b');
     const bin = join(data, 'channel-bridge', 'venv', ...process.platform === 'win32' ? ['Scripts', 'channel-bridge.exe'] : ['bin', 'channel-bridge']);
     mkdirSync(join(bin, '..'), { recursive: true });
     writeFileSync(bin, '');
+    assert.equal(describeChannelMount(data, lists(['x', 'y'])), null);
+    publishChannelDocuments(data);
     const mounted = describeChannelMount(data, lists(['x', 'y']));
-    assert.match(mounted, /CONTRACT\.md/);
-    assert.match(mounted, /playlist_id: x[\s\S]*playlist_id: y[\s\S]*--playlists/);
-    assert.doesNotMatch(mounted, /--playlists x,y/);
-    const refresh = describeChannelMount(data, lists(['x', 'y']), signature, { refresh: true });
-    assert.match(refresh, /\[频道挂载\] a \(a\)[\s\S]*CONTRACT\.md[\s\S]*默认播放列表：x \(x\)、y \(y\)/);
-    assert(refresh.length < mounted.length);
-    assert.match(describeChannelMount(data, lists([]), 'a|x'), /作废/);
-    assert.match(describeChannelMount(data, lists([]), signature), /作废/);
-    assert.match(describeChannelMount(data, lists(['y']), signature), /替换此前的默认选择/);
-    assert.doesNotMatch(describeChannelMount(data, lists([])), /播放列表/);
+    assert.match(mounted, /\[频道\] a · 用时读 .*CONTRACT\.md\n默认播放列表：x、y$/);
+    assert.doesNotMatch(mounted, /--playlists|WORKFLOWS/);
+    const contract = readFileSync(join(data, 'channel-bridge', 'CONTRACT.md'), 'utf8');
+    const workflows = readFileSync(join(data, 'channel-bridge', 'WORKFLOWS.md'), 'utf8');
+    assert.match(contract, /用户指定优先[\s\S]*--user-confirmed[\s\S]*按任务读取/);
+    assert.doesNotMatch(contract, /memory start|video publish|analytics report/);
+    for (const [file, command] of [
+      ['episodes.md', /memory start/],
+      ['publishing.md', /video publish/],
+      ['assets.md', /asset list/],
+      ['analytics.md', /analytics report/],
+    ]) {
+      const source = contract.split('\n').find(line => line.endsWith(file)).split(' · ').at(-1);
+      assert(source.startsWith(join(data, 'channel-bridge', 'docs')));
+      assert(contract.includes(source));
+      assert(workflows.includes(source));
+      assert.match(readFileSync(source, 'utf8'), command);
+    }
+    const entryFile = join(data, 'channel-bridge', 'CONTRACT.md');
+    writeFileSync(entryFile, contract + '\n<!-- metadata lookup must not write -->\n');
+    describeChannelMount(data, lists(['x', 'y']));
+    assert.match(readFileSync(entryFile, 'utf8'), /metadata lookup must not write/);
+    assert.match(describeChannelMount(data, lists([]), 'a|x'), /默认播放列表：无/);
+    assert.match(describeChannelMount(data, lists([]), signature), /默认播放列表：无/);
+    assert.match(describeChannelMount(data, lists(['y']), signature), /默认播放列表：y$/);
+    assert.match(describeChannelMount(data, lists([]), 'b|z'), /已从 b 切换/);
   } finally {
     rmSync(data, { recursive: true, force: true });
   }

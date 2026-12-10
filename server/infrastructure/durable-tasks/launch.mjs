@@ -1,6 +1,15 @@
 // Invoke with a Fox-issued socket and capability, passing the task declaration on stdin.
 import http from 'node:http';
 
+if (process.argv.at(-1) === '--help') {
+  console.log(`仅用于退出 Fox 后仍需继续的任务。
+在 Bash 前台运行启动命令，去掉 --help，保留原有参数。
+从 stdin 传 JSON，字段为 requestId（UUID，重试沿用）、toolId、kind（render|preview|job）、title、command、args[]。
+依赖即时结果、凭据或交互的步骤沿用普通执行。预览在宿主内前台常驻，用独立且有时限的探测确认就绪。
+登记后由 Fox 面板跟踪，避免重复启动。该任务完成时不会自动唤起新一轮。`);
+  process.exit(0);
+}
+
 try {
   const [socketPath = process.env.FOX_BACKGROUND_SOCKET, capability = process.env.FOX_BACKGROUND_CAPABILITY] = process.argv.slice(2);
   if (!socketPath || !capability) throw new Error('缺少 Fox 会话启动凭据');

@@ -1,5 +1,6 @@
 import { readContextUpdate } from '../../../shared/policies/context-usage/index.js';
 import { effortOption } from '../../../shared/policies/reasoning.js';
+import { reconcileMountDelivery } from '../../domain/session-mounts.mjs';
 
 // Configuration/status events do not imply that the CLI persisted a conversation.
 const conversationEvents = new Set([
@@ -36,6 +37,7 @@ export function createSessionRecovery({ acpProcesses, requireSessionCapability, 
       } else if (replay.length) {
         entry.events = [...previousEvents, ...replay];
       }
+      reconcileMountDelivery(entry, entry.session, session);
       entry.session = session;
       entry.settings.model = session.configOptions?.find(o => o.id === 'model')?.currentValue || '';
       entry.settings.reasoningEffort = effortOption(session.configOptions)?.currentValue || '';

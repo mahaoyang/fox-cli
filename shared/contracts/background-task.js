@@ -1,5 +1,5 @@
 export const backgroundTaskName = 'start_background_task';
-export const backgroundTaskDescription = 'Register a mounted tool task that must survive exiting Fox. Reuse the same requestId and declaration when checking a retry. Keep preview services in the foreground of their own host and verify readiness separately.';
+export const backgroundTaskDescription = 'Run a mounted tool task across Fox exit. Retry with the same requestId and arguments. Keep previews in the foreground of their host and check readiness separately.';
 export const backgroundTaskSchema = {
   type: 'object',
   properties: {

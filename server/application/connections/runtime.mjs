@@ -1,11 +1,12 @@
 import { agentFeatureMethod } from '../../../shared/policies/agent-features.js';
 import { sessionTrustAllTools } from '../../../shared/policies/settings.js';
 import { mergeKiroModelCatalog, kiroModelOptions } from '../../../shared/policies/kiro-model-options.js';
+import { latestContext } from '../../../shared/policies/context-usage/index.js';
 import { createSessionRecovery } from './session-recovery.mjs';
 import appInfo from '../../../shared/app-info.cjs';
 import path from 'node:path';
 
-export function createProviderRuntime({ createCcrClientAdapter, createCcrLaunchConfig, getCcrUsage, cachedCcrModels, claudeEnv, claudeSystemEnv, resolveClaude, createClaudeAdapter, createDeepseekAdapter, ccrOrigin, deepseekCredentials, discoverKiroModelTemplate, createSessionProcesses, readCliLogs, createCcrModelDiscovery, createCodexAdapter, createSimulation, restorePendingKiroCredentials, initializeAgentDirectories, executableSearchPath, realUserHome, systemAgentEnv, resolveSystemBinary, antigravityAcpArgs, antigravityEnv, deleteAntigravityConversation, readAntigravityUsage, resolveAntigravity, ensureProfile, runtimes, spawn, importingProfiles, acpProcesses, proxyProcesses, loginProcesses, sessions, conversations, initializations, diagnostics, kiroModels, kiroModelRefreshes, applyProxy, assertProxy, stopChild, markDisconnected, handleAcpLine, permissionRequests, compactWaiters, rpc, providerSessions, publish, rejectPending, rememberModelCatalog, requireSessionCapability, acquireProviderBackground, trackProviderTurn, checkpointProviderEvents = () => {}, logRuntime = () => {}, openClaudeTaskLaunch, startProviderTask, openProviderMcp }) {
+export function createProviderRuntime({ createCcrClientAdapter, createCcrLaunchConfig, getCcrUsage, cachedCcrModels, claudeEnv, claudeSystemEnv, resolveClaude, createClaudeAdapter, createDeepseekAdapter, ccrOrigin, deepseekCredentials, discoverKiroModelTemplate, createSessionProcesses, readCliLogs, createCcrModelDiscovery, createCodexAdapter, createSimulation, restorePendingKiroCredentials, initializeAgentDirectories, executableSearchPath, realUserHome, systemAgentEnv, resolveSystemBinary, antigravityAcpArgs, antigravityEnv, configureAntigravitySessions, backgroundGuidance, deleteAntigravityConversation, readAntigravityUsage, resolveAntigravity, ensureProfile, runtimes, spawn, importingProfiles, acpProcesses, proxyProcesses, loginProcesses, sessions, conversations, initializations, diagnostics, kiroModels, kiroModelRefreshes, applyProxy, assertProxy, stopChild, markDisconnected, handleAcpLine, permissionRequests, compactWaiters, rpc, providerSessions, publish, rejectPending, rememberModelCatalog, requireSessionCapability, acquireProviderBackground, trackProviderTurn, checkpointProviderEvents = () => {}, logRuntime = () => {}, openClaudeTaskLaunch, startProviderTask, openProviderMcp }) {
 async function initializeKiroCredentials(item, home) {
   const env = initializeAgentDirectories(home, ensureProfile(item.id));
   await prepareKiro(item, env, true);
@@ -120,6 +121,7 @@ async function startAcpOnce(item, { signal, checkAborted = () => {} } = {}) {
   const p = createSessionProcesses({
     spawn: () => { assertProxy(item, env); return spawn(binary, args, { cwd: item.cwd, env, stdio: ['pipe', 'pipe', 'pipe'] }); },
     initialize,
+    sessionSystemPrompt: backgroundGuidance,
     preferResume: antigravity,
     prepareSession: agyMcp && openProviderMcp ? async (params, capabilities) => {
       if (!capabilities.agentCapabilities?.mcpCapabilities?.http ||
@@ -164,15 +166,13 @@ async function startAcpOnce(item, { signal, checkAborted = () => {} } = {}) {
   try {
     const init = await rpc(item.id, 'initialize', initialize);
     checkAborted();
-    if (antigravity && !agentFeatureMethod(init, 'compact', item.provider)) {
-      const rawCall = p.call.bind(p);
-      p.call = async (method, params = {}) => {
-        if (method !== 'session/compact') return rawCall(method, params);
-        const result = await rawCall('session/prompt', { sessionId: params.sessionId, prompt: [{ type: 'text', text: '/compact' }] });
-        if (result?.stopReason === 'end_turn') return { compacted: true };
-        if (result?.stopReason === 'cancelled') return { stopReason: 'cancelled' };
-        return { compacted: false, error: 'Antigravity 未正常结束压缩命令' };
-      };
+    const compact = antigravity && agentFeatureMethod(init, 'compact', item.provider);
+    if (antigravity) configureAntigravitySessions(p, {
+      compact,
+      context: sessionId => latestContext(conversations.get(item.id)?.get(sessionId)?.events, { provider: item.provider }),
+      emit: packet => handleAcpLine(item.id, JSON.stringify({ method: 'session/update', params: packet })),
+    });
+    if (antigravity && !compact) {
       const caps = init.agentCapabilities ||= {};
       const meta = caps._meta ||= {};
       const fox = meta.fox ||= {};

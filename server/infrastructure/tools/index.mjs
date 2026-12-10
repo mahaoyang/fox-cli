@@ -96,10 +96,12 @@ export function createToolsService({ DATA, components = [], defaultDirectories =
   };
 
   const describeLocalTool = entry => hydrateTool(entry, labels, descriptions);
-  const list = () => {
+  const list = ids => {
     const store = loadStore();
+    const selected = ids === undefined ? null : new Set(ids);
     const defaultSet = new Set(store.defaultTools);
     const builtin = components.flatMap(component => {
+      if (selected && !selected.has(component.id)) return [];
       try {
         const tool = component.describe();
         return tool ? [tool] : [];
@@ -107,7 +109,7 @@ export function createToolsService({ DATA, components = [], defaultDirectories =
         return [];
       }
     });
-    return [...builtin, ...store.tools.map(describeLocalTool)]
+    return [...builtin, ...store.tools.filter(tool => !selected || selected.has(tool.id)).map(describeLocalTool)]
       .map(tool => ({ ...tool, defaultEnabled: defaultSet.has(tool.id) }));
   };
 

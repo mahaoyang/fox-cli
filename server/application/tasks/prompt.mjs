@@ -8,6 +8,7 @@ import { buildTransferContext, preparePendingTransfer } from '../sessions/transf
 import { handoffPromptBlocks, handoffStart } from '../sessions/handoff.mjs';
 import { ApplicationError } from '../../../shared/contracts/errors.js';
 import { lastContextKey, readMounts } from '../../domain/session-mounts.mjs';
+import { sessionTrustAllTools } from '../../../shared/policies/settings.js';
 
 function formatToolLabel(tool) {
   const display = String(tool?.displayName || '').trim();
@@ -19,52 +20,42 @@ function formatToolLabel(tool) {
 }
 
 export function createPromptService({ transferReferences, runner, promptBlocks, conversations, lifecycle, initializations, reconnectSession, rpc, saveConversations, checkpointConversations = saveConversations, cancellingPrompts, publish, listTools = () => [], mountContexts = new Map(), durableLaunch }) {
-  async function resolveMountBlocks(entry, connectionLaunch, nativeLaunch) {
+  async function resolveMountBlocks(entry, backgroundLaunch) {
     const rawMounts = entry.workState?.mounts;
     if (!rawMounts || typeof rawMounts !== 'object') return { blocks: [], notes: [], commit: () => {} };
     const mountsResetEpoch = entry._mountsResetEpoch || 0;
     const mounts = readMounts(rawMounts);
     const selectedSet = new Set(mounts.selectedTools);
     const catalog = selectedSet.size || mounts.injectedTools.length
-      ? await Promise.resolve().then(listTools).catch(() => [])
+      ? await Promise.resolve().then(() => listTools([...new Set([...selectedSet, ...mounts.injectedTools])])).catch(() => null)
       : [];
-    const byId = new Map(catalog.map(tool => [tool.id, tool]));
+    const byId = new Map(catalog?.map(tool => [tool.id, tool]));
     const blocks = [], taskTools = new Map();
     const nextInjectedTools = new Set(mounts.injectedTools);
 
     // The index is sent once, then again only when it changes or after compaction
     // and session transfer reset the delivery record.
-    const shortToolLines = [];
-    const toolLines = mounts.selectedTools.map(id => {
+    const toolLines = (catalog ? mounts.selectedTools : []).map(id => {
       const tool = byId.get(id);
-      if (!tool?.exists) {
-        const line = `- ${tool ? formatToolLabel(tool) : id}：当前不可用`;
-        shortToolLines.push(line);
-        return line;
-      }
+      if (!tool?.exists) return `- ${tool ? formatToolLabel(tool) : id}：当前不可用`;
       nextInjectedTools.add(id);
       if (tool.contractPath) taskTools.set(id, formatToolLabel(tool));
-      // An entry document inside the tool directory already says where the tool is.
-      const inside = tool.contractPath && path.dirname(tool.contractPath) === tool.path;
-      const where = inside || !tool.contractPath ? tool.contractPath || tool.path : `${tool.path}（入口 ${tool.contractPath}）`;
-      const desc = tool.description ? ` — ${tool.description.replace(/\s+/g, ' ').trim().slice(0, 80)}` : '';
-      const taskId = (connectionLaunch || nativeLaunch) && durableLaunch && tool.contractPath ? ` [toolId: ${id}]` : '';
-      const line = `- ${tool.displayName || formatToolLabel(tool)}${taskId}: ${where}`;
-      shortToolLines.push(line);
-      return line + desc;
+      const where = tool.contractPath || tool.path;
+      const desc = tool.description ? ` — ${tool.description.replace(/\s+/g, ' ').trim().slice(0, 36)}` : '';
+      const taskId = backgroundLaunch && durableLaunch && tool.contractPath ? ` [toolId: ${id}]` : '';
+      return `- ${tool.displayName || formatToolLabel(tool)}${taskId}: ${where}${desc}`;
     });
     const nextInjectedContexts = { ...mounts.injectedContexts };
-    if (connectionLaunch && taskTools.size && durableLaunch?.connectionGuidance) {
+    if (backgroundLaunch === 'connection' && taskTools.size && durableLaunch?.connectionGuidance) {
       toolLines.push(durableLaunch.connectionGuidance);
-      shortToolLines.push(durableLaunch.connectionGuidance);
     }
     const index = toolLines.join('\n');
     const revisions = mounts.selectedTools.map(id => byId.get(id)?.contractRevision || '');
-    const indexSignature = index && createHash('sha256').update(JSON.stringify([index, revisions])).digest('hex');
-    if (index && mounts.refreshAfterCompaction && indexSignature === mounts.injectedToolIndex) {
-      blocks.push(`[已挂载工具] 使用或迁移前读入口文档。\n${shortToolLines.join('\n')}`);
-    } else if (index && indexSignature !== mounts.injectedToolIndex) {
-      blocks.push(`[已挂载工具] 首次使用、索引更新或核对时读入口文档。迁移按现行文档。\n${index}`);
+    const indexSignature = catalog
+      ? index && createHash('sha256').update(JSON.stringify([index, revisions])).digest('hex')
+      : mounts.injectedToolIndex;
+    if (index && (mounts.pendingRefresh?.tools || indexSignature !== mounts.injectedToolIndex)) {
+      blocks.push(`[已挂载工具] 用到时读入口。\n${index}`);
     }
 
     const toRemove = mounts.injectedTools.filter(id => !selectedSet.has(id));
@@ -78,27 +69,24 @@ export function createPromptService({ transferReferences, runner, promptBlocks, 
     }
 
     const notes = [];
-    let retryRefresh = false;
+    const pendingContexts = new Set(mounts.pendingRefresh?.contexts);
+    const pendingTools = !catalog && Boolean(mounts.pendingRefresh?.tools);
     for (const [id, adapter] of mountContexts) {
       const context = mounts.contexts[id] ?? null;
       try {
         const signature = adapter.signature(context, mounts.injectedContexts[id]);
         const unchanged = signature === (mounts.injectedContexts[id] || '');
-        const refresh = mounts.refreshAfterCompaction && unchanged && Boolean(signature);
-        if (unchanged && !refresh) continue;
+        if (unchanged && !pendingContexts.has(id)) continue;
         const previousContext = lastContextKey(entry.events, id);
-        const block = await adapter.describe(context, mounts.injectedContexts[id] || previousContext, { refresh });
-        if (!block) {
-          retryRefresh ||= refresh;
-          continue;
-        }
+        const block = await adapter.describe(context, mounts.injectedContexts[id] || previousContext);
+        if (!block) continue;
         if (signature) nextInjectedContexts[id] = signature;
         else delete nextInjectedContexts[id];
         blocks.push(block);
         const note = adapter.note?.(context, previousContext);
         if (note) notes.push({ contextId: id, ...note });
+        pendingContexts.delete(id);
       } catch (error) {
-        retryRefresh ||= Boolean(mounts.refreshAfterCompaction);
         // Optional context remains eligible for retry on a future submission.
         console.error(`Cannot describe session context ${id}:`, error?.message || String(error));
       }
@@ -112,10 +100,12 @@ export function createPromptService({ transferReferences, runner, promptBlocks, 
         if ((entry._mountsResetEpoch || 0) !== mountsResetEpoch) return;
         entry.workState ||= {};
         const current = readMounts(entry.workState.mounts);
-        delete current.refreshAfterCompaction;
+        delete current.pendingRefresh;
         entry.workState.mounts = {
           ...current,
-          ...(retryRefresh && { refreshAfterCompaction: true }),
+          ...(pendingTools || pendingContexts.size ? {
+            pendingRefresh: { tools: pendingTools, contexts: [...pendingContexts] },
+          } : {}),
           injectedTools: [...nextInjectedTools],
           injectedContexts: nextInjectedContexts,
           injectedToolIndex: indexSignature,
@@ -154,9 +144,8 @@ export function createPromptService({ transferReferences, runner, promptBlocks, 
         }
         const handoff = await handoffPromptBlocks(entry, transferReferences);
         const capabilities = resolveAgentCapabilities(initializations.get(id), item.provider, entry.session);
-        const connectionLaunch = !item.simulation && capabilities.backgroundLaunch === 'connection';
-        const nativeLaunch = !item.simulation && capabilities.backgroundLaunch === 'provider-tool';
-        const mountResolution = await resolveMountBlocks(entry, connectionLaunch, nativeLaunch);
+        const backgroundLaunch = !item.simulation && sessionTrustAllTools(entry) ? capabilities.backgroundLaunch : undefined;
+        const mountResolution = await resolveMountBlocks(entry, backgroundLaunch);
         const blocks = await promptBlocks(content, entry, capabilities.prompt);
         if (cancellingPrompts.has(`${id}:${sessionId}`)) return { stopReason: 'cancelled' };
         const queueCommandId = data.queueCommandId;
@@ -171,8 +160,8 @@ export function createPromptService({ transferReferences, runner, promptBlocks, 
         entry.lastActivityAt = new Date().toISOString();
         const context = transferHistoryBlocks(entry);
         if (cancellingPrompts.has(`${id}:${sessionId}`)) return { stopReason: 'cancelled' };
-        if (durableLaunch && mountResolution.taskTools?.size) {
-          try { launch = await durableLaunch.forPrompt(id, entry, mountResolution.taskTools, { connection: connectionLaunch || nativeLaunch }); }
+        if (backgroundLaunch && durableLaunch && mountResolution.taskTools?.size) {
+          try { launch = await durableLaunch.forPrompt(id, entry, mountResolution.taskTools, { connection: backgroundLaunch !== 'inline' }); }
           catch (error) { console.error('Cannot prepare durable task launcher:', error.message); }
         }
         if (cancellingPrompts.has(`${id}:${sessionId}`)) return { stopReason: 'cancelled' };

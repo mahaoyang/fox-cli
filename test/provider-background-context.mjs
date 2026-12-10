@@ -7,8 +7,11 @@ import { agentFeatureMethod, resolveAgentCapabilities } from '../shared/policies
 import { applySessionOptions } from '../shared/policies/config-options.js';
 import { createProviderTaskProtocol } from '../server/infrastructure/providers/task-protocol.mjs';
 import { createCodexAdapter } from '../server/infrastructure/providers/codex.mjs';
+import { configureAntigravitySessions } from '../server/infrastructure/providers/antigravity.mjs';
 import { createSessionProcesses } from '../server/infrastructure/processes/sessions.mjs';
 import { createTaskMcpEndpoint } from '../server/infrastructure/durable-tasks/mcp.mjs';
+import { createModelService } from '../server/application/tasks/model.mjs';
+import { switchMountDelivery } from '../server/domain/session-mounts.mjs';
 
 const init = { agentCapabilities: {
   promptCapabilities: { image: true }, loadSession: true,
@@ -61,6 +64,49 @@ const switching = { ...ccrClaude, nativeSessionId: 'claude-thread' };
 applySessionOptions(switching, { ...ccrCodex, nativeSessionId: 'codex-thread', ccrThreads: { claude: 'claude-thread', codex: 'codex-thread' } });
 assert.equal(switching.nativeSessionId, 'codex-thread');
 assert.equal(agentFeatureMethod(init, 'steer', 'ccr', switching), '_session/steer');
+const switchedEntry = {
+  session: { ...ccrClaude, configOptions: [{ id: 'model', currentValue: 'claude-test', options: [{ value: 'codex-test' }] }] },
+  workState: { mounts: { selectedTools: ['local-test'], injectedTools: ['local-test'] } },
+  settings: {},
+};
+const modelService = createModelService({
+  runner: { start: (_profile, _sid, _kind, run) => ({ promise: run() }) },
+  conversations: new Map([['relay', new Map([['same-session', switchedEntry]])]]),
+  lifecycle: { isLocked: () => false },
+  providerSessions: {
+    refreshModelOptions() {},
+    setOption: () => ({ result: ccrCodex }),
+  },
+  saveConversations() {},
+});
+await modelService.change({ id: 'relay', provider: 'ccr' }, 'same-session', { value: 'codex-test' });
+assert.equal(switchedEntry.workState.mounts.pendingRefresh.tools, true);
+assert.deepEqual(switchedEntry.workState.mounts.injectedTools, []);
+switchedEntry.workState.mounts.selectedTools = [];
+switchMountDelivery(switchedEntry, 'codex', undefined, 'claude', undefined);
+assert.deepEqual(switchedEntry.workState.mounts.selectedTools, []);
+assert.deepEqual(switchedEntry.workState.mounts.injectedTools, ['local-test'], 'the returning thread still needs its removal notice');
+
+const agyUpdates = [];
+const agyCalls = [];
+const agyResult = { stopReason: 'end_turn', usage: {
+  inputTokens: 150, outputTokens: 20, thoughtTokens: 10, cachedReadTokens: 40, cachedWriteTokens: 4,
+} };
+const agyAdapter = { async call(method, params) { agyCalls.push([method, params]); return agyResult; } };
+configureAntigravitySessions(agyAdapter, {
+  context: () => ({ used: 300, size: 1000, percentage: 30 }),
+  emit: packet => agyUpdates.push(packet),
+});
+assert.equal(await agyAdapter.call('session/prompt', { sessionId: 'agy' }), agyResult);
+assert.deepEqual(agyUpdates[0].update._meta.fox.context, {
+  used: 300, size: 1000, percentage: 30, source: 'antigravity',
+  turnUsage: { input: 150, output: 20, reasoning: 10, cacheRead: 40, cacheWrite: 4 },
+});
+assert.deepEqual(await agyAdapter.call('session/compact', { sessionId: 'agy' }), {});
+agyResult.compacted = true;
+assert.deepEqual(await agyAdapter.call('session/compact', { sessionId: 'agy' }), { compacted: true });
+assert.equal(agyCalls[1][1].prompt[0].text, '/compact');
+assert.equal(agyUpdates.length, 1);
 
 const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'fox-provider-context-'));
 const options = { cwd, _meta: { kiro: { policyPreset: ['allow-all'] } } };

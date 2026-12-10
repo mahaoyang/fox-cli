@@ -5,13 +5,14 @@
 ## 原生数据优先
 
 - 标准 ACP `session/update` 的 `usage_update.used/size`：当前已用和窗口总量，余量取 `max(0, size-used)`。这是上下文，不是会话累计消费。
+- AGY 的 `session/prompt` 结果另有本轮用量。保留原生输入、输出、推理和缓存读写，附到标准 ACP 窗口快照。输入口径按 AGY 原值展示，不推算未命中输入或模型请求数。
 - Kiro V3 `_meta.kiro.contextUsage.usagePercentage` / `usagePercentage`：直接采用原生百分比。详细 `breakdown.window.sizeTokens` / `breakdown.window.usagePercentage` 提供窗口大小；用百分比折算出的已用/余量标明“约”。不把 `totalChars` 当 tokens。
 - Kiro 主动查询 `_kiro/session/context` 需要 `subcommand: show`。同时读取响应的 `breakdown`，不能只等待推送。请求返回时校验配置、会话和模型，避免旧请求覆盖新会话。
 - Codex `thread/tokenUsage/updated.tokenUsage.last.totalTokens`：当前上下文；`modelContextWindow`：CLI 当前生效窗口，直接采用，不能再次乘 95%。不使用 `total.totalTokens`，不重复加 cached/reasoning tokens。
 
 Codex 0.165.0 的原生终端百分比先从已用与总量中扣除固定 12,000 tokens，然后对剩余百分比四舍五入。界面已用百分比为 `100 - 原生剩余百分比`。hover 同时列出原始已用/余量/总量与原始百分比，解释两者不同的口径。窗口小于等于 12,000 时也遵守原生终端的剩余 0% 行为。
 
-Codex 恢复会话时，token 通知可能早于 `thread/resume` 响应。适配器按原生 thread ID 暂存最新数据，在逻辑会话 ID 建立后接回，避免恢复时丢失通知。关闭/删除时清理；切换模型时作废旧模型数据。
+Codex 恢复会话时，token 通知可能早于 `thread/resume` 响应。适配器按原生 thread ID 暂存最新数据，在逻辑会话 ID 建立后接回，避免恢复时丢失通知。关闭/删除时清理；切换模型时作废旧模型数据。原生提供 `cacheWriteInputTokens` 时显示缓存写入。
 
 ## 模型表兜底
 
@@ -35,6 +36,6 @@ Codex 恢复会话时，token 通知可能早于 `thread/resume` 响应。适配
 
 比例优先来自 CLI 的实时用量事件。打开一个尚无缓存的会话或切换模型时最多主动查询一次；最近快照按会话和模型做有界滚动缓存，切回会话直接显示缓存。自动压缩失败或结果未确认时，该压缩项跳过，队列继续；明确限流时保留当前项并暂停，用户处理后手动继续。同一回复的重复完成通知会去重；旧的压缩阻止标记和队列暂停标记不会阻止后续合格回复触发自动压缩。
 
-Fox 发起的压缩成功后，会从本地完整事件中生成受 24 KB 预算限制的一次性续接卡；优先带上 CLI 提供的可读压缩摘要和摘要之后的近期完整轮次。下一条用户请求发送时把它作为历史资料附加，发送成功后消费。无可读摘要时只带近期对话并注明摘要缺失。它不包含附件正文；需要核实历史图片或文件时，助手应重新读取仍可用的资源。CLI 内部自动压缩不经过 Fox 的压缩服务，因此不保证生成这张续接卡。
+Fox 发起压缩成功后会更新本地迁移恢复资料，预算为 24 KB。继续同一原生会话时由 CLI 保留压缩后的上下文，Fox 补送短挂载索引。需要迁移到新会话时才发送续接资料，发送成功后消费。资料不含附件正文。
 
 手动 `/compact` 按原队列顺序执行。CLI 自身的内置压缩策略独立于此 UI 策略。

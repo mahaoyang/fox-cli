@@ -19,20 +19,28 @@ export async function registerComponents({ ROOT, DATA, runtimes, local }) {
         import('../transport/channels.mjs'),
         import('../infrastructure/channel-bridge/tool.mjs'),
       ]);
+      let documentsReady = false;
+      try {
+        tools.publishChannelDocuments(DATA);
+        documentsReady = true;
+      } catch (error) {
+        console.error('Channel documents could not be published:', error?.code || error?.name);
+      }
+      const documentState = { documentsReady };
       const channelBridge = service.createChannelBridgeService({ ROOT, DATA, runtimes });
       return {
         route: routes.createChannelsRoutes({ channelBridge }),
-        describe: () => tools.describeChannelBridge(DATA),
-        mount: tools.createChannelMountAdapter(DATA),
+        describe: () => tools.describeChannelBridge(DATA, documentState),
+        mount: tools.createChannelMountAdapter(DATA, documentState),
       };
     }),
     loadOptionalComponent('github-radar', async () => {
-      const { describeGithubRadar } = await import('../infrastructure/tools/github-radar.mjs');
+      const { createGithubRadarComponent } = await import('../infrastructure/tools/github-radar.mjs');
       const directory = path.join(realUserHome(), 'workspace', 'github-radar');
-      return { describe: () => describeGithubRadar({ DATA, directory }) };
+      return createGithubRadarComponent({ DATA, directory });
     }),
   ]);
-  const components = [local && { describe: () => local.getBuiltinLocalEnvTool({ ROOT }) }, compshare, xiangongyun, media, radar].filter(Boolean);
+  const components = [local && { id: local.BUILTIN_LOCAL_ENV_ID, describe: () => local.getBuiltinLocalEnvTool({ ROOT }) }, compshare, xiangongyun, media, radar].filter(Boolean);
   return {
     availability: {
       'channel-bridge': !!bridge, compshare: !!compshare, xiangongyun: !!xiangongyun,

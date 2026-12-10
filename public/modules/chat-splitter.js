@@ -1,6 +1,6 @@
 import { browserPreference, rememberBrowserPreference } from './preferences.js';
 
-const MIN_INDENT = { empty: 20, queue: 270, flow: 350 };
+const MIN_INDENT = { empty: 20, queue: 150, flow: 350 };
 
 // Own the separator, ratio persistence and legacy pixel migration together.
 export function initChatSplitter({ transcript, alignRail }) {

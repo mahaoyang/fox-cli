@@ -1,6 +1,7 @@
 import { applySessionOptions, optionChoices } from '../../../shared/policies/config-options.js';
 import { ApplicationError } from '../../../shared/contracts/errors.js';
 import { effortOption } from '../../../shared/policies/reasoning.js';
+import { reconcileMountDelivery } from '../../domain/session-mounts.mjs';
 
 export function createModelService({ runner, conversations, providerSessions, save, publish, lifecycle, reconnectSession, saveConversations }) {
   async function change(item, sessionId, data) {
@@ -27,8 +28,10 @@ export function createModelService({ runner, conversations, providerSessions, sa
       const option = entry.session.configOptions?.find(o => o.id === configId);
       const choices = optionChoices(option);
       if (!choices.some(o => o.value === data.value)) throw new ApplicationError('模型不在当前可用列表中', { code: 'invalid_input', status: 400 });
+      const { executionClient, nativeSessionId, ccrThreads } = entry.session;
       const { result, reasoningEffort } = await providerSessions.setOption(item, entry, configId, data.value);
       applySessionOptions(entry.session, result);
+      reconcileMountDelivery(entry, { executionClient, nativeSessionId, ccrThreads }, entry.session);
       if (reasoningEffort !== undefined) entry.settings.reasoningEffort = reasoningEffort;
       if (configId === 'model') entry.settings.model = entry.session.configOptions?.find(o => o.id === 'model')?.currentValue || data.value;
       if (configId !== 'model' && effortOption(entry.session.configOptions)?.id === configId) entry.settings.reasoningEffort = data.value;

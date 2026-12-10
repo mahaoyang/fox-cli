@@ -176,7 +176,7 @@
 .chat-is-fullscreen .session-surface { isolation: auto; }
 
 @layer paper {
-.workspace-bento { position: absolute; right: calc(100% - var(--chat-indent) + 14px); top: 12px; bottom: 12px; width: max(0px, calc(var(--chat-indent) - 30px)); display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 300px)); justify-content: start; direction: rtl; grid-auto-flow: row dense; align-content: start; align-items: start; gap: 14px; overflow: auto; container-type: inline-size; }
+.workspace-bento { position: absolute; right: calc(100% - var(--chat-indent) + 14px); top: 12px; bottom: 12px; width: max(0px, calc(var(--chat-indent) - 30px)); display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 300px)); justify-content: start; direction: rtl; grid-auto-flow: row dense; align-content: start; align-items: start; gap: 14px; overflow: auto; container-type: inline-size; }
 .workspace-bento > * { direction: ltr; }
-.chat-body .workspace-bento .prompt-queue { position: relative; inset: auto; grid-column: span 1; width: clamp(240px, 100%, 280px); min-width: 240px; max-width: 280px; justify-self: right; max-height: 340px; box-sizing: border-box; padding: 0 0 var(--space-4); border-radius: 0; background: var(--panel); background-clip: content-box; }
+.chat-body .workspace-bento .prompt-queue { position: relative; inset: auto; grid-column: span 1; width: clamp(120px, 100%, 280px); min-width: 120px; max-width: 280px; justify-self: right; max-height: 340px; box-sizing: border-box; padding: 0 0 var(--space-4); border-radius: 0; background: var(--panel); background-clip: content-box; }
 }

@@ -1,7 +1,7 @@
 import { sessionTrustAllTools } from '../../../shared/policies/settings.js';
 import { editHistory } from '../../domain/history.mjs';
 import { appendStoredAcpEvent } from '../../domain/tool-history.mjs';
-import { resetEntryMounts } from '../../domain/session-mounts.mjs';
+import { requestMountRefresh } from '../../domain/session-mounts.mjs';
 
 const COMPACTION_STATUS = Object.freeze({
   summarization_completed: 'completed',
@@ -35,7 +35,7 @@ export function createNotificationHandler({ permissionRequests, cancellingPrompt
         publish(id, 'acp-update', packet);
         return true;
       }
-      if (compactionStatus === 'completed') resetEntryMounts(entry);
+      if (compactionStatus === 'completed') requestMountRefresh(entry);
       editHistory(entry, events => appendStoredAcpEvent(events, packet));
       if (!meta?.replay) contextChanged(id, packet.sessionId);
       if (!meta?.replay && meta?.kind === 'summarization_completed' && typeof meta.conversationSummary === 'string' && meta.conversationSummary.trim()) {

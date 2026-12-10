@@ -45,7 +45,7 @@ export function contextTooltip(snapshot, { brief = false } = {}) {
   }
   for (const [label, usage] of [['最近请求', snapshot.requestUsage], ['本轮累计', snapshot.turnUsage], ['自动摘要', snapshot.maintenanceUsage]]) {
     if (!usage) continue;
-    const values = [['未命中输入', usage.uncachedInput], ['缓存读', usage.cacheRead], ['缓存写', usage.cacheWrite], ['输出', usage.output], ['其中推理', usage.reasoning]]
+    const values = [['输入', usage.input], ['未命中输入', usage.uncachedInput], ['缓存读', usage.cacheRead], ['缓存写', usage.cacheWrite], ['输出', usage.output], ['其中推理', usage.reasoning]]
       .filter(([, value]) => value != null).map(([name, value]) => `${name} ${number(value)}`);
     if (usage.requests != null) values.unshift(`${usage.requests} 次请求`);
     if (usage.observedRequests != null) values.unshift(`观测到 ${usage.observedRequests} 次模型响应`);

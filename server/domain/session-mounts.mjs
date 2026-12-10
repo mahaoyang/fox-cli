@@ -56,7 +56,14 @@ export function readMounts(raw) {
       .map(([id, signature]) => [id, signature.slice(0, 1024)]),
   );
   const injectedToolIndex = typeof value.injectedToolIndex === 'string' ? value.injectedToolIndex.slice(0, 64) : '';
-  return { selectedTools: toolIds(value.selectedTools), contexts, injectedTools: toolIds(value.injectedTools), injectedContexts, injectedToolIndex, ...(value.refreshAfterCompaction === true && { refreshAfterCompaction: true }) };
+  const refresh = record(value.pendingRefresh);
+  const legacyRefresh = value.refreshAfterCompaction === true;
+  const refreshContexts = legacyRefresh ? Object.keys(injectedContexts) : toolIds(refresh.contexts).filter(id => Object.hasOwn(injectedContexts, id));
+  const refreshTools = legacyRefresh || refresh.tools === true;
+  return {
+    selectedTools: toolIds(value.selectedTools), contexts, injectedTools: toolIds(value.injectedTools), injectedContexts, injectedToolIndex,
+    ...(refreshTools || refreshContexts.length ? { pendingRefresh: { tools: refreshTools, contexts: refreshContexts } } : {}),
+  };
 }
 
 export function normalizeMountsPatch(raw, existing, adapters = new Map()) {
@@ -78,16 +85,46 @@ export function resetInjectedMounts(mounts) {
   if (!mounts || typeof mounts !== 'object') return null;
   const reset = readMounts(mounts);
   if (!Array.isArray(mounts.selectedTools) && !Object.keys(reset.contexts).length) return null;
-  delete reset.refreshAfterCompaction;
+  delete reset.pendingRefresh;
   return { ...reset, injectedTools: [], injectedContexts: {}, injectedToolIndex: '' };
 }
 
-// Reset injected state on an entry after compaction; bumps the epoch so in-flight prompt commits are discarded.
-export function resetEntryMounts(entry) {
+// Refresh each delivered part independently and discard any in-flight older delivery commit.
+export function requestMountRefresh(entry) {
   if (!entry?.workState?.mounts) return;
-  // Keep the previous selections so the next prompt can still report removals and switches.
-  entry.workState.mounts = { ...readMounts(entry.workState.mounts), refreshAfterCompaction: true };
+  const mounts = readMounts(entry.workState.mounts);
+  entry.workState.mounts = { ...mounts, pendingRefresh: { tools: true, contexts: Object.keys(mounts.injectedContexts) } };
   entry._mountsResetEpoch = (entry._mountsResetEpoch || 0) + 1;
+}
+
+export function switchMountDelivery(entry, previousClient, previousThread, client, thread) {
+  const work = entry.workState;
+  if (!work?.mounts) return;
+  const current = readMounts(work.mounts);
+  const delivery = (mounts = {}) => {
+    const { injectedTools, injectedContexts, injectedToolIndex } = readMounts(mounts);
+    return { injectedTools, injectedContexts, injectedToolIndex };
+  };
+  const key = (kind, id) => JSON.stringify([kind, id || '']);
+  const saved = new Map(Object.entries(record(work.mountDeliveryByThread)));
+  const former = key(previousClient, previousThread);
+  saved.delete(former);
+  saved.set(former, delivery(current));
+  const next = key(client, thread);
+  work.mounts = { ...current, ...delivery(saved.get(next)) };
+  saved.delete(next);
+  work.mountDeliveryByThread = Object.fromEntries([...saved].slice(-4));
+  requestMountRefresh(entry);
+}
+
+export function reconcileMountDelivery(entry, previous, next) {
+  const clientOf = session => session?.executionClient || (session?.nativeSessionId
+    ? Object.entries(record(session.ccrThreads)).find(([, id]) => id === session.nativeSessionId)?.[0]
+    : undefined);
+  const former = clientOf(previous), current = clientOf(next);
+  if (!(former || current)) return;
+  if (former === current && previous?.nativeSessionId === next.nativeSessionId) return;
+  switchMountDelivery(entry, former, previous?.nativeSessionId, current, next.nativeSessionId);
 }
 
 // History marks the first successful exchange under a new context, on that user

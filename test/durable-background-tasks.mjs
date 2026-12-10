@@ -19,7 +19,7 @@ const profile = 'media-account', sessionId = 'media-session', toolId = 'video-st
 const simulate = process.argv[2];
 if (simulate === 'launcher') {
   const cwd = process.argv[3];
-  const session = { sessionId, cwd, workState: { mounts: { selectedTools: [toolId] } } };
+  const session = { sessionId, cwd, trustAllTools: true, workState: { mounts: { selectedTools: [toolId] } } };
   const launch = createDurableTaskLaunch({
     store: createDurableTaskStore(cwd),
     createEndpoint: createTaskLaunchEndpoint,
@@ -30,11 +30,16 @@ if (simulate === 'launcher') {
   });
   const connection = await launch.forConnection(profile, sessionId);
   const other = await launch.forConnection(profile, 'other-session');
+  const tools = new Map([[toolId, '视频制作']]);
+  session.trustAllTools = false;
+  assert.equal(await launch.forPrompt(profile, session, tools), undefined);
+  assert.equal(await launch.forPrompt(profile, session, tools, { connection: true }), undefined);
+  session.trustAllTools = true;
   process.send({ env: connection.env, otherEnv: other.env });
   let grant;
   process.on('message', async message => {
     if (message === 'activate') {
-      grant = await launch.forPrompt(profile, session, new Map([[toolId, '视频制作']]), { connection: true });
+      grant = await launch.forPrompt(profile, session, tools, { connection: true });
       assert.equal(grant.text, undefined);
       process.send('active');
     }

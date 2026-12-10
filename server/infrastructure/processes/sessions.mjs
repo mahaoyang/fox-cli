@@ -1,4 +1,3 @@
-import { backgroundGuidance } from '../providers/background-guidance.mjs';
 import { EventEmitter } from 'node:events';
 import { readLines } from '../rpc/read-lines.mjs';
 import { createV2Lifecycle, normalizeV2Initialize, normalizeV2Options } from '../rpc/acp-v2.mjs';
@@ -6,7 +5,7 @@ import { pendingResultError } from '../rpc/pending-result.mjs';
 
 // A v1 profile shares one worker. Each v2 conversation owns a worker so
 // stopping its process tree leaves sibling conversations intact.
-export function createSessionProcesses({ spawn, initialize, dispatch, retired, log, diagnose = () => {}, idleMs = 600000, acquireBackground, onAutomaticTurn, dismissPermission, prepareSession, preferResume = false }) {
+export function createSessionProcesses({ spawn, initialize, dispatch, retired, log, diagnose = () => {}, idleMs = 600000, acquireBackground, onAutomaticTurn, dismissPermission, prepareSession, sessionSystemPrompt, preferResume = false }) {
   const pool = new EventEmitter(), workers = new Map(), all = new Set(), permissions = new Map(), loads = new Map();
   let sequence = 0, stopped = false, control;
   function worker() {
@@ -132,8 +131,8 @@ export function createSessionProcesses({ spawn, initialize, dispatch, retired, l
       catch (error) { diagnose({ event: 'session-tool-unavailable', reason: error.code || error.name }); }
       if (resource) wireParams = resource.params;
     }
-    if (w.v2 && opening && initialized.capabilities?.session?.systemPrompt && !wireParams.systemPrompt) {
-      wireParams = { ...wireParams, systemPrompt: { mode: 'append', content: [{ type: 'text', text: backgroundGuidance }] } };
+    if (w.v2 && opening && sessionSystemPrompt && initialized.capabilities?.session?.systemPrompt && !wireParams.systemPrompt) {
+      wireParams = { ...wireParams, systemPrompt: { mode: 'append', content: [{ type: 'text', text: sessionSystemPrompt }] } };
     }
     if (w.v2 && method === 'session/set_config_option') {
       wireParams = { ...params, type: typeof params.value === 'boolean' ? 'boolean' : 'id' };

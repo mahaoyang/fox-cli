@@ -8,7 +8,7 @@ export function codexRequestUsage(last) {
   const input = count(last?.inputTokens), cacheRead = count(last?.cachedInputTokens);
   return requestUsage({
     uncachedInput: input != null && cacheRead != null ? Math.max(0, input - cacheRead) : undefined,
-    cacheRead, output: last?.outputTokens, reasoning: last?.reasoningOutputTokens,
+    cacheRead, cacheWrite: last?.cacheWriteInputTokens, output: last?.outputTokens, reasoning: last?.reasoningOutputTokens,
   });
 }
 export function codexContext(usage, model, turnUsage) {

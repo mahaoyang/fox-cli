@@ -134,7 +134,7 @@ export function clearXiangongyunConfig() {
   return getXiangongyunConfig();
 }
 
-export function getBuiltinXiangongyunTool({ ROOT = '', DATA }) {
+function publishSkill({ ROOT = '', DATA }) {
   const homeDir = path.join(DATA, 'xiangongyun');
   const skillPath = path.join(homeDir, 'SKILL.md');
   const bundledPath = ROOT ? path.join(ROOT, 'vendor', 'xiangongyun', 'SKILL.md') : '';
@@ -150,6 +150,12 @@ export function getBuiltinXiangongyunTool({ ROOT = '', DATA }) {
   } catch {
     // ignore sync errors
   }
+}
+
+export function getBuiltinXiangongyunTool({ ROOT = '', DATA }) {
+  const homeDir = path.join(DATA, 'xiangongyun');
+  const skillPath = path.join(homeDir, 'SKILL.md');
+  const bundledPath = ROOT ? path.join(ROOT, 'vendor', 'xiangongyun', 'SKILL.md') : '';
 
   const effectiveSkillPath = fs.existsSync(skillPath) ? skillPath : (bundledPath && fs.existsSync(bundledPath) ? bundledPath : '');
   return {
@@ -165,7 +171,9 @@ export function getBuiltinXiangongyunTool({ ROOT = '', DATA }) {
 }
 
 export function createXiangongyunComponent(paths) {
+  publishSkill(paths);
   return {
+    id: BUILTIN_XIANGONGYUN_ID,
     describe: () => getBuiltinXiangongyunTool(paths),
     settings: {
       key: 'xiangongyun-config',

@@ -1,6 +1,8 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { installedBinary } from '../processes/installed-binary.mjs';
+import { contextPacket } from '../../../shared/policies/context-usage/common.js';
+import { requestUsage } from '../../../shared/policies/context-usage/request-usage.js';
 
 export function antigravityBinary() {
   const binary = installedBinary('agy');
@@ -20,6 +22,32 @@ export function antigravityEnv(home, env) {
 
 const runFile = promisify(execFile);
 const workerFlags = new Map();
+
+export function configureAntigravitySessions(adapter, { compact, context, emit }) {
+  const call = adapter.call.bind(adapter);
+  adapter.call = async (method, params = {}) => {
+    if (method === 'session/compact' && !compact) {
+      const result = await call('session/prompt', { sessionId: params.sessionId, prompt: [{ type: 'text', text: '/compact' }] });
+      if (result?.stopReason === 'cancelled') return { stopReason: 'cancelled' };
+      if (result?.compacted === true) return { compacted: true };
+      if (result?.stopReason === 'end_turn' && result.compacted !== false) return {};
+      return { compacted: false, error: 'Antigravity 未正常结束压缩命令' };
+    }
+    const result = await call(method, params);
+    if (method === 'session/prompt' && !result?.compacted) {
+      const usage = result?.usage;
+      const turnUsage = requestUsage({
+        input: usage?.inputTokens, output: usage?.outputTokens, reasoning: usage?.thoughtTokens,
+        cacheRead: usage?.cachedReadTokens, cacheWrite: usage?.cachedWriteTokens,
+      });
+      if (turnUsage) {
+        const current = context(params.sessionId);
+        emit(contextPacket(params.sessionId, { ...current, source: 'antigravity', turnUsage }));
+      }
+    }
+    return result;
+  };
+}
 
 export async function antigravityAcpArgs(binary, { cwd, env, mcp }) {
   if (!mcp) return ['acp'];

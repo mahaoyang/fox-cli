@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createSessionProcesses } from '../server/infrastructure/processes/sessions.mjs';
+import { backgroundGuidance } from '../server/infrastructure/providers/background-guidance.mjs';
 import { createProcessManager } from '../server/infrastructure/processes/manager.mjs';
 
 const fixture = `
@@ -80,6 +81,7 @@ const processes = createProcessManager(dir);
 const packets = [], automatic = [];
 let leases = 0;
 const poolFor = (env = {}) => createSessionProcesses({
+ sessionSystemPrompt: backgroundGuidance,
   spawn: () => processes.spawn(process.execPath, ['-e', fixture], { stdio: ['pipe', 'pipe', 'inherit'], env: { ...process.env, ...env } }),
   initialize: { protocolVersion: 2 }, log() {}, retired() {},
   dispatch: packet => packets.push(packet),
