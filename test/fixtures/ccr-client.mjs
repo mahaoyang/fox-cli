@@ -51,7 +51,7 @@ if (args.includes('--print')) {
       send({ type: 'system', subtype: 'background_tasks_changed', session_id: sessionId,
         tasks: [{ task_id: 'ccr-preview', task_type: 'local_bash', description: 'CCR preview' }] });
     }
-    send({ type: 'result', subtype: 'success', session_id: sessionId, modelUsage: { [model]: { inputTokens: 90000, contextWindow: 200000 } } });
+    send({ type: 'result', subtype: 'success', session_id: sessionId, usage: { input_tokens: 3000, cache_read_input_tokens: 5000, cache_creation_input_tokens: 1000, output_tokens: 1000 }, modelUsage: { [model]: { inputTokens: 90000, contextWindow: 200000 } } });
   }
 } else {
   assert.equal(process.env.FOX_CCR_API_KEY, 'test-ccr-key');

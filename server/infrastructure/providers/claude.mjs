@@ -1,5 +1,4 @@
 import { open } from 'node:fs/promises';
-import { backgroundGuidance } from './background-guidance.mjs';
 import { createOutputProgress, estimateOutputTokens } from '../../../shared/policies/output-progress.js';
 import { UnconfirmedResultError } from '../../../shared/contracts/errors.js';
 import { EventEmitter } from 'node:events';
@@ -116,13 +115,12 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
 
   const publishContext = (id, context, live) => emit(contextPacket(id, context, { live }));
 
-  function readContext(state, last, result) {
+  function readContext(state, last, result, observedRequests) {
     const native = result?.modelUsage?.[last.model]?.contextWindow ?? result?.modelUsage?.[state.model]?.contextWindow;
     if (native) state.contextWindow = { model: last.model, size: native };
     const size = native ?? (state.contextWindow?.model === last.model ? state.contextWindow.size : undefined);
     const turn = claudeRequestUsage(result?.usage);
-    const requests = result?.usage?.iterations?.length;
-    const turnUsage = turn && { ...turn, ...(requests && { requests }) };
+    const turnUsage = turn && { ...turn, ...(observedRequests && { observedRequests }) };
     return claudeContext(last, { size, selected: state.model, turnUsage });
   }
 
@@ -147,7 +145,7 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
   function openConnection(id, state, resume, marker, launch) {
     const args = [
       ...controlArgs, '--include-partial-messages',
-      ...(nativeBackground ? ['--replay-user-messages', '--append-system-prompt', backgroundGuidance + ' Use Bash run_in_background for native background execution.'] : []),
+      ...(nativeBackground ? ['--replay-user-messages', '--append-system-prompt', 'Keep short prerequisites and interactive commands in the foreground. Use Bash run_in_background for persistent services and long independent jobs. Check service readiness separately with a timeout and report the URL or failure. If a later step depends on a background job, report what is pending and resume on completion. Verify results before reporting success.'] : []),
       ...(choicesFor(state.model).includes(state.effort) && state.effort !== 'auto' ? ['--effort', state.effort] : []),
       ...(state.model === 'default' ? [] : ['--model', state.model]),
       '--permission-mode', state.trusted ? 'bypassPermissions' : 'dontAsk',
@@ -382,6 +380,8 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
       const streamed = new Map();
       const completed = new Set();
       const assistantEvents = new Set();
+      // A streamed response and its assistant envelopes share a message ID.
+      const modelMessages = new Set();
       const toolsSeen = new Set();
       const update = value => emit({ sessionId: id, update: value });
       const progress = createOutputProgress(tokens => update({ sessionUpdate: 'session_info_update',
@@ -411,6 +411,7 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
         }
         if (event.type === 'stream_event') {
           const stream = event.event;
+          if (stream?.type === 'message_start' && stream.message?.id) modelMessages.add(stream.message.id);
           if (event.parent_tool_use_id) return;
           if (stream?.type === 'message_start') { stdoutMessage = stream.message?.id; activeBlock = undefined; progress.start(); }
           if (stream?.type === 'content_block_delta') {
@@ -437,6 +438,7 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
           if (event.uuid && assistantEvents.has(event.uuid)) return;
           if (event.uuid) assistantEvents.add(event.uuid);
           const usage = event.message?.usage;
+          if (!event.isSynthetic && event.message?.id && claudeRequestUsage(usage)) modelMessages.add(event.message.id);
           if (!event.parent_tool_use_id && !event.isSynthetic && count(usage?.input_tokens) != null && count(usage?.output_tokens) != null) {
             lastUsage = { usage, model: event.message.model };
             const context = readContext(state, lastUsage);
@@ -478,7 +480,7 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
         if (settled) return;
         // Stored once per turn, including cancelled and failed ones.
         if (!compact && lastUsage) {
-          const context = readContext(state, lastUsage, result);
+          const context = readContext(state, lastUsage, result, modelMessages.size);
           if (context?.percentage != null) publishContext(id, state.context = context);
         }
         if (result?.session_id === state.nativeId && !result.is_error) {

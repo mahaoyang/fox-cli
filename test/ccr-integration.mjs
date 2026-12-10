@@ -107,6 +107,10 @@ try {
   const claudeContext = await nextContext(claude.sessionId);
   assert.equal(claudeContext.used, 10000);
   assert.equal(claudeContext.percentage, 5);
+  const completedClaudeContext = claudeContext.turnUsage ? claudeContext : await nextContext(claude.sessionId);
+  assert.deepEqual(completedClaudeContext.turnUsage, {
+    uncachedInput: 3000, cacheRead: 5000, cacheWrite: 1000, output: 1000, observedRequests: 1,
+  });
   const failedCompact = await api(`${profile}/compact`, { sessionId: claude.sessionId });
   assert.equal(failedCompact.status, 'failed');
   assert.match(failedCompact.error, /Not enough messages/);

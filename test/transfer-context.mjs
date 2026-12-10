@@ -129,7 +129,7 @@ const emptyService = createPromptService({
   conversations: new Map([['p', new Map([['empty', emptyEntry]])]]),
   lifecycle: { isLocked: () => false }, initializations: new Map(), saveConversations() {},
   cancellingPrompts: new Set(), publish() {},
-  listTools: () => [{ id: 'local-test', displayName: '本机工具', exists: true, path: '/tool/path', contractPath: '/tool/path/SKILL.md', contractRevision }],
+  listTools: () => [{ id: 'local-test', displayName: '本机工具', exists: true, path: '/tool/path', contractPath: '/tool/path/SKILL.md', description: '工具详细介绍', contractRevision }],
   durableLaunch: {
     connectionGuidance: 'Stable Fox background entry',
     async forPrompt(_profile, _entry, tools, options) {
@@ -165,8 +165,18 @@ contractRevision = 'changed';
 await emptyService.start({ id: 'p', provider: 'claude' }, 'empty', { text: 'after contract edit' }).promise;
 assert.match(outgoing[0].text, /已挂载工具/, 'changes to the contract resend the index even when the tool description is unchanged');
 resetEntryMounts(emptyEntry);
+emptyEntry.workState.mounts = JSON.parse(JSON.stringify(emptyEntry.workState.mounts));
+stopReason = 'cancelled';
+await emptyService.start({ id: 'p', provider: 'claude' }, 'empty', { text: 'cancel after compaction' }).promise;
+assert.equal(emptyEntry.workState.mounts.refreshAfterCompaction, true);
+stopReason = 'end_turn';
 await emptyService.start({ id: 'p', provider: 'claude' }, 'empty', { text: 'after compaction' }).promise;
 assert.match(outgoing[0].text, /已挂载工具[\s\S]*本机工具/);
+assert.match(outgoing[0].text, /toolId: local-test[\s\S]*SKILL\.md[\s\S]*Stable Fox background entry/);
+assert.doesNotMatch(outgoing[0].text, /工具详细介绍/);
+await emptyService.start({ id: 'p', provider: 'claude' }, 'empty', { text: 'next turn' }).promise;
+assert.deepEqual(outgoing.map(block => block.text), ['next turn']);
+resetEntryMounts(emptyEntry);
 emptyEntry.workState.mounts.selectedTools = [];
 await emptyService.start({ id: 'p', provider: 'claude' }, 'empty', { text: 'disable tool' }).promise;
 assert.match(outgoing[0].text, /已取消挂载：本机工具/);

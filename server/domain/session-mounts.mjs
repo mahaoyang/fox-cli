@@ -56,7 +56,7 @@ export function readMounts(raw) {
       .map(([id, signature]) => [id, signature.slice(0, 1024)]),
   );
   const injectedToolIndex = typeof value.injectedToolIndex === 'string' ? value.injectedToolIndex.slice(0, 64) : '';
-  return { selectedTools: toolIds(value.selectedTools), contexts, injectedTools: toolIds(value.injectedTools), injectedContexts, injectedToolIndex };
+  return { selectedTools: toolIds(value.selectedTools), contexts, injectedTools: toolIds(value.injectedTools), injectedContexts, injectedToolIndex, ...(value.refreshAfterCompaction === true && { refreshAfterCompaction: true }) };
 }
 
 export function normalizeMountsPatch(raw, existing, adapters = new Map()) {
@@ -78,15 +78,15 @@ export function resetInjectedMounts(mounts) {
   if (!mounts || typeof mounts !== 'object') return null;
   const reset = readMounts(mounts);
   if (!Array.isArray(mounts.selectedTools) && !Object.keys(reset.contexts).length) return null;
+  delete reset.refreshAfterCompaction;
   return { ...reset, injectedTools: [], injectedContexts: {}, injectedToolIndex: '' };
 }
 
 // Reset injected state on an entry after compaction; bumps the epoch so in-flight prompt commits are discarded.
 export function resetEntryMounts(entry) {
   if (!entry?.workState?.mounts) return;
-  const reset = resetInjectedMounts(entry.workState.mounts);
-  if (reset) entry.workState.mounts = reset;
-  else delete entry.workState.mounts;
+  // Keep the previous selections so the next prompt can still report removals and switches.
+  entry.workState.mounts = { ...readMounts(entry.workState.mounts), refreshAfterCompaction: true };
   entry._mountsResetEpoch = (entry._mountsResetEpoch || 0) + 1;
 }
 
