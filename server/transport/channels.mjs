@@ -14,6 +14,45 @@ export function createChannelsRoutes({ channelBridge }) {
       return sendJson(res, 200, await channelBridge.saveCredentials(payload || {}));
     }
 
+    if (req.method === 'GET' && url.pathname === '/api/channels/bundle/export') {
+      const zipBuffer = await channelBridge.exportChannelBundle();
+      res.writeHead(200, {
+        'Content-Type': 'application/zip',
+        'Content-Disposition': 'attachment; filename="fox-channels-bundle.zip"',
+        'Content-Length': String(zipBuffer.length),
+      });
+      res.end(zipBuffer);
+      return true;
+    }
+
+    if (req.method === 'POST' && url.pathname === '/api/channels/bundle/import') {
+      const MAX_BYTES = 500 * 1024 * 1024;
+      const chunks = [];
+      let total = 0;
+      for await (const chunk of req) {
+        total += chunk.length;
+        if (total > MAX_BYTES) {
+          return sendJson(res, 413, { error: '备份文件过大（最大 500MB）' });
+        }
+        chunks.push(chunk);
+      }
+      const dryRun = url.searchParams.get('dryRun') === '1';
+      let decisions = {};
+      const rawDecisions = req.headers['x-channel-decisions'];
+      if (typeof rawDecisions === 'string' && rawDecisions.trim()) {
+        try {
+          decisions = JSON.parse(decodeURIComponent(rawDecisions));
+        } catch {
+          return sendJson(res, 400, { error: '冲突决策参数无效' });
+        }
+      }
+      return sendJson(res, 200, await channelBridge.importChannelBundle({ buffer: Buffer.concat(chunks), dryRun, decisions }));
+    }
+
+    if (req.method === 'GET' && url.pathname === '/api/channels/keys/export') {
+      return sendJson(res, 200, await channelBridge.exportYoutubeCredentials());
+    }
+
     if (req.method === 'POST' && url.pathname === '/api/channels/keys') {
       const payload = await body(req);
       return sendJson(res, 200, await channelBridge.savePlatformKey(payload || {}));

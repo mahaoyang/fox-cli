@@ -67,6 +67,28 @@ export function getCompshareConfig() {
   };
 }
 
+export function exportCompshareConfig() {
+  const filePath = getCompshareConfigPath();
+  const data = readConfigFile(filePath);
+  const currentProfile = data.current_profile || DEFAULT_PROFILE;
+  const active = data.profiles?.[currentProfile] || null;
+  if (active?.public_key && active?.private_key) {
+    return {
+      current_profile: currentProfile,
+      profiles: data.profiles,
+    };
+  }
+  const envPublic = String(process.env.COMPSHARE_PUBLIC_KEY || '').trim();
+  const envPrivate = String(process.env.COMPSHARE_PRIVATE_KEY || '').trim();
+  if (envPublic && envPrivate) {
+    return {
+      current_profile: DEFAULT_PROFILE,
+      profiles: { [DEFAULT_PROFILE]: { public_key: envPublic, private_key: envPrivate } },
+    };
+  }
+  throw new Error('优云智算尚未配置');
+}
+
 export function saveCompshareConfig({ profile, publicKey, privateKey } = {}) {
   const name = String(profile || DEFAULT_PROFILE).trim() || DEFAULT_PROFILE;
   const pub = String(publicKey || '').trim();
@@ -220,6 +242,7 @@ export function createCompshareComponent(paths) {
       read: getCompshareConfig,
       save: saveCompshareConfig,
       import: importCompshareConfig,
+      export: exportCompshareConfig,
       clear: clearCompshareConfig,
     },
   };

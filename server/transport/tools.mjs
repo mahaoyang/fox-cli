@@ -22,14 +22,15 @@ export function createToolsRoutes({ toolsService, toolSettings = new Map(), tool
       return sendJson(res, 200, toolsService.setDefaultTools(payload || {}));
     }
 
-    const settingsMatch = /^\/api\/tools\/([^/]+)(\/import)?$/.exec(url.pathname);
+    const settingsMatch = /^\/api\/tools\/([^/]+)(\/import|\/export)?$/.exec(url.pathname);
     const settings = settingsMatch && toolSettings.get(settingsMatch[1]);
     if (settings) {
-      const importing = Boolean(settingsMatch[2]);
-      if (importing && req.method === 'POST') return sendJson(res, 200, await settings.import(await body(req) || {}));
-      if (!importing && req.method === 'GET') return sendJson(res, 200, await settings.read());
-      if (!importing && req.method === 'PUT') return sendJson(res, 200, await settings.save(await body(req) || {}));
-      if (!importing && req.method === 'DELETE') return sendJson(res, 200, await settings.clear());
+      const action = settingsMatch[2] || '';
+      if (action === '/import' && req.method === 'POST') return sendJson(res, 200, await settings.import(await body(req) || {}));
+      if (action === '/export' && req.method === 'GET' && settings.export) return sendJson(res, 200, await settings.export());
+      if (!action && req.method === 'GET') return sendJson(res, 200, await settings.read());
+      if (!action && req.method === 'PUT') return sendJson(res, 200, await settings.save(await body(req) || {}));
+      if (!action && req.method === 'DELETE') return sendJson(res, 200, await settings.clear());
       return sendJson(res, 405, { error: '操作不受支持' });
     }
 

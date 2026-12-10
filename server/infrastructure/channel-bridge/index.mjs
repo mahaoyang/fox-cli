@@ -10,6 +10,7 @@ import { openInFileManager } from '../files/file-manager.mjs';
 import { normalizeDirectory } from '../files/paths.mjs';
 import { waitForPort } from '../network/proxy.mjs';
 import { parseChannelProxy } from '../../../shared/policies/proxy-config.js';
+import { createZip, readZip } from './zip.mjs';
 
 const execFileAsync = promisify(execFile);
 const IS_WIN = process.platform === 'win32';
@@ -543,6 +544,285 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null, backgr
     } else {
       await fs.rm(ytCredPath, { force: true });
     }
+  }
+
+  async function readChannelToken(channelId, platform = 'youtube') {
+    for (const candidate of [path.join(tokensDir, platform, `${channelId}.json`), path.join(tokensDir, `${channelId}.json`)]) {
+      if (await exists(candidate)) {
+        try {
+          return JSON.parse(await fs.readFile(candidate, 'utf8'));
+        } catch {
+          return null;
+        }
+      }
+    }
+    return null;
+  }
+
+  async function writeChannelToken(channelId, tokenData, platform = 'youtube') {
+    if (!tokenData || typeof tokenData !== 'object') return;
+    const dir = path.join(tokensDir, platform);
+    await fs.mkdir(dir, { recursive: true, mode: 0o700 });
+    const target = path.join(dir, `${channelId}.json`);
+    await fs.writeFile(target, JSON.stringify(tokenData, null, 2) + '\n', { encoding: 'utf8', mode: 0o600 });
+  }
+
+  async function collectAssetFiles(rootDir, baseDir = rootDir, list = []) {
+    let entries;
+    try {
+      entries = await fs.readdir(rootDir, { withFileTypes: true });
+    } catch {
+      return list;
+    }
+    for (const entry of entries) {
+      if (entry.name === '.' || entry.name === '..') continue;
+      const full = path.join(rootDir, entry.name);
+      if (entry.isDirectory()) {
+        await collectAssetFiles(full, baseDir, list);
+      } else if (entry.isFile()) {
+        const rel = path.relative(baseDir, full).split(path.sep).join('/');
+        list.push({ rel, full });
+      }
+    }
+    return list;
+  }
+
+  async function exportChannelBundle() {
+    await ensureDirs();
+    const platformKeys = await readAllPlatformKeys();
+    const channelMeta = await readChannelMeta();
+    let rawChannels = [];
+    try {
+      rawChannels = await runBridge(['channel', 'list']) || [];
+    } catch {
+      rawChannels = [];
+    }
+    const channels = [];
+    const tokens = {};
+    for (const ch of rawChannels) {
+      const id = String(ch.channel_id || ch.id || '').trim();
+      if (!id || ch.status === 'archived') continue;
+      const platform = ch.platform || 'youtube';
+      channels.push({
+        channel_id: id,
+        name: ch.name || id,
+        youtube_channel_id: ch.youtube_channel_id || '',
+        language: ch.language || 'zh',
+        tone: ch.tone || '',
+        platform,
+      });
+      const token = await readChannelToken(id, platform);
+      if (token) tokens[id] = token;
+    }
+    const exportedMeta = {};
+    for (const ch of channels) {
+      if (channelMeta[ch.channel_id]) exportedMeta[ch.channel_id] = channelMeta[ch.channel_id];
+    }
+    const manifest = {
+      schema_version: 1,
+      type: 'fox-channel-bundle',
+      exported_at: new Date().toISOString(),
+      platformKeys,
+      channels,
+      channelMeta: exportedMeta,
+      tokens,
+    };
+    const zipEntries = [
+      { name: 'manifest.json', data: Buffer.from(JSON.stringify(manifest, null, 2) + '\n', 'utf8') },
+    ];
+    const assetsRoot = path.join(dataDir, 'assets');
+    const assetFiles = await collectAssetFiles(assetsRoot);
+    for (const file of assetFiles) {
+      zipEntries.push({ name: `assets/${file.rel}`, data: await fs.readFile(file.full) });
+    }
+    return createZip(zipEntries);
+  }
+
+  async function importChannelBundle({ buffer, dryRun = false, decisions = {} } = {}) {
+    if (!buffer || !Buffer.isBuffer(buffer) || buffer.length < 22) {
+      throw Object.assign(new Error('请提供有效的 .zip 频道全量备份文件'), { status: 400 });
+    }
+    let zipEntries;
+    try {
+      zipEntries = readZip(buffer);
+    } catch (err) {
+      throw Object.assign(new Error(err.message || '无法解析 ZIP 备份文件'), { status: 400 });
+    }
+    const manifestEntry = zipEntries.find(e => e.name === 'manifest.json');
+    if (!manifestEntry) {
+      throw Object.assign(new Error('ZIP 备份缺少 manifest.json'), { status: 400 });
+    }
+    let bundle;
+    try {
+      bundle = JSON.parse(manifestEntry.data.toString('utf8'));
+    } catch {
+      throw Object.assign(new Error('ZIP 备份中的 manifest.json 格式无效'), { status: 400 });
+    }
+    if (!bundle || typeof bundle !== 'object' || bundle.type !== 'fox-channel-bundle') {
+      throw Object.assign(new Error('无效的频道全量备份文件（缺少 fox-channel-bundle 标识）'), { status: 400 });
+    }
+    await ensureDirs();
+    const incomingKeys = Array.isArray(bundle.platformKeys) ? bundle.platformKeys : [];
+    const incomingChannels = Array.isArray(bundle.channels) ? bundle.channels : [];
+    const incomingMeta = bundle.channelMeta && typeof bundle.channelMeta === 'object' ? bundle.channelMeta : {};
+    const incomingTokens = bundle.tokens && typeof bundle.tokens === 'object' ? bundle.tokens : {};
+    const incomingAssets = zipEntries
+      .filter(e => e.name.startsWith('assets/') && e.name.length > 'assets/'.length)
+      .map(e => ({ rel: e.name.slice('assets/'.length), data: e.data }));
+    const assetsRoot = path.join(dataDir, 'assets');
+
+    const existingKeys = await readAllPlatformKeys();
+    let existingChannels = [];
+    try {
+      existingChannels = (await runBridge(['channel', 'list']) || []).filter(ch => ch.status !== 'archived');
+    } catch {
+      existingChannels = [];
+    }
+    const existingChannelMap = new Map(existingChannels.map(ch => [String(ch.channel_id || ch.id || '').trim(), ch]));
+
+    const findMatchingKeyIndex = (item) => existingKeys.findIndex(k =>
+      (item.id && k.id === item.id)
+      || (k.platform === (item.platform || 'youtube') && k.kind === (item.kind || 'api_key') && k.name === (item.name || ''))
+    );
+
+    const conflicts = [];
+    for (const item of incomingKeys) {
+      if (!item || typeof item !== 'object' || !item.value) continue;
+      const idx = findMatchingKeyIndex(item);
+      if (idx >= 0) {
+        const keyId = item.id || `${item.platform || 'youtube'}:${item.kind || 'api_key'}:${item.name || ''}`;
+        conflicts.push({
+          scope: 'key',
+          id: keyId,
+          label: `平台 Key「${item.name || existingKeys[idx].name || keyId}」(${item.platform || 'youtube'})`,
+        });
+      }
+    }
+    for (const ch of incomingChannels) {
+      const id = String(ch?.channel_id || '').trim();
+      if (!id) continue;
+      if (existingChannelMap.has(id)) {
+        const cur = existingChannelMap.get(id);
+        conflicts.push({
+          scope: 'channel',
+          id,
+          label: `频道「${ch.name || cur.name || id}」(${id})`,
+        });
+      }
+    }
+    for (const asset of incomingAssets) {
+      const target = path.resolve(assetsRoot, asset.rel);
+      if (!target.startsWith(path.resolve(assetsRoot) + path.sep)) continue;
+      if (await exists(target)) {
+        conflicts.push({
+          scope: 'asset',
+          id: asset.rel,
+          label: `素材文件「${asset.rel}」`,
+        });
+      }
+    }
+
+    if (dryRun) {
+      return { dryRun: true, conflicts, counts: { keys: incomingKeys.length, channels: incomingChannels.length, assets: incomingAssets.length } };
+    }
+
+    const keyDecisions = decisions?.keys || {};
+    const channelDecisions = decisions?.channels || {};
+    const assetDecisions = decisions?.assets || {};
+    let keysAdded = 0, keysOverwritten = 0, keysSkipped = 0;
+    let channelsAdded = 0, channelsOverwritten = 0, channelsSkipped = 0;
+    let assetsAdded = 0, assetsOverwritten = 0, assetsSkipped = 0;
+
+    const nextKeys = [...existingKeys];
+    for (const item of incomingKeys) {
+      if (!item || typeof item !== 'object' || !item.value) continue;
+      const keyId = item.id || `${item.platform || 'youtube'}:${item.kind || 'api_key'}:${item.name || ''}`;
+      const idx = nextKeys.findIndex(k =>
+        (item.id && k.id === item.id)
+        || (k.platform === (item.platform || 'youtube') && k.kind === (item.kind || 'api_key') && k.name === (item.name || ''))
+      );
+      if (idx >= 0) {
+        const action = keyDecisions[keyId] || 'skip';
+        if (action !== 'overwrite') { keysSkipped++; continue; }
+        nextKeys[idx] = { ...nextKeys[idx], ...item, id: nextKeys[idx].id };
+        keysOverwritten++;
+      } else {
+        nextKeys.push({ ...item, id: item.id || randomUUID() });
+        keysAdded++;
+      }
+    }
+    if (keysAdded || keysOverwritten) {
+      await writeAllPlatformKeys(nextKeys);
+      await syncActiveYoutubeFiles(nextKeys);
+    }
+
+    const metaUpdates = {};
+    for (const ch of incomingChannels) {
+      const id = String(ch?.channel_id || '').trim();
+      if (!id || !/^[a-zA-Z0-9_-]+$/.test(id)) continue;
+      const existsLocally = existingChannelMap.has(id);
+      if (existsLocally) {
+        const action = channelDecisions[id] || 'skip';
+        if (action !== 'overwrite') { channelsSkipped++; continue; }
+        channelsOverwritten++;
+      } else {
+        const args = ['channel', 'add', id, '--name', String(ch.name || id), '--language', String(ch.language || 'zh')];
+        if (ch.youtube_channel_id) args.push('--yt-channel-id', String(ch.youtube_channel_id));
+        if (ch.tone) args.push('--tone', String(ch.tone));
+        await runBridge(args);
+        channelsAdded++;
+      }
+      if (incomingMeta[id]) metaUpdates[id] = incomingMeta[id];
+      if (incomingTokens[id]) await writeChannelToken(id, incomingTokens[id], ch.platform || 'youtube');
+    }
+
+    if (Object.keys(metaUpdates).length) {
+      await updateChannelMeta(meta => {
+        for (const [id, value] of Object.entries(metaUpdates)) {
+          meta[id] = value;
+          stopChannelProxy(id);
+        }
+      });
+    }
+
+    for (const asset of incomingAssets) {
+      const target = path.resolve(assetsRoot, asset.rel);
+      if (!target.startsWith(path.resolve(assetsRoot) + path.sep)) continue;
+      const existsLocally = await exists(target);
+      if (existsLocally) {
+        const action = assetDecisions[asset.rel] || 'skip';
+        if (action !== 'overwrite') { assetsSkipped++; continue; }
+        assetsOverwritten++;
+      } else {
+        assetsAdded++;
+      }
+      await fs.mkdir(path.dirname(target), { recursive: true });
+      await fs.writeFile(target, asset.data);
+    }
+
+    return {
+      ok: true,
+      summary: { keysAdded, keysOverwritten, keysSkipped, channelsAdded, channelsOverwritten, channelsSkipped, assetsAdded, assetsOverwritten, assetsSkipped },
+    };
+  }
+
+  async function exportYoutubeCredentials() {
+    const list = await readAllPlatformKeys();
+    const activeApiKey = list.find(k => k.platform === 'youtube' && k.kind === 'api_key' && k.active)
+      || list.find(k => k.platform === 'youtube' && k.kind === 'api_key');
+    const activeSecret = list.find(k => k.platform === 'youtube' && k.kind === 'oauth_json' && k.active)
+      || list.find(k => k.platform === 'youtube' && k.kind === 'oauth_json');
+    const apiKey = activeApiKey?.value ? activeApiKey.value.trim() : '';
+    const oauthClient = activeSecret?.value ? parseOAuthClientConfig(activeSecret.value) : null;
+    if (!apiKey && !oauthClient) {
+      throw new Error('尚未配置 YouTube 凭据');
+    }
+    return {
+      schema_version: 1,
+      platform: 'youtube',
+      ...(apiKey ? { api_key: apiKey } : {}),
+      ...(oauthClient ? { oauth_client: oauthClient } : {}),
+    };
   }
 
   async function getCredentialsStatus() {
@@ -1385,6 +1665,9 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null, backgr
     activatePlatformKey,
     deletePlatformKey,
     revealPlatformKey,
+    exportYoutubeCredentials,
+    exportChannelBundle,
+    importChannelBundle,
     saveChannelProxy,
     addChannel,
     deleteChannel,

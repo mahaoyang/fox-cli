@@ -29,6 +29,8 @@ export function mountChannelDialogs() {
           <div class="channel-subbar">
             <div id="channels-creds-badges" class="channel-badges-row"></div>
             <div class="channel-actions-row" style="margin-top:0">
+              <button id="channel-bundle-export" class="secondary-button small" type="button" title="导出全部平台 Key、频道、代理、OAuth Token 与 IP 素材库（.zip）">导出全量</button>
+              <label class="secondary-button small" style="cursor:pointer" title="导入全量备份（.zip，冲突项可逐个或全部选择覆盖/跳过）">导入全量<input id="channel-bundle-file" type="file" accept=".zip,application/zip" hidden /></label>
               <button id="channels-goto-keys" class="text-button" type="button">配置平台 Key →</button>
               <button id="channel-connect-btn" class="primary-button small" type="button">+ 新建频道</button>
             </div>
@@ -127,6 +129,7 @@ export function mountChannelDialogs() {
             </div>
             <div class="channel-actions-row">
               <label class="secondary-button small" style="cursor:pointer">选择文件导入<input id="channel-key-file" type="file" accept=".json,.txt,.key,application/json,text/plain" hidden /></label>
+              <button id="channel-key-export" class="secondary-button small" type="button">导出 youtube.json</button>
               <label class="checkbox-label inline-switch"><input id="channel-key-active" type="checkbox" role="switch" checked /> 保存后设为当前启用</label>
               <button id="channel-key-save" class="primary-button small" type="button" style="margin-left:auto">保存 Key</button>
             </div>
@@ -192,5 +195,25 @@ export function mountChannelDialogs() {
         </div>
       </div>
     </div>
-  </div>`, 'channel-dialogs');
+    <div id="channel-conflict-modal" class="modal hidden">
+    <div class="modal-backdrop"></div>
+    <div class="modal-card" style="width:min(460px,92vw)">
+      <div class="modal-head">
+        <h2>导入冲突</h2>
+        <button id="channel-conflict-close" class="icon-button" aria-label="关闭"><svg class="lucide" aria-hidden="true"><use href="/icons.svg#x"></use></svg></button>
+      </div>
+      <div class="modal-content" style="display:flex;flex-direction:column;gap:10px">
+        <p id="channel-conflict-progress" class="settings-note" style="margin:0"></p>
+        <p id="channel-conflict-label" style="margin:0;font-weight:500"></p>
+        <p class="settings-note" style="margin:0">目标已存在，是否使用备份文件中的内容覆盖？</p>
+      </div>
+      <div class="modal-footer" style="display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end">
+        <button id="channel-conflict-skip-all" class="secondary-button small" type="button">全部跳过</button>
+        <button id="channel-conflict-skip" class="secondary-button small" type="button">跳过</button>
+        <button id="channel-conflict-overwrite-all" class="secondary-button small" type="button">全部覆盖</button>
+        <button id="channel-conflict-overwrite" class="primary-button small" type="button">覆盖</button>
+      </div>
+    </div>
+  </div>
+</div>`, 'channel-dialogs');
 }

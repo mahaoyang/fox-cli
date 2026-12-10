@@ -57,6 +57,15 @@ export function getXiangongyunConfig() {
   };
 }
 
+export function exportXiangongyunConfig() {
+  const filePath = getXiangongyunConfigPath();
+  const data = readConfigFile(filePath);
+  const key = String(data.api_key || process.env.XIANGONGYUN_API_KEY || '').trim();
+  if (!key) throw new Error('仙宫云尚未配置');
+  const baseUrl = String(data.base_url || process.env.XIANGONGYUN_BASE_URL || DEFAULT_BASE_URL).trim() || DEFAULT_BASE_URL;
+  return { api_key: key, base_url: baseUrl };
+}
+
 export function saveXiangongyunConfig({ apiKey, baseUrl } = {}) {
   const key = String(apiKey || '').trim();
   if (!key) {
@@ -180,6 +189,7 @@ export function createXiangongyunComponent(paths) {
       read: getXiangongyunConfig,
       save: saveXiangongyunConfig,
       import: importXiangongyunConfig,
+      export: exportXiangongyunConfig,
       clear: clearXiangongyunConfig,
     },
   };

@@ -96,6 +96,17 @@ export function setupChannels({ $, toast }) {
   const keyNameInput = $('#channel-key-name');
   const keyValueInput = $('#channel-key-value');
   const keyFileInput = $('#channel-key-file');
+  const keyExportBtn = $('#channel-key-export');
+  const bundleExportBtn = $('#channel-bundle-export');
+  const bundleFileInput = $('#channel-bundle-file');
+  const conflictModal = $('#channel-conflict-modal');
+  const conflictClose = $('#channel-conflict-close');
+  const conflictProgress = $('#channel-conflict-progress');
+  const conflictLabel = $('#channel-conflict-label');
+  const conflictSkipBtn = $('#channel-conflict-skip');
+  const conflictSkipAllBtn = $('#channel-conflict-skip-all');
+  const conflictOverwriteBtn = $('#channel-conflict-overwrite');
+  const conflictOverwriteAllBtn = $('#channel-conflict-overwrite-all');
   const keyActiveCheckbox = $('#channel-key-active');
   const keySaveBtn = $('#channel-key-save');
   const keysListEl = $('#channel-keys-list');
@@ -246,6 +257,123 @@ export function setupChannels({ $, toast }) {
     const file = e.target.files?.[0];
     await handleImportedFile(file);
     keyFileInput.value = '';
+  });
+
+  keyExportBtn?.addEventListener('click', async () => {
+    keyExportBtn.disabled = true;
+    try {
+      const payload = await api('/api/channels/keys/export');
+      const url = URL.createObjectURL(new Blob([`${JSON.stringify(payload, null, 2)}\n`], { type: 'application/json' }));
+      const link = Object.assign(document.createElement('a'), { href: url, download: 'youtube.json' });
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      toast('已导出 youtube.json');
+    } catch (err) {
+      toast(err);
+    } finally {
+      keyExportBtn.disabled = false;
+    }
+  });
+
+  function resolveConflictsInteractive(conflicts) {
+    return new Promise((resolve) => {
+      const decisions = { keys: {}, channels: {}, assets: {} };
+      let index = 0;
+      const cleanup = () => {
+        conflictModal?.classList.add('hidden');
+        conflictSkipBtn.onclick = null;
+        conflictSkipAllBtn.onclick = null;
+        conflictOverwriteBtn.onclick = null;
+        conflictOverwriteAllBtn.onclick = null;
+        conflictClose.onclick = null;
+      };
+      const record = (conflict, action) => {
+        if (conflict.scope === 'key') decisions.keys[conflict.id] = action;
+        else if (conflict.scope === 'asset') decisions.assets[conflict.id] = action;
+        else decisions.channels[conflict.id] = action;
+      };
+      const next = () => {
+        if (index >= conflicts.length) {
+          cleanup();
+          resolve(decisions);
+          return;
+        }
+        const item = conflicts[index];
+        conflictProgress.textContent = `冲突 ${index + 1} / ${conflicts.length}`;
+        conflictLabel.textContent = item.label;
+        conflictModal?.classList.remove('hidden');
+      };
+      conflictSkipBtn.onclick = () => { record(conflicts[index++], 'skip'); next(); };
+      conflictOverwriteBtn.onclick = () => { record(conflicts[index++], 'overwrite'); next(); };
+      conflictSkipAllBtn.onclick = () => {
+        while (index < conflicts.length) record(conflicts[index++], 'skip');
+        cleanup();
+        resolve(decisions);
+      };
+      conflictOverwriteAllBtn.onclick = () => {
+        while (index < conflicts.length) record(conflicts[index++], 'overwrite');
+        cleanup();
+        resolve(decisions);
+      };
+      conflictClose.onclick = () => { cleanup(); resolve(null); };
+      next();
+    });
+  }
+
+  bundleExportBtn?.addEventListener('click', async () => {
+    bundleExportBtn.disabled = true;
+    try {
+      const res = await fetch('/api/channels/bundle/export');
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || `导出失败 (${res.status})`);
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const link = Object.assign(document.createElement('a'), { href: url, download: 'fox-channels-bundle.zip' });
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      toast('已导出全量频道备份 fox-channels-bundle.zip（含凭据、OAuth Token 与素材库，请妥善保管）');
+    } catch (err) {
+      toast(err);
+    } finally {
+      bundleExportBtn.disabled = false;
+    }
+  });
+
+  bundleFileInput?.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    bundleFileInput.value = '';
+    if (!file) return;
+    try {
+      const checkRes = await fetch('/api/channels/bundle/import?dryRun=1', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/zip' },
+        body: file,
+      });
+      const check = await checkRes.json().catch(() => ({}));
+      if (!checkRes.ok) throw new Error(check.error || `导入检查失败 (${checkRes.status})`);
+      let decisions = { keys: {}, channels: {}, assets: {} };
+      if (check.conflicts?.length) {
+        decisions = await resolveConflictsInteractive(check.conflicts);
+        if (!decisions) return;
+      }
+      const importRes = await fetch('/api/channels/bundle/import', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/zip',
+          'X-Channel-Decisions': encodeURIComponent(JSON.stringify(decisions)),
+        },
+        body: file,
+      });
+      const res = await importRes.json().catch(() => ({}));
+      if (!importRes.ok) throw new Error(res.error || `导入失败 (${importRes.status})`);
+      const s = res.summary || {};
+      await refreshStatus();
+      toast(`导入完成：Key +${s.keysAdded || 0}/覆${s.keysOverwritten || 0}/跳${s.keysSkipped || 0}；频道 +${s.channelsAdded || 0}/覆${s.channelsOverwritten || 0}/跳${s.channelsSkipped || 0}；素材 +${s.assetsAdded || 0}/覆${s.assetsOverwritten || 0}/跳${s.assetsSkipped || 0}`);
+    } catch (err) {
+      toast(err);
+    }
   });
 
   keyValueInput?.addEventListener('paste', () => {
