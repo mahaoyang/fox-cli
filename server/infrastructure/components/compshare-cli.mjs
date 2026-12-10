@@ -5,14 +5,18 @@ import path from 'node:path';
 export const BUILTIN_COMPSHARE_CLI_ID = 'builtin:compshare-cli';
 const DEFAULT_PROFILE = 'default';
 
-export function getCompshareConfigPath() {
-  const override = String(process.env.COMPSHARE_CONFIG_FILE || '').trim();
+export function getCompshareConfigPath(env = process.env) {
+  const override = String(env.COMPSHARE_CONFIG_FILE || '').trim();
   if (override) {
     return override.startsWith('~') ? path.join(os.homedir(), override.slice(1)) : path.resolve(override);
   }
-  const xdg = String(process.env.XDG_CONFIG_HOME || '').trim();
+  const xdg = String(env.XDG_CONFIG_HOME || '').trim();
   const root = xdg || path.join(os.homedir(), '.config');
   return path.join(root, 'compshare', 'config.json');
+}
+
+export function compshareAgentEnv(base = process.env) {
+  return { COMPSHARE_CONFIG_FILE: getCompshareConfigPath({ ...process.env, ...base }) };
 }
 
 function maskSecret(value) {

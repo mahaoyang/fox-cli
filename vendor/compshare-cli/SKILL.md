@@ -47,7 +47,7 @@ MiniMax H3 uses a separate model API key:
 export COMPSHARE_MINIMAX_API_KEY='sk-ml-...'
 ```
 
-Select a named profile with `--profile NAME`. Use `compshare config path` to locate the configuration file and `compshare config use NAME` to change the default profile.
+Select a named profile with `--profile NAME`. Use `compshare config path` to locate the configuration file and `compshare config use NAME` to change the default profile. In Fox CLI Manager, credentials saved in **设置 → 云厂商 → 优云智算** are automatically exposed to the session via `COMPSHARE_CONFIG_FILE` (default `~/.config/compshare/config.json`).
 
 ## Discover current commands
 

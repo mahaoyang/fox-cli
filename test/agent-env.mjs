@@ -22,4 +22,12 @@ if (process.platform === 'linux') {
   // A nested session may itself run with a profile HOME; the passwd entry is still the real home.
   process.env.HOME = account; assert.equal(agentEnv(account, {}).HOME, os.userInfo().homedir); process.env.HOME = unchanged.HOME;
 } else assert.equal(env.HOME, account);
+
+const { createComponentAgentEnvironment } = await import('../server/bootstrap/components.mjs');
+const { agentEnv: componentAgentEnv } = await createComponentAgentEnvironment();
+const componentEnv = componentAgentEnv(account, { PATH: '/bin' });
+assert.equal(componentEnv.XDG_CONFIG_HOME, path.join(account, '.config'));
+assert.ok(componentEnv.COMPSHARE_CONFIG_FILE && !componentEnv.COMPSHARE_CONFIG_FILE.startsWith(account), 'compshare config stays on real host path despite isolated XDG_CONFIG_HOME');
+assert.ok(componentEnv.XIANGONGYUN_CONFIG_FILE && !componentEnv.XIANGONGYUN_CONFIG_FILE.startsWith(account), 'xiangongyun config stays on real host path despite isolated XDG_CONFIG_HOME');
+
 console.log('PASS: account state isolated by KIRO_HOME/CODEX_HOME/XDG, HOME left as the real user home on Linux');

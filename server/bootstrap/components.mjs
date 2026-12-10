@@ -4,8 +4,18 @@ import { createToolsService } from '../infrastructure/tools/index.mjs';
 import { loadOptionalComponent } from './optional-component.mjs';
 
 export async function createComponentAgentEnvironment() {
-  const local = await loadOptionalComponent('local-env', () => import('../infrastructure/components/local-env.mjs'));
-  return { ...createAgentEnvironment(local?.sharedToolchainEnv), local };
+  const [local, compshare, xiangongyun] = await Promise.all([
+    loadOptionalComponent('local-env', () => import('../infrastructure/components/local-env.mjs')),
+    loadOptionalComponent('compshare', () => import('../infrastructure/components/compshare-cli.mjs')),
+    loadOptionalComponent('xiangongyun', () => import('../infrastructure/components/xiangongyun.mjs')),
+  ]);
+  const extenders = [
+    local?.sharedToolchainEnv,
+    compshare?.compshareAgentEnv,
+    xiangongyun?.xiangongyunAgentEnv,
+  ].filter(Boolean);
+  const extend = (base, context) => Object.assign({}, ...extenders.map(fn => fn(base, context)));
+  return { ...createAgentEnvironment(extend), local };
 }
 
 export async function registerComponents({ ROOT, DATA, runtimes, local }) {

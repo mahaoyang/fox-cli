@@ -5,14 +5,18 @@ import path from 'node:path';
 export const BUILTIN_XIANGONGYUN_ID = 'builtin:xiangongyun';
 const DEFAULT_BASE_URL = 'https://api.xiangongyun.com';
 
-export function getXiangongyunConfigPath() {
-  const override = String(process.env.XIANGONGYUN_CONFIG_FILE || '').trim();
+export function getXiangongyunConfigPath(env = process.env) {
+  const override = String(env.XIANGONGYUN_CONFIG_FILE || '').trim();
   if (override) {
     return override.startsWith('~') ? path.join(os.homedir(), override.slice(1)) : path.resolve(override);
   }
-  const xdg = String(process.env.XDG_CONFIG_HOME || '').trim();
+  const xdg = String(env.XDG_CONFIG_HOME || '').trim();
   const root = xdg || path.join(os.homedir(), '.config');
   return path.join(root, 'xiangongyun', 'config.json');
+}
+
+export function xiangongyunAgentEnv(base = process.env) {
+  return { XIANGONGYUN_CONFIG_FILE: getXiangongyunConfigPath({ ...process.env, ...base }) };
 }
 
 function maskSecret(value) {
