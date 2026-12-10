@@ -100,7 +100,6 @@ export function createQueueView({ state, selected, activeQueue, pendingQueue = (
     const { queueAttention, queuePauseReason, queueResultAttention } = activityFor(`${selected()?.id}:${selected()?.sessionId || '@new'}`);
     const pauseNotice = entries.length && {
       attachment: '队列首项的附件尚未就绪，请编辑后重新上传',
-      user: '队列已暂停',
     }[queuePauseReason];
     const message = queueAttention || pauseNotice || (!state.queueDraining && queueResultAttention) || '';
     const notice = $('#queue-attention');

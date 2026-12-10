@@ -177,8 +177,6 @@ input[role="switch"] { transition: none; }
 .setting-switches { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-12) var(--space-24); }
 }
 
-#queue-attention { flex-basis: 100%; margin: 0; white-space: normal; }
-.queue-heading:has(#queue-attention:not(.hidden)) { flex-wrap: wrap; }
 #work-save-status { margin: 0 0 4px; }
 
 /* Keep automatic compaction and its editable percentage together. */

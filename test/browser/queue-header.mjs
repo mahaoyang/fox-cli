@@ -7,7 +7,7 @@ try {
   page.on('pageerror', error => errors.push(error.message));
   await page.route('http://fox.test/**', async route => {
     const url = new URL(route.request().url());
-    if(url.pathname === '/') return route.fulfill({ contentType:'text/html', body:'<meta charset="utf-8"><style>.hidden{display:none}</style><div class="chat-body"><div id="prompt-queue"><div class="queue-heading"><span id="queue-attention"></span><button id="queue-collapse"><svg><use></use></svg><span></span></button><button id="queue-resume"></button></div></div></div>' });
+    if(url.pathname === '/') return route.fulfill({ contentType:'text/html', body:'<meta charset="utf-8"><style>.hidden{display:none}</style><div class="chat-body"><div id="prompt-queue"><div class="queue-heading"><button id="queue-collapse"><svg><use></use></svg><span></span></button><button id="queue-resume"></button><span id="queue-attention" class="queue-attention hidden"></span></div></div></div>' });
     return route.fulfill({contentType:'text/javascript',body:await readPublicAsset(url.pathname)});
   });
   await page.goto('http://fox.test/');
@@ -33,7 +33,8 @@ try {
     queueActivity.queuePauseReason = 'user';
     view.renderQueue();
   });
-  assert.equal(await page.locator('#queue-attention').textContent(), '队列已暂停');
+  assert.equal(await page.locator('#queue-attention').textContent(), '');
+  assert.ok(!(await page.locator('#queue-attention').isVisible()), 'user pause relies on the play button without extra notice text');
   await page.evaluate(() => {
     queueEntries.length = 0;
     queueActivity.queueResultAttention = '请求结果待核实：提供商未确认停止';

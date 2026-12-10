@@ -159,7 +159,40 @@ export function initSettings({ onProfilesImported = () => {} } = {}) {
       ${!system && r.versions.length ? `<div class="runtime-versions"><select data-name="${esc(r.name)}" aria-label="${esc(r.name)} 目标版本" ${r.busy ? 'disabled' : ''}>${runtimeOptions(r, selected)}</select><button class="text-button" data-rollback="${esc(r.name)}" ${r.busy ? 'disabled' : ''}>${versionAction(current, selected)}</button></div>` : ''}</div>`;
   }
 
-  let runtimeTimer;
+  let runtimeTimer, lastRuntimes = [];
+  function renderRuntimes(runtimes) {
+    lastRuntimes = runtimes;
+    const list = $('#runtime-list');
+    // Preserve a user's version selection while download progress is polled.
+    const choices = Object.fromEntries([...list.querySelectorAll('select')].map(s => [s.dataset.name, s.value]));
+    reconcileRows(list, runtimes.map(r => runtimeRow(r, choices)).join(''));
+    list.querySelectorAll('[data-runtime-source]').forEach(b => b.onclick = () => {
+      runtimeSources.set(b.dataset.runtimeSource, b.dataset.source === 'system' ? 'managed' : 'system');
+      renderRuntimes(lastRuntimes);
+    });
+    list.querySelectorAll('[data-install]').forEach(b => b.onclick = async () => {
+      b.disabled = true;
+      try { await api(`/api/runtimes/${b.dataset.install}/install`, 'POST', { system: b.dataset.system === 'true' }); await refreshRuntimes(); }
+      catch (e) { settingsNotice(e); b.disabled = false; }
+    });
+    list.querySelectorAll('[data-uninstall]').forEach(b => b.onclick = async () => {
+      b.disabled = true;
+      try { await api(`/api/runtimes/${b.dataset.uninstall}/uninstall`, 'POST', {}); await refreshRuntimes(); }
+      catch (e) { settingsNotice(e); b.disabled = false; }
+    });
+    list.querySelectorAll('select[data-name]').forEach(select => {
+      select.onchange = () => {
+        const runtime = runtimes.find(r => r.name === select.dataset.name);
+        list.querySelector(`[data-rollback="${select.dataset.name}"]`).textContent = versionAction(runtime.current, select.value);
+      };
+      select.onchange();
+    });
+    list.querySelectorAll('[data-rollback]').forEach(b => b.onclick = async () => {
+      b.disabled = true;
+      try { await api(`/api/runtimes/${b.dataset.rollback}/rollback`, 'POST', { version: list.querySelector(`select[data-name="${b.dataset.rollback}"]`).value }); await refreshRuntimes(); }
+      catch (e) { settingsNotice(e); b.disabled = false; }
+    });
+  }
   async function refreshRuntimes() {
     clearTimeout(runtimeTimer);
     if ($('#runtime-modal').classList.contains('hidden')) return;
@@ -172,36 +205,7 @@ export function initSettings({ onProfilesImported = () => {} } = {}) {
         if (!$('#runtime-modal').classList.contains('hidden')) runtimeTimer = setTimeout(refreshRuntimes, 1200);
         return;
       }
-      // Preserve a user's version selection while download progress is polled.
-      const choices = Object.fromEntries([...list.querySelectorAll('select')].map(s => [s.dataset.name, s.value]));
-      reconcileRows(list, runtimes.map(r => runtimeRow(r, choices)).join(''));
-      list.querySelectorAll('[data-runtime-source]').forEach(b => b.onclick = () => {
-        runtimeSources.set(b.dataset.runtimeSource, b.dataset.source === 'system' ? 'managed' : 'system');
-        void refreshRuntimes();
-      });
-      list.querySelectorAll('[data-install]').forEach(b => b.onclick = async () => {
-        b.disabled = true;
-        try { await api(`/api/runtimes/${b.dataset.install}/install`, 'POST', { system: b.dataset.system === 'true' }); await refreshRuntimes(); }
-        catch (e) { settingsNotice(e); b.disabled = false; }
-      });
-      list.querySelectorAll('[data-uninstall]').forEach(b => b.onclick = async () => {
-        b.disabled = true;
-        try { await api(`/api/runtimes/${b.dataset.uninstall}/uninstall`, 'POST', {}); await refreshRuntimes(); }
-        catch (e) { settingsNotice(e); b.disabled = false; }
-      });
-      list.querySelectorAll('select[data-name]').forEach(select => {
-        select.onchange = () => {
-          const runtime = runtimes.find(r => r.name === select.dataset.name);
-          list.querySelector(`[data-rollback="${select.dataset.name}"]`).textContent = versionAction(runtime.current, select.value);
-        };
-        select.onchange();
-      });
-      list.querySelectorAll('[data-rollback]').forEach(b => b.onclick = async () => {
-
-        b.disabled = true;
-        try { await api(`/api/runtimes/${b.dataset.rollback}/rollback`, 'POST', { version: list.querySelector(`select[data-name="${b.dataset.rollback}"]`).value }); await refreshRuntimes(); }
-        catch (e) { settingsNotice(e); b.disabled = false; }
-      });
+      renderRuntimes(runtimes);
       $('#runtime-error').classList.add('hidden');
     } catch (e) { $('#runtime-error').textContent = e.message; $('#runtime-error').classList.remove('hidden'); }
     finally { done(); }

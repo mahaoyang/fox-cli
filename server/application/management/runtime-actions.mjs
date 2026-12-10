@@ -62,7 +62,7 @@ export function createRuntimeActions({ antigravityEnv, resolveAntigravity, claud
         const env = {};
         if (!item.simulation) await applyProxy(item, env);
         if (provider.id === 'claude') return actionResult(200, { binary: resolveSystemBinary('claude'), env, unsetEnv: [], args: data.login ? ['auth', 'login'] : resume.args, ...resume });
-        if (provider.id === 'antigravity') return actionResult(200, { binary: await resolveAntigravity(runtimes), env, args: data.login ? ['acp', '--login'] : resume.args, ...resume });
+        if (provider.id === 'antigravity') return actionResult(200, { binary: resolveSystemBinary('agy'), env, args: data.login ? ['acp', '--login'] : resume.args, ...resume });
         return actionResult(200, { binary: resolveSystemBinary(provider.binary, item[provider.pathKey]), env, args: resume.args, ...resume });
       }
       const env = agentEnv(instanceHome(item.id), {});

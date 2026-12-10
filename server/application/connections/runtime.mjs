@@ -91,7 +91,7 @@ async function startAcpOnce(item, { signal, checkAborted = () => {} } = {}) {
   const env = item.systemMode
     ? systemAgentEnv()
     : (antigravity ? antigravityEnv(path.dirname(profileEnv.CODEX_HOME), profileEnv) : profileEnv);
-  const agy = antigravity ? await resolveAntigravity(runtimes) : null;
+  const agy = antigravity ? (item.systemMode ? resolveSystemBinary('agy') : await resolveAntigravity(runtimes)) : null;
   checkAborted();
   diagnostics.delete(item.id);
   kiroModels.delete(item.id);
@@ -199,7 +199,7 @@ async function queryAntigravityUsage(item) {
 async function deleteAntigravitySession(item, sessionId) {
   const profileEnv = ensureProfile(item.id);
   const env = item.systemMode ? systemAgentEnv() : antigravityEnv(path.dirname(profileEnv.CODEX_HOME), profileEnv);
-  const binary = acpProcesses.get(item.id)?.spawnfile || await resolveAntigravity(runtimes);
+  const binary = acpProcesses.get(item.id)?.spawnfile || (item.systemMode ? resolveSystemBinary('agy') : await resolveAntigravity(runtimes));
   return deleteAntigravityConversation(binary, sessionId, { env });
 }
 async function refreshKiroModels(item, env, processRef) {

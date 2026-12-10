@@ -330,7 +330,7 @@ export function createPrompting({ clearConversation, isClearing, annotations, st
       if (entry) entry.workState = data.workState;
     }
     const result = data.workState?.lastQueueResult || data.result;
-    activity.queueResultAttention = result?.status === 'unconfirmed' ? result.error || '队列任务结果待核实' : '';
+    activity.queueResultAttention = result?.status === 'unconfirmed' && result.kind !== 'compact' ? result.error || '队列任务结果待核实' : '';
     if (data.enabled) activity.queueAttention = '';
     activity.queueMayContinue = data.enabled;
     activity.queuePauseReason = data.pauseReason || null;
