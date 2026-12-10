@@ -6,7 +6,7 @@ try {
   const page = await browser.newPage();
   await page.route('http://fox.test/**', async route => {
     const pathname = new URL(route.request().url()).pathname;
-    if (pathname === '/') return route.fulfill({ contentType: 'text/html', body: '<style>.hidden{display:none}#messages{height:200px;overflow:auto}</style><button id="flow-toggle"></button><button id="storybook-toggle"></button><textarea id="prompt-input"></textarea><div class="chat-body"><div class="chat-transcript"><div id="messages"></div></div></div><span id="session-credits"></span><script src="/vendor/marked.js"></script><script src="/vendor/purify.js"></script>' });
+    if (pathname === '/') return route.fulfill({ contentType: 'text/html', body: '<style>.hidden{display:none}#messages{height:200px;overflow:auto}.scroll-to-bottom{visibility:hidden}.scroll-to-bottom.is-visible{visibility:visible}</style><button id="flow-toggle"></button><button id="storybook-toggle"></button><textarea id="prompt-input"></textarea><div class="chat-body"><div class="chat-transcript"><div id="messages"></div></div><div class="composer"><button id="scroll-to-bottom" class="scroll-to-bottom" type="button" aria-hidden="true" tabindex="-1">回到底部</button></div></div><span id="session-credits"></span><script src="/vendor/marked.js"></script><script src="/vendor/purify.js"></script>' });
     if (pathname.startsWith('/api/')) return route.fulfill({ status: 404, json: { error: 'fixture' } });
     await route.fulfill({ contentType: 'text/javascript', body: await readPublicAsset(pathname) });
   });
@@ -148,5 +148,26 @@ try {
   }), 'continuous streaming causes no painted viewport jump');
   assert.ok(Number(await page.locator('#messages').getAttribute('data-history-start')) > 0, 'streaming at the bottom does not page through the whole history');
   assert.ok(!(await page.locator('#messages').innerText()).includes('history 0 '), 'earliest history stays unloaded until the reader scrolls up');
-  console.log('PASS browser: bounded history paging, no indicator flash, stable frames, session restore, delayed layout and stale callback isolation');
+  assert.equal(await page.locator('#scroll-to-bottom').isVisible(), false, 'scroll-to-bottom stays hidden at the bottom');
+  await page.evaluate(() => {
+    const box = document.querySelector('#messages');
+    box.scrollTop = 0;
+    box.dispatchEvent(new Event('scroll'));
+  });
+  assert.equal(await page.locator('#scroll-to-bottom').isVisible(), true, 'scroll-to-bottom appears when scrolled up');
+  await page.locator('#scroll-to-bottom').click();
+  assert.equal(await page.locator('#scroll-to-bottom').isVisible(), false, 'clicking scroll-to-bottom hides it immediately');
+  assert.ok(await page.evaluate(() => {
+    const box = document.querySelector('#messages');
+    return box.scrollHeight - box.scrollTop - box.clientHeight < 1;
+  }), 'clicking scroll-to-bottom returns to the bottom');
+  await page.evaluate(() => {
+    const box = document.querySelector('#messages');
+    box.scrollTop = 0;
+    box.dispatchEvent(new Event('scroll'));
+  });
+  assert.equal(await page.locator('#scroll-to-bottom').isVisible(), true);
+  await page.evaluate(() => { item.sessionId = 'empty-after-scroll'; state.messages = []; view.renderMessages(); });
+  assert.equal(await page.locator('#scroll-to-bottom').isVisible(), false, 'switching to an empty session hides scroll-to-bottom');
+  console.log('PASS browser: bounded history paging, no indicator flash, stable frames, session restore, delayed layout, scroll-to-bottom and stale callback isolation');
 } finally { await browser.close(); }

@@ -17,7 +17,18 @@ export function createConversationView({ syncConversationExtensions, renderSessi
   let tokenTimer = null;
   const ticker = createTokenTicker();
   let panelOwner, lastPanelSyncAt = 0, panelSyncTimer = null;
-  const viewport = createTranscriptViewport($('#messages'));
+  const scrollToBottomButton = $('#scroll-to-bottom');
+  function syncScrollToBottom(atBottom) {
+    if (!scrollToBottomButton) return;
+    const visible = !atBottom;
+    scrollToBottomButton.classList.toggle('is-visible', visible);
+    scrollToBottomButton.setAttribute('aria-hidden', String(!visible));
+    scrollToBottomButton.tabIndex = visible ? 0 : -1;
+  }
+  const viewport = createTranscriptViewport($('#messages'), {
+    onPositionChange: ({ atBottom }) => syncScrollToBottom(atBottom),
+  });
+  scrollToBottomButton?.addEventListener('click', () => viewport.scrollToBottom());
 
   function formatElapsed(ms) {
     const sec = Math.max(1, Math.floor(ms / 1000));
