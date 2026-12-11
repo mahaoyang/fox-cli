@@ -1,1 +1,1 @@
-export { createZip, readZip } from '../files/zip.mjs';
+export { createZip, readZip, openZipFile } from '../files/zip.mjs';

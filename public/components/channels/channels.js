@@ -526,13 +526,16 @@ export function setupChannels({ $, toast }) {
         if (!decisions) return;
       }
       setImportProgress('导入中…', null);
-      const importRes = await uploadBundleWithProgress('/api/channels/bundle/import', {
+      const importUrl = check.uploadId
+        ? `/api/channels/bundle/import?uploadId=${encodeURIComponent(check.uploadId)}`
+        : '/api/channels/bundle/import';
+      const importRes = await uploadBundleWithProgress(importUrl, {
         headers: {
-          'Content-Type': 'application/zip',
+          ...(check.uploadId ? {} : { 'Content-Type': 'application/zip' }),
           'X-Channel-Decisions': encodeURIComponent(JSON.stringify(decisions)),
         },
-        body: file,
-        onProgress: (pct) => setImportProgress(`导入中 ${pct}%`, pct),
+        body: check.uploadId ? null : file,
+        onProgress: check.uploadId ? undefined : (pct) => setImportProgress(`导入中 ${pct}%`, pct),
         onProcessing: () => setImportProgress('导入中…', null),
       });
       const res = importRes.data || {};

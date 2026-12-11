@@ -1,7 +1,52 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { sendJson, body } from './http.mjs';
 import { streamAsset } from './asset-stream.mjs';
 
+const MAX_BUNDLE_IMPORT_BYTES = 10 * 1024 * 1024 * 1024; // 10 GB
+const PENDING_IMPORT_TTL_MS = 15 * 60 * 1000;
+
 export function createChannelsRoutes({ channelBridge }) {
+  const pendingImports = new Map();
+
+  function removePendingImport(uploadId) {
+    const item = pendingImports.get(uploadId);
+    if (!item) return null;
+    clearTimeout(item.timer);
+    pendingImports.delete(uploadId);
+    return item.filePath;
+  }
+
+  async function saveRequestToTempFile(req) {
+    const tmpPath = path.join(os.tmpdir(), `fox-channel-import-${randomUUID()}.zip`);
+    const ws = fs.createWriteStream(tmpPath);
+    let total = 0;
+    try {
+      for await (const chunk of req) {
+        total += chunk.length;
+        if (total > MAX_BUNDLE_IMPORT_BYTES) {
+          throw Object.assign(new Error('备份文件过大（最大 10GB）'), { status: 413 });
+        }
+        if (!ws.write(chunk)) {
+          await new Promise((resolve, reject) => {
+            ws.once('drain', resolve);
+            ws.once('error', reject);
+          });
+        }
+      }
+      await new Promise((resolve, reject) => {
+        ws.end(err => (err ? reject(err) : resolve()));
+      });
+      return tmpPath;
+    } catch (err) {
+      ws.destroy();
+      await fs.promises.unlink(tmpPath).catch(() => {});
+      throw err;
+    }
+  }
+
   return async ({ req, res, url }) => {
     if (!channelBridge || !url.pathname.startsWith('/api/channels')) return;
 
@@ -28,17 +73,8 @@ export function createChannelsRoutes({ channelBridge }) {
     }
 
     if (req.method === 'POST' && url.pathname === '/api/channels/bundle/import') {
-      const MAX_BYTES = 500 * 1024 * 1024;
-      const chunks = [];
-      let total = 0;
-      for await (const chunk of req) {
-        total += chunk.length;
-        if (total > MAX_BYTES) {
-          return sendJson(res, 413, { error: '备份文件过大（最大 500MB）' });
-        }
-        chunks.push(chunk);
-      }
       const dryRun = url.searchParams.get('dryRun') === '1';
+      const uploadId = url.searchParams.get('uploadId') || '';
       let decisions = {};
       const rawDecisions = req.headers['x-channel-decisions'];
       if (typeof rawDecisions === 'string' && rawDecisions.trim()) {
@@ -48,7 +84,43 @@ export function createChannelsRoutes({ channelBridge }) {
           return sendJson(res, 400, { error: '冲突决策参数无效' });
         }
       }
-      return sendJson(res, 200, await channelBridge.importChannelBundle({ buffer: Buffer.concat(chunks), dryRun, decisions }));
+
+      let filePath = '';
+      if (!dryRun && uploadId) {
+        filePath = removePendingImport(uploadId) || '';
+        if (!filePath) {
+          return sendJson(res, 400, { error: '导入会话已过期，请重新选择备份文件' });
+        }
+      } else {
+        try {
+          filePath = await saveRequestToTempFile(req);
+        } catch (err) {
+          return sendJson(res, err.status || 400, { error: err.message || '接收备份文件失败' });
+        }
+      }
+
+      if (dryRun) {
+        try {
+          const result = await channelBridge.importChannelBundle({ filePath, dryRun: true, decisions });
+          const nextUploadId = randomUUID();
+          const timer = setTimeout(() => {
+            const expiredPath = removePendingImport(nextUploadId);
+            if (expiredPath) fs.promises.unlink(expiredPath).catch(() => {});
+          }, PENDING_IMPORT_TTL_MS);
+          timer.unref?.();
+          pendingImports.set(nextUploadId, { filePath, timer });
+          return sendJson(res, 200, { ...result, uploadId: nextUploadId });
+        } catch (err) {
+          await fs.promises.unlink(filePath).catch(() => {});
+          throw err;
+        }
+      }
+
+      try {
+        return sendJson(res, 200, await channelBridge.importChannelBundle({ filePath, dryRun: false, decisions }));
+      } finally {
+        await fs.promises.unlink(filePath).catch(() => {});
+      }
     }
 
     if (req.method === 'GET' && url.pathname === '/api/channels/keys/export') {

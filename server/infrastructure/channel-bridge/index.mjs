@@ -10,7 +10,7 @@ import { openInFileManager } from '../files/file-manager.mjs';
 import { normalizeDirectory } from '../files/paths.mjs';
 import { waitForPort } from '../network/proxy.mjs';
 import { parseChannelProxy } from '../../../shared/policies/proxy-config.js';
-import { createZip, readZip } from './zip.mjs';
+import { createZip, readZip, openZipFile } from './zip.mjs';
 
 const execFileAsync = promisify(execFile);
 const IS_WIN = process.platform === 'win32';
@@ -646,37 +646,54 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null, backgr
     return createZip(zipEntries);
   }
 
-  async function importChannelBundle({ buffer, dryRun = false, decisions = {} } = {}) {
-    if (!buffer || !Buffer.isBuffer(buffer) || buffer.length < 22) {
-      throw Object.assign(new Error('请提供有效的 .zip 频道全量备份文件'), { status: 400 });
-    }
+  async function importChannelBundle({ buffer, filePath, dryRun = false, decisions = {} } = {}) {
+    let zipReader = null;
     let zipEntries;
+    let manifestBuf;
+    if (filePath) {
+      try {
+        zipReader = await openZipFile(filePath);
+        zipEntries = zipReader.entries;
+      } catch (err) {
+        throw Object.assign(new Error(err.message || '无法解析 ZIP 备份文件'), { status: 400 });
+      }
+    } else {
+      if (!buffer || !Buffer.isBuffer(buffer) || buffer.length < 22) {
+        throw Object.assign(new Error('请提供有效的 .zip 频道全量备份文件'), { status: 400 });
+      }
+      try {
+        zipEntries = readZip(buffer);
+      } catch (err) {
+        throw Object.assign(new Error(err.message || '无法解析 ZIP 备份文件'), { status: 400 });
+      }
+    }
     try {
-      zipEntries = readZip(buffer);
-    } catch (err) {
-      throw Object.assign(new Error(err.message || '无法解析 ZIP 备份文件'), { status: 400 });
-    }
-    const manifestEntry = zipEntries.find(e => e.name === 'manifest.json');
-    if (!manifestEntry) {
-      throw Object.assign(new Error('ZIP 备份缺少 manifest.json'), { status: 400 });
-    }
-    let bundle;
-    try {
-      bundle = JSON.parse(manifestEntry.data.toString('utf8'));
-    } catch {
-      throw Object.assign(new Error('ZIP 备份中的 manifest.json 格式无效'), { status: 400 });
-    }
-    if (!bundle || typeof bundle !== 'object' || bundle.type !== 'fox-channel-bundle') {
-      throw Object.assign(new Error('无效的频道全量备份文件（缺少 fox-channel-bundle 标识）'), { status: 400 });
-    }
-    await ensureDirs();
-    const incomingKeys = Array.isArray(bundle.platformKeys) ? bundle.platformKeys : [];
-    const incomingChannels = Array.isArray(bundle.channels) ? bundle.channels : [];
-    const incomingMeta = bundle.channelMeta && typeof bundle.channelMeta === 'object' ? bundle.channelMeta : {};
-    const incomingTokens = bundle.tokens && typeof bundle.tokens === 'object' ? bundle.tokens : {};
-    const incomingAssets = zipEntries
-      .filter(e => e.name.startsWith('assets/') && e.name.length > 'assets/'.length)
-      .map(e => ({ rel: e.name.slice('assets/'.length), data: e.data }));
+      const manifestEntry = zipEntries.find(e => e.name === 'manifest.json');
+      if (!manifestEntry) {
+        throw Object.assign(new Error('ZIP 备份缺少 manifest.json'), { status: 400 });
+      }
+      try {
+        manifestBuf = zipReader ? await zipReader.readEntry(manifestEntry) : manifestEntry.data;
+      } catch (err) {
+        throw Object.assign(new Error(err.message || '无法读取 manifest.json'), { status: 400 });
+      }
+      let bundle;
+      try {
+        bundle = JSON.parse(manifestBuf.toString('utf8'));
+      } catch {
+        throw Object.assign(new Error('ZIP 备份中的 manifest.json 格式无效'), { status: 400 });
+      }
+      if (!bundle || typeof bundle !== 'object' || bundle.type !== 'fox-channel-bundle') {
+        throw Object.assign(new Error('无效的频道全量备份文件（缺少 fox-channel-bundle 标识）'), { status: 400 });
+      }
+      await ensureDirs();
+      const incomingKeys = Array.isArray(bundle.platformKeys) ? bundle.platformKeys : [];
+      const incomingChannels = Array.isArray(bundle.channels) ? bundle.channels : [];
+      const incomingMeta = bundle.channelMeta && typeof bundle.channelMeta === 'object' ? bundle.channelMeta : {};
+      const incomingTokens = bundle.tokens && typeof bundle.tokens === 'object' ? bundle.tokens : {};
+      const incomingAssets = zipEntries
+        .filter(e => e.name.startsWith('assets/') && e.name.length > 'assets/'.length)
+        .map(e => ({ rel: e.name.slice('assets/'.length), entry: e, data: e.data }));
     const assetsRoot = path.join(dataDir, 'assets');
 
     const existingKeys = await readAllPlatformKeys();
@@ -805,13 +822,20 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null, backgr
         assetsAdded++;
       }
       await fs.mkdir(path.dirname(target), { recursive: true });
-      await fs.writeFile(target, asset.data);
+      if (zipReader) {
+        await zipReader.extractEntryToFile(asset.entry, target);
+      } else {
+        await fs.writeFile(target, asset.data);
+      }
     }
 
     return {
       ok: true,
       summary: { keysAdded, keysOverwritten, keysSkipped, channelsAdded, channelsOverwritten, channelsSkipped, assetsAdded, assetsOverwritten, assetsSkipped },
     };
+    } finally {
+      if (zipReader) await zipReader.close().catch(() => {});
+    }
   }
 
   async function exportYoutubeCredentials() {
