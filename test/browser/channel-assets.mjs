@@ -11,6 +11,7 @@ try {
   const importRequests = [];
   const authUrl = 'https://accounts.example.test/authorize';
   const channelRequests = [];
+  const sentReplies = [];
   let channel, authDone = false;
   await page.addInitScript(() => {
     window.openedAuthWindows = [];
@@ -64,6 +65,27 @@ try {
         channel.authJob = { status: 'pending', authUrl };
       }
       return route.fulfill({ json: { authJob: channel.authJob } });
+    }
+    if (url.pathname === '/api/channels/draft/episodes') {
+      return route.fulfill({ json: [{ title: '演示视频', youtube_video_id: 'video1' }] });
+    }
+    if (url.pathname === '/api/channels/draft/videos/video1/comments') {
+      const next = url.searchParams.get('pageToken') === 'second';
+      return route.fulfill({ json: {
+        comments: next
+          ? [{ id: 'other', author: '另一位观众', text: '第二页' }]
+          : [{ id: 'parent', author: '观众', text: '<b>评论原文</b>', reply_count: 1, can_reply: true }],
+        next_page_token: next ? '' : 'second',
+        youtube_channel_id: 'UCdemo',
+      } });
+    }
+    if (url.pathname === '/api/channels/draft/comments/parent/replies') {
+      if (route.request().method() === 'POST') {
+        const { text } = route.request().postDataJSON();
+        sentReplies.push(text);
+        return route.fulfill({ json: { id: 'posted', text, author: '频道', author_channel_id: 'UCdemo' } });
+      }
+      return route.fulfill({ json: { comments: [{ id: 'previous', text: '已有回复' }] } });
     }
     if (url.pathname === '/api/channels/bundle/import') {
       const method = route.request().method();
@@ -188,6 +210,24 @@ try {
   await rename.getByRole('button', { name: '同步频道名' }).click();
   await card.getByText('YouTube 频道名', { exact: true }).waitFor();
   assert.deepEqual(channelRequests, ['create', 'proxy', 'authorize', 'rename', 'sync-name']);
+  await card.getByRole('button', { name: '记忆', exact: true }).click();
+  const commentsOpener = card.getByRole('button', { name: '评论', exact: true });
+  await commentsOpener.click();
+  const commentsDialog = page.getByRole('dialog', { name: '视频评论' });
+  await commentsDialog.getByText('<b>评论原文</b>', { exact: true }).waitFor();
+  await commentsDialog.getByRole('button', { name: '加载更多', exact: true }).click();
+  await commentsDialog.getByText('第二页', { exact: true }).waitFor();
+  await commentsDialog.getByRole('button', { name: '查看回复（1）' }).click();
+  await commentsDialog.getByText('已有回复', { exact: true }).waitFor();
+  await commentsDialog.getByRole('button', { name: '回复', exact: true }).click();
+  await commentsDialog.getByRole('textbox', { name: '回复 观众' }).fill('谢谢反馈');
+  assert.deepEqual(sentReplies, []);
+  await commentsDialog.getByRole('button', { name: '以YouTube 频道名身份发送' }).click();
+  await commentsDialog.getByText('谢谢反馈', { exact: true }).waitFor();
+  assert.deepEqual(sentReplies, ['谢谢反馈']);
+  await page.keyboard.press('Escape');
+  await commentsDialog.waitFor({ state: 'hidden' });
+  assert.equal(await commentsOpener.evaluate(button => button === document.activeElement), true);
   const exportButton = page.getByRole('button', { name: '导出全量' });
   const exportModal = page.getByRole('dialog', { name: '导出频道备份' });
   await exportButton.click();
@@ -270,5 +310,5 @@ try {
   await page.waitForFunction(() => window.messages.some(message => message.includes('导入完成')));
   assert.deepEqual(importRequests.slice(0, 4), ['upload', 'discard', 'upload', { draft: 'overwrite' }]);
   assert.deepEqual(errors, []);
-  console.log('PASS browser: asset maintenance and channel creation, proxy setup, authorization polling and ZIP export');
+  console.log('PASS browser: asset maintenance and channel creation, proxy setup, authorization polling, video comments and ZIP export');
 } finally { await browser.close(); }

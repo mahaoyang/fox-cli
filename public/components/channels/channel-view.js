@@ -217,6 +217,22 @@ export function mountChannelDialogs() {
       </div>
     </div>
   </div>
+  <div id="channel-comments-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="channel-comments-title">
+    <div class="modal-backdrop"></div>
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2 id="channel-comments-title">视频评论</h2>
+        <button type="button" class="modal-close" data-close-comments aria-label="关闭">×</button>
+      </div>
+      <div class="modal-content channel-comments-body">
+        <div class="settings-note" data-comments-context></div>
+        <div data-comments-list></div>
+        <div class="settings-note" data-comments-status role="status"></div>
+        <button type="button" class="compact-action hidden" data-more-comments>加载更多</button>
+      </div>
+    </div>
+  </div>
+
   <div id="channel-export-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="channel-export-title">
     <div class="modal-backdrop"></div>
     <div class="modal-card" style="width:min(460px,92vw)">

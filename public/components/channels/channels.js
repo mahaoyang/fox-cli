@@ -1,6 +1,7 @@
 import { uploadWithProgress } from '../../modules/upload.js';
 import { api } from '../../modules/api.js';
 import { mountChannelDialogs } from './channel-view.js';
+import { bindChannelComments } from './channel-comments.js';
 import { bindChannelBundleUi } from './channel-bundle-ui.js';
 import { confirmAction } from '../../modules/ui.js';
 import { channelAvatar } from './channel-avatar.js';
@@ -46,6 +47,7 @@ export function setupChannels({ $, toast }) {
   const openBtn = $('#channels-open');
   const closeBtn = $('#channels-close');
   if (!modal || !openBtn) return;
+  const comments = bindChannelComments($('#channel-comments-modal'), modal);
 
   const statusNote = $('#channels-status-note');
   const keysCountEl = $('#channels-keys-count');
@@ -153,6 +155,7 @@ export function setupChannels({ $, toast }) {
     statusRevision++;
     assetRefreshRevision++;
     bundleUi.closeAll();
+    comments.close();
     if (assetAddModal && !assetAddModal.classList.contains('hidden')) closeAssetModal();
     modal.classList.add('hidden');
     clearAllPolls();
@@ -512,6 +515,7 @@ export function setupChannels({ $, toast }) {
                         ${tags.length ? `<div class="channel-episode-tags">${tags.slice(0, 6).map(t => `<span class="status-badge">${escapeHtml(t)}</span>`).join('')}</div>` : ''}
                       </div>
                       <span class="channel-episode-meta">${escapeHtml(metaParts.join(' · '))}</span>
+                      ${ch.authorized && ep.youtube_video_id ? `<button type="button" class="compact-action" data-action="video-comments" data-id="${escapeHtml(id)}" data-video-id="${escapeHtml(ep.youtube_video_id)}">评论</button>` : ''}
                     </div>
                   `;
                 }).join('')
@@ -598,6 +602,16 @@ export function setupChannels({ $, toast }) {
     if (!btn) return;
     const action = btn.dataset.action;
     const id = btn.dataset.id;
+
+    if (action === 'video-comments') {
+      const videoId = btn.dataset.videoId;
+      const channel = currentStatus?.channels?.find(ch => (ch.channel_id || ch.id) === id);
+      const episode = expandedEpisodes.get(id)?.find(ep => ep.youtube_video_id === videoId);
+      if (channel?.authorized && episode) {
+        comments.open({ channelId: id, videoId, title: episode.title || videoId, channelName: channel.name || id, opener: btn });
+      }
+      return;
+    }
 
     if (action === 'rename') {
       const endpoint = `/api/channels/${encodeURIComponent(id)}`;
@@ -1680,7 +1694,7 @@ export function setupChannels({ $, toast }) {
   modal.querySelector('.modal-backdrop').onclick = closeModal;
   document.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape' || event.defaultPrevented || event.repeat || modal.classList.contains('hidden')) return;
-    if (bundleUi.dismissTopSubDialog()) return;
+    if (comments.close() || bundleUi.dismissTopSubDialog()) return;
     if (assetAddModal && !assetAddModal.classList.contains('hidden')) closeAssetModal();
     else closeModal();
   });

@@ -1008,6 +1008,14 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null, backgr
     setInterval(backgroundSync, 60 * 60 * 1000).unref();
   }
 
+  function listVideoComments(channelId, targetId, { replies = false, pageToken = '' } = {}) {
+    return runBridge(['comments', replies ? 'replies' : 'list', `--page-token=${pageToken}`, '--', channelId, targetId], { channelId });
+  }
+
+  function replyToVideoComment(channelId, parentId, text) {
+    return runBridge(['comments', 'reply', `--text=${text}`, '--', channelId, parentId], { channelId });
+  }
+
   async function listEpisodes(channelId, { limit = 30 } = {}) {
     const id = String(channelId || '').trim();
     if (!id) throw Object.assign(new Error('缺少频道标识'), { status: 400 });
@@ -1470,6 +1478,8 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null, backgr
     deleteChannel,
     syncChannel,
     listEpisodes,
+    listVideoComments,
+    replyToVideoComment,
     startAuth,
     getAuthStatus,
     cancelAuth,
