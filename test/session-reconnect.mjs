@@ -69,7 +69,8 @@ for (const nativeCompact of [true, false]) {
   await provider.startAcp({ id: 'p', provider: 'antigravity' });
   const compact = () => processes.get('p').call('session/compact', { sessionId: 's' });
   assert.deepEqual(init.agentCapabilities._meta.fox.extensionMethods, ['session/compact']);
-  assert.deepEqual(await compact(), nativeCompact ? { compacted: true, native: true } : {});
+  assert.deepEqual(await compact(), nativeCompact ? { compacted: true, native: true }
+    : { confirmationMissing: 'Antigravity未报告结果' });
   assert.equal(requests.at(-1)[0], nativeCompact ? 'session/compact' : 'session/prompt');
   if (!nativeCompact) {
     stopReason = 'cancelled';

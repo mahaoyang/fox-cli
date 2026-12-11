@@ -38,7 +38,10 @@ export function createCompactionManager({ waiters, rpc, operation }) {
         else if (result?.compacted === false || result?.success === false || result?.error) {
           settle({ status: 'failed', error: result.error || result.message });
         }
-        timer = setTimeout(() => settle({ status: 'unconfirmed' }), 30000);
+        timer = setTimeout(() => settle({
+          status: 'unconfirmed',
+          error: result?.confirmationMissing || '未收到完成通知',
+        }), 30000);
         return { result, ...await terminal };
       } finally { clearTimeout(timer); waiters.delete(key); cancelling.delete(key); }
     };

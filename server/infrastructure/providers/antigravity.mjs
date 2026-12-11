@@ -29,7 +29,9 @@ export function configureAntigravitySessions(adapter, { compact, context, emit }
       const result = await call('session/prompt', { sessionId: params.sessionId, prompt: [{ type: 'text', text: '/compact' }] });
       if (result?.stopReason === 'cancelled') return { stopReason: 'cancelled' };
       if (result?.compacted === true) return { compacted: true };
-      if (result?.stopReason === 'end_turn' && result.compacted !== false) return {};
+      if (result?.stopReason === 'end_turn' && result.compacted !== false) {
+        return { confirmationMissing: 'Antigravity未报告结果' };
+      }
       return { compacted: false, error: 'Antigravity 未正常结束压缩命令' };
     }
     const result = await call(method, params);
