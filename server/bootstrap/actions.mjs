@@ -10,6 +10,7 @@ import { writeJson } from '../infrastructure/persistence/json.mjs';
 import { addFile, searchFiles } from '../infrastructure/files/attachments.mjs';
 import { parseProxy } from '../infrastructure/network/proxy.mjs';
 import { exportProfile, validateProfileBundleHeader, validateProfileEntry, restoreProfile } from '../infrastructure/files/profile-transfer.mjs';
+import { createZip, readZip } from '../infrastructure/files/zip.mjs';
 import { ccrOrigin, saveDeepseekCredentials } from '../infrastructure/providers/deepseek-credentials.mjs';
 import { listAttachments, deleteAttachments } from '../infrastructure/files/attachment-library.mjs';
 import { previewFile } from '../infrastructure/files/attachments.mjs';
@@ -28,6 +29,7 @@ export function createBackendActions(deps) {
     antigravityEnv, resolveAntigravity, claudeEnv, claudeTerminalUnset, resolveClaude, agentEnv: deps.agentEnv ?? defaultAgentEnv, resolveSystemBinary,
     writeJson,
     ccrOrigin, saveDeepseekCredentials, exportProfile, validateProfileBundleHeader, validateProfileEntry, restoreProfile, parseProxy,
+    createZip, readZip, toolSettings: deps.toolSettings,
     listAttachments, deleteAttachments, previewFile, openInFileManager,
     checkUpdate: appUpdate.checkUpdate,
     profileState: deps.profileState,

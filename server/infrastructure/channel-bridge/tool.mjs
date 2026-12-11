@@ -63,6 +63,7 @@ function channelDocuments(homeDir) {
 
 - \`analytics {sync,sync-reach,list}\`：回流与查看视频表现数据（播放、完播、CTR 等）
   - 看数据直接读现成文件，不要自己拼：\`<频道素材目录>/analytics/汇总_每视频.csv\`（聚合，每视频一行）和 \`明细_曝光按日.csv\`（明细，每视频每天一行）；每次同步后自动重写
+- \`analytics daily <channel_id> --video-id <id1>,<id2> [--days N | --start-date ... --end-date ...] [--traffic] [--csv]\`：只读查询单期或多期视频按天的播放、观看时长、互动和涨粉走势；\`--traffic\` 附带按天流量来源拆分，\`--csv\` 重写 \`明细_播放按日.csv\`（及 \`明细_流量来源按日.csv\`）
 ` },
   ];
 }

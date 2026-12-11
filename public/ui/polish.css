@@ -58,10 +58,8 @@
 .tab-menu > button { display: block; width: 100%; padding: 6px 10px; border: 0; border-radius: 5px; background: transparent; color: var(--muted); font-size: var(--font-size-13); text-align: left; white-space: nowrap; overflow: hidden; cursor: pointer; }
 .tab-menu > button:hover { background: color-mix(in oklch, var(--bg), var(--text) 6%); color: var(--text); }
 .tab-menu > button.active { background: color-mix(in oklch, var(--bg), var(--text) 10%); color: var(--text); }
-.session-tab { flex: 0 0 auto; min-width: 64px; max-width: 168px; padding: 0 12px; }
-.session-tab:not(.active) .tab-close { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); background: color-mix(in oklch, var(--bg), var(--text) 5%); }
+.session-tab .tab-close { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); }
 .session-tab:not(.active):not(:hover) .tab-close { pointer-events: none; }
-.session-tab.active { padding-right: 6px; }
 
 
 .messages .message.user { margin-top: 6px; background: color-mix(in srgb, var(--text) 7%, transparent); }

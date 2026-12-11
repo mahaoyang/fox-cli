@@ -55,7 +55,7 @@ export async function registerComponents({ ROOT, DATA, runtimes, local }) {
   return {
     availability: {
       'channel-bridge': !!bridge, compshare: !!compshare, xiangongyun: !!xiangongyun,
-      featurize: !!featurize,
+      featurize: !!featurize, 'github-radar': !!radar,
       'local-env': !!local, 'media-postprocess': !!media,
     },
     componentRoutes: bridge ? [bridge.route] : [],

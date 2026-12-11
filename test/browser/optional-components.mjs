@@ -7,7 +7,7 @@ import path from 'node:path';
 
 const { chromium } = await import(process.env.FOX_PLAYWRIGHT_PATH || 'playwright');
 const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'fox-optional-components-'));
-const componentIds = ['channel-bridge', 'compshare', 'xiangongyun', 'local-env', 'media-postprocess', 'fox-live', 'session-panels', 'storybook', 'flow', 'model-pricing', 'account-usage'];
+const componentIds = ['channel-bridge', 'compshare', 'xiangongyun', 'featurize', 'github-radar', 'local-env', 'media-postprocess', 'fox-live', 'session-panels', 'storybook', 'flow', 'model-pricing', 'account-usage'];
 let server, base, browser;
 
 async function start(disabled = []) {

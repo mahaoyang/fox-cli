@@ -96,7 +96,7 @@ assert.deepEqual(portableRows.filter(row=>row.role!=='context_notice'),[
  {role:'user',text:'current question'}, {role:'assistant',text:'current answer'},
  {role:'user',text:'请解释“上下文已压缩”是什么意思'},
 ]);
-assert.doesNotMatch(portable.context,/internal .* marker|internal compact error|压缩已取消|压缩结果未确认/);
+assert.doesNotMatch(portable.context,/internal .* marker|internal compact error|压缩已取消|压缩结果未确认|上下文已压缩（待确认）/);
 assert.ok(portable.seed.messages.every(row=>['user','assistant'].includes(row.role)));
 assert.equal(JSON.stringify(marked),markedOriginal);
 const roundTrip = buildTransferContext({events:[],transferSeed:{...portable.seed,eventIndex:0}});
@@ -212,7 +212,7 @@ assert.equal(emptyEntry.workState.mounts.pendingRefresh, undefined);
 
 emptyEntry.session = { foxBackgroundTool: true };
 await emptyService.start({ id: 'p', provider: 'codex' }, 'empty', { text: '放后台渲染' }).promise;
-assert.match(outgoing.at(-2).text, /调用当前会话的 start_background_task/);
+assert.match(outgoing.at(-2).text, /调用 fox-background MCP 的 start_background_task/);
 assert.equal(outgoing.at(-1).text, '放后台渲染');
 emptyEntry.workState.mounts.selectedTools = [];
 await emptyService.start({ id: 'p', provider: 'codex' }, 'empty', { text: '后台运行渲染脚本' }).promise;

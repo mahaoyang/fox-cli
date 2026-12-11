@@ -11,14 +11,16 @@ const annotations = createAnnotationDrafts({ get: key => work.get(key) || {}, se
 
 const queueSource = source.slice(source.indexOf('function shouldResumeQueue('), source.indexOf('async function ensureSession('));
 const activities = new Map(), queues = new Map(), resumed = [];
-let mountWrite = Promise.resolve();
+let mountWrite = Promise.resolve(), flush = Promise.resolve(true);
 current = { id: 'a', sessionId: 'one' };
 const queueContext = vm.createContext({
   selected: () => current, $: () => input, crypto: { randomUUID: () => String(Math.random()) },
   queueKey: () => `${current.id}:${current.sessionId}`, promptQueues: queues,
   activityFor: key => { if (!activities.has(key)) activities.set(key, {}); return activities.get(key); },
-  saveDraft() {}, persistChatWork() {}, renderQueue() {}, resources: { flush: async () => true, records: { has: () => true } },
+  saveDraft() {}, persistChatWork() {}, renderQueue() {}, resources: { flush: () => flush, records: { has: () => true } },
   conversationScope: { capture: () => () => true },
+  annotations,
+  consumeSnapshot: snapshot => { if (input.value === snapshot.body) input.value = ''; },
   sessionTools: { flushMounts: () => mountWrite },
   toast: error => { throw error; },
   queueClient: { wake: (item, sid) => resumed.push(`${item.id}:${sid}`) },
@@ -46,6 +48,18 @@ await vm.runInContext('addPromptToQueue("迟到拒绝", {id:"a",sessionId:"one"}
 assert.equal(input.value, '后来编辑的草稿');
 assert.equal(queues.get('a:one').at(-1).text, '迟到拒绝');
 assert.equal(queues.has('b:two'), false);
+let finishFlush;
+flush = new Promise(resolve => { finishFlush = resolve; });
+current = { id: 'b', sessionId: 'two' };
+input.value = '等待慢速保存';
+const slowEnqueue = vm.runInContext('addPromptToQueue("等待慢速保存", selected(), {sent: annotations.snapshot("b:two", "等待慢速保存")})', queueContext);
+await new Promise(resolve => setImmediate(resolve));
+assert.equal(queues.get('b:two').at(-1).text, '等待慢速保存');
+assert.equal(input.value, '', 'a visible queue entry consumes its draft before the write completes');
+activities.set('b:two', { queueMayContinue: false });
+finishFlush(true);
+await slowEnqueue;
+queues.delete('b:two');
 console.log('PASS: automatic idle queue, paused additions, stop retention and background enqueue isolation');
 
 activities.get('a:one').cancelRequested = false;
@@ -142,6 +156,7 @@ input.value = '回复中提交';
 let releaseSession;
 sendContext.ensureSession = () => new Promise(resolve => { releaseSession = resolve; });
 const pendingSend = send();
+assert.equal(input.value, '回复中提交', 'the draft stays recoverable during session preflight');
 input.value = '准备连接期间输入的新草稿';
 releaseSession(true);
 await pendingSend;

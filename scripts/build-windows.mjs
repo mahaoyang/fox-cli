@@ -79,26 +79,31 @@ const originalExtract = await fs.readFile(extractTemplate, 'utf8');
 const extractCall = 'Nsis7z::Extract "${FILE}"';
 if (originalExtract.split(extractCall).length !== 3) throw new Error('electron-builder 解压模板已变化，请更新进度条补丁');
 try {
-  await fs.writeFile(extractTemplate, originalExtract.replaceAll(extractCall, '!insertmacro foxExtract "${FILE}"'));
-  await build({
-    targets:Platform.WINDOWS.createTarget(['nsis'], Arch.x64),
-    config:{
-      directories:{output:buildOutputDir},
-      electronDownload:{checksums},
-      win:{icon:windowsIcon},
-      nsis:{installerIcon:windowsIcon, uninstallerIcon:windowsIcon, installerHeaderIcon:windowsIcon}
-    }
-  });
+  try {
+    await fs.writeFile(extractTemplate, originalExtract.replaceAll(extractCall, '!insertmacro foxExtract "${FILE}"'));
+    await build({
+      targets:Platform.WINDOWS.createTarget(['nsis'], Arch.x64),
+      config:{
+        directories:{output:buildOutputDir},
+        electronDownload:{checksums},
+        win:{icon:windowsIcon},
+        nsis:{installerIcon:windowsIcon, uninstallerIcon:windowsIcon, installerHeaderIcon:windowsIcon}
+      }
+    });
+  } finally {
+    builderUtil.exec = builderExec;
+    await fs.writeFile(extractTemplate, originalExtract);
+  }
+  process.env.FOX_WIN_BUILD_DIR = buildOutputDir;
+  await import('./verify-desktop.mjs');
+  if (useLocalNtfsBuild) {
+    const pkgVersion = require('../package.json').version;
+    const installerName = `Fox CLI Setup ${pkgVersion}.exe`;
+    await fs.mkdir(finalOutputDir, { recursive: true });
+    await fs.copyFile(path.join(buildOutputDir, installerName), path.join(finalOutputDir, installerName));
+  }
 } finally {
-  builderUtil.exec = builderExec;
-  await fs.writeFile(extractTemplate, originalExtract);
-}
-process.env.FOX_WIN_BUILD_DIR = buildOutputDir;
-await import('./verify-desktop.mjs');
-if (useLocalNtfsBuild) {
-  const pkgVersion = require('../package.json').version;
-  const installerName = `Fox CLI Setup ${pkgVersion}.exe`;
-  await fs.mkdir(finalOutputDir, { recursive: true });
-  await fs.copyFile(path.join(buildOutputDir, installerName), path.join(finalOutputDir, installerName));
-  await fs.rm(buildOutputDir, { recursive: true, force: true });
+  if (useLocalNtfsBuild) {
+    await fs.rm(buildOutputDir, { recursive: true, force: true }).catch(() => {});
+  }
 }

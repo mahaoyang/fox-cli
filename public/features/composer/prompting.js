@@ -1,4 +1,5 @@
 import { QUEUE_BUSY, RESULT_UNCONFIRMED } from '../../../shared/contracts/errors.js';
+import { compactionText } from '../../../shared/policies/compaction.js';
 import { createComposerHistory } from './history-controller.js';
 import { createQueueView } from '../composer/queue-view.js';
 import { createStagingQueue } from '../composer/staging-queue.js';
@@ -27,8 +28,9 @@ export function createPrompting({ clearConversation, isClearing, annotations, st
     try {
       const data = await runCompaction(item.id, originalSession);
       if (!current()) return;
-      const text = data.status === 'completed' ? '上下文已压缩' : data.status === 'failed' ? `压缩失败${data.error ? `：${typeof data.error === 'string' ? data.error : JSON.stringify(data.error)}` : ''}` : data.status === 'cancelled' ? '压缩已取消' : '压缩结果未确认，未收到完成通知';
-      if (!['completed', 'failed', 'cancelled', 'unconfirmed'].includes(data.status)) state.messages.push({ role: 'status', text });
+      if (!['completed', 'failed', 'cancelled', 'unconfirmed'].includes(data.status)) {
+        state.messages.push({ role: 'status', text: compactionText(data) });
+      }
     } catch (e) { if (current()) state.messages.push({ role: 'status', text: `压缩失败：${e.message}` }); }
     finally {
       activity.busy = false; activity.compacting = false; activity.cancelRequested = false; restoreRunningTask(activity);
@@ -39,17 +41,21 @@ export function createPrompting({ clearConversation, isClearing, annotations, st
     }
   }
   async function requestCompression() {
-    const key = queueKey(), current = conversationScope.capture();
+    const target = selected(), key = queueKey(), current = conversationScope.capture();
     if (!key) return;
     if (!state.busy && !await applyPendingModelOptions()) return;
     if (!current()) return;
-    const entries = activeQueue(), resume = shouldResumeQueue(key);
+    const entries = activeQueue();
     if (state.busy || state.queueDraining || entries.length) {
       if (!promptQueues.has(key)) promptQueues.set(key, entries);
       entries.push({ id: crypto.randomUUID(), kind: 'compact', text: '压缩' });
+      persistChatWork();
       renderQueue();
-      if (resume) await queueClient.wake(selected(), selected()?.sessionId);
-      else void resources.flush();
+      if (!await resources.flush()) {
+        reportQueueAttention(key, '队列尚未保存，请等待保存完成');
+        return;
+      }
+      if (shouldResumeQueue(key)) await queueClient.wake(target, target.sessionId);
       return;
     }
     await compactSession(false);
@@ -261,14 +267,14 @@ export function createPrompting({ clearConversation, isClearing, annotations, st
       const queue = promptQueues.get(key) || [];
       if (!queue.some(entry => entry.id === requestId)) queue.push({ id: requestId, text });
       promptQueues.set(key, queue);
+      if (sent) consumeSnapshot(sent);
       persistChatWork();
       if (onQueued) onQueued();
       else if (queueKey() === key) renderQueue();
       if (!await resources.flush()) {
-        reportQueueAttention(key, sent ? '队列尚未保存，草稿已保留；请等待保存完成' : '队列尚未保存，请等待保存完成');
+        reportQueueAttention(key, '队列尚未保存，请等待保存完成');
         return;
       }
-      if (sent) consumeSnapshot(sent);
       if (shouldResumeQueue(key)) void queueClient.wake(target, sessionId);
     } finally {
       if (sent) annotations.end(sent);

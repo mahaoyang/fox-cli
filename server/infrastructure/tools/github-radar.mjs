@@ -1,40 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import {
+  normalizeBaseUrl,
+  parseKeyValueAuth,
+  resolveRadarAuth,
+} from './github-radar-auth.mjs';
 
 const toolId = 'local:github-radar';
-const DEFAULT_BASE_URL = 'https://haoyangma.com/ops/radar-9f4c2e8a7b1d603e/';
-
-function normalizeBaseUrl(raw) {
-  const s = String(raw || '').trim();
-  if (!s) return DEFAULT_BASE_URL;
-  return s.endsWith('/') ? s : `${s}/`;
-}
-
-function parseKeyValueAuth(text) {
-  const out = {};
-  for (const rawLine of String(text || '').split(/\r?\n/)) {
-    const line = rawLine.trim();
-    if (!line || line.startsWith('#')) continue;
-    const match = line.match(/^([A-Za-z0-9_.-]+)\s*[:=]\s*(.+)$/);
-    if (!match) continue;
-    const key = match[1].toLowerCase();
-    const val = match[2].trim().replace(/^['"]|['"]$/g, '');
-    if (['url', 'base_url', 'baseurl', 'radar_url'].includes(key)) out.baseUrl = val;
-    else if (['username', 'user', 'radar_user'].includes(key)) out.username = val;
-    else if (['password', 'pass', 'radar_password'].includes(key)) out.password = val;
-  }
-  return out;
-}
-
-function readJsonFile(filePath) {
-  if (!filePath || !fs.existsSync(filePath)) return {};
-  try {
-    const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
-    return parsed && typeof parsed === 'object' ? parsed : {};
-  } catch {
-    return {};
-  }
-}
+const authModuleSource = fs.readFileSync(new URL('./github-radar-auth.mjs', import.meta.url), 'utf8');
 
 function writeJsonFile(filePath, data) {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
@@ -44,117 +17,11 @@ function writeJsonFile(filePath, data) {
   }
 }
 
-function resolveRadarAuth({ configPath, legacyAuthPath, env = process.env }) {
-  const fileData = readJsonFile(configPath);
-  const fileUser = String(fileData.username || '').trim();
-  const filePass = String(fileData.password || '').trim();
-  if (fileUser && filePass) {
-    return {
-      configured: true,
-      source: 'file',
-      baseUrl: normalizeBaseUrl(fileData.baseUrl || fileData.base_url),
-      username: fileUser,
-      password: filePass,
-    };
-  }
-
-  const envUser = String(env.RADAR_USERNAME || '').trim();
-  const envPass = String(env.RADAR_PASSWORD || '').trim();
-  if (envUser && envPass) {
-    return {
-      configured: true,
-      source: 'env',
-      baseUrl: normalizeBaseUrl(env.RADAR_BASE_URL),
-      username: envUser,
-      password: envPass,
-    };
-  }
-
-  if (legacyAuthPath && fs.existsSync(legacyAuthPath)) {
-    try {
-      const parsed = parseKeyValueAuth(fs.readFileSync(legacyAuthPath, 'utf8'));
-      if (parsed.username && parsed.password) {
-        return {
-          configured: true,
-          source: 'legacy',
-          baseUrl: normalizeBaseUrl(parsed.baseUrl),
-          username: parsed.username,
-          password: parsed.password,
-        };
-      }
-    } catch {
-      // ignore unreadable legacy file
-    }
-  }
-
-  return {
-    configured: false,
-    source: 'none',
-    baseUrl: normalizeBaseUrl(fileData.baseUrl || fileData.base_url || env.RADAR_BASE_URL),
-    username: '',
-    password: '',
-  };
-}
-
 const buildFetchScript = ({ configPath, legacyAuthPath }) => `#!/usr/bin/env node
-import fs from 'node:fs';
+import { DEFAULT_TARGETS, resolveRadarAuth, resolveRadarTargetUrl } from './github-radar-auth.mjs';
 
 const CONFIG_PATH = ${JSON.stringify(configPath)};
 const LEGACY_AUTH_PATH = ${JSON.stringify(legacyAuthPath)};
-const DEFAULT_BASE_URL = ${JSON.stringify(DEFAULT_BASE_URL)};
-
-const DEFAULT_TARGETS = {
-  github: 'github/report.md',
-  youtube: 'youtube/report.md',
-  huggingface: 'huggingface/report.md',
-  leaderboards: 'leaderboards/report.md',
-  signals: 'signals/report.md',
-  news: 'news/report.md',
-  media: 'media/index.html',
-};
-
-function normalizeBaseUrl(raw) {
-  const s = String(raw || '').trim();
-  if (!s) return DEFAULT_BASE_URL;
-  return s.endsWith('/') ? s : s + '/';
-}
-
-function parseKv(text) {
-  const out = {};
-  for (const rawLine of String(text || '').split(/\\r?\\n/)) {
-    const line = rawLine.trim();
-    if (!line || line.startsWith('#')) continue;
-    const match = line.match(/^([A-Za-z0-9_.-]+)\\s*[:=]\\s*(.+)$/);
-    if (!match) continue;
-    const key = match[1].toLowerCase();
-    const val = match[2].trim().replace(/^['"]|['"]$/g, '');
-    if (['url', 'base_url', 'baseurl', 'radar_url'].includes(key)) out.baseUrl = val;
-    else if (['username', 'user', 'radar_user'].includes(key)) out.username = val;
-    else if (['password', 'pass', 'radar_password'].includes(key)) out.password = val;
-  }
-  return out;
-}
-
-function loadAuth() {
-  if (fs.existsSync(CONFIG_PATH)) {
-    try {
-      const data = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8'));
-      if (data?.username && data?.password) {
-        return { baseUrl: normalizeBaseUrl(data.baseUrl || data.base_url), username: data.username, password: data.password };
-      }
-    } catch {}
-  }
-  if (process.env.RADAR_USERNAME && process.env.RADAR_PASSWORD) {
-    return { baseUrl: normalizeBaseUrl(process.env.RADAR_BASE_URL), username: process.env.RADAR_USERNAME, password: process.env.RADAR_PASSWORD };
-  }
-  if (LEGACY_AUTH_PATH && fs.existsSync(LEGACY_AUTH_PATH)) {
-    const parsed = parseKv(fs.readFileSync(LEGACY_AUTH_PATH, 'utf8'));
-    if (parsed.username && parsed.password) {
-      return { baseUrl: normalizeBaseUrl(parsed.baseUrl), username: parsed.username, password: parsed.password };
-    }
-  }
-  throw new Error('未找到云端趋势雷达凭据，请先配置 ' + CONFIG_PATH + ' 或设置环境变量 RADAR_USERNAME / RADAR_PASSWORD');
-}
 
 const arg = (process.argv[2] || '').trim();
 if (!arg || arg === 'list' || arg === '--help' || arg === '-h') {
@@ -167,13 +34,17 @@ if (!arg || arg === 'list' || arg === '--help' || arg === '-h') {
   process.exit(0);
 }
 
-const relPath = (DEFAULT_TARGETS[arg] || arg).replace(/^\\/+/, '');
-const { baseUrl, username, password } = loadAuth();
-const url = new URL(relPath, baseUrl);
-const authHeader = 'Basic ' + Buffer.from(\`\${username}:\${password}\`, 'utf8').toString('base64');
+const auth = resolveRadarAuth({ configPath: CONFIG_PATH, legacyAuthPath: LEGACY_AUTH_PATH });
+if (!auth.configured) {
+  throw new Error('未找到云端趋势雷达凭据，请先配置 ' + CONFIG_PATH + ' 或设置环境变量 RADAR_USERNAME / RADAR_PASSWORD');
+}
+
+const { url, relPath } = resolveRadarTargetUrl(arg, auth.baseUrl);
+const authHeader = 'Basic ' + Buffer.from(\`\${auth.username}:\${auth.password}\`, 'utf8').toString('base64');
 
 const res = await fetch(url, {
   headers: { Authorization: authHeader, Accept: '*/*' },
+  redirect: 'error',
   signal: AbortSignal.timeout(30000),
 });
 if (!res.ok) {
@@ -221,6 +92,7 @@ node "${fetchScriptPath}" <主题或路径>
 export function createGithubRadarComponent({ DATA, directory }) {
   const radarDir = path.join(DATA, 'github-radar');
   const contractPath = path.join(radarDir, 'CONTRACT.md');
+  const authScriptPath = path.join(radarDir, 'github-radar-auth.mjs');
   const fetchScriptPath = path.join(radarDir, 'fetch.mjs');
   const configPath = path.join(radarDir, 'config.json');
   const legacyAuthPath = directory ? path.join(directory, 'API-KEYS', 'radar-web-auth.txt') : '';
@@ -235,6 +107,7 @@ export function createGithubRadarComponent({ DATA, directory }) {
     }
   };
 
+  syncFile(authScriptPath, authModuleSource);
   syncFile(fetchScriptPath, buildFetchScript({ configPath, legacyAuthPath }), 0o755);
   syncFile(contractPath, contract({ fetchScriptPath, directory }));
 

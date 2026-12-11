@@ -1,4 +1,4 @@
-import { $ } from './ui.js';
+import { $, toast } from './ui.js';
 import { api } from './api.js';
 
 export function initSessionRename({ selected, renderSessions, conversationScope }) {

@@ -126,11 +126,11 @@
 .chat-toolbar .chat-heading .chat-caption, .chat-toolbar .chat-heading .live-dot { display: none !important; }
 .session-tabs { display: flex; align-items: flex-end; gap: 2px; padding: 0 9px; min-width: 0; overflow-x: auto; scrollbar-width: none; align-self: flex-end; }
 .session-tabs::-webkit-scrollbar { display: none; }
-.session-tab { position: relative; display: inline-flex; align-items: center; gap: 6px; flex: 0 1 auto; min-width: 64px; max-width: 180px; height: 32px; padding: 0 6px 0 12px; border: 0; border-radius: 8px 8px 0 0; background: transparent; color: var(--muted); font-size: var(--font-size-13); cursor: pointer; }
+.session-tab { position: relative; display: inline-flex; align-items: center; flex: 0 0 auto; min-width: 64px; max-width: 168px; height: 32px; padding: 0 26px 0 15px; border: 0; border-radius: 8px 8px 0 0; background: transparent; color: var(--muted); font-size: var(--font-size-13); cursor: pointer; }
 .session-tab:not(.active):hover { background: color-mix(in oklch, var(--bg), var(--text) 5%); color: var(--text); }
 .session-tab.active { background: color-mix(in oklch, var(--bg), var(--text) 9%); color: var(--text); }
 .session-tab .tab-label { overflow: hidden; white-space: nowrap; flex: 1 1 auto; text-align: left; }
-.session-tab .tab-dot { display: none; box-sizing: border-box; flex: 0 0 4px; width: 4px; min-width: 4px; max-width: 4px; height: 4px; min-height: 4px; max-height: 4px; aspect-ratio: 1 / 1; padding: 0; border-radius: 50%; background: var(--dot-selected-connected); }
+.session-tab .tab-dot { position: absolute; left: 6px; top: 50%; transform: translateY(-50%); display: none; box-sizing: border-box; width: 4px; min-width: 4px; max-width: 4px; height: 4px; min-height: 4px; max-height: 4px; aspect-ratio: 1 / 1; padding: 0; border-radius: 50%; background: var(--dot-selected-connected); }
 .session-tab .tab-dot[data-state="running"] { display: block; animation: tab-dot-breathe 2.2s ease-in-out infinite; }
 .session-tab .tab-dot[data-state="unread"] { display: block; }
 @keyframes tab-dot-breathe {

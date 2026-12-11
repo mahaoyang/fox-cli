@@ -9,9 +9,26 @@ import { streamAsset } from './asset-stream.mjs';
 
 const MAX_BUNDLE_IMPORT_BYTES = 10 * 1024 * 1024 * 1024; // 10 GB
 const PENDING_IMPORT_TTL_MS = 15 * 60 * 1000;
+const MAX_PENDING_IMPORTS = 4;
+const TEMP_IMPORT_FILE_RE = /^fox-channel-import-[0-9a-f-]+\.zip$/i;
+
+async function sweepStaleImportTempFiles() {
+  const tmpRoot = os.tmpdir();
+  const cutoff = Date.now() - PENDING_IMPORT_TTL_MS;
+  const entries = await fs.promises.readdir(tmpRoot).catch(() => []);
+  await Promise.all(entries.map(async name => {
+    if (!TEMP_IMPORT_FILE_RE.test(name)) return;
+    const fullPath = path.join(tmpRoot, name);
+    const stat = await fs.promises.stat(fullPath).catch(() => null);
+    if (stat?.isFile() && stat.mtimeMs < cutoff) {
+      await fs.promises.unlink(fullPath).catch(() => {});
+    }
+  }));
+}
 
 export function createChannelsRoutes({ channelBridge }) {
   const pendingImports = new Map();
+  void sweepStaleImportTempFiles();
 
   function removePendingImport(uploadId) {
     const item = pendingImports.get(uploadId);
@@ -113,6 +130,11 @@ export function createChannelsRoutes({ channelBridge }) {
       if (dryRun) {
         try {
           const result = await channelBridge.importChannelBundle({ filePath, dryRun: true, decisions });
+          while (pendingImports.size >= MAX_PENDING_IMPORTS) {
+            const oldestId = pendingImports.keys().next().value;
+            const evictedPath = removePendingImport(oldestId);
+            if (evictedPath) await fs.promises.unlink(evictedPath).catch(() => {});
+          }
           const nextUploadId = randomUUID();
           const timer = setTimeout(() => {
             const expiredPath = removePendingImport(nextUploadId);

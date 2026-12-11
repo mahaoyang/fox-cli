@@ -54,3 +54,45 @@ const damagedZip = Buffer.from(configZip);
 const directoryOffset = damagedZip.readUInt32LE(damagedZip.length - 6);
 damagedZip.writeUInt32LE(0, directoryOffset + 16);
 assert.throws(() => readZip(damagedZip), /ZIP 文件校验失败/);
+
+// Verify HTTP body status codes, application-layer ZIP config transfer (async toolSettings + malformed JSON -> 400), and radar URL boundary checks.
+const { Readable } = await import('node:stream');
+const { body: parseHttpBody, readRawBody } = await import('../server/transport/http.mjs');
+await assert.rejects(readRawBody(Readable.from([Buffer.alloc(32)]), 16), { status: 413, code: 'payload_too_large' });
+await assert.rejects(parseHttpBody(Readable.from([Buffer.from('{broken')])), { status: 400, code: 'invalid_json' });
+
+const { createAccountRegistrationActions } = await import('../server/application/accounts/registration-actions.mjs');
+let savedRadarText = '';
+const asyncToolSettings = new Map([
+  ['github-radar-config', {
+    read: async () => ({ configured: true }),
+    export: async () => ({ baseUrl: 'https://example.com/radar/', username: 'u', password: 'p' }),
+    import: async ({ text }) => { savedRadarText = text; },
+  }],
+]);
+const regActions = createAccountRegistrationActions({
+  createZip,
+  readZip,
+  toolSettings: asyncToolSettings,
+  instances: new Map(),
+  importingProfiles: new Set(),
+  loginProcesses: new Map(),
+});
+const zipExportRes = await regActions({ operation: 'export-profiles', query: new URLSearchParams('format=zip') });
+assert.equal(zipExportRes.status, 200);
+assert.ok(zipExportRes.value.zip instanceof Uint8Array);
+const zipImportRes = await regActions({ operation: 'import-profiles', input: { zipBuffer: zipExportRes.value.zip, maxBytes: 1_000_000 } });
+assert.equal(zipImportRes.status, 201);
+assert.equal(zipImportRes.value.cloudImported, 1);
+assert.equal(JSON.parse(savedRadarText).username, 'u');
+
+const brokenJsonZip = createZip([{ name: 'profiles.json', data: Buffer.from('{broken') }]);
+const brokenRes = await regActions({ operation: 'import-profiles', input: { zipBuffer: brokenJsonZip, maxBytes: 1_000_000 } });
+assert.equal(brokenRes.status, 400);
+
+const { resolveRadarTargetUrl } = await import('../server/infrastructure/tools/github-radar-auth.mjs');
+assert.equal(resolveRadarTargetUrl('github', 'https://example.com/ops/radar/').url.href, 'https://example.com/ops/radar/github/report.md');
+for (const unsafe of ['https://evil.example/github/report.md', '//evil.example/x', '../secret', '/../../etc/passwd', 'github\\..\\secret']) {
+  assert.throws(() => resolveRadarTargetUrl(unsafe, 'https://example.com/ops/radar/'));
+}
+console.log('PASS: HTTP 400/413 guards, application-layer async config ZIP roundtrip, and radar URL boundary checks');

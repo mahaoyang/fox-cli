@@ -1,5 +1,6 @@
 #compshare-note:empty,
-#xiangongyun-note:empty { display: none; }
+#xiangongyun-note:empty,
+#github-radar-note:empty { display: none; }
 #cloud-providers-section .settings-action { gap: var(--space-8); }
 .cloud-provider-list { display: flex; flex-direction: column; gap: var(--space-12); }
 .cloud-provider-item { display: flex; flex-direction: column; gap: var(--space-6); }
