@@ -143,8 +143,7 @@ html[data-glass="on"] .scroll-to-bottom {
 }
 .composer-bottom { container: composer-toolbar / inline-size; align-items: end; margin-top: var(--space-8); }
 /* Separators belong to control groups, in the composer toolbar. */
-.usage-status > :is(#credit-usage, #context-usage, .auto-compact-controls, .model-controls:not(.chat-target)),
-.auto-compact-controls > #background-tasks {
+.usage-status > :is(#credit-usage, #context-usage, .auto-compact-controls, #background-tasks, .model-controls:not(.chat-target)) {
   position: relative;
   padding-inline-start: var(--space-10);
   background: linear-gradient(var(--line), var(--line)) left center / 1px 12px no-repeat;
@@ -194,12 +193,13 @@ html[data-glass="on"] .scroll-to-bottom {
 .usage-status .composer-action { color: var(--muted); }
 .usage-status .composer-action:is(:hover, :focus-visible):enabled { color: var(--text); }
 #compact-button {
-  display: inline-grid;
-  place-items: center;
-  inline-size: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   block-size: 20px;
+  margin-inline-start: -4px;
 }
-#compact-button .lucide { width: 14px; height: 14px; }
+#compact-button .lucide { width: 13px; height: 13px; transform: translateY(-1px); }
 #composer-defaults { display: inline-flex; align-items: center; } #composer-defaults .lucide { width: 13px; height: 13px; }
 
 
