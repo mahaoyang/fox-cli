@@ -29,7 +29,6 @@ import { createSessionActivity } from './modules/session-activity.js';
 import { bindLocalPaths } from './modules/local-paths.js';
 import { bindTranscriptCopy } from './modules/prompt-clipboard.js';
 import { initTooltips } from './modules/hover-cards.js';
-import { sessionImageResize } from '../shared/policies/settings.js';
 import { settingSwitches } from './modules/setting-schema.js';
 import { connectionStatus, clearConnection } from './modules/connection-state.js';
 import { configureNotifications, syncNotificationScope } from './modules/notifications.js';
@@ -60,7 +59,7 @@ import { createTranscriptEventHandler } from './features/session/transcript-even
 // applied only after the UI controllers and event listeners are initialized.
 const firstState = api('/api/state').then(data => ({ data }), error => ({ error }));
 const components = await loadComponents();
-$('#session-switches').innerHTML = settingSwitches({}, {level:'session', ids:{trustAllTools:'session-trust-tools',autoResize:'session-resize',autoCompact:'session-auto'}, threshold:{id:'session-threshold'}});
+$('#session-switches').innerHTML = settingSwitches({}, {level:'session', ids:{trustAllTools:'session-trust-tools',autoCompact:'session-auto'}, threshold:{id:'session-threshold'}});
 initPromptEditor();
 const state = { instances: [], selected: null, source: null, messages: [], commands: [], busy: false, replyPending: false, cancelRequested: false, initialized: null, configOptions: [], advertisedCommands: [], modes: [], contextUsage: null, contextDetails: null };
 configureNotifications(() => JSON.stringify([
@@ -411,6 +410,6 @@ window.addEventListener('pageshow', event => { if (event.persisted) { void refre
 initSelects();
 
 const slashSearch = initSlashSearch({ input: $('#prompt-input'), commands: () => cliCommands({ provider: selected()?.provider, compact: supports('compact'), modes: state.modes, advertised: state.advertisedCommands }), providerName: () => providerFor(selected()).name });
-initPromptFiles({ selected, ensureSession, insertAttachment, replaceAttachment, imageResizeEnabled: item => sessionImageResize(item, resources.get(`${item.id}:${item.sessionId}`)) });
+initPromptFiles({ selected, ensureSession, insertAttachment, replaceAttachment });
 
 initTooltips();

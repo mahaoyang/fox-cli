@@ -1,9 +1,6 @@
 // Fox defaults, not provider/model limits. Providers override documented rules.
 export default Object.freeze({
   id: 'generic',
-  resizeMaxEdge: 1568,
-  resizeMaxPixels: 1568 * 1568,
-  resizeDecodePixels: 40 * 1024 * 1024,
   inlineTextBytes: 64 * 1024,
   inlineImageBytes: 10 * 1024 * 1024,
   maxImages: Infinity,

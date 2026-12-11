@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { copySettings } from '../server/domain/creation-settings.mjs';
 import { transferSettings, applyTransferSettings, transferredWorkState } from '../server/application/sessions/transfer-settings.mjs';
 const source={provider:'kiro'}, target={provider:'codex',settings:copySettings({}, {model:'target-model',reasoningEffort:'low',trustAllTools:false})};
-const entry={settings:copySettings({}, {model:'foreign-model',reasoningEffort:'ultra',threshold:63,autoResize:false}),workState:{draft:'keep',queue:[{id:'q',text:'keep',editing:true}],pendingModelOptions:{model:'foreign-pending',effort:'ultra',effortId:'foreign-id'},compactionBlocked:true,queueConsumed:['q'],revision:999}};
+const entry={settings:copySettings({}, {model:'foreign-model',reasoningEffort:'ultra',threshold:63}),workState:{draft:'keep',queue:[{id:'q',text:'keep',editing:true}],pendingModelOptions:{model:'foreign-pending',effort:'ultra',effortId:'foreign-id'},compactionBlocked:true,queueConsumed:['q'],revision:999}};
 const settings=transferSettings(source,target,entry);
 assert.equal(settings.model,'target-model');assert.equal(settings.reasoningEffort,'low');assert.equal(settings.trustAllTools,false);assert.equal(settings.threshold,63);
 const work=transferredWorkState(entry.workState,settings);

@@ -7,7 +7,7 @@ import { resetInjectedMounts } from '../../domain/session-mounts.mjs';
 // Cross-CLI transfers carry portable preferences, never foreign model/effort IDs.
 // Target account defaults are read anew on every hop, including a return trip.
 export function transferSettings(source, target, entry) {
-  const common = Object.fromEntries(['autoResize', 'autoCompact', 'threshold'].filter(key => entry.settings?.[key] !== undefined).map(key => [key, entry.settings[key]]));
+  const common = Object.fromEntries(['autoCompact', 'threshold'].filter(key => entry.settings?.[key] !== undefined).map(key => [key, entry.settings[key]]));
   const pending = entry.workState?.pendingModelOptions;
   return copySettings(target.settings, {
     ...common,

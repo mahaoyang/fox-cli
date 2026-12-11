@@ -30,29 +30,29 @@ try{
  assert.equal(await page.locator('#profile-template').count(),0);
  await page.locator('#modal-cancel').click();
  await page.locator('#accounts-close').click();
- assert.equal(await page.locator('#auto-resize').isEnabled(),true);
+ assert.equal(await page.locator('#auto-compact').isEnabled(),true);
  const remember=page.waitForResponse(response=>response.url().endsWith('/session-defaults')&&response.request().method()==='PATCH');
- await page.locator('#auto-resize').uncheck();await remember;
+ await page.locator('#auto-compact').check();await remember;
  assert.equal(await page.locator('#composer-defaults').getAttribute('aria-label'),'重置默认');
  let current=(await api('/api/state')).instances.find(item=>item.id===a.id);
  assert.equal(current.conversations.length,0,'adjusting an empty composer must not create a session');
  assert.equal(current.settings.model,'','switching a toggle must not fill runtime model defaults');
- await api('/api/settings',{tools:{kiro:{threshold:93,autoCompact:true}}},'PATCH');
+ await api('/api/settings',{tools:{kiro:{threshold:93,autoCompact:false}}},'PATCH');
  assert.equal((await api(`/api/instances/${a.id}/session-defaults`)).settings.threshold,80,'remembered full snapshot isolates unedited fields');
  const prompt=page.waitForResponse(response=>response.url().endsWith('/prompt'));
  await page.locator('#prompt-input').fill('remember current history');await page.locator('#prompt-input').press('Enter');await prompt;
  await page.waitForFunction(()=>document.querySelector('#status-chip').textContent.includes('已连接')&&!document.querySelector('#cancel-reply').offsetParent);
  current=(await api('/api/state')).instances.find(item=>item.id===a.id);
  const first=current.conversations[0];
- assert.equal(first.settings.autoResize,false);assert.equal(first.settings.threshold,80);
+ assert.equal(first.settings.autoCompact,true);assert.equal(first.settings.threshold,80);
  const reset=page.waitForResponse(response=>response.url().endsWith('/session-defaults')&&response.request().method()==='PATCH');
  await page.locator('#composer-defaults').click();await reset;
  assert.equal(await page.locator('#defaults-menu').count(),0);
  assert.equal(await page.locator('#composer-defaults').getAttribute('aria-label'),'重置默认');
- assert.equal(await page.locator('#auto-compact').isChecked(),false,'reset does not change the active session');
+ assert.equal(await page.locator('#auto-compact').isChecked(),true,'reset does not change the active session');
  assert.equal(await page.locator('#compact-threshold').inputValue(),'80');
  await page.locator('#session-tab-new').click();await page.locator('#session-modal').waitFor({state:'visible'});
- assert.equal(await page.locator('#session-auto').isChecked(),true);assert.equal(await page.locator('#session-threshold').inputValue(),'93');
+ assert.equal(await page.locator('#session-auto').isChecked(),false);assert.equal(await page.locator('#session-threshold').inputValue(),'93');
  await page.locator('#session-cancel').click();
  // Handoff uses target parameters, preserves history, and selects the linked
  // session even when the target already has a locally selected unrelated session.

@@ -122,7 +122,7 @@ try {
   assert.equal((await api('/api/state', null, 'GET')).instances.find(i => i.id === b.id).conversations.length, 1);
   // Continue on the target, modify current files/preferences, then migrate back.
   await fs.writeFile(path.join(result.cwd, 'project.txt'), 'latest work on B');
-  await api(`/api/instances/${b.id}/work-state`, { sessionId: transferred.sessionId, value: { draft: 'latest B draft', autoResize: false, threshold: 57, pendingModelOptions: {model:'foreign-pending',effortId:'foreign-depth',effort:'ultra'} } }, 'PATCH');
+  await api(`/api/instances/${b.id}/work-state`, { sessionId: transferred.sessionId, value: { draft: 'latest B draft', threshold: 57, pendingModelOptions: {model:'foreign-pending',effortId:'foreign-depth',effort:'ultra'} } }, 'PATCH');
   await api(`/api/instances/${a.id}/session-defaults`, {settings:{reasoningEffort:'high'}}, 'PATCH');
   const beforeDefaults = (await api('/api/state', null, 'GET')).instances.map(item=>[item.id,item.settings]);
   const back = await api(`/api/instances/${b.id}/transfer`, {sessionId:transferred.sessionId,targetId:a.id});

@@ -14,8 +14,8 @@ app.tools.kiro.threshold=90; refreshSessionDefaults(legacy,app.tools);
 assert.equal(legacy.settings.threshold,61);
 const fresh={settingsSource:'global',provider:'kiro'};
 refreshSessionDefaults(fresh,app.tools); assert.equal(fresh.settings.threshold,90);
-rememberSessionDefaults(fresh,null,{autoResize:false}); app.tools.kiro.threshold=95; refreshSessionDefaults(fresh,app.tools);
-assert.equal(fresh.settings.threshold,90); assert.equal(fresh.settings.autoResize,false);
+rememberSessionDefaults(fresh,null,{autoCompact:true}); app.tools.kiro.threshold=95; refreshSessionDefaults(fresh,app.tools);
+assert.equal(fresh.settings.threshold,90); assert.equal(fresh.settings.autoCompact,true);
 const data=await fs.mkdtemp(path.join(os.tmpdir(),'fox-defaults-'));
 let child,base;
 async function start() {
@@ -39,7 +39,7 @@ try {
  const b=(await api('/api/instances',{name:'B',simulation:true})).instance;
  assert.equal(a.settingsSource,'global');
  const old=await api(`/api/instances/${a.id}/sessions`,{});
- await api(`/api/instances/${a.id}/session-defaults`,{sessionId:old.sessionId,settings:{autoResize:false,threshold:63}},'PATCH');
+ await api(`/api/instances/${a.id}/session-defaults`,{sessionId:old.sessionId,settings:{threshold:63}},'PATCH');
  await api('/api/settings',{tools:{kiro:{autoCompact:true,threshold:91}}},'PATCH');
  let state=(await api('/api/state')).instances;
  assert.equal(state.find(x=>x.id===a.id).settings.threshold,63);

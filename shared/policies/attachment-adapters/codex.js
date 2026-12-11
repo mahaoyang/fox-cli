@@ -5,8 +5,6 @@ const sourceImageInputBytes = 1024 * 1024 * 1024;
 export default Object.freeze({
   ...common,
   id: 'codex',
-  resizeMaxEdge: 2048,
-  resizeMaxPixels: 2048 * 2048,
   sourceRevision: '23934d31b15b1127c83535f84854e5009f7cd51d',
   sourceImageInputBytes,
   inlineImageBytes: Math.min(common.inlineImageBytes, sourceImageInputBytes),

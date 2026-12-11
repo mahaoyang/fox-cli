@@ -295,7 +295,7 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null, backgr
     });
   }
 
-  async function runBridge(args, { timeout = 60000, channelId = '', confirmed = true } = {}) {
+  async function runBridge(args, { timeout = 60000, channelId = '', confirmed = true, replyWrite = false } = {}) {
     const bin = await ensureInstalled();
     const proxy = channelId ? await getChannelProxy(channelId) : null;
     const localProxyUrl = channelId ? await ensureChannelProxyUrl(channelId, proxy) : null;
@@ -311,12 +311,16 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null, backgr
               if (parsed.ok) return resolve(parsed.data);
               const e = new Error(parsed.error?.message || 'channel-bridge 执行失败');
               e.code = parsed.error?.code || 'INTERNAL_ERROR';
-              e.status = (e.code === 'AUTH_REQUIRED' || e.code === 'CREDENTIALS_MISSING') ? 400 : 500;
+              if (e.code === 'REPLY_UNCONFIRMED') e.status = 409;
+              else e.status = (e.code === 'AUTH_REQUIRED' || e.code === 'CREDENTIALS_MISSING') ? 400 : 500;
               return reject(e);
             }
           } catch {
             // fall through
           }
+        }
+        if (replyWrite) {
+          return reject(Object.assign(new Error('回复发送结果待核实，请先查看该评论的回复'), { code: 'REPLY_UNCONFIRMED', status: 409 }));
         }
         if (err) {
           const e = new Error((stderr || err.message || 'channel-bridge 执行失败').trim());
@@ -1013,14 +1017,15 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null, backgr
   }
 
   function replyToVideoComment(channelId, parentId, text) {
-    return runBridge(['comments', 'reply', `--text=${text}`, '--', channelId, parentId], { channelId });
+    return runBridge(['comments', 'reply', `--text=${text}`, '--', channelId, parentId], { channelId, replyWrite: true });
   }
 
-  async function listEpisodes(channelId, { limit = 30 } = {}) {
+  async function listEpisodes(channelId, { limit = 30, offset = 0 } = {}) {
     const id = String(channelId || '').trim();
     if (!id) throw Object.assign(new Error('缺少频道标识'), { status: 400 });
-    const count = Math.max(1, Math.min(200, Number(limit) || 30));
-    return runBridge(['memory', 'list', id, '--limit', String(count)]);
+    const count = Math.max(1, Math.min(200, Math.trunc(Number(limit)) || 30));
+    const start = Number.isSafeInteger(offset) && offset >= 0 ? offset : 0;
+    return runBridge(['memory', 'list', '--limit', String(count), '--offset', String(start), '--', id]);
   }
 
   async function startAuth(channelId) {

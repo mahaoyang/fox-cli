@@ -28,6 +28,7 @@ async function sweepStaleImportTempFiles() {
 
 export function createChannelsRoutes({ channelBridge }) {
   const pendingImports = new Map();
+  const commentWrites = new Map();
   void sweepStaleImportTempFiles();
 
   function removePendingImport(uploadId) {
@@ -314,9 +315,15 @@ export function createChannelsRoutes({ channelBridge }) {
       const video = resource === 'videos' && action === 'comments';
       const channelId = decodeURIComponent(channel);
       const targetId = decodeURIComponent(target);
+      const writeKey = JSON.stringify([channelId, targetId]);
       if ((replies || video) && req.method === 'GET') {
         const pageToken = url.searchParams.get('pageToken') || '';
-        return sendJson(res, 200, await channelBridge.listVideoComments(channelId, targetId, { replies, pageToken }));
+        const previous = replies && commentWrites.get(writeKey);
+        const page = await channelBridge.listVideoComments(channelId, targetId, { replies, pageToken });
+        if (previous?.uncertain && !pageToken && commentWrites.get(writeKey) === previous) {
+          commentWrites.delete(writeKey);
+        }
+        return sendJson(res, 200, page);
       }
       if (replies && req.method === 'POST') {
         const payload = await body(req);
@@ -324,7 +331,24 @@ export function createChannelsRoutes({ channelBridge }) {
         if (!text || Array.from(text).length > 10000 || text.includes('\0')) {
           return sendJson(res, 400, { error: '请输入 1–10000 字的回复' });
         }
-        return sendJson(res, 200, await channelBridge.replyToVideoComment(channelId, targetId, text));
+        const previous = commentWrites.get(writeKey);
+        if (previous) {
+          const { uncertain } = previous;
+          return sendJson(res, 409, {
+            code: uncertain ? 'REPLY_UNCONFIRMED' : 'REPLY_PENDING',
+            error: uncertain ? '回复发送结果待核实，请先查看该评论的回复' : '这条评论已有回复正在发送',
+          });
+        }
+        const write = { uncertain: false };
+        commentWrites.set(writeKey, write);
+        try {
+          return sendJson(res, 200, await channelBridge.replyToVideoComment(channelId, targetId, text));
+        } catch (error) {
+          write.uncertain = error.code === 'REPLY_UNCONFIRMED';
+          throw error;
+        } finally {
+          if (!write.uncertain) commentWrites.delete(writeKey);
+        }
       }
     }
 
@@ -365,7 +389,7 @@ export function createChannelsRoutes({ channelBridge }) {
 
     if (action === 'episodes' && req.method === 'GET') {
       const limit = Number(url.searchParams.get('limit')) || 30;
-      return sendJson(res, 200, await channelBridge.listEpisodes(channelId, { limit }));
+      return sendJson(res, 200, await channelBridge.listEpisodes(channelId, { limit, offset: Number(url.searchParams.get('offset')) }));
     }
 
     if (action === 'auth' && req.method === 'POST') {

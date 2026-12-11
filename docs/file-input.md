@@ -39,12 +39,6 @@
 
 参考：[Kiro 文件引用](https://kiro.dev/docs/cli/chat/file-references/)（文本超过 250 KB 截断，二进制不支持 `@` 展开）、[Kiro 上下文管理](https://kiro.dev/docs/cli/chat/context/)（大型内容按需检索）、[Codex 图片输入](https://learn.chatgpt.com/docs/image-inputs?surface=cli)（图片使用专门输入方式）。本应用路径策略独立于各 CLI 的原生上传限制。
 
-### 自动缩图
-
-设置页每个 CLI 的“跳过审核”右侧提供独立的“自动缩图”开关（默认开启，新配置和新会话逐层复制，当前会话修改后下次添加图片生效）。只处理允许内嵌的静态 PNG/JPEG，等比缩小、不放大、不裁切。Codex 适配层使用 2048 像素长边；Kiro 和通用策略使用 1568 像素长边。这是 Fox 的保守预算，不代表所有模型的硬限制或固定 token 节省比例。PNG 保留无损编码与透明度，JPEG 使用 0.9 质量；结果更大、解码失败、超处理预算则保留原输入。GIF、WebP 和 APNG 保留原格式，避免动画被压成单帧。
-
-本机路径附件、大文件和 Kiro 优先路径规则先于缩图，不读取、上传或复制这些原文件。Kiro 内嵌超过 10 张后仍回退路径；CLI 的大小限制和运行时图片能力检查继续生效。关闭开关仅关闭 Fox 预处理，无法禁止 CLI 或模型自身的缩放。开关按 CLI 默认、配置、会话分别保存；参见 [设置层级](settings-levels.md)。
-
-参考社区 [Hermes vision 工具](https://github.com/NousResearch/hermes-agent/blob/main/tools/vision_tools.py)、[Kiro 图片文档](https://kiro.dev/docs/cli/chat/images/)、[OpenAI 图像 token 说明](https://developers.openai.com/api/docs/guides/images-vision)。
+内嵌图片使用原始字节，并遵循目标 CLI 的附件大小上限。
 
 输入框撤销历史最多保留 100 个状态，按 UTF-16 文本估算总容量约 2 MiB；超限静默淘汰最早状态（FIFO）。当前草稿始终完整保留，单份草稿超过预算时仅保留当前状态。切换或重设草稿时清空旧撤销记录。输入区域限高并内部滚动，长文本自动折行。

@@ -18,16 +18,7 @@ try {
  browser=await chromium.launch({...(process.env.FOX_CHROMIUM_PATH?{executablePath:process.env.FOX_CHROMIUM_PATH}:{}),headless:true,args:['--no-sandbox']});
  const page=await browser.newPage({viewport:{width:1200,height:900}}), errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto(base);await page.locator('.instance-item').dispatchEvent('click');
- // Current-session switches persist and ignore later parent-template edits.
- await page.locator('#auto-resize').uncheck();
- await page.waitForTimeout(350);
- await api('settings',{tools:{codex:{autoResize:true}}},'PATCH');
- await api(route,{settings:{autoResize:true}},'PATCH');
- await page.reload();await page.locator('.instance-item').dispatchEvent('click');
- assert.equal(await page.locator('#auto-resize').isChecked(),false);
- const snapshot=await api('state'); const owned=snapshot.instances.find(item=>item.id===instance.id).conversations;
- const current=owned.find(entry=>entry.sessionId===session.sessionId);
- assert.equal(current.settings.autoResize,false);assert.equal(current.workState.autoResize,false);
+ assert.equal(await page.locator('#auto-resize').count(),0);
  const input=page.locator('#prompt-input');await input.fill('before  after');await input.evaluate(el=>el.setSelectionRange(7,7));
  assert.equal(await page.locator('.prompt-attach').count(),0);
  const uploadedFile = name => page.waitForResponse(response => response.url().includes('/files?') && response.request().method() === 'POST' && response.request().postDataJSON()?.name === name && response.request().postDataJSON()?.data).then(response => response.json());
@@ -108,9 +99,26 @@ try {
  await input.fill('/mod');await page.locator('.slash-search:not(.hidden)').waitFor();await input.press('Tab');
  assert.equal(await input.evaluate(el=>el.value),'/model ');
  await input.fill('line one');await input.press('Shift+Enter');await input.press('a');assert.equal(await input.evaluate(el=>el.value),'line one\na');
- const image=await api(route+'/files?sessionId='+encodeURIComponent(session.sessionId),{name:'preview.png',data:'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII='});
- await input.fill(image.token);await page.locator('.prompt-file svg').hover();await page.locator('.file-preview img').waitFor();
- assert.equal(await page.locator('.file-preview img').evaluate(el=>el.complete && el.naturalWidth>0),true);
+ await input.fill('');
+ const imageRequest = page.waitForRequest(request => request.url().includes('/files?') &&
+   request.method() === 'POST' && request.postDataJSON()?.name === 'preview.png' && request.postDataJSON()?.data);
+ const imageUpload = uploadedFile('preview.png');
+ const originalImage = await input.evaluate(el => {
+   const canvas = document.createElement('canvas');
+   canvas.width = 2400;
+   canvas.height = 1200;
+   const dataUrl = canvas.toDataURL('image/png');
+   const data = new DataTransfer();
+   const bytes = Uint8Array.from(atob(dataUrl.split(',')[1]), char => char.charCodeAt(0));
+   data.items.add(new File([bytes], 'preview.png', { type: 'image/png' }));
+   el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+   return dataUrl.split(',')[1];
+ });
+ assert.equal((await imageRequest).postDataJSON().data, originalImage);
+ const image = await imageUpload;
+ await page.waitForFunction(token => document.querySelector('#prompt-input').value === token, image.token);
+ await page.locator('.prompt-file svg').hover();
+ await page.waitForFunction(() => document.querySelector('.file-preview img')?.naturalWidth === 2400);
  // Native path previews use the same mini-window without uploading or copying.
  const nativeImage=path.join(session.session.cwd,'native-preview.png');
  await fs.writeFile(nativeImage,Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=','base64'));

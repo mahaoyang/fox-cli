@@ -35,36 +35,23 @@ assert.equal(modelProfile.model, 'model-v1');
 assert.throws(() => copySettings({}, { model: 1 }));
 assert.throws(() => copySettings({}, { model: 'invalid\nmodel' }));
 
-assert.equal(copySettings({}, {autoResize:false}).autoResize, false);
-assert.throws(() => copySettings({}, {autoResize:null}));
-
-// Every switch snapshots independently across all three durable levels.
-const defaults = copySettings({}, {autoResize:false,autoCompact:true,trustAllTools:false});
+// Retired settings in existing profiles and new patches are ignored.
+assert.deepEqual(copySettings({autoResize:true}, {autoResize:false}), copySettings());
+const defaults = copySettings({}, {autoCompact:true,trustAllTools:false});
 const ownedProfile = copySettings(defaults);
 const ownedSession = copySettings(ownedProfile);
-defaults.autoResize=true; defaults.autoCompact=false; defaults.trustAllTools=true;
-assert.equal(ownedProfile.autoResize,false);
-ownedProfile.autoResize=true;
-assert.equal(ownedSession.autoResize,false);
-const {sessionWorkSettings, liveSettingPatch, sessionImageResize} = await import('../shared/policies/settings.js');
-const {settingSwitches} = await import('../public/modules/setting-schema.js');
-assert.deepEqual(sessionWorkSettings(ownedSession),{autoResize:false,autoCompact:true,threshold:80});
-assert.deepEqual(liveSettingPatch({autoResize:false,trustAllTools:true,autoCompact:'false'}),{autoResize:false});
-assert.equal(sessionImageResize({sessionId:'one',settings:{autoResize:true},conversations:[{sessionId:'one',settings:ownedSession}]}),false);
-assert.equal(sessionImageResize({sessionId:'one',conversations:[{sessionId:'one',settings:ownedSession}]},{autoResize:true}),true);
-assert.ok(settingSwitches(ownedSession,{level:'cli',dataSetting:true}).includes('data-setting="autoResize"'));
-const normApp={tools:{codex:{autoResize:false}}};
-const normProfiles=new Map([['old',{id:'old',provider:'codex',settings:{autoCompact:false,trustAllTools:false}}],['explicit',{id:'explicit',provider:'codex',settings:{autoResize:false}}]]);
-normalizeCreationSettings(normApp,normProfiles);
-assert.equal(normProfiles.get('old').settings.autoResize,true);
-assert.equal(normProfiles.get('old').settings.trustAllTools,false);
-assert.equal(normProfiles.get('explicit').settings.autoResize,false);
-const {persistedSwitches}=await import('../shared/policies/settings.js');
-assert.equal(persistedSwitches(null).autoResize,true);
-assert.equal(persistedSwitches({autoResize:false}).autoResize,false);
-assert.equal(persistedSwitches({autoResize:'false'}).autoResize,true);
-assert.equal(sessionWorkSettings({}).autoResize,true);
-assert.equal(sessionImageResize({conversations:[]},{autoResize:'false'}),true);
+defaults.autoCompact=false; defaults.trustAllTools=true;
+assert.equal(ownedProfile.autoCompact,true);
+ownedProfile.autoCompact=false;
+assert.equal(ownedSession.autoCompact,true);
+const { sessionWorkSettings, liveSettingPatch, persistedSwitches } = await import('../shared/policies/settings.js');
+const { settingSwitches } = await import('../public/modules/setting-schema.js');
+assert.deepEqual(sessionWorkSettings(ownedSession),{autoCompact:true,threshold:80});
+assert.deepEqual(liveSettingPatch({autoResize:false,trustAllTools:true,autoCompact:'false'}),{});
+assert.deepEqual(liveSettingPatch({autoCompact:false}),{autoCompact:false});
+assert.ok(!settingSwitches(ownedSession,{level:'cli',dataSetting:true}).includes('autoResize'));
+assert.equal(persistedSwitches(null).trustAllTools,true);
+assert.equal(persistedSwitches({autoCompact:true}).autoCompact,true);
 const {SETTING_SCHEMA}=await import('../shared/policies/settings.js');
 for(const [key,field] of Object.entries(SETTING_SCHEMA)) {
  assert.equal(typeof field.default,'boolean',`${key}: declare default`);
@@ -74,25 +61,24 @@ for(const [key,field] of Object.entries(SETTING_SCHEMA)) {
 
 // Uncreated composers follow the latest template, even with legacy work values.
 const {composerWorkSettings}=await import('../shared/policies/settings.js');
-const previewProfile={settings:copySettings({}, {autoResize:false,autoCompact:true,threshold:65})};
-const staleWork={draft:'keep',queue:[{text:'keep'}],autoResize:true,autoCompact:false,threshold:80};
-assert.deepEqual(composerWorkSettings(previewProfile,staleWork),{...staleWork,autoResize:false,autoCompact:true,threshold:65});
-previewProfile.settings=copySettings({}, {autoResize:true,autoCompact:false,threshold:90});
+const previewProfile={settings:copySettings({}, {autoCompact:true,threshold:65})};
+const staleWork={draft:'keep',queue:[{text:'keep'}],autoCompact:false,threshold:80};
+assert.deepEqual(composerWorkSettings(previewProfile,staleWork),{...staleWork,autoCompact:true,threshold:65});
+previewProfile.settings=copySettings({}, {autoCompact:false,threshold:90});
 assert.equal(composerWorkSettings(previewProfile,staleWork).threshold,90);
-assert.equal(sessionImageResize(previewProfile,{autoResize:false}),true);
 previewProfile.sessionId='existing';
 assert.deepEqual(composerWorkSettings(previewProfile,staleWork),staleWork);
 assert.equal(staleWork.threshold,80,'reading a template must not mutate saved session work');
 
 const {sessionCreationSettings}=await import('../shared/policies/settings.js');
-for (const template of [{}, ownedProfile, {model:'',reasoningEffort:'',autoResize:false,autoCompact:true,trustAllTools:false,threshold:63}]) {
+for (const template of [{}, ownedProfile, {model:'',reasoningEffort:'',autoCompact:true,trustAllTools:false,threshold:63}]) {
   const automatic=sessionCreationSettings(template);
   const dialog=sessionCreationSettings(template,sessionWorkSettings(template));
   assert.deepEqual(automatic,dialog,'both creation paths use the same template snapshot');
   assert.notEqual(automatic,template);
 }
 assert.equal(sessionCreationSettings({model:'',reasoningEffort:''}).reasoningEffort,'');
-assert.deepEqual(sessionCreationSettings(ownedProfile,{autoResize:false,threshold:39}),{...sessionCreationSettings(ownedProfile),autoResize:false,threshold:39});
+assert.deepEqual(sessionCreationSettings(ownedProfile,{threshold:39}),{...sessionCreationSettings(ownedProfile),threshold:39});
 
 assert.equal(sessionTrustAllTools({settings:{trustAllTools:true}}),true);
 assert.equal(sessionTrustAllTools({settings:{trustAllTools:false}}),false);

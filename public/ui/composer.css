@@ -193,6 +193,13 @@ html[data-glass="on"] .scroll-to-bottom {
 .session-creating-overlay button { cursor: pointer; }
 .usage-status .composer-action { color: var(--muted); }
 .usage-status .composer-action:is(:hover, :focus-visible):enabled { color: var(--text); }
+#compact-button {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 20px;
+  block-size: 20px;
+}
+#compact-button .lucide { width: 14px; height: 14px; }
 #composer-defaults { display: inline-flex; align-items: center; } #composer-defaults .lucide { width: 13px; height: 13px; }
 
 

@@ -21,13 +21,12 @@ try {
   const page = await browser.newPage(), errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(base);
-  await page.waitForFunction(() => !document.querySelector('#auto-resize').disabled && document.querySelector('#current-model').textContent !== '—');
+  await page.waitForFunction(() => !document.querySelector('#auto-compact').disabled && document.querySelector('#current-model').textContent !== '—');
   const focused = () => page.waitForFunction(() => document.activeElement.id === 'prompt-input');
   await page.locator('#prompt-input').fill('draft');
-  await page.locator('#auto-resize').uncheck(); await focused();
+  await page.locator('#auto-compact').check(); await focused();
   await page.keyboard.type(' after toggle');
   assert.equal(await page.locator('#prompt-input').evaluate(element => element.value), 'draft after toggle');
-  await page.locator('#auto-compact').check(); await focused();
   await page.locator('#compact-threshold-display').click();
   await page.locator('#compact-threshold').fill('75');
   await page.keyboard.press('Enter'); await focused();

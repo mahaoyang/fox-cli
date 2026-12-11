@@ -116,7 +116,16 @@ export function setupChannels({ $, toast }) {
   let auditRevision = 0;
   let editingAssetId = null;
   const pollTimers = new Map();
-  const expandedEpisodes = new Map(); // channelId -> episodes[]
+  const expandedEpisodes = new Map();
+  const episodePageSize = 30;
+  async function loadEpisodePage(id, previous) {
+    const offset = previous?.rows.length || 0;
+    const page = await api(`/api/channels/${encodeURIComponent(id)}/episodes?limit=${episodePageSize + 1}&offset=${offset}`);
+    return {
+      rows: [...(previous?.rows || []), ...page.slice(0, episodePageSize)],
+      hasMore: page.length > episodePageSize,
+    };
+  }
   const expandedPlaylists = new Map(); // channelId -> playlists[]
   const expandedProxies = new Set();  // channelId
 
@@ -407,7 +416,8 @@ export function setupChannels({ $, toast }) {
       const id = ch.channel_id || ch.id || '';
       const authJob = ch.authJob;
       const isPending = authJob?.status === 'pending';
-      const episodes = expandedEpisodes.get(id);
+      const episodePage = expandedEpisodes.get(id);
+      const episodes = episodePage?.rows;
       const playlists = expandedPlaylists.get(id);
       const proxyOpen = expandedProxies.has(id);
       const proxy = ch.proxy;
@@ -520,6 +530,7 @@ export function setupChannels({ $, toast }) {
                   `;
                 }).join('')
                 : '<span class="settings-note">暂无已同步的往期视频记录，请点击「同步」拉取。</span>'}
+              ${episodePage.hasMore ? `<button type="button" class="compact-action" data-action="more-episodes" data-id="${escapeHtml(id)}">加载更早视频</button>` : ''}
             </div>
           ` : ''}
         </div>
@@ -606,7 +617,7 @@ export function setupChannels({ $, toast }) {
     if (action === 'video-comments') {
       const videoId = btn.dataset.videoId;
       const channel = currentStatus?.channels?.find(ch => (ch.channel_id || ch.id) === id);
-      const episode = expandedEpisodes.get(id)?.find(ep => ep.youtube_video_id === videoId);
+      const episode = expandedEpisodes.get(id)?.rows.find(ep => ep.youtube_video_id === videoId);
       if (channel?.authorized && episode) {
         comments.open({ channelId: id, videoId, title: episode.title || videoId, channelName: channel.name || id, opener: btn });
       }
@@ -744,8 +755,9 @@ export function setupChannels({ $, toast }) {
         toast(count === 0 ? '没有新内容（10 分钟内同步过会跳过）'
           : count ? `同步完成，共获取 ${count} 条视频记忆` : '频道往期视频同步完成');
         if (expandedEpisodes.has(id)) {
-          const eps = await api(`/api/channels/${encodeURIComponent(id)}/episodes?limit=30`);
-          expandedEpisodes.set(id, Array.isArray(eps) ? eps : []);
+          const previous = expandedEpisodes.get(id);
+          const page = await loadEpisodePage(id);
+          if (expandedEpisodes.get(id) === previous) expandedEpisodes.set(id, page);
         }
         await refreshStatus();
       } catch (error) {
@@ -805,16 +817,18 @@ export function setupChannels({ $, toast }) {
       return;
     }
 
-    if (action === 'episodes') {
-      if (expandedEpisodes.has(id)) {
+    if (action === 'episodes' || action === 'more-episodes') {
+      const previous = expandedEpisodes.get(id);
+      if (action === 'episodes' && previous) {
         expandedEpisodes.delete(id);
         render();
         return;
       }
       btn.disabled = true;
       try {
-        const eps = await api(`/api/channels/${encodeURIComponent(id)}/episodes?limit=30`);
-        expandedEpisodes.set(id, Array.isArray(eps) ? eps : []);
+        const page = await loadEpisodePage(id, previous);
+        if (expandedEpisodes.get(id) !== previous) return;
+        expandedEpisodes.set(id, page);
         render();
       } catch (error) {
         toast(error);

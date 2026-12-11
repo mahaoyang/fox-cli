@@ -2,7 +2,6 @@
 // they never read a live parent. UI preferences have a separate global owner.
 export const SETTING_SCHEMA = Object.freeze({
   trustAllTools: Object.freeze({label:'跳过审核', default:true, levels:['cli','profile','session'], live:false}),
-  autoResize: Object.freeze({label:'自动缩图', default:true, levels:['cli','profile','session'], live:true}),
   autoCompact: Object.freeze({label:'自动压缩', default:false, levels:['cli','profile','session'], live:true}),
 });
 export const SWITCH_KEYS = Object.freeze(Object.keys(SETTING_SCHEMA));
@@ -29,14 +28,6 @@ export function sessionWorkSettings(settings) {
 export function composerWorkSettings(item, work = {}) {
   return item?.sessionId ? work : { ...work, ...sessionWorkSettings(item?.settings) };
 }
-export function sessionImageResize(item, work = {}) {
-  if (!item?.sessionId) return persistedSwitches(item?.settings).autoResize;
-  const entry = item?.conversations?.find(entry => entry.sessionId === item.sessionId);
-  // Fallbacks are same-session snapshots, never current CLI/profile defaults.
-  return typeof work?.autoResize === 'boolean' ? work.autoResize : persistedSwitches(entry?.settings).autoResize;
-}
-
-
 // Both automatic first-message creation and the new-session dialog snapshot the
 // profile. Empty model/effort mean CLI default; never fill them from a live session.
 export function sessionCreationSettings(template = {}, overrides = {}) {

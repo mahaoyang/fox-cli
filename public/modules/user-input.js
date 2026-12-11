@@ -1,6 +1,4 @@
 import { agentExecution, currentAgentSession } from '../../shared/policies/agent-features.js';
-import { sessionImageResize } from '../../shared/policies/settings.js';
-import { resizeInlineImage } from './image-resize.js';
 import { hasPendingAttachments, hasFailedAttachments, registerPendingUpload, resolvePendingAttachments } from './pending-attachments.js';
 import { toast } from './ui.js';
 import { api } from './api.js';
@@ -20,7 +18,7 @@ function readBase64(file) {
   });
 }
 
-async function uploadFile(endpoint, { file, nativePath }, provider, resizeEnabled) {
+async function uploadFile(endpoint, { file, nativePath }, provider) {
   const mode = attachmentMode(provider, { name: file.name, size: file.size, native: !!nativePath });
   if (nativePath && mode === 'path') return `⟦路径:${encodeURIComponent(nativePath)}⟧`;
   if (nativePath) {
@@ -30,13 +28,12 @@ async function uploadFile(endpoint, { file, nativePath }, provider, resizeEnable
   if (mode === 'path' && file.size > PATH_FALLBACK_UPLOAD_BYTES) {
     throw new Error('无法获取原始本机路径；请在桌面版粘贴或拖入此文件，不会上传或复制');
   }
-  const inlineFile = mode === 'image' ? await resizeInlineImage(file, provider, resizeEnabled) : file;
-  const bytes = await inlineFile.arrayBuffer();
+  const bytes = await file.arrayBuffer();
   const digest = await crypto.subtle.digest('SHA-256', bytes);
   const hash = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
   const cached = await api(endpoint, 'POST', { name: file.name, hash });
   if (cached.token) return cached.token;
-  const data = await readBase64(inlineFile);
+  const data = await readBase64(file);
   const result = await api(endpoint, 'POST', { name: file.name, data, hash });
   return result.token;
 }
@@ -61,7 +58,7 @@ export function captureUserInput(value) {
 }
 
 // Shared file transfer for text editors; callers own draft insertion and lifecycle.
-export function bindUserInputFiles({ input, wrap, selected, ensureSession, replaceAttachment, imageResizeEnabled = sessionImageResize }) {
+export function bindUserInputFiles({ input, wrap, selected, ensureSession, replaceAttachment }) {
   function insert(token, start = input.selectionStart, stop = input.selectionEnd) {
     input.setRangeText(token,start,stop,'end'); input.dispatchEvent(new Event('input',{bubbles:true})); input.focus();
   }
@@ -83,7 +80,6 @@ export function bindUserInputFiles({ input, wrap, selected, ensureSession, repla
     const start = input.selectionStart, stop = input.selectionEnd, item = selected();
     if (!item || !files.length) return;
     const capturedFiles = files.map(file => ({ file, nativePath: nativeFilePath(file) }));
-    const resizeEnabled = imageResizeEnabled(item);
     const { attachmentProvider } = agentExecution(item.provider, currentAgentSession(item));
     const initialTokens = [];
     const pendingJobs = [];
@@ -119,7 +115,7 @@ export function bindUserInputFiles({ input, wrap, selected, ensureSession, repla
     const endpoint = `/api/instances/${item.id}/files?sessionId=${encodeURIComponent(sid)}`;
     await Promise.all(pendingJobs.map(async job => {
       try {
-        const token = await uploadFile(endpoint, job.captured, attachmentProvider, resizeEnabled);
+        const token = await uploadFile(endpoint, job.captured, attachmentProvider);
         if (!token) throw new Error('附件上传未返回文件引用');
         job.resolve(token);
         replaceToken(job.placeholder, token);

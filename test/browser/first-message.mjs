@@ -12,7 +12,7 @@ let browser;
 try {
   const [ready] = await once(server.stdout, 'data');
   base = 'http://127.0.0.1:' + String(ready).match(/FOX_READY:(\d+)/)[1];
-  const response = await fetch(`${base}/api/instances`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: '首条消息', simulation: true, settings: { model: 'simulation', reasoningEffort: 'high', autoResize: false, autoCompact: true, threshold: 67, trustAllTools: false } }) });
+  const response = await fetch(`${base}/api/instances`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: '首条消息', simulation: true, settings: { model: 'simulation', reasoningEffort: 'high', autoCompact: true, threshold: 67, trustAllTools: false } }) });
   assert.ok(response.ok);
   browser = await chromium.launch({ executablePath: process.env.FOX_CHROMIUM_PATH, headless: true, args: ['--no-sandbox'] });
   const page = await browser.newPage(), errors = [], prompts = [];
@@ -59,11 +59,9 @@ try {
   const entry = state.instances[0].conversations[0];
   assert.equal(prompts[0].sessionId, entry.sessionId);
   assert.equal(entry.session.configOptions.find(o => o.id === 'reasoning_effort').currentValue, 'high');
-  assert.equal(entry.workState.autoResize, false);
   assert.equal(entry.workState.autoCompact, true);
   assert.equal(entry.workState.threshold, 67);
   assert.equal(entry.trustAllTools, false);
-  assert.equal(await page.locator('#auto-resize').isChecked(), false);
   assert.equal(await page.locator('#auto-compact').isChecked(), true);
   assert.equal(await page.locator('#compact-threshold').inputValue(), '67');
   assert.equal(await page.locator('#prompt-input').evaluate(element => element.value), '');

@@ -7,6 +7,8 @@ export function bindChannelComments(modal, parent) {
   const more = modal.querySelector('[data-more-comments]');
   const closeButton = modal.querySelector('[data-close-comments]');
   let active;
+  const pendingWrites = new Set();
+  const unseenWrites = new Set();
 
   const element = (tag, text, className) => {
     const node = document.createElement(tag);
@@ -53,6 +55,13 @@ export function bindChannelComments(modal, parent) {
     loadReplies.type = 'button';
     loadReplies.hidden = !thread.reply_count;
     let token = '';
+    let needsRefresh = unseenWrites.has(endpoint);
+    let send;
+    let input;
+    if (needsRefresh) {
+      loadReplies.hidden = false;
+      loadReplies.textContent = '刷新回复';
+    }
     const seen = new Set();
     const appendReply = reply => {
       if (seen.has(reply.id)) return;
@@ -62,14 +71,26 @@ export function bindChannelComments(modal, parent) {
     loadReplies.onclick = async () => {
       loadReplies.disabled = true;
       feedback.textContent = '正在读取回复…';
+      if (pendingWrites.has(endpoint)) {
+        feedback.textContent = '这条评论已有回复正在发送';
+        loadReplies.disabled = false;
+        return;
+      }
+      const checking = needsRefresh || unseenWrites.has(endpoint);
       try {
-        const page = await readPage(endpoint, token);
+        const page = await readPage(endpoint, checking ? '' : token);
         if (active !== view) return;
         page.comments.forEach(appendReply);
         token = page.next_page_token;
         loadReplies.hidden = !token;
         loadReplies.textContent = '加载更多回复';
-        feedback.textContent = children.childElementCount ? '' : '暂无可查看的回复';
+        if (checking) {
+          needsRefresh = false;
+          unseenWrites.delete(endpoint);
+          if (send) send.disabled = false;
+        }
+        feedback.textContent = checking ? '请核对已有回复，再决定是否重新发送。'
+          : children.childElementCount ? '' : '暂无可查看的回复';
       } catch (error) {
         feedback.textContent = error.message;
       } finally {
@@ -82,13 +103,14 @@ export function bindChannelComments(modal, parent) {
       reply.type = 'button';
       const form = element('form', '', 'channel-comment-form');
       form.hidden = true;
-      const input = element('textarea');
+      input = element('textarea');
       input.rows = 3;
       input.maxLength = 10000;
       input.required = true;
       input.setAttribute('aria-label', `回复 ${thread.author || '评论'}`);
-      const send = element('button', `以${view.channelName}身份发送`, 'compact-action');
+      send = element('button', `以${view.channelName}身份发送`, 'compact-action');
       send.type = 'submit';
+      send.disabled = needsRefresh;
       form.append(input, send);
       reply.onclick = () => {
         form.hidden = !form.hidden;
@@ -97,20 +119,43 @@ export function bindChannelComments(modal, parent) {
       form.onsubmit = async event => {
         event.preventDefault();
         const text = input.value.trim();
-        if (!text || send.disabled) return;
+        if (!text || send.disabled || needsRefresh) return;
+        if (pendingWrites.has(endpoint)) {
+          feedback.textContent = '这条评论已有回复正在发送';
+          return;
+        }
+        function requireRefresh() {
+          needsRefresh = true;
+          unseenWrites.add(endpoint);
+          loadReplies.hidden = false;
+          loadReplies.textContent = '刷新回复';
+        }
+        if (unseenWrites.has(endpoint)) {
+          requireRefresh();
+          send.disabled = true;
+          feedback.textContent = '请先刷新并核对已有回复';
+          return;
+        }
+        pendingWrites.add(endpoint);
         send.disabled = input.disabled = true;
         feedback.textContent = '正在发送…';
         try {
           const posted = await api(endpoint, 'POST', { text });
-          if (active !== view) return;
+          if (active !== view) {
+            unseenWrites.add(endpoint);
+            return;
+          }
           appendReply(posted);
           input.value = '';
           form.hidden = true;
           feedback.textContent = '已发送';
         } catch (error) {
-          feedback.textContent = error.message;
+          if (error.code === 'REPLY_UNCONFIRMED' || error instanceof TypeError) requireRefresh();
+          if (active === view) feedback.textContent = error.message;
         } finally {
-          send.disabled = input.disabled = false;
+          pendingWrites.delete(endpoint);
+          send.disabled = needsRefresh;
+          input.disabled = false;
         }
       };
       article.append(reply, form);

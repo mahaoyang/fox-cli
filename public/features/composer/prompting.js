@@ -6,7 +6,7 @@ import { createStagingQueue } from '../composer/staging-queue.js';
 import { createQueueClient } from '../../core/queue-client.js';
 import { restoreRunningTask } from '../../modules/session-activity.js';
 import { runCompaction } from '../../modules/compaction.js';
-import { sessionCreationSettings, sessionImageResize } from '../../../shared/policies/settings.js';
+import { sessionCreationSettings } from '../../../shared/policies/settings.js';
 import { createChatStorage } from '../../modules/chat-storage.js';
 import { captureUserInput } from '../../modules/user-input.js';
 import { hasPendingAttachments, resolvePendingAttachments, stripPendingTokens } from '../../modules/pending-attachments.js';
@@ -37,7 +37,7 @@ export function createPrompting({ clearConversation, isClearing, annotations, st
       if (!current()) return;
       await applyPendingModelOptions();
       if (!current()) return;
-      $('#compact-button').textContent = '压缩'; renderUsage(); renderMessages(true);
+      renderUsage(); renderMessages(true);
     }
   }
   async function requestCompression() {
@@ -219,7 +219,7 @@ export function createPrompting({ clearConversation, isClearing, annotations, st
   function queueKey() { const item = selected(); return item?.sessionId ? `${item.id}:${item.sessionId}` : null; }
   function activeQueue() { return promptQueues.get(queueKey()) || []; }
   function pendingQueue() { return stagingQueue.list(queueKey()); }
-  const queueView = createQueueView({ state, selected, activityFor, activeQueue, pendingQueue, cancelPending: entry => stagingQueue.cancel(queueKey(), entry.id), captureView: conversationScope.capture, persistChatWork, ensureSession, imageResizeEnabled: item => sessionImageResize(item, resources.get(`${item.id}:${item.sessionId}`)), beginEdit: async entry => {
+  const queueView = createQueueView({ state, selected, activityFor, activeQueue, pendingQueue, cancelPending: entry => stagingQueue.cancel(queueKey(), entry.id), captureView: conversationScope.capture, persistChatWork, ensureSession, beginEdit: async entry => {
     const item = selected(), sessionId = item.sessionId, editToken = crypto.randomUUID();
     try { await queueClient.pause(item, sessionId, 'editing', entry?.id, editToken); }
     catch (error) { toast(error); return null; }

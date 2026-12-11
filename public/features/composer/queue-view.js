@@ -5,7 +5,7 @@ import { $, icon } from '../../modules/ui.js';
 import { browserPreference, rememberBrowserPreference } from '../../modules/preferences.js';
 import { bindSortable } from '../../modules/sortable.js';
 
-export function createQueueView({ state, selected, activeQueue, pendingQueue = () => [], cancelPending = () => {}, captureView, persistChatWork, beginEdit, activityFor, ensureSession, imageResizeEnabled }) {
+export function createQueueView({ state, selected, activeQueue, pendingQueue = () => [], cancelPending = () => {}, captureView, persistChatWork, beginEdit, activityFor, ensureSession }) {
   let queueCollapsed = false;
   try { queueCollapsed = browserPreference('queue-collapsed') === 'true'; } catch {}
   let activeQueueEditor = null, openingEditor = false;
@@ -42,7 +42,7 @@ export function createQueueView({ state, selected, activeQueue, pendingQueue = (
         editor.style.height = `${height}px`;
         editor.style.overflowY = editor.scrollHeight > maxHeight ? 'auto' : 'hidden';
       };
-      bindUserInputFiles({ input: editor, wrap: row, selected, ensureSession, imageResizeEnabled });
+      bindUserInputFiles({ input: editor, wrap: row, selected, ensureSession });
       fitEditor();
       let completion;
       const finish = save => {
