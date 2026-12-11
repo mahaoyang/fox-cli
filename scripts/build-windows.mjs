@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs/promises';
-import { availableParallelism } from 'node:os';
+import { availableParallelism, tmpdir } from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 
@@ -53,7 +53,14 @@ if (!checksums[`electron-v${version}-win32-x64.zip`]) throw new Error('官方清
 
 const compressionThreads = Math.min(availableParallelism(), 16);
 // Compress the bundled Electron and WSL Node binaries without changing offline startup.
-process.env.ELECTRON_BUILDER_COMPRESSION_LEVEL ??= '5';
+process.env.ELECTRON_BUILDER_COMPRESSION_LEVEL ??= '3';
+const finalOutputDir = path.resolve('release/windows');
+const useLocalNtfsBuild = /^\\\\wsl(?:\.localhost|\$)\\/i.test(winRoot);
+const buildOutputDir = useLocalNtfsBuild ? path.join(tmpdir(), 'fox-cli-win-build') : finalOutputDir;
+if (useLocalNtfsBuild) {
+  await fs.rm(buildOutputDir, { recursive: true, force: true });
+  await fs.mkdir(buildOutputDir, { recursive: true });
+}
 // electron-builder has no 7-Zip thread option. Scope the override to its NSIS payload.
 const builderUtil = require('builder-util');
 const builderExec = builderUtil.exec;
@@ -76,6 +83,7 @@ try {
   await build({
     targets:Platform.WINDOWS.createTarget(['nsis'], Arch.x64),
     config:{
+      directories:{output:buildOutputDir},
       electronDownload:{checksums},
       win:{icon:windowsIcon},
       nsis:{installerIcon:windowsIcon, uninstallerIcon:windowsIcon, installerHeaderIcon:windowsIcon}
@@ -85,4 +93,12 @@ try {
   builderUtil.exec = builderExec;
   await fs.writeFile(extractTemplate, originalExtract);
 }
+process.env.FOX_WIN_BUILD_DIR = buildOutputDir;
 await import('./verify-desktop.mjs');
+if (useLocalNtfsBuild) {
+  const pkgVersion = require('../package.json').version;
+  const installerName = `Fox CLI Setup ${pkgVersion}.exe`;
+  await fs.mkdir(finalOutputDir, { recursive: true });
+  await fs.copyFile(path.join(buildOutputDir, installerName), path.join(finalOutputDir, installerName));
+  await fs.rm(buildOutputDir, { recursive: true, force: true });
+}

@@ -41,7 +41,8 @@ function verifyWindowsIcons(file) {
   }
 }
 
-const unpacked = path.resolve('release/windows/win-unpacked');
+const outputDir = path.resolve(process.env.FOX_WIN_BUILD_DIR || 'release/windows');
+const unpacked = path.join(outputDir, 'win-unpacked');
 const root = path.join(unpacked, 'resources');
 const backend = path.join(root, 'backend');
 for (const file of ['server.mjs', 'node-linux', 'package.json', 'server', 'shared', 'public']) {
@@ -67,5 +68,5 @@ const backendPackage = JSON.parse(await fs.readFile(path.join(backend, 'package.
 assert.equal(backendPackage.version, project.version, '后端版本与安装包必须一致');
 assert.ok(!files.some(file => /\/(node_modules|test|\.desktop)\//.test(file)), '应用归档包含开发文件');
 verifyWindowsIcons(path.join(unpacked, 'Fox CLI.exe'));
-verifyWindowsIcons(path.resolve(`release/windows/Fox CLI Setup ${project.version}.exe`));
+verifyWindowsIcons(path.join(outputDir, `Fox CLI Setup ${project.version}.exe`));
 console.log('Windows 资源校验通过：应用与安装器含标准 DIB 图标，Electron 启动器、单层后端、Linux Node，无开发依赖。');
