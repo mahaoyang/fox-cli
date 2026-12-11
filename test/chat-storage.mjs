@@ -19,6 +19,7 @@ const options = {
   resources: createResourceState({ instances: () => [], report: message => { throw Error(message); } }),
   getQueueEditor: () => editor,
   clearQueueEditor: () => { editor = null; },
+  draftGroupFor: key => ['first:linked', 'second:linked'].includes(key) ? 'linked' : undefined,
 };
 let store = createChatStorage(options);
 store.syncDraft();
@@ -100,5 +101,31 @@ assert.equal(input.value, 'edited during upload ⟦second⟧ ⟦third⟧ ⟦back
 store.clearChatWork('restored', 'same-key');
 store.insertAttachment(target, '⟦deleted⟧');
 assert.equal(options.resources.records.has('restored:same-key'), false, 'late completion cannot recreate a deleted draft');
+options.resources.accept('first:linked', { draft: 'shared' });
+options.resources.accept('second:linked', { draft: 'shared' });
+profile = { id: 'first', sessionId: 'linked' };
+store.syncDraft();
+profile = { id: 'second', sessionId: 'linked' };
+store.syncDraft();
+assert.equal(input.value, 'shared');
+input.value = 'edited on second'; store.saveDraft();
+store.insertAttachment({ profileId: 'first', sessionId: 'linked', before: 'shared', start: 6, stop: 6 }, '⟦late⟧');
+assert.equal(input.value, 'edited on second ⟦late⟧', 'uploads follow the linked conversation');
+assert.equal(options.resources.get('first:linked').draft, 'shared', 'stale branch does not submit an older draft');
+document.activeElement = input;
+await options.resources.flush();
+options.resources.accept('second:linked', { draft: 'updated elsewhere' });
+store.syncDraft();
+assert.equal(input.value, 'updated elsewhere', 'a focused but unchanged input accepts a shared update');
+document.activeElement = null;
+options.resources.accept('first:@new', { draft: 'current new draft' });
+options.resources.accept('second:@new', { draft: 'older new draft' });
+profile = { id: 'first', sessionId: null };
+store.syncDraft();
+store.carryNewDraft('second');
+profile = { id: 'second', sessionId: null };
+store.syncDraft();
+assert.equal(input.value, 'current new draft\n\nolder new draft');
+assert.equal(options.resources.get('first:@new').draft, '');
 await options.resources.flush();
 console.log('PASS: drafts, queue edits, reload, new-session migration, deletion and profile isolation');

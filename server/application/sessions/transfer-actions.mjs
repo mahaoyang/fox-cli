@@ -8,6 +8,7 @@ import { contentText } from '../../../shared/policies/content.js';
 import { transferSettings, applyTransferSettings, transferredWorkState } from './transfer-settings.mjs';
 import { moveTransferFiles } from './transfer-files.mjs';
 import { actionResult } from '../result.mjs';
+import { applyComposerDraft, composerDraft } from '../../domain/conversation-draft.mjs';
 
 export function createSessionTransferActions({ transferReferences, transferContextPlan, conversationState, DATA, instances, instanceHome, lifecycle, conversations, sessions, saveConversations, sanitize, startAcp, providerSessions, hasActivePrompt, publish, rememberSession, sessionRegistry, saveSessionRegistry }) {
   return async ({ operation: command, input = {}, query = new URLSearchParams(), id, variant, item }) => {
@@ -98,13 +99,14 @@ export function createSessionTransferActions({ transferReferences, transferConte
         registry[created.sessionId] = original.cwd;
         saveSessionRegistry(registry);
       } else {
-        const { events, files, handoffPending, archivedAt, lastActivityAt, handoffBackground } = entry;
-        previous = { events, files, handoffPending, archivedAt, lastActivityAt, handoffBackground };
+        const { events, files, workState, handoffPending, archivedAt, lastActivityAt, handoffBackground } = entry;
+        previous = { events, files, workState, handoffPending, archivedAt, lastActivityAt, handoffBackground };
         delete entry.archivedAt;
       }
       const events = original.events;
       const { identified, incoming } = handoffHistory(events, entry, `${source.id}:${original.sessionId}`, source.provider);
       original.handoffGroup = entry.handoffGroup = group;
+      applyComposerDraft(entry, composerDraft(original.workState));
       original.handoffBackground = true;
       entry.handoffBackground = false;
       if (identified !== events) {

@@ -26,11 +26,11 @@ export function createToolsRoutes({ toolsService, toolSettings = new Map(), tool
     const settings = settingsMatch && toolSettings.get(settingsMatch[1]);
     if (settings) {
       const action = settingsMatch[2] || '';
-      if (action === '/import' && req.method === 'POST') return sendJson(res, 200, await settings.import(await body(req) || {}));
+      if (action === '/import' && req.method === 'POST' && settings.import) return sendJson(res, 200, await settings.import(await body(req) || {}));
       if (action === '/export' && req.method === 'GET' && settings.export) return sendJson(res, 200, await settings.export());
       if (!action && req.method === 'GET') return sendJson(res, 200, await settings.read());
-      if (!action && req.method === 'PUT') return sendJson(res, 200, await settings.save(await body(req) || {}));
-      if (!action && req.method === 'DELETE') return sendJson(res, 200, await settings.clear());
+      if (!action && req.method === 'PUT' && settings.save) return sendJson(res, 200, await settings.save(await body(req) || {}));
+      if (!action && req.method === 'DELETE' && settings.clear) return sendJson(res, 200, await settings.clear());
       return sendJson(res, 405, { error: '操作不受支持' });
     }
 

@@ -186,6 +186,11 @@ export function createPrompting({ clearConversation, isClearing, annotations, st
   }
 
   const { consumeDraft, restoreDraft, promptQueues, saveDraft, syncDraft, persistChatWork, clearChatWork: clearStoredWork, migrateNewDraft, carryNewDraft, insertAttachment, replaceAttachment } = createChatStorage({
+    draftGroupFor(key) {
+      const split = key.indexOf(':');
+      const profile = state.instances.find(item => item.id === key.slice(0, split));
+      return profile?.conversations?.find(entry => entry.sessionId === key.slice(split + 1))?.handoffGroup;
+    },
     selected, resources, annotations,
     getQueueEditor: () => queueView.getEditor(),
     clearQueueEditor: () => queueView.clearEditor(),

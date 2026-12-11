@@ -4,8 +4,9 @@ import { liveSettingPatch } from '../../../shared/policies/settings.js';
 import { actionResult } from '../result.mjs';
 import { copySettings } from '../../domain/creation-settings.mjs';
 import { normalizeMountsPatch } from '../../domain/session-mounts.mjs';
+import { applyComposerDraft, linkedDraftMembers } from '../../domain/conversation-draft.mjs';
 
-export function createSessionEditActions({ mountContexts, save, lifecycle, conversations, saveConversations, sanitize, publish, queueService }) {
+export function createSessionEditActions({ mountContexts, save, lifecycle, conversations, instances, saveConversations, sanitize, publish, queueService }) {
   return async ({ operation: command, input = {}, query = new URLSearchParams(), id, variant, item }) => {
       if (command === 'session-title') {
         const data = input, entry = conversations.get(id)?.get(data.sessionId);
@@ -55,10 +56,24 @@ export function createSessionEditActions({ mountContexts, save, lifecycle, conve
           clean.mounts = normalizeMountsPatch(value.mounts, target.workState?.mounts, mountContexts);
         }
         target.workState = { ...target.workState, ...clean, revision: (target.workState?.revision || 0) + 1 };
+        const changedProfiles = new Set();
+        if (target.handoffGroup && ('draft' in clean || 'annotations' in clean)) {
+          const draft = {};
+          if ('draft' in clean) draft.draft = clean.draft;
+          if ('annotations' in clean) draft.annotations = clean.annotations;
+          for (const [profileId, entry] of linkedDraftMembers(conversations, target.handoffGroup)) {
+            if (entry !== target && applyComposerDraft(entry, draft)) changedProfiles.add(profileId);
+          }
+          if (changedProfiles.size) changedProfiles.add(id);
+        }
         if (sessionId !== '@new') target.settings = copySettings(target.settings, {
           ...liveSettingPatch(clean),
           ...(clean.threshold !== undefined ? { threshold: clean.threshold } : {}) });
         if (sessionId === '@new') save(); else await saveConversations();
+        for (const profileId of changedProfiles) {
+          const profile = instances.get(profileId);
+          if (profile) publish(profileId, 'conversations', sanitize(profile));
+        }
         if (sessionId !== '@new' && Array.isArray(value.queue)) queueService?.workChanged(id, sessionId);
         return actionResult( 200, { ok: true, workState: target.workState });
       }

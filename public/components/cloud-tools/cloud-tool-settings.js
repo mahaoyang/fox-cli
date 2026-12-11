@@ -86,11 +86,75 @@ function bindToolSettings($, { id, fields, required, label }) {
   }).catch(() => {});
 }
 
+function bindFeaturizeSettings($) {
+  const provider = document.createElement('div');
+  provider.className = 'cloud-provider-item';
+  provider.innerHTML = `
+    <div class="cloud-provider-head">
+      <span>Featurize <span id="featurize-status" class="settings-note" role="status">待查询</span></span>
+      <button id="featurize-refresh" class="secondary-button small" type="button">查询状态</button>
+    </div>
+    <a id="featurize-install" class="settings-note hidden" href="https://docs.featurize.cn/docs/manual/ai-assistant" target="_blank" rel="noopener noreferrer">在 WSL 安装并连接 Featurize</a>
+    <div id="featurize-details" class="settings-note"></div>`;
+  $('#cloud-providers-section .cloud-provider-list').append(provider);
+  const status = $('#featurize-status');
+  const button = $('#featurize-refresh');
+  const install = $('#featurize-install');
+  const details = $('#featurize-details');
+  const price = value => value === null ? '—' : `¥${value}/小时`;
+  const list = labels => {
+    const element = document.createElement('ul');
+    for (const label of labels) {
+      const row = document.createElement('li');
+      row.textContent = label;
+      element.append(row);
+    }
+    return element;
+  };
+
+  button.addEventListener('click', async () => {
+    button.disabled = true;
+    status.textContent = '查询中…';
+    install.classList.add('hidden');
+    details.replaceChildren();
+    try {
+      const data = await api('/api/tools/featurize-status', 'GET', undefined, { timeout: 30000, retry: false });
+      if (data.status === 'uninstalled') {
+        status.textContent = '未安装';
+        install.classList.remove('hidden');
+        return;
+      }
+      status.textContent = data.name ? `已连接 · ${data.name}` : '已连接';
+      const overview = document.createElement('div');
+      const balance = data.balance === null ? '—' : `¥${data.balance.toFixed(2)}`;
+      overview.textContent = `余额 ${balance} · ${data.instances.length} 台实例 · ${data.queueCount} 个排队`;
+      details.append(overview);
+      if (data.instances.length) details.append(list(data.instances.map(item => [
+        item.name || item.id, item.status, item.gpu && `${item.gpu}${item.units ? ` × ${item.units}` : ''}`,
+        price(item.price), item.dueAt && `到期 ${item.dueAt}`,
+      ].filter(Boolean).join(' · '))));
+      const catalog = document.createElement('details');
+      const summary = document.createElement('summary');
+      summary.textContent = '机型与参考价格';
+      catalog.append(summary);
+      catalog.append(data.catalog.length ? list(data.catalog.map(item =>
+        `${item.type} · 可用 ${item.available ?? '—'} · ${price(item.price)}`)) : '暂无机型');
+      details.append(catalog);
+    } catch (error) {
+      status.textContent = '查询失败';
+      details.textContent = error.message;
+    } finally {
+      button.disabled = false;
+    }
+  });
+}
+
 export function bindCloudToolSettings($, enabled = () => true) {
   loadComponentStyle(new URL('./cloud-tool-settings.css', import.meta.url));
   insertComponent('general-settings', `<section class="settings-section" id="cloud-providers-section"><h3>云厂商</h3><div class="cloud-provider-list"><div class="cloud-provider-item" id="compshare-config-section"><div class="cloud-provider-head"><span>优云智算 <span id="compshare-status" class="settings-note">未配置</span></span><div class="settings-action"><button id="compshare-import-btn" class="secondary-button small" type="button">导入</button><button id="compshare-export-btn" class="secondary-button small hidden" type="button">导出</button><button id="compshare-clear-btn" class="secondary-button small hidden" type="button">清除</button></div></div><div class="cloud-provider-bar"><input id="compshare-public-key" autocomplete="off" placeholder="AccessKey ID" /><input id="compshare-private-key" type="password" autocomplete="off" placeholder="AccessKey Secret" /><button id="compshare-save-btn" class="primary-button small" type="button">保存</button></div><input id="compshare-import-file" type="file" accept=".json,.txt,.env" hidden><p id="compshare-note" class="settings-note" role="status"></p></div><div class="cloud-provider-item" id="xiangongyun-config-section"><div class="cloud-provider-head"><span>仙宫云 <span id="xiangongyun-status" class="settings-note">未配置</span></span><div class="settings-action"><button id="xiangongyun-import-btn" class="secondary-button small" type="button">导入</button><button id="xiangongyun-export-btn" class="secondary-button small hidden" type="button">导出</button><button id="xiangongyun-clear-btn" class="secondary-button small hidden" type="button">清除</button></div></div><div class="cloud-provider-bar"><input id="xiangongyun-api-key" type="password" autocomplete="off" placeholder="API Key" /><button id="xiangongyun-save-btn" class="primary-button small" type="button">保存</button></div><input id="xiangongyun-import-file" type="file" accept=".json,.txt,.env" hidden><p id="xiangongyun-note" class="settings-note" role="status"></p></div></div></section>`, 'cloud-tool-settings');
   if (!enabled('compshare')) $('#compshare-config-section')?.remove();
   if (!enabled('xiangongyun')) $('#xiangongyun-config-section')?.remove();
+  if (enabled('featurize')) bindFeaturizeSettings($);
   if (enabled('compshare')) bindToolSettings($, {
     id: 'compshare',
     fields: { publicKey: 'public-key', privateKey: 'private-key' },

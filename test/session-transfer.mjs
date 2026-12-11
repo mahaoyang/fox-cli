@@ -16,12 +16,21 @@ import { addFile } from '../server/infrastructure/files/attachments.mjs';
 import { moveTransferFiles, createTransferContextPlanner } from '../server/application/sessions/transfer-files.mjs';
 import { handoffPromptBlocks } from '../server/application/sessions/handoff.mjs';
 import { buildTransferContext } from '../server/application/sessions/transfer-context.mjs';
+import { migrateLinkedDrafts } from '../server/domain/conversation-draft.mjs';
 const continuationContext = entry => buildTransferContext(entry).context;
 const transferContextPlan = createTransferContextPlanner({ transferReferences, readCompactedRollout });
 const transferContext = async (entry, home, provider) => (await transferContextPlan(entry, home, provider)).context;
 const root = await fs.mkdtemp(path.join(os.tmpdir(), 'fox-transfer-'));
 let child, durableStore;
 try {
+  const older = { handoffGroup: 'legacy', handoffBackground: true, workState: { draft: 'older branch', queue: ['local'] } };
+  const visible = { handoffGroup: 'legacy', workState: { draft: 'current branch' } };
+  const legacy = new Map([['a', new Map([['one', older]])], ['b', new Map([['two', visible]])]]);
+  assert.equal(migrateLinkedDrafts(legacy), true);
+  assert.equal(older.workState.draft, 'current branch\n\nolder branch');
+  assert.equal(visible.workState.draft, older.workState.draft);
+  assert.deepEqual(older.workState.queue, ['local']);
+  assert.equal(migrateLinkedDrafts(legacy), false);
   const home = path.join(root, 'source'), target = path.join(root, 'target');
   const cwd = path.join(home, 'cwd'); await fs.mkdir(cwd, { recursive: true });
   await fs.writeFile(path.join(cwd, 'hello.txt'), 'hello');
@@ -154,7 +163,7 @@ try {
   const getSession = (profile, sid) => api(`/api/instances/${profile.id}/select-session`, { sessionId: sid, connect: false });
   const send = (profile, sid, text) => api(`/api/instances/${profile.id}/prompt`, { sessionId: sid, text });
   await api(`/api/instances/${a.id}/queue`, { sessionId: currentId, action: 'pause' });
-  await api(`/api/instances/${a.id}/work-state`, { sessionId: currentId, value: { draft: 'keep A draft', queue: [{ id: 'keep', text: 'keep A queue' }] } }, 'PATCH');
+  await api(`/api/instances/${a.id}/work-state`, { sessionId: currentId, value: { draft: 'keep A draft', annotations: [{ id: 'note', instruction: 'review this' }], queue: [{ id: 'keep', text: 'keep A queue' }] } }, 'PATCH');
   await send(a, currentId, 'A produced a first draft');
   await assert.rejects(
     () => api(`/api/instances/${a.id}/transfer`, { sessionId: currentId, targetId: b.id, mode: 'invalid' }),
@@ -167,7 +176,14 @@ try {
   assert.equal(review.profiles[1].conversations.find(entry => entry.sessionId === review.sessionId).handoffBackground, false);
   const bEntry = await getSession(b, review.sessionId);
   assert.equal(bEntry.cwd, returned.cwd);
-  assert.equal(bEntry.workState.draft, undefined);
+  assert.equal(bEntry.workState.draft, 'keep A draft');
+  assert.equal(bEntry.workState.annotations[0].instruction, 'review this');
+  assert.equal(bEntry.workState.queue?.length || 0, 0);
+  const editDraft = (profile, sessionId, draft) => api(`/api/instances/${profile.id}/work-state`, { sessionId, value: { draft } }, 'PATCH');
+  await editDraft(b, review.sessionId, 'edited in B');
+  assert.equal((await getSession(a, currentId)).workState.draft, 'edited in B');
+  await editDraft(b, review.sessionId, '');
+  assert.equal((await getSession(a, currentId)).workState.draft, '');
   const reviewContext = (await handoffPromptBlocks(bEntry, transferReferences))[0].text;
   assert.match(reviewContext, /A produced a first draft/);
   assert.match(reviewContext, new RegExp(`"provider":"${a.provider}"`));
@@ -178,6 +194,8 @@ try {
   port = await startServer();
   assert.equal((await getSession(a, currentId)).handoffBackground, true, 'background placement survives restart');
   assert.equal((await handoff(a, currentId, b)).sessionId, review.sessionId, 'linked session ID survives restart');
+  assert.equal((await getSession(b, review.sessionId)).workState.draft, '', 'cleared draft stays empty after restart and handoff');
+  await editDraft(b, review.sessionId, 'keep A draft');
   await api(`/api/instances/${b.id}/select-session`, { sessionId: review.sessionId, connect: true });
   await send(b, review.sessionId, 'B reviewed the first draft');
   assert.equal((await getSession(b, review.sessionId)).handoffPending, undefined, 'successful reply consumes pending context');
@@ -264,7 +282,7 @@ try {
     assert.match(output, /render remains available/);
   }
   console.log('PASS: account context reset preserves transcript and peers, group clear removes archived branches and queues across restart');
-  console.log('PASS: cross-CLI and same-CLI handoff, restart, incremental context, deduplication and per-session drafts/queues');
+  console.log('PASS: cross-CLI and same-CLI handoff, shared drafts, separate queues, restart, incremental context and deduplication');
   console.log('PASS: transfer files, uploads, local paths, symlinks, cross-provider session, draft/queue, source removal, target selection and failure preservation');
 } finally {
   if (child && child.exitCode === null) { child.kill('SIGTERM'); await once(child, 'exit'); }

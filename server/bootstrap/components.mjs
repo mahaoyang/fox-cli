@@ -19,9 +19,10 @@ export async function createComponentAgentEnvironment() {
 }
 
 export async function registerComponents({ ROOT, DATA, runtimes, local }) {
-  const [compshare, xiangongyun, media, bridge, radar] = await Promise.all([
+  const [compshare, xiangongyun, featurize, media, bridge, radar] = await Promise.all([
     loadOptionalComponent('compshare', async () => (await import('../infrastructure/components/compshare-cli.mjs')).createCompshareComponent({ ROOT, DATA })),
     loadOptionalComponent('xiangongyun', async () => (await import('../infrastructure/components/xiangongyun.mjs')).createXiangongyunComponent({ ROOT, DATA })),
+    loadOptionalComponent('featurize', async () => (await import('../infrastructure/components/featurize.mjs')).createFeaturizeComponent({ ROOT })),
     loadOptionalComponent('media-postprocess', async () => (await import('../infrastructure/components/media-postprocess.mjs')).createMediaPostprocessComponent({ ROOT, DATA })),
     loadOptionalComponent('channel-bridge', async () => {
       const [service, routes, tools] = await Promise.all([
@@ -50,10 +51,11 @@ export async function registerComponents({ ROOT, DATA, runtimes, local }) {
       return createGithubRadarComponent({ DATA, directory });
     }),
   ]);
-  const components = [local && { id: local.BUILTIN_LOCAL_ENV_ID, describe: () => local.getBuiltinLocalEnvTool({ ROOT }) }, compshare, xiangongyun, media, radar].filter(Boolean);
+  const components = [local && { id: local.BUILTIN_LOCAL_ENV_ID, describe: () => local.getBuiltinLocalEnvTool({ ROOT }) }, compshare, xiangongyun, featurize, media, radar].filter(Boolean);
   return {
     availability: {
       'channel-bridge': !!bridge, compshare: !!compshare, xiangongyun: !!xiangongyun,
+      featurize: !!featurize,
       'local-env': !!local, 'media-postprocess': !!media,
     },
     componentRoutes: bridge ? [bridge.route] : [],

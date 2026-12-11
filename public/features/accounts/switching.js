@@ -101,7 +101,13 @@ export function createAccountSwitching({ renderAccountUsage, readAccountUsage = 
     if (!item || !target) return;
     if (target.id === item.id) { if (pending) clearPending(); return; }
     const sessionId = item.sessionId;
-    if (!sessionId) { carryNewDraft(target.id); selectInstance(target.id); void saveAccountOrder(promote(state.instances.map(x => x.id), target.id)); return; }
+    if (!sessionId) {
+      carryNewDraft(target.id);
+      target.sessionId = null;
+      selectInstance(target.id);
+      void saveAccountOrder(promote(state.instances.map(x => x.id), target.id));
+      return;
+    }
     if (!idle()) {
       pending = { itemId: item.id, sessionId, targetId: target.id, kind, current: conversationScope.capture() };
       clearInterval(pendingTimer); pendingTimer = setInterval(settlePending, 400);

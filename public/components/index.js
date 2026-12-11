@@ -16,7 +16,7 @@ async function load(id, initialize) {
 
 export async function loadComponents() {
   const availability = await api('/api/components', 'GET', undefined, { timeout: 1500, retry: false }).catch(() => ({}));
-  const enabled = id => availability?.[id] !== false;
+  const enabled = id => id === 'featurize' ? availability?.[id] === true : availability?.[id] !== false;
   const views = {
     storybook: availability?.storybook === true,
     flow: availability?.flow === true,
@@ -25,7 +25,7 @@ export async function loadComponents() {
   const optional = (id, initialize) => enabled(id) ? load(id, initialize) : undefined;
   const [channels, cloudSettings, panels, rates, credits] = await Promise.all([
     optional('channel-bridge', () => import('./channels/channels.js')),
-    (enabled('compshare') || enabled('xiangongyun')) && load('cloud-tool-settings', () => import('./cloud-tools/cloud-tool-settings.js')),
+    (enabled('compshare') || enabled('xiangongyun') || enabled('featurize')) && load('cloud-tool-settings', () => import('./cloud-tools/cloud-tool-settings.js')),
     Object.values(views).some(Boolean) && load('session-panels', () => import('./session-panels/session-panels.js')),
     optional('model-pricing', () => import('./model-pricing/model-pricing.js')),
     optional('account-usage', () => import('./account-usage/credits.js')),

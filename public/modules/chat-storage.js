@@ -1,7 +1,7 @@
 import { $ } from './ui.js';
 
-// Draft and queue persistence is scoped by profile/session, with deletion cleanup.
-export function createChatStorage({ selected, getQueueEditor, clearQueueEditor, resources, annotations }) {
+// Native session keys route edits to the server, which shares linked composer drafts.
+export function createChatStorage({ selected, getQueueEditor, clearQueueEditor, resources, annotations, draftGroupFor = () => undefined }) {
   const drafts = new Map();
   const promptQueues = new Map();
   const snapshots = new Map();
@@ -21,6 +21,11 @@ export function createChatStorage({ selected, getQueueEditor, clearQueueEditor, 
   }
   let draftKey = null;
   function currentDraftKey() { const item = selected(); return item ? `${item.id}:${item.sessionId || '@new'}` : null; }
+  function visibleDraftKey(key) {
+    if (!draftKey || draftKey === key) return key;
+    const group = draftGroupFor(key);
+    return group && group === draftGroupFor(draftKey) ? draftKey : key;
+  }
   function persistChatWork() {
     try {
       const queues = Object.fromEntries([...promptQueues].filter(([, entries]) => entries.length).map(([key, entries]) =>
@@ -30,10 +35,14 @@ export function createChatStorage({ selected, getQueueEditor, clearQueueEditor, 
       for (const key of new Set([...snapshots.keys(), ...drafts.keys(), ...promptQueues.keys()])) {
         const draft = drafts.get(key) || '', queue = queues[key] || [];
         const next = snapshot(draft, queue);
-        if (snapshots.get(key) !== next) {
-          resources.set(key, { draft, queue });
-          snapshots.set(key, next);
-        }
+        const previous = snapshots.get(key);
+        if (previous === next) continue;
+        const old = previous ? JSON.parse(previous) : { draft: '', queue: [] };
+        const patch = {};
+        if (old.draft !== draft) patch.draft = draft;
+        if (JSON.stringify(old.queue) !== JSON.stringify(queue)) patch.queue = queue;
+        if (Object.keys(patch).length) resources.set(key, patch);
+        snapshots.set(key, next);
       }
     } catch {}
   }
@@ -48,6 +57,7 @@ export function createChatStorage({ selected, getQueueEditor, clearQueueEditor, 
     document.dispatchEvent(new CustomEvent('composer-draft-change', { detail: { key: draftKey, value: $('#prompt-input').value } }));
   }
   function consumeDraft(key, body) {
+    key = visibleDraftKey(key);
     const input = $('#prompt-input');
     const visible = draftKey === key;
     const current = visible ? input.value : drafts.get(key) || '';
@@ -57,6 +67,8 @@ export function createChatStorage({ selected, getQueueEditor, clearQueueEditor, 
     persistChatWork();
   }
   function restoreDraft(key, body) {
+    if (!resources.records.has(key)) return;
+    key = visibleDraftKey(key);
     const input = $('#prompt-input');
     const visible = draftKey === key;
     if ((visible ? input.value : drafts.get(key) || '') || !resources.records.has(key)) return;
@@ -66,8 +78,9 @@ export function createChatStorage({ selected, getQueueEditor, clearQueueEditor, 
   }
   // Async attachment results belong to their captured draft, even after navigation.
   function insertAttachment({ profileId, sessionId, before, start, stop }, text) {
-    const key = `${profileId}:${sessionId}`;
-    if (!resources.records.has(key)) return;
+    const captured = `${profileId}:${sessionId}`;
+    if (!resources.records.has(captured)) return;
+    const key = visibleDraftKey(captured);
     const visible = currentDraftKey() === key && draftKey === key;
     const input = $('#prompt-input');
     const value = visible ? input.value : drafts.get(key) || '';
@@ -103,9 +116,15 @@ export function createChatStorage({ selected, getQueueEditor, clearQueueEditor, 
       input.dispatchEvent(new Event('input', { bubbles: true }));
       replaced = true;
     }
+    const seenGroups = new Set();
+    const activeGroup = draftKey && draftGroupFor(draftKey);
+    if (replaced && activeGroup) seenGroups.add(activeGroup);
     let draftsChanged = false;
     for (const [key, value] of drafts.entries()) {
+      const group = draftGroupFor(key);
+      if (group && seenGroups.has(group)) continue;
       if (typeof value === 'string' && value.includes(placeholder)) {
+        if (group) seenGroups.add(group);
         const next = value.replace(placeholder, replacement);
         if (next) drafts.set(key, next);
         else drafts.delete(key);
@@ -117,24 +136,26 @@ export function createChatStorage({ selected, getQueueEditor, clearQueueEditor, 
     return replaced;
   }
   function syncDraft() {
-    const changed = hydrate();
     const key = currentDraftKey();
+    const input = $('#prompt-input');
+    const previous = drafts.get(draftKey) || '';
+    const hasUncapturedInput = Boolean(draftKey && input.value !== previous);
+    if (key !== draftKey && hasUncapturedInput) saveDraft();
+    const changed = hydrate();
     if (key === draftKey) {
       if (changed.has(key)) {
-        const input = $('#prompt-input');
         const raw = drafts.get(key) || '';
         const next = annotations ? annotations.migrate(key, raw) : raw;
         if (next !== raw) drafts.set(key, next);
         // Streaming metadata must not replace an actively edited draft (including IME text).
         if (input.value !== next) {
-          if (document.activeElement === input) saveDraft();
+          if (document.activeElement === input && hasUncapturedInput) saveDraft();
           else input.value = next;
         }
       }
       return;
     }
-    saveDraft(); draftKey = key;
-    const input = $('#prompt-input');
+    draftKey = key;
     const raw = drafts.get(key) || '';
     const next = annotations ? annotations.migrate(key, raw) : raw;
     if (next !== raw) drafts.set(key, next);
@@ -167,7 +188,6 @@ export function createChatStorage({ selected, getQueueEditor, clearQueueEditor, 
   }
 
   // An unsent new-chat draft follows the chat when its CLI or account changes before a session exists.
-  // It replaces any draft already waiting on the target. An empty draft leaves the target draft untouched.
   function carryNewDraft(targetId) {
     const item = selected();
     if (!item || item.sessionId || !targetId || targetId === item.id || draftKey !== `${item.id}:@new`) return;
@@ -176,8 +196,13 @@ export function createChatStorage({ selected, getQueueEditor, clearQueueEditor, 
     const from = draftKey, to = `${targetId}:@new`;
     const value = drafts.get(from);
     drafts.delete(from);
-    if (value) drafts.set(to, value);
-    if (annotations?.get(from).length) { annotations.set(to, annotations.get(from)); annotations.set(from, []); }
+    if (value) drafts.set(to, [...new Set([value, drafts.get(to)].filter(Boolean))].join('\n\n'));
+    if (annotations?.get(from).length) {
+      const items = new Map(annotations.get(to).map(item => [item.id, item]));
+      for (const item of annotations.get(from)) items.set(item.id, item);
+      annotations.set(to, [...items.values()]);
+      annotations.set(from, []);
+    }
     draftKey = null;
     persistChatWork();
   }
