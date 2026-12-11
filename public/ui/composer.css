@@ -199,7 +199,7 @@ html[data-glass="on"] .scroll-to-bottom {
   block-size: 20px;
   margin-inline-start: -4px;
 }
-#compact-button .lucide { width: 13px; height: 13px; transform: translateY(-1px); }
+#compact-button .lucide { width: 14px; height: 14px; }
 #composer-defaults { display: inline-flex; align-items: center; } #composer-defaults .lucide { width: 13px; height: 13px; }
 
 
