@@ -164,6 +164,9 @@ export function setupChannels({ $, toast }) {
   const closeModal = () => {
     statusRevision++;
     assetRefreshRevision++;
+    closeExportModal();
+    conflictClose?.click();
+    if (assetAddModal && !assetAddModal.classList.contains('hidden')) closeAssetModal();
     modal.classList.add('hidden');
     clearAllPolls();
   };
@@ -325,6 +328,8 @@ export function setupChannels({ $, toast }) {
       next();
     });
   }
+
+  conflictModal?.querySelector('.modal-backdrop')?.addEventListener('click', () => conflictClose?.click());
 
   function openExportModal() {
     const channels = (currentStatus?.channels || []).filter(ch => ch && ch.status !== 'archived');
@@ -1815,11 +1820,14 @@ export function setupChannels({ $, toast }) {
   window.addEventListener('fox:video-tools-changed', ({ detail }) => {
     if (detail.enabled) return;
     closeModal();
-    if (assetAddModal && !assetAddModal.classList.contains('hidden')) closeAssetModal();
   });
   closeBtn.onclick = closeModal;
   modal.querySelector('.modal-backdrop').onclick = closeModal;
   document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && !modal.classList.contains('hidden')) closeModal();
+    if (event.key !== 'Escape' || event.defaultPrevented || event.repeat || modal.classList.contains('hidden')) return;
+    if (exportModal && !exportModal.classList.contains('hidden')) closeExportModal();
+    else if (conflictModal && !conflictModal.classList.contains('hidden')) conflictClose?.click();
+    else if (assetAddModal && !assetAddModal.classList.contains('hidden')) closeAssetModal();
+    else closeModal();
   });
 }

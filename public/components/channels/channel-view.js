@@ -195,7 +195,8 @@ export function mountChannelDialogs() {
         </div>
       </div>
     </div>
-    <div id="channel-conflict-modal" class="modal hidden">
+  </div>
+  <div id="channel-conflict-modal" class="modal hidden">
     <div class="modal-backdrop"></div>
     <div class="modal-card" style="width:min(460px,92vw)">
       <div class="modal-head">
@@ -215,11 +216,11 @@ export function mountChannelDialogs() {
       </div>
     </div>
   </div>
-  <div id="channel-export-modal" class="modal hidden">
+  <div id="channel-export-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="channel-export-title">
     <div class="modal-backdrop"></div>
     <div class="modal-card" style="width:min(460px,92vw)">
       <div class="modal-head">
-        <h2>导出频道备份 (.zip)</h2>
+        <h2 id="channel-export-title">导出频道备份 (.zip)</h2>
         <button id="channel-export-close" class="icon-button" aria-label="关闭"><svg class="lucide" aria-hidden="true"><use href="/icons.svg#x"></use></svg></button>
       </div>
       <div class="modal-content" style="display:flex;flex-direction:column;gap:10px">
@@ -234,6 +235,5 @@ export function mountChannelDialogs() {
         </div>
       </div>
     </div>
-  </div>
-</div>`, 'channel-dialogs');
+  </div>`, 'channel-dialogs');
 }

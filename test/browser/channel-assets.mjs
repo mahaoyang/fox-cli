@@ -64,6 +64,9 @@ try {
       }
       return route.fulfill({ json: { authJob: channel.authJob } });
     }
+    if (url.pathname === '/api/channels/bundle/export') {
+      return route.fulfill({ contentType: 'application/zip', body: Buffer.from('zip fixture') });
+    }
     if (url.pathname === '/api/channels/assets') {
       const category = url.searchParams.get('category');
       if (category === 'character') await heldFilter;
@@ -98,7 +101,8 @@ try {
     const { setupChannels } = await import('/components/channels/channels.js');
     window.messages = [];
     setupChannels({ $: selector => document.querySelector(selector), toast: value => window.messages.push(String(value)) });
-    document.querySelector('#channels-modal').classList.remove('hidden');
+    document.documentElement.dataset.videoTools = 'on';
+    document.querySelector('#channels-open').click();
     document.querySelector('[data-tab=assets]').click();
   });
   const category = page.locator('#asset-filter-category');
@@ -169,6 +173,42 @@ try {
   await rename.getByRole('button', { name: '同步频道名' }).click();
   await card.getByText('YouTube 频道名', { exact: true }).waitFor();
   assert.deepEqual(channelRequests, ['create', 'proxy', 'authorize', 'rename', 'sync-name']);
+  const exportButton = page.getByRole('button', { name: '导出全量' });
+  const exportModal = page.getByRole('dialog', { name: '导出频道备份 (.zip)' });
+  await exportButton.click();
+  const channelToggle = exportModal.getByRole('switch', { name: 'YouTube 频道名 (draft)' });
+  await channelToggle.waitFor({ timeout: 3000 });
+  assert.equal(await channelToggle.isChecked(), true);
+  await exportModal.getByRole('button', { name: '取消全选' }).click();
+  assert.equal(await channelToggle.isChecked(), false);
+  await exportModal.getByRole('button', { name: '全选', exact: true }).click();
+  assert.equal(await channelToggle.isChecked(), true);
+  await exportModal.getByRole('button', { name: '取消', exact: true }).click();
+  await exportModal.waitFor({ state: 'hidden' });
+  await exportButton.click();
+  const exportRequest = page.waitForRequest(request => new URL(request.url()).pathname === '/api/channels/bundle/export');
+  const download = page.waitForEvent('download');
+  await exportModal.getByRole('button', { name: '导出 (.zip)', exact: true }).click();
+  assert.equal(new URL((await exportRequest).url()).searchParams.get('channelIds'), 'draft');
+  assert.equal((await download).suggestedFilename(), 'fox-channels-bundle.zip');
+  await exportModal.waitFor({ state: 'hidden' });
+  await exportButton.click();
+  await page.keyboard.press('Escape');
+  await exportModal.waitFor({ state: 'hidden', timeout: 3000 });
+  assert.equal(await page.locator('#channels-modal').isVisible(), true);
+  await page.keyboard.press('Escape');
+  await page.locator('#channels-modal').waitFor({ state: 'hidden' });
+  await page.locator('#channels-open').click();
+  await exportButton.click();
+  await page.evaluate(() => {
+    document.documentElement.dataset.videoTools = 'off';
+    window.dispatchEvent(new CustomEvent('fox:video-tools-changed', { detail: { enabled: false } }));
+  });
+  await exportModal.waitFor({ state: 'hidden', timeout: 3000 });
+  await page.locator('#channels-modal').waitFor({ state: 'hidden' });
+  await page.evaluate(() => { document.documentElement.dataset.videoTools = 'on'; });
+  await page.locator('#channels-open').click();
+  assert.equal(await exportButton.isVisible(), true);
   assert.deepEqual(errors, []);
-  console.log('PASS browser: asset maintenance and channel creation, proxy setup, manual link copying and authorization polling');
+  console.log('PASS browser: asset maintenance and channel creation, proxy setup, authorization polling and ZIP export');
 } finally { await browser.close(); }
