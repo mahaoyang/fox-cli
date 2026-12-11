@@ -2,6 +2,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { finished, pipeline } from 'node:stream/promises';
+import { once } from 'node:events';
 import { sendJson, body } from './http.mjs';
 import { streamAsset } from './asset-stream.mjs';
 
@@ -21,27 +23,24 @@ export function createChannelsRoutes({ channelBridge }) {
 
   async function saveRequestToTempFile(req) {
     const tmpPath = path.join(os.tmpdir(), `fox-channel-import-${randomUUID()}.zip`);
-    const ws = fs.createWriteStream(tmpPath);
+    const ws = fs.createWriteStream(tmpPath, { flags: 'wx', mode: 0o600 });
+    const completion = finished(ws, { cleanup: true });
+    completion.catch(() => {});
     let total = 0;
     try {
       for await (const chunk of req) {
         total += chunk.length;
         if (total > MAX_BUNDLE_IMPORT_BYTES) {
-          throw Object.assign(new Error('备份文件过大（最大 10GB）'), { status: 413 });
+          throw Object.assign(new Error('备份文件过大（最大 10 GB）'), { status: 413 });
         }
-        if (!ws.write(chunk)) {
-          await new Promise((resolve, reject) => {
-            ws.once('drain', resolve);
-            ws.once('error', reject);
-          });
-        }
+        if (!ws.write(chunk)) await once(ws, 'drain');
       }
-      await new Promise((resolve, reject) => {
-        ws.end(err => (err ? reject(err) : resolve()));
-      });
+      ws.end();
+      await completion;
       return tmpPath;
     } catch (err) {
       ws.destroy();
+      await completion.catch(() => {});
       await fs.promises.unlink(tmpPath).catch(() => {});
       throw err;
     }
@@ -59,17 +58,26 @@ export function createChannelsRoutes({ channelBridge }) {
       return sendJson(res, 200, await channelBridge.saveCredentials(payload || {}));
     }
 
-    if (req.method === 'GET' && url.pathname === '/api/channels/bundle/export') {
+    if (['GET', 'HEAD'].includes(req.method) && url.pathname === '/api/channels/bundle/export') {
       const rawIds = url.searchParams.get('channelIds');
       const channelIds = rawIds !== null ? rawIds.split(',').map(s => s.trim()).filter(Boolean) : undefined;
-      const zipBuffer = await channelBridge.exportChannelBundle({ channelIds });
+      const zip = await channelBridge.exportChannelBundle({ channelIds });
       res.writeHead(200, {
         'Content-Type': 'application/zip',
-        'Content-Disposition': 'attachment; filename="fox-channels-bundle.zip"',
-        'Content-Length': String(zipBuffer.length),
+        'Content-Disposition': 'attachment',
+        'Content-Length': String(zip.length),
+        'Cache-Control': 'no-store',
       });
-      res.end(zipBuffer);
+      if (req.method === 'HEAD') res.end();
+      else await pipeline(zip.stream(), res);
+
       return true;
+    }
+
+    if (req.method === 'DELETE' && url.pathname === '/api/channels/bundle/import') {
+      const filePath = removePendingImport(url.searchParams.get('uploadId'));
+      if (filePath) await fs.promises.unlink(filePath).catch(() => {});
+      return sendJson(res, 200, { ok: true });
     }
 
     if (req.method === 'POST' && url.pathname === '/api/channels/bundle/import') {
@@ -77,7 +85,10 @@ export function createChannelsRoutes({ channelBridge }) {
       const uploadId = url.searchParams.get('uploadId') || '';
       let decisions = {};
       const rawDecisions = req.headers['x-channel-decisions'];
-      if (typeof rawDecisions === 'string' && rawDecisions.trim()) {
+      if (!dryRun && uploadId && req.headers['content-type']?.split(';')[0] === 'application/json') {
+        try { decisions = await body(req); }
+        catch { return sendJson(res, 400, { error: '冲突决策参数无效' }); }
+      } else if (typeof rawDecisions === 'string' && rawDecisions.trim()) {
         try {
           decisions = JSON.parse(decodeURIComponent(rawDecisions));
         } catch {

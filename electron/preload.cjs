@@ -1,6 +1,14 @@
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
 contextBridge.exposeInMainWorld('foxDesktop', {
   platform: process.platform,
+  channelDownloads: {
+    onProgress: callback => {
+      const listener = (_event, progress) => callback(progress);
+      ipcRenderer.on('channels:download-progress', listener);
+      return () => ipcRenderer.removeListener('channels:download-progress', listener);
+    },
+    cancel: id => ipcRenderer.send('channels:cancel-download', id),
+  },
   themePreference: ipcRenderer.sendSync('window:get-tone'),
   appearance: ipcRenderer.sendSync('window:get-appearance'),
   setAppearance: value => ipcRenderer.send('window:set-appearance', value),

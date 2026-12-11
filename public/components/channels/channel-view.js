@@ -30,7 +30,7 @@ export function mountChannelDialogs() {
             <div id="channels-creds-badges" class="channel-badges-row"></div>
             <div class="channel-actions-row" style="margin-top:0">
               <button id="channel-bundle-export" class="secondary-button small" type="button" title="导出全部平台 Key、频道、代理、OAuth Token 与 IP 素材库">导出全量</button>
-              <label id="channel-bundle-import-label" class="secondary-button small" style="cursor:pointer" title="导入全量备份（冲突项可逐个或全部选择覆盖/跳过）"><span id="channel-bundle-import-text">导入全量</span><input id="channel-bundle-file" type="file" accept=".zip,application/zip" hidden /></label>
+              <label id="channel-bundle-import-label" class="secondary-button small" style="cursor:pointer" title="导入全量备份（冲突时可选择覆盖、重命名或跳过）"><span id="channel-bundle-import-text">导入全量</span><input id="channel-bundle-file" type="file" accept=".zip,application/zip" hidden /></label>
               <button id="channels-goto-keys" class="text-button" type="button">配置平台 Key →</button>
               <button id="channel-connect-btn" class="primary-button small" type="button">+ 新建频道</button>
             </div>
@@ -225,16 +225,16 @@ export function mountChannelDialogs() {
         <button id="channel-export-close" class="icon-button" aria-label="关闭"><svg class="lucide" aria-hidden="true"><use href="/icons.svg#x"></use></svg></button>
       </div>
       <div class="modal-content" style="display:flex;flex-direction:column;gap:10px">
-        <p class="settings-note" style="margin:0">选择要导出的频道（同时包含平台 Key、所选频道的 OAuth Token 与素材库）。</p>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px">
+          <p class="settings-note" style="margin:0">选择要导出的频道（含平台 Key、OAuth Token、头像与素材库）。</p>
+          <label id="channel-export-select-all-wrap" class="checkbox-label" style="font-size:12px;cursor:pointer;flex-shrink:0"><span>全选</span><input id="channel-export-select-all" type="checkbox" role="switch" checked></label>
+        </div>
         <div id="channel-export-list" style="display:flex;flex-direction:column;gap:8px;max-height:280px;overflow-y:auto"></div>
       </div>
       <div id="channel-export-progress" class="channel-export-progress hidden" aria-hidden="true"><div id="channel-export-progress-bar" class="channel-export-progress-bar"></div></div>
-      <div class="modal-footer" style="display:flex;align-items:center;justify-content:space-between;gap:8px">
-        <button id="channel-export-toggle-all" class="text-button" type="button">取消全选</button>
-        <div style="display:flex;gap:8px">
-          <button id="channel-export-cancel" class="secondary-button small" type="button">取消</button>
-          <button id="channel-export-confirm" class="primary-button small" type="button">导出</button>
-        </div>
+      <div class="modal-footer" style="display:flex;align-items:center;justify-content:flex-end;gap:8px">
+        <button id="channel-export-cancel" class="secondary-button small" type="button">取消</button>
+        <button id="channel-export-confirm" class="primary-button small" type="button">导出</button>
       </div>
     </div>
   </div>`, 'channel-dialogs');

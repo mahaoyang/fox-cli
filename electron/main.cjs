@@ -155,6 +155,40 @@ async function startBackend() {
   logStartup(`ready port=${port}`);
   origin = `http://127.0.0.1:${port}`;
   if (quitting || window.isDestroyed()) return;
+  const contents = window.webContents;
+  const channelDownloads = new Map();
+  const cancelledChannelDownloads = new Set();
+  contents.session.on('will-download', (_event, item, owner) => {
+    if (owner !== contents) return;
+    const url = new URL(item.getURL());
+    const id = url.searchParams.get('downloadId');
+    if (url.origin !== origin || url.pathname !== '/api/channels/bundle/export' || !id) return;
+    if (cancelledChannelDownloads.delete(id)) {
+      item.cancel();
+      return;
+    }
+    channelDownloads.set(id, item);
+    const report = state => {
+      if (contents.isDestroyed()) return;
+      contents.send('channels:download-progress', { id, state, received: item.getReceivedBytes(), total: item.getTotalBytes() });
+    };
+    report('progressing');
+    item.on('updated', () => report('progressing'));
+    item.once('done', (_event, state) => {
+      channelDownloads.delete(id);
+      report(state);
+    });
+  });
+  ipcMain.on('channels:cancel-download', (event, id) => {
+    if (event.sender !== contents || typeof id !== 'string' || !/^[0-9a-f-]{36}$/.test(id)) return;
+    const item = channelDownloads.get(id);
+    if (item) item.cancel();
+    else {
+      cancelledChannelDownloads.add(id);
+      setTimeout(() => cancelledChannelDownloads.delete(id), 30_000).unref();
+    }
+  });
+
   window.webContents.session.webRequest.onBeforeSendHeaders((details, callback) => {
     if (new URL(details.url).origin === origin) details.requestHeaders['X-Fox-Token'] = accessToken;
     callback({ requestHeaders: details.requestHeaders });

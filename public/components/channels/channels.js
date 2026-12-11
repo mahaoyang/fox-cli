@@ -1,3 +1,4 @@
+import { uploadWithProgress } from '../../modules/upload.js';
 import { api } from '../../modules/api.js';
 import { mountChannelDialogs } from './channel-view.js';
 import { confirmAction } from '../../modules/ui.js';
@@ -112,7 +113,8 @@ export function setupChannels({ $, toast }) {
   const exportClose = $('#channel-export-close');
   const exportCancelBtn = $('#channel-export-cancel');
   const exportConfirmBtn = $('#channel-export-confirm');
-  const exportToggleAllBtn = $('#channel-export-toggle-all');
+  const exportSelectAllWrap = $('#channel-export-select-all-wrap');
+  const exportSelectAllInput = $('#channel-export-select-all');
   const exportListEl = $('#channel-export-list');
   const exportProgressEl = $('#channel-export-progress');
   const exportProgressBarEl = $('#channel-export-progress-bar');
@@ -164,7 +166,9 @@ export function setupChannels({ $, toast }) {
     pollTimers.clear();
   };
 
+  let channelDialogRevision = 0;
   const closeModal = () => {
+    channelDialogRevision++;
     statusRevision++;
     assetRefreshRevision++;
     closeExportModal();
@@ -346,9 +350,9 @@ export function setupChannels({ $, toast }) {
       empty.style.margin = '0';
       empty.textContent = '暂无频道（仍可导出平台 Key 与全局素材）。';
       exportListEl.append(empty);
-      exportToggleAllBtn.classList.add('hidden');
+      exportSelectAllWrap?.classList.add('hidden');
     } else {
-      exportToggleAllBtn.classList.remove('hidden');
+      exportSelectAllWrap?.classList.remove('hidden');
       for (const ch of channels) {
         const id = String(ch.channel_id || ch.id || '').trim();
         if (!id) continue;
@@ -363,32 +367,42 @@ export function setupChannels({ $, toast }) {
         toggle.setAttribute('role', 'switch');
         toggle.checked = true;
         toggle.dataset.channelId = id;
+        toggle.dataset.channelName = String(ch.name || id).trim();
         row.append(info, toggle);
         exportListEl.append(row);
       }
     }
-    const syncToggleAllLabel = () => {
+    const syncSelectAll = () => {
       const boxes = [...exportListEl.querySelectorAll('input[data-channel-id]')];
       const allChecked = boxes.length > 0 && boxes.every(b => b.checked);
-      exportToggleAllBtn.textContent = allChecked ? '取消全选' : '全选';
+      if (exportSelectAllInput) exportSelectAllInput.checked = allChecked;
     };
-    exportListEl.onchange = syncToggleAllLabel;
-    exportToggleAllBtn.onclick = () => {
-      const boxes = [...exportListEl.querySelectorAll('input[data-channel-id]')];
-      const nextChecked = !boxes.every(b => b.checked);
-      boxes.forEach(b => { b.checked = nextChecked; });
-      syncToggleAllLabel();
-    };
-    syncToggleAllLabel();
+    exportListEl.onchange = syncSelectAll;
+    if (exportSelectAllInput) {
+      exportSelectAllInput.onchange = () => {
+        const boxes = [...exportListEl.querySelectorAll('input[data-channel-id]')];
+        const nextChecked = exportSelectAllInput.checked;
+        boxes.forEach(b => { b.checked = nextChecked; });
+      };
+    }
+    syncSelectAll();
     exportModal?.classList.remove('hidden');
   }
 
-  const closeExportModal = () => exportModal?.classList.add('hidden');
+  let exportController;
+  const closeExportModal = () => {
+    exportController?.abort();
+    exportModal?.classList.add('hidden');
+  };
   exportClose?.addEventListener('click', closeExportModal);
   exportCancelBtn?.addEventListener('click', closeExportModal);
   exportModal?.querySelector('.modal-backdrop')?.addEventListener('click', closeExportModal);
 
   bundleExportBtn?.addEventListener('click', () => {
+    if (!currentStatus) {
+      toast(statusNote.textContent);
+      return;
+    }
     openExportModal();
   });
 
@@ -401,57 +415,91 @@ export function setupChannels({ $, toast }) {
 
   exportConfirmBtn?.addEventListener('click', async () => {
     const boxes = [...exportListEl.querySelectorAll('input[data-channel-id]')];
-    const selectedIds = boxes.filter(b => b.checked).map(b => b.dataset.channelId);
+    const selectedBoxes = boxes.filter(b => b.checked);
+    const selectedIds = selectedBoxes.map(b => b.dataset.channelId);
+    exportController = new AbortController();
+    const { signal } = exportController;
     exportConfirmBtn.disabled = true;
     bundleExportBtn.disabled = true;
-    exportConfirmBtn.textContent = '打包中…';
+    bundleFileInput.disabled = true;
+    exportConfirmBtn.textContent = '准备导出…';
     exportProgressEl?.classList.remove('hidden');
     exportProgressEl?.classList.add('is-indeterminate');
     try {
-      const query = boxes.length ? `?channelIds=${encodeURIComponent(selectedIds.join(','))}` : '';
-      const res = await fetch(`/api/channels/bundle/export${query}`);
+      const query = `?channelIds=${encodeURIComponent(selectedIds.join(','))}`;
+      const url = `/api/channels/bundle/export${query}`;
+      const res = await fetch(url, { method: 'HEAD', signal });
       if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.error || `导出失败 (${res.status})`);
+        throw new Error(res.status === 413 ? '频道备份超过 ZIP 格式上限，请分批导出' : `导出检查失败 (${res.status})`);
       }
-      const total = Number(res.headers.get('content-length') || 0);
-      let blob;
-      if (res.body?.getReader && total > 0) {
-        exportProgressEl?.classList.remove('is-indeterminate');
-        const reader = res.body.getReader();
-        const chunks = [];
-        let received = 0;
-        let lastPct = -1;
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          chunks.push(value);
-          received += value.byteLength;
-          const pct = Math.min(100, Math.round((received / total) * 100));
-          if (pct !== lastPct) {
-            lastPct = pct;
-            if (exportProgressBarEl) exportProgressBarEl.style.width = `${pct}%`;
-            exportConfirmBtn.textContent = `导出中 ${pct}%`;
-          }
-        }
-        blob = new Blob(chunks, { type: 'application/zip' });
+      const buildExportFilename = (selectedBoxes) => {
+        const now = new Date();
+        const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+        const clean = (s) => String(s || '').trim().replace(/[\\/:*?"<>|\r\n]+/g, '_').replace(/\s+/g, ' ');
+        const trunc = (s, max) => {
+          const chars = Array.from(s);
+          return chars.length > max ? `${chars.slice(0, max).join('')}…` : s;
+        };
+        const names = selectedBoxes.map(b => clean(b.dataset.channelName || b.dataset.channelId)).filter(Boolean);
+        let label = '';
+        if (names.length === 1) label = trunc(names[0], 16);
+        else if (names.length === 2) label = `${trunc(names[0], 8)}、${trunc(names[1], 8)}`;
+        else if (names.length > 2) label = `${trunc(names[0], 10)}等${names.length}个`;
+        return label ? `fox-channels-${label}-${date}.zip` : `fox-channels-${date}.zip`;
+      };
+      if (signal.aborted) return;
+      const filename = buildExportFilename(selectedBoxes);
+      const nativeDownloads = window.foxDesktop?.channelDownloads;
+      const link = Object.assign(document.createElement('a'), { href: url, download: filename });
+      if (nativeDownloads) {
+        const id = crypto.randomUUID();
+        link.href += `&downloadId=${id}`;
+        exportConfirmBtn.textContent = '导出中…';
+        await new Promise((resolve, reject) => {
+          const cancel = () => {
+            nativeDownloads.cancel(id);
+            finish();
+          };
+          const finish = error => {
+            clearTimeout(startTimeout);
+            unsubscribe();
+            signal.removeEventListener('abort', cancel);
+            if (error) reject(error);
+            else resolve();
+          };
+          const unsubscribe = nativeDownloads.onProgress(progress => {
+            if (progress.id !== id) return;
+            clearTimeout(startTimeout);
+            if (progress.state === 'completed') finish();
+            else if (progress.state !== 'progressing') finish(new Error('频道备份下载未完成'));
+            else if (progress.total > 0) {
+              const pct = Math.min(100, Math.floor(100 * progress.received / progress.total));
+              exportConfirmBtn.textContent = `导出中 ${pct}%`;
+              exportProgressEl?.classList.remove('is-indeterminate');
+              if (exportProgressBarEl) exportProgressBarEl.style.width = `${pct}%`;
+            }
+          });
+          const startTimeout = setTimeout(() => {
+            nativeDownloads.cancel(id);
+            finish(new Error('频道备份下载启动超时'));
+          }, 30_000);
+          signal.addEventListener('abort', cancel, { once: true });
+          link.click();
+        });
+        if (signal.aborted) return;
+        toast(`已导出 ${filename}（含凭据，请妥善保管）`);
       } else {
-        blob = await res.blob();
-        exportProgressEl?.classList.remove('is-indeterminate');
-        if (exportProgressBarEl) exportProgressBarEl.style.width = '100%';
-        exportConfirmBtn.textContent = '导出中 100%';
+        link.click();
+        toast(`已开始下载 ${filename}（含凭据，请妥善保管）`);
       }
-      const url = URL.createObjectURL(blob);
-      const link = Object.assign(document.createElement('a'), { href: url, download: 'fox-channels-bundle.zip' });
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
       closeExportModal();
-      toast('已导出频道备份 fox-channels-bundle.zip（含凭据、OAuth Token 与素材库，请妥善保管）');
     } catch (err) {
-      toast(err);
+      if (!signal.aborted) toast(err);
     } finally {
+      exportController = undefined;
       exportConfirmBtn.disabled = false;
       bundleExportBtn.disabled = false;
+      bundleFileInput.disabled = false;
       resetExportProgress();
     }
   });
@@ -460,29 +508,6 @@ export function setupChannels({ $, toast }) {
   const bundleImportText = $('#channel-bundle-import-text');
   const importProgressEl = $('#channel-import-progress');
   const importProgressBarEl = $('#channel-import-progress-bar');
-
-  const uploadBundleWithProgress = (url, { body, headers = {}, onProgress, onProcessing }) => new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open('POST', url);
-    for (const [k, v] of Object.entries(headers)) xhr.setRequestHeader(k, v);
-    let lastPct = -1;
-    xhr.upload.onprogress = (ev) => {
-      if (!ev.lengthComputable || ev.total <= 0) return;
-      const pct = Math.min(100, Math.round((ev.loaded / ev.total) * 100));
-      if (pct !== lastPct) {
-        lastPct = pct;
-        onProgress?.(pct);
-      }
-    };
-    xhr.upload.onload = () => onProcessing?.();
-    xhr.onerror = () => reject(new Error('网络错误，导入请求失败'));
-    xhr.onload = () => {
-      let data = {};
-      try { data = JSON.parse(xhr.responseText || '{}'); } catch {}
-      resolve({ ok: xhr.status >= 200 && xhr.status < 300, status: xhr.status, data });
-    };
-    xhr.send(body);
-  });
 
   const setImportProgress = (label, pct = null) => {
     if (bundleImportText) bundleImportText.textContent = label;
@@ -508,13 +533,15 @@ export function setupChannels({ $, toast }) {
   bundleFileInput?.addEventListener('change', async (e) => {
     const file = e.target.files?.[0];
     bundleFileInput.value = '';
-    if (!file) return;
+    if (!file || bundleFileInput.disabled) return;
+    const revision = channelDialogRevision;
+    let stagedImportUrl;
     bundleImportLabel?.classList.add('is-busy');
     bundleFileInput.disabled = true;
     if (bundleExportBtn) bundleExportBtn.disabled = true;
     setImportProgress('检查中…', null);
     try {
-      const checkRes = await uploadBundleWithProgress('/api/channels/bundle/import?dryRun=1', {
+      const checkRes = await uploadWithProgress('/api/channels/bundle/import?dryRun=1', {
         headers: { 'Content-Type': 'application/zip' },
         body: file,
         onProgress: (pct) => setImportProgress(`检查中 ${pct}%`, pct),
@@ -522,6 +549,8 @@ export function setupChannels({ $, toast }) {
       });
       const check = checkRes.data || {};
       if (!checkRes.ok) throw new Error(check.error || `导入检查失败 (${checkRes.status})`);
+      if (check.uploadId) stagedImportUrl = `/api/channels/bundle/import?uploadId=${encodeURIComponent(check.uploadId)}`;
+      if (revision !== channelDialogRevision) return;
       let decisions = { keys: {}, channels: {}, assets: {} };
       if (check.conflicts?.length) {
         importProgressEl?.classList.add('hidden');
@@ -530,15 +559,12 @@ export function setupChannels({ $, toast }) {
         if (!decisions) return;
       }
       setImportProgress('导入中…', null);
-      const importUrl = check.uploadId
-        ? `/api/channels/bundle/import?uploadId=${encodeURIComponent(check.uploadId)}`
-        : '/api/channels/bundle/import';
-      const importRes = await uploadBundleWithProgress(importUrl, {
-        headers: {
-          ...(check.uploadId ? {} : { 'Content-Type': 'application/zip' }),
-          'X-Channel-Decisions': encodeURIComponent(JSON.stringify(decisions)),
-        },
-        body: check.uploadId ? null : file,
+      const importUrl = stagedImportUrl || '/api/channels/bundle/import';
+      const importRes = await uploadWithProgress(importUrl, {
+        headers: check.uploadId
+          ? { 'Content-Type': 'application/json' }
+          : { 'Content-Type': 'application/zip', 'X-Channel-Decisions': encodeURIComponent(JSON.stringify(decisions)) },
+        body: check.uploadId ? JSON.stringify(decisions) : file,
         onProgress: check.uploadId ? undefined : (pct) => setImportProgress(`导入中 ${pct}%`, pct),
         onProcessing: () => setImportProgress('导入中…', null),
       });
@@ -551,6 +577,7 @@ export function setupChannels({ $, toast }) {
     } catch (err) {
       toast(err);
     } finally {
+      if (stagedImportUrl) void fetch(stagedImportUrl, { method: 'DELETE' }).catch(() => {});
       resetImportProgress();
     }
   });
@@ -1921,6 +1948,7 @@ export function setupChannels({ $, toast }) {
   assetRecentImportedEl?.addEventListener('change', (e) => void handleAssetCatChange(e));
 
   openBtn.addEventListener('click', () => {
+    currentStatus = null;
     modal.classList.remove('hidden');
     refreshStatus();
   });

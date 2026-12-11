@@ -8,6 +8,7 @@ try {
   const errors = [];
   const uploads = [];
   const cleanupRequests = [];
+  const importRequests = [];
   const authUrl = 'https://accounts.example.test/authorize';
   const channelRequests = [];
   let channel, authDone = false;
@@ -64,8 +65,22 @@ try {
       }
       return route.fulfill({ json: { authJob: channel.authJob } });
     }
+    if (url.pathname === '/api/channels/bundle/import') {
+      const method = route.request().method();
+      if (url.searchParams.has('dryRun')) {
+        importRequests.push('upload');
+        return route.fulfill({ json: { uploadId: 'staged', conflicts: [{ scope: 'channel', id: 'draft', label: '演示频道' }] } });
+      }
+      if (method === 'DELETE') {
+        importRequests.push('discard');
+        return route.fulfill({ json: { ok: true } });
+      }
+      assert.equal(url.searchParams.get('uploadId'), 'staged');
+      importRequests.push(route.request().postDataJSON().channels);
+      return route.fulfill({ json: { summary: { channelsOverwritten: 1 } } });
+    }
     if (url.pathname === '/api/channels/bundle/export') {
-      return route.fulfill({ contentType: 'application/zip', body: Buffer.from('zip fixture') });
+      return route.fulfill({ contentType: 'application/zip', headers: { 'Content-Disposition': 'attachment' }, body: route.request().method() === 'HEAD' ? '' : 'zip fixture' });
     }
     if (url.pathname === '/api/channels/assets') {
       const category = url.searchParams.get('category');
@@ -174,23 +189,52 @@ try {
   await card.getByText('YouTube 频道名', { exact: true }).waitFor();
   assert.deepEqual(channelRequests, ['create', 'proxy', 'authorize', 'rename', 'sync-name']);
   const exportButton = page.getByRole('button', { name: '导出全量' });
-  const exportModal = page.getByRole('dialog', { name: '导出频道备份 (.zip)' });
+  const exportModal = page.getByRole('dialog', { name: '导出频道备份' });
   await exportButton.click();
   const channelToggle = exportModal.getByRole('switch', { name: 'YouTube 频道名 (draft)' });
   await channelToggle.waitFor({ timeout: 3000 });
   assert.equal(await channelToggle.isChecked(), true);
-  await exportModal.getByRole('button', { name: '取消全选' }).click();
+  await exportModal.getByRole('switch', { name: '全选', exact: true }).click();
   assert.equal(await channelToggle.isChecked(), false);
-  await exportModal.getByRole('button', { name: '全选', exact: true }).click();
+  await exportModal.getByRole('switch', { name: '全选', exact: true }).click();
   assert.equal(await channelToggle.isChecked(), true);
   await exportModal.getByRole('button', { name: '取消', exact: true }).click();
   await exportModal.waitFor({ state: 'hidden' });
   await exportButton.click();
-  const exportRequest = page.waitForRequest(request => new URL(request.url()).pathname === '/api/channels/bundle/export');
+  const exportRequest = page.waitForRequest(request => request.method() === 'HEAD' && new URL(request.url()).pathname === '/api/channels/bundle/export');
   const download = page.waitForEvent('download');
-  await exportModal.getByRole('button', { name: '导出 (.zip)', exact: true }).click();
+  await exportModal.getByRole('button', { name: '导出', exact: true }).click();
   assert.equal(new URL((await exportRequest).url()).searchParams.get('channelIds'), 'draft');
-  assert.equal((await download).suggestedFilename(), 'fox-channels-bundle.zip');
+  assert.match((await download).suggestedFilename(), /^fox-channels-YouTube 频道名-\d{4}-\d{2}-\d{2}\.zip$/);
+  await exportModal.waitFor({ state: 'hidden' });
+  await page.evaluate(() => {
+    const id = '5dcf9255-57e2-4bd5-847f-65ac377718bc';
+    if (!crypto.randomUUID) crypto.randomUUID = () => id;
+    window.foxDesktop = {
+      channelDownloads: {
+        onProgress(callback) {
+          window.reportDownload = callback;
+          return () => { window.reportDownload = null; };
+        },
+        cancel(id) { window.cancelledDownload = id; },
+      },
+    };
+    const click = HTMLAnchorElement.prototype.click;
+    HTMLAnchorElement.prototype.click = function () {
+      const url = new URL(this.href);
+      if (url.searchParams.has('downloadId')) window.pendingDownload = url.searchParams.get('downloadId');
+      else click.call(this);
+    };
+  });
+  await exportButton.click();
+  await exportModal.getByRole('button', { name: '导出', exact: true }).click();
+  await page.waitForFunction(() => window.pendingDownload);
+  await page.evaluate(() => window.reportDownload({
+    id: window.pendingDownload, state: 'progressing', received: 25, total: 100,
+  }));
+  await exportModal.getByRole('button', { name: '导出中 25%' }).waitFor();
+  await page.keyboard.press('Escape');
+  assert.equal(await page.evaluate(() => window.cancelledDownload), await page.evaluate(() => window.pendingDownload));
   await exportModal.waitFor({ state: 'hidden' });
   await exportButton.click();
   await page.keyboard.press('Escape');
@@ -198,7 +242,10 @@ try {
   assert.equal(await page.locator('#channels-modal').isVisible(), true);
   await page.keyboard.press('Escape');
   await page.locator('#channels-modal').waitFor({ state: 'hidden' });
+  const statusReloaded = page.waitForResponse(response => new URL(response.url()).pathname === '/api/channels/status');
   await page.locator('#channels-open').click();
+  await statusReloaded;
+  await page.waitForFunction(() => document.querySelector('#channels-status-note').textContent !== '正在加载频道桥接状态…');
   await exportButton.click();
   await page.evaluate(() => {
     document.documentElement.dataset.videoTools = 'off';
@@ -209,6 +256,19 @@ try {
   await page.evaluate(() => { document.documentElement.dataset.videoTools = 'on'; });
   await page.locator('#channels-open').click();
   assert.equal(await exportButton.isVisible(), true);
+  const bundleInput = page.locator('#channel-bundle-file');
+  const backup = { name: 'backup.zip', mimeType: 'application/zip', buffer: Buffer.from('fixture') };
+  const conflict = page.locator('#channel-conflict-modal');
+  await bundleInput.setInputFiles(backup);
+  await conflict.waitFor();
+  const discarded = page.waitForResponse(response => response.request().method() === 'DELETE');
+  await page.keyboard.press('Escape');
+  await discarded;
+  await conflict.waitFor({ state: 'hidden' });
+  await bundleInput.setInputFiles(backup);
+  await conflict.getByRole('button', { name: '覆盖', exact: true }).click();
+  await page.waitForFunction(() => window.messages.some(message => message.includes('导入完成')));
+  assert.deepEqual(importRequests.slice(0, 4), ['upload', 'discard', 'upload', { draft: 'overwrite' }]);
   assert.deepEqual(errors, []);
   console.log('PASS browser: asset maintenance and channel creation, proxy setup, authorization polling and ZIP export');
 } finally { await browser.close(); }

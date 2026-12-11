@@ -1,3 +1,4 @@
+import { uploadWithProgress } from './upload.js';
 import { captureNotificationScope, notificationIsCurrent } from './notifications.js';
 import { initAppUpdate } from './app-update.js';
 import { settingSwitches } from './setting-schema.js';
@@ -52,25 +53,6 @@ export function initSettings({ onProfilesImported = () => {} } = {}) {
     transferProgressEl?.classList.remove('is-indeterminate');
     if (transferProgressBarEl) transferProgressBarEl.style.width = '0%';
   };
-  const uploadTransferWithProgress = (url, { body, contentType, onProgress, onProcessing }) => new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open('POST', url);
-    if (contentType) xhr.setRequestHeader('Content-Type', contentType);
-    let lastPct = -1;
-    xhr.upload.onprogress = ev => {
-      if (!ev.lengthComputable || ev.total <= 0) return;
-      const pct = Math.min(100, Math.round((ev.loaded / ev.total) * 100));
-      if (pct !== lastPct) { lastPct = pct; onProgress?.(pct); }
-    };
-    xhr.upload.onload = () => onProcessing?.();
-    xhr.onerror = () => reject(new Error('网络错误，导入请求失败'));
-    xhr.onload = () => {
-      let data = {};
-      try { data = JSON.parse(xhr.responseText || '{}'); } catch {}
-      resolve({ ok: xhr.status >= 200 && xhr.status < 300, status: xhr.status, data });
-    };
-    xhr.send(body);
-  });
   $('#profiles-export').onclick = async () => {
     const btn = $('#profiles-export');
     const idleLabel = btn.textContent;
@@ -126,28 +108,15 @@ export function initSettings({ onProfilesImported = () => {} } = {}) {
     setTransferProgress(null);
     try {
       if (file.size > 20000000) throw new Error('配置文件不能超过 20 MB');
-      let result;
-      if (/\.zip$/i.test(file.name) || file.type === 'application/zip') {
-        const res = await uploadTransferWithProgress('/api/profile-transfer', {
-          contentType: 'application/zip',
-          body: file,
-          onProgress: pct => { btn.textContent = `导入中 ${pct}%`; setTransferProgress(pct); },
-          onProcessing: () => { btn.textContent = '导入中…'; setTransferProgress(null); },
-        });
-        if (!res.ok) throw new Error(res.data?.error || `导入失败 (${res.status})`);
-        result = res.data;
-      } else {
-        const text = await file.text();
-        JSON.parse(text);
-        const res = await uploadTransferWithProgress('/api/profile-transfer', {
-          contentType: 'application/json',
-          body: text,
-          onProgress: pct => { btn.textContent = `导入中 ${pct}%`; setTransferProgress(pct); },
-          onProcessing: () => { btn.textContent = '导入中…'; setTransferProgress(null); },
-        });
-        if (!res.ok) throw new Error(res.data?.error || `导入失败 (${res.status})`);
-        result = res.data;
-      }
+      const isZip = /\.zip$/i.test(file.name) || file.type === 'application/zip';
+      const res = await uploadWithProgress('/api/profile-transfer', {
+        headers: { 'Content-Type': isZip ? 'application/zip' : 'application/json' },
+        body: file,
+        onProgress: pct => { btn.textContent = `导入中 ${pct}%`; setTransferProgress(pct); },
+        onProcessing: () => { btn.textContent = '导入中…'; setTransferProgress(null); },
+      });
+      if (!res.ok) throw new Error(res.data?.error || `导入失败 (${res.status})`);
+      const result = res.data;
       if (result.imported) await onProfilesImported();
       const failed = result.failures || [];
       const details = failed.slice(0, 3).map(item => `${item.name || item.provider || '配置'}：${item.error}`).join('；');

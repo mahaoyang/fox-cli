@@ -10,7 +10,7 @@ import { openInFileManager } from '../files/file-manager.mjs';
 import { normalizeDirectory } from '../files/paths.mjs';
 import { waitForPort } from '../network/proxy.mjs';
 import { parseChannelProxy } from '../../../shared/policies/proxy-config.js';
-import { createZip, readZip, openZipFile } from './zip.mjs';
+import { prepareStoredZip, readZip, openZipFile } from './zip.mjs';
 
 const execFileAsync = promisify(execFile);
 const IS_WIN = process.platform === 'win32';
@@ -594,12 +594,7 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null, backgr
       : null;
     const platformKeys = await readAllPlatformKeys();
     const channelMeta = await readChannelMeta();
-    let rawChannels = [];
-    try {
-      rawChannels = await runBridge(['channel', 'list']) || [];
-    } catch {
-      rawChannels = [];
-    }
+    const rawChannels = await runBridge(['channel', 'list']) || [];
     const channels = [];
     const tokens = {};
     for (const ch of rawChannels) {
@@ -612,7 +607,7 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null, backgr
         name: ch.name || id,
         youtube_channel_id: ch.youtube_channel_id || '',
         language: ch.language || 'zh',
-        tone: ch.tone || '',
+        tone: ch.tone_guide || ch.tone || '',
         platform,
       });
       const token = await readChannelToken(id, platform);
@@ -634,6 +629,14 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null, backgr
     const zipEntries = [
       { name: 'manifest.json', data: Buffer.from(JSON.stringify(manifest, null, 2) + '\n', 'utf8') },
     ];
+    for (const ch of channels) {
+      const avFile = avatarPath(ch.channel_id);
+      if (avFile && await exists(avFile)) {
+        try {
+          zipEntries.push({ name: `avatars/${ch.channel_id}`, filePath: avFile });
+        } catch {}
+      }
+    }
     const assetsRoot = path.join(dataDir, 'assets');
     const assetFiles = await collectAssetFiles(assetsRoot);
     for (const file of assetFiles) {
@@ -641,15 +644,15 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null, backgr
         const m = String(file.rel || '').replace(/\\/g, '/').match(/^channels\/([^/]+)\//);
         if (m && !filterSet.has(m[1])) continue;
       }
-      zipEntries.push({ name: `assets/${file.rel}`, data: await fs.readFile(file.full) });
+      zipEntries.push({ name: `assets/${file.rel}`, filePath: file.full });
     }
-    return createZip(zipEntries);
+    return prepareStoredZip(zipEntries);
   }
 
   async function importChannelBundle({ buffer, filePath, dryRun = false, decisions = {} } = {}) {
     let zipReader = null;
     let zipEntries;
-    let manifestBuf;
+    const maxManifestBytes = 20 * 1024 * 1024;
     if (filePath) {
       try {
         zipReader = await openZipFile(filePath);
@@ -672,8 +675,10 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null, backgr
       if (!manifestEntry) {
         throw Object.assign(new Error('ZIP 备份缺少 manifest.json'), { status: 400 });
       }
+      let manifestBuf;
       try {
-        manifestBuf = zipReader ? await zipReader.readEntry(manifestEntry) : manifestEntry.data;
+        manifestBuf = zipReader ? await zipReader.readEntry(manifestEntry, maxManifestBytes) : manifestEntry.data;
+        if (manifestBuf.length > maxManifestBytes) throw new Error('备份清单过大');
       } catch (err) {
         throw Object.assign(new Error(err.message || '无法读取 manifest.json'), { status: 400 });
       }
@@ -689,31 +694,53 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null, backgr
       await ensureDirs();
       const incomingKeys = Array.isArray(bundle.platformKeys) ? bundle.platformKeys : [];
       const incomingChannels = Array.isArray(bundle.channels) ? bundle.channels : [];
+      const incomingIds = new Set();
+      for (const ch of incomingChannels) {
+        const id = typeof ch?.channel_id === 'string' ? ch.channel_id.trim() : '';
+        if (!/^[A-Za-z0-9_-]+$/.test(id) || incomingIds.has(id) || (ch.platform && ch.platform !== 'youtube')) {
+          throw Object.assign(new Error('备份含有无效或重复的频道标识'), { status: 400 });
+        }
+        incomingIds.add(id);
+      }
       const incomingMeta = bundle.channelMeta && typeof bundle.channelMeta === 'object' ? bundle.channelMeta : {};
       const incomingTokens = bundle.tokens && typeof bundle.tokens === 'object' ? bundle.tokens : {};
+      const assetPaths = new Set();
       const incomingAssets = zipEntries
-        .filter(e => e.name.startsWith('assets/') && e.name.length > 'assets/'.length)
-        .map(e => ({ rel: e.name.slice('assets/'.length), entry: e, data: e.data }));
-    const assetsRoot = path.join(dataDir, 'assets');
+        .filter(entry => entry.name.startsWith('assets/') && entry.name.length > 'assets/'.length)
+        .map(entry => {
+          const parts = entry.name.slice('assets/'.length).split('/');
+          const normalized = IS_WIN ? parts.map(part => part.replace(/[. ]+$/, '')) : parts;
+          if (normalized.some(part => !part || part === '.' || part === '..' || /[:\x00-\x1f]/.test(part)
+              || (IS_WIN && /[<>"|?*]/.test(part)))) {
+            throw Object.assign(new Error('备份含有无效的素材路径'), { status: 400 });
+          }
+          const rel = normalized.join('/');
+          const key = IS_WIN ? rel.toLowerCase() : rel;
+          if (assetPaths.has(key)) throw Object.assign(new Error('备份中的素材路径发生冲突'), { status: 400 });
+          assetPaths.add(key);
+          return { rel, entry, data: entry.data };
+        });
+      const incomingAvatars = new Map();
+      for (const e of zipEntries) {
+        if (e.name.startsWith('avatars/') && e.name.length > 'avatars/'.length) {
+          const avId = e.name.slice('avatars/'.length).trim();
+          if (/^[A-Za-z0-9_-]+$/.test(avId)) incomingAvatars.set(avId, e);
+        }
+      }
+      const assetsRoot = path.join(dataDir, 'assets');
+      const existingKeys = await readAllPlatformKeys();
+      const existingChannels = await runBridge(['channel', 'list']) || [];
+      const existingChannelMap = new Map(existingChannels.map(ch => [String(ch.channel_id || ch.id || '').trim(), ch]));
 
-    const existingKeys = await readAllPlatformKeys();
-    let existingChannels = [];
-    try {
-      existingChannels = (await runBridge(['channel', 'list']) || []).filter(ch => ch.status !== 'archived');
-    } catch {
-      existingChannels = [];
-    }
-    const existingChannelMap = new Map(existingChannels.map(ch => [String(ch.channel_id || ch.id || '').trim(), ch]));
-
-    const findMatchingKeyIndex = (item) => existingKeys.findIndex(k =>
-      (item.id && k.id === item.id)
-      || (k.platform === (item.platform || 'youtube') && k.kind === (item.kind || 'api_key') && k.name === (item.name || ''))
-    );
+      const findMatchingKeyIndex = (keys, item) => keys.findIndex(k =>
+        (item.id && k.id === item.id)
+        || (k.platform === (item.platform || 'youtube') && k.kind === (item.kind || 'api_key') && k.name === (item.name || ''))
+      );
 
       const conflicts = [];
       for (const item of incomingKeys) {
         if (!item || typeof item !== 'object' || !item.value) continue;
-        const idx = findMatchingKeyIndex(item);
+        const idx = findMatchingKeyIndex(existingKeys, item);
         if (idx >= 0) {
           const keyId = item.id || `${item.platform || 'youtube'}:${item.kind || 'api_key'}:${item.name || ''}`;
           conflicts.push({
@@ -780,10 +807,7 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null, backgr
       for (const item of incomingKeys) {
         if (!item || typeof item !== 'object' || !item.value) continue;
         const keyId = item.id || `${item.platform || 'youtube'}:${item.kind || 'api_key'}:${item.name || ''}`;
-        const idx = nextKeys.findIndex(k =>
-          (item.id && k.id === item.id)
-          || (k.platform === (item.platform || 'youtube') && k.kind === (item.kind || 'api_key') && k.name === (item.name || ''))
-        );
+        const idx = findMatchingKeyIndex(nextKeys, item);
         if (idx >= 0) {
           const action = keyDecisions[keyId] || 'skip';
           if (action === 'overwrite') {
@@ -807,7 +831,14 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null, backgr
         await syncActiveYoutubeFiles(nextKeys);
       }
 
-      const usedChannelIds = new Set(existingChannelMap.keys());
+      const usedChannelIds = new Set([
+        ...existingChannelMap.keys(),
+        ...incomingIds,
+        ...await fs.readdir(path.join(assetsRoot, 'channels')).catch(error => {
+          if (error.code === 'ENOENT') return [];
+          throw error;
+        }),
+      ]);
       const allocRenamedChannelId = (baseId) => {
         let n = 2;
         let candidate = `${baseId}_${n}`;
@@ -818,41 +849,48 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null, backgr
       const channelTargetIdMap = new Map();
       const channelActionMap = new Map();
 
-      const metaUpdates = {};
+      const metaUpdates = Object.create(null);
+      const missingAvatars = [];
       for (const ch of incomingChannels) {
         const id = String(ch?.channel_id || '').trim();
         if (!id || !/^[a-zA-Z0-9_-]+$/.test(id)) continue;
         const existsLocally = existingChannelMap.has(id);
         let targetId = id;
-        if (existsLocally) {
-          const action = channelDecisions[id] || 'skip';
-          channelActionMap.set(id, action);
-          if (action === 'overwrite') {
-            channelsOverwritten++;
-          } else if (action === 'rename') {
-            targetId = allocRenamedChannelId(id);
-            const newName = `${String(ch.name || id)} (导入)`;
-            const args = ['channel', 'add', targetId, '--name', newName, '--language', String(ch.language || 'zh')];
-            if (ch.youtube_channel_id) args.push('--yt-channel-id', String(ch.youtube_channel_id));
-            if (ch.tone) args.push('--tone', String(ch.tone));
-            await runBridge(args);
-            channelsRenamed++;
-          } else {
-            channelsSkipped++;
-            continue;
-          }
-        } else {
-          usedChannelIds.add(id);
-          channelActionMap.set(id, 'add');
-          const args = ['channel', 'add', id, '--name', String(ch.name || id), '--language', String(ch.language || 'zh')];
-          if (ch.youtube_channel_id) args.push('--yt-channel-id', String(ch.youtube_channel_id));
-          if (ch.tone) args.push('--tone', String(ch.tone));
-          await runBridge(args);
-          channelsAdded++;
+        const action = existsLocally ? channelDecisions[id] || 'skip' : 'add';
+        if (existsLocally && action !== 'overwrite' && action !== 'rename') {
+          channelActionMap.set(id, 'skip');
+          channelsSkipped++;
+          continue;
         }
+        channelActionMap.set(id, action);
+        if (action === 'rename') targetId = allocRenamedChannelId(id);
+        const name = String(ch.name || id);
+        await addChannel({
+          channelId: targetId,
+          name: action === 'rename' ? `${name} (导入)` : name,
+          language: String(ch.language || 'zh'),
+          ytChannelId: String(ch.youtube_channel_id || ''),
+          tone: String(ch.tone || ''),
+        });
+        if (action === 'overwrite') channelsOverwritten++;
+        else if (action === 'rename') channelsRenamed++;
+        else channelsAdded++;
         channelTargetIdMap.set(id, targetId);
-        if (incomingMeta[id]) metaUpdates[targetId] = incomingMeta[id];
-        if (incomingTokens[id]) await writeChannelToken(targetId, incomingTokens[id], ch.platform || 'youtube');
+        if (Object.hasOwn(incomingMeta, id)) metaUpdates[targetId] = incomingMeta[id];
+        if (Object.hasOwn(incomingTokens, id)) await writeChannelToken(targetId, incomingTokens[id]);
+        const avEntry = incomingAvatars.get(id);
+        const avTarget = avatarPath(targetId);
+        if (avEntry && avTarget && (avEntry.uncompressedSize ?? avEntry.data.length) <= 1024 * 1024) {
+          await fs.mkdir(path.dirname(avTarget), { recursive: true });
+          if (zipReader) {
+            await zipReader.extractEntryToFile(avEntry, avTarget);
+          } else {
+            await fs.writeFile(avTarget, avEntry.data);
+          }
+          avatarRefreshAttempts.delete(targetId);
+        } else if (avTarget && incomingTokens[id] && !(await exists(avTarget))) {
+          missingAvatars.push(targetId);
+        }
       }
 
       if (Object.keys(metaUpdates).length) {
@@ -863,6 +901,8 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null, backgr
           }
         });
       }
+
+      for (const id of missingAvatars) refreshMissingAvatar(id);
 
       const allocRenamedFile = async (filePath) => {
         const parsed = path.parse(filePath);
@@ -908,10 +948,12 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null, backgr
         } else {
           assetsAdded++;
         }
-        await fs.mkdir(path.dirname(target), { recursive: true });
+        await resolveAssetTreePath(path.relative(assetsRoot, path.dirname(target)).split(path.sep).join('/'), { create: true, fromBackup: true });
         if (zipReader) {
           await zipReader.extractEntryToFile(asset.entry, target);
         } else {
+          const stat = await fs.lstat(target).catch(error => { if (error.code !== 'ENOENT') throw error; });
+          if (stat?.isSymbolicLink()) throw invalidAssetPath();
           await fs.writeFile(target, asset.data);
         }
       }
@@ -1126,6 +1168,12 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null, backgr
   const avatarPath = id => /^[A-Za-z0-9_-]+$/.test(id) ? path.join(dataDir, 'avatars', id) : '';
   const avatarRefreshAttempts = new Map();
 
+  function refreshMissingAvatar(id) {
+    if (Date.now() - (avatarRefreshAttempts.get(id) ?? 0) < SYNC_MAX_AGE_S * 1000) return;
+    avatarRefreshAttempts.set(id, Date.now());
+    void runBridge(['channel', 'verify', '--avatar-only', '--', id], { channelId: id, timeout: 30000 }).catch(() => {});
+  }
+
   async function avatarUrl(id) {
     try {
       const file = await fs.stat(avatarPath(id));
@@ -1172,12 +1220,14 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null, backgr
       channels = await Promise.all((rawChannels || []).map(async ch => {
         const id = ch.channel_id || ch.id || '';
         const authorized = id && ch.status === 'active' ? await hasChannelToken(id) : false;
+        const avatar = await avatarUrl(id);
+        if (authorized && !avatar) refreshMissingAvatar(id);
         return {
           ...ch,
           channel_id: id,
           platform: 'youtube',
           authorized,
-          avatar: await avatarUrl(id),
+          avatar,
           proxy: id ? sanitizeProxyForUi(channelMeta[id]?.proxy) : null,
           playlists: id && Array.isArray(channelMeta[id]?.playlists) ? channelMeta[id].playlists : [],
           playlistsUpdatedAt: id ? (channelMeta[id]?.playlistsUpdatedAt || null) : null,
@@ -1569,10 +1619,10 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null, backgr
   const visibleAssetName = name => !name.startsWith('.') && !ASSET_TREE_IGNORED.has(name);
   const invalidAssetPath = () => Object.assign(new Error('非法素材路径'), { status: 400 });
 
-  async function resolveAssetTreePath(relPath = '', { create = false } = {}) {
+  async function resolveAssetTreePath(relPath = '', { create = false, fromBackup = false } = {}) {
     if (typeof relPath !== 'string') throw invalidAssetPath();
     const parts = relPath ? relPath.split('/') : [];
-    if (parts.some(part => !part || !visibleAssetName(part) || /[\\:\x00]/.test(part) || /[. ]$/.test(part))) {
+    if (parts.some(part => !part || (!fromBackup && (!visibleAssetName(part) || /[. ]$/.test(part))) || part === '.' || part === '..' || /[\\:\x00]/.test(part))) {
       throw invalidAssetPath();
     }
     let target = path.resolve(dataDir, 'assets');

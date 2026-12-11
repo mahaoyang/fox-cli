@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import zlib from 'node:zlib';
@@ -18,72 +19,123 @@ function crc32(buf) {
   return (crc ^ 0xffffffff) >>> 0;
 }
 
+const ZIP32_MAX = 0xffffffff;
+const MAX_ZIP_DIRECTORY_BYTES = 32 * 1024 * 1024;
+
+function zipName(value) {
+  const name = String(value || '').replace(/\\/g, '/').replace(/^\/+/, '');
+  return name && !name.split('/').includes('..') ? Buffer.from(name, 'utf8') : null;
+}
+
+function localHeader({ name, flags, method, crc = 0, size = 0, rawSize = 0 }) {
+  const header = Buffer.alloc(30);
+  header.writeUInt32LE(0x04034b50, 0);
+  header.writeUInt16LE(20, 4);
+  header.writeUInt16LE(flags, 6);
+  header.writeUInt16LE(method, 8);
+  header.writeUInt32LE(crc, 14);
+  header.writeUInt32LE(size, 18);
+  header.writeUInt32LE(rawSize, 22);
+  header.writeUInt16LE(name.length, 26);
+  return header;
+}
+
+function centralHeader({ name, flags, method, crc, size, rawSize, offset }) {
+  const header = Buffer.alloc(46);
+  header.writeUInt32LE(0x02014b50, 0);
+  header.writeUInt16LE(20, 4);
+  header.writeUInt16LE(20, 6);
+  header.writeUInt16LE(flags, 8);
+  header.writeUInt16LE(method, 10);
+  header.writeUInt32LE(crc, 16);
+  header.writeUInt32LE(size, 20);
+  header.writeUInt32LE(rawSize, 24);
+  header.writeUInt16LE(name.length, 28);
+  header.writeUInt32LE(offset, 42);
+  return header;
+}
+
+function zipEnd(count, size, offset) {
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(count, 8);
+  end.writeUInt16LE(count, 10);
+  end.writeUInt32LE(size, 12);
+  end.writeUInt32LE(offset, 16);
+  return end;
+}
+
 export function createZip(entries) {
-  const localParts = [];
-  const centralParts = [];
+  const local = [];
+  const central = [];
   let offset = 0;
-
+  let centralSize = 0;
   for (const entry of entries) {
-    const name = String(entry.name || '').replace(/\\/g, '/').replace(/^\/+/, '');
-    if (!name || name.split('/').includes('..')) continue;
-    const nameBuf = Buffer.from(name, 'utf8');
+    const name = zipName(entry.name);
+    if (!name) continue;
     const raw = Buffer.isBuffer(entry.data) ? entry.data : Buffer.from(entry.data || '');
-    const crc = crc32(raw);
     const deflated = zlib.deflateRawSync(raw);
-    const useDeflate = deflated.length < raw.length;
-    const method = useDeflate ? 8 : 0;
-    const body = useDeflate ? deflated : raw;
+    const method = deflated.length < raw.length ? 8 : 0;
+    const data = method ? deflated : raw;
+    const fields = { name, flags: 0x0800, method, crc: crc32(raw), size: data.length, rawSize: raw.length, offset };
+    local.push(localHeader(fields), name, data);
+    central.push(centralHeader(fields), name);
+    centralSize += 46 + name.length;
+    offset += 30 + name.length + data.length;
+  }
+  return Buffer.concat([...local, ...central, zipEnd(central.length / 2, centralSize, offset)]);
+}
 
-    const localHeader = Buffer.alloc(30);
-    localHeader.writeUInt32LE(0x04034b50, 0);
-    localHeader.writeUInt16LE(20, 4);
-    localHeader.writeUInt16LE(0x0800, 6); // UTF-8
-    localHeader.writeUInt16LE(method, 8);
-    localHeader.writeUInt16LE(0, 10);
-    localHeader.writeUInt16LE(0, 12);
-    localHeader.writeUInt32LE(crc, 14);
-    localHeader.writeUInt32LE(body.length, 18);
-    localHeader.writeUInt32LE(raw.length, 22);
-    localHeader.writeUInt16LE(nameBuf.length, 26);
-    localHeader.writeUInt16LE(0, 28);
-
-    localParts.push(localHeader, nameBuf, body);
-
-    const centralHeader = Buffer.alloc(46);
-    centralHeader.writeUInt32LE(0x02014b50, 0);
-    centralHeader.writeUInt16LE(20, 4);
-    centralHeader.writeUInt16LE(20, 6);
-    centralHeader.writeUInt16LE(0x0800, 8);
-    centralHeader.writeUInt16LE(method, 10);
-    centralHeader.writeUInt16LE(0, 12);
-    centralHeader.writeUInt16LE(0, 14);
-    centralHeader.writeUInt32LE(crc, 16);
-    centralHeader.writeUInt32LE(body.length, 20);
-    centralHeader.writeUInt32LE(raw.length, 24);
-    centralHeader.writeUInt16LE(nameBuf.length, 28);
-    centralHeader.writeUInt16LE(0, 30);
-    centralHeader.writeUInt16LE(0, 32);
-    centralHeader.writeUInt16LE(0, 34);
-    centralHeader.writeUInt16LE(0, 36);
-    centralHeader.writeUInt32LE(0, 38);
-    centralHeader.writeUInt32LE(offset, 42);
-
-    centralParts.push(centralHeader, nameBuf);
-    offset += localHeader.length + nameBuf.length + body.length;
+// Storing media without recompression keeps the size known before sending headers.
+// A data descriptor records the checksum after each file has streamed out.
+export async function prepareStoredZip(entries) {
+  const files = [];
+  let offset = 0;
+  let centralSize = 0;
+  for (const entry of entries) {
+    const name = zipName(entry.name);
+    if (!name || name.length > 0xffff) throw new Error('ZIP 文件名无效');
+    const stat = entry.filePath ? await fs.promises.stat(entry.filePath) : null;
+    if (stat && !stat.isFile()) throw new Error('ZIP 条目不是普通文件');
+    const size = stat ? stat.size : entry.data.length;
+    files.push({ ...entry, name, flags: 0x0808, method: 0, size, rawSize: size, offset });
+    offset += 30 + name.length + size + 16;
+    centralSize += 46 + name.length;
+  }
+  const length = offset + centralSize + 22;
+  if (length >= ZIP32_MAX || files.length >= 0xffff || centralSize > MAX_ZIP_DIRECTORY_BYTES) {
+    throw Object.assign(new Error('频道备份超过 ZIP 格式上限，请分批导出'), { status: 413 });
   }
 
-  const centralSize = centralParts.reduce((sum, part) => sum + part.length, 0);
-  const eocd = Buffer.alloc(22);
-  eocd.writeUInt32LE(0x06054b50, 0);
-  eocd.writeUInt16LE(0, 4);
-  eocd.writeUInt16LE(0, 6);
-  eocd.writeUInt16LE(centralParts.length / 2, 8);
-  eocd.writeUInt16LE(centralParts.length / 2, 10);
-  eocd.writeUInt32LE(centralSize, 12);
-  eocd.writeUInt32LE(offset, 16);
-  eocd.writeUInt16LE(0, 20);
-
-  return Buffer.concat([...localParts, ...centralParts, eocd]);
+  async function* stream() {
+    const directory = [];
+    for (const entry of files) {
+      yield localHeader({ ...entry, size: 0, rawSize: 0 });
+      yield entry.name;
+      const source = entry.filePath && entry.size
+        ? fs.createReadStream(entry.filePath, { end: entry.size - 1 })
+        : [entry.data || Buffer.alloc(0)];
+      let crc = 0xffffffff;
+      let received = 0;
+      for await (const chunk of source) {
+        crc = updateCrc32(crc, chunk);
+        received += chunk.length;
+        yield chunk;
+      }
+      if (received !== entry.size) throw new Error('素材在导出期间发生变化');
+      crc = (crc ^ 0xffffffff) >>> 0;
+      const descriptor = Buffer.alloc(16);
+      descriptor.writeUInt32LE(0x08074b50, 0);
+      descriptor.writeUInt32LE(crc, 4);
+      descriptor.writeUInt32LE(entry.size, 8);
+      descriptor.writeUInt32LE(entry.size, 12);
+      yield descriptor;
+      directory.push(centralHeader({ ...entry, crc }), entry.name);
+    }
+    yield* directory;
+    yield zipEnd(files.length, centralSize, offset);
+  }
+  return { length, stream };
 }
 
 export function readZip(buffer, { maxBytes = 512 * 1024 * 1024 } = {}) {
@@ -182,6 +234,12 @@ export async function openZipFile(filePath) {
     const totalEntries = tail.readUInt16LE(eocdInTail + 10);
     const centralSize = tail.readUInt32LE(eocdInTail + 12);
     const centralStart = tail.readUInt32LE(eocdInTail + 16);
+    if (tail.readUInt16LE(eocdInTail + 4) || tail.readUInt16LE(eocdInTail + 6)
+        || tail.readUInt16LE(eocdInTail + 8) !== totalEntries) throw new Error('不支持分卷 ZIP');
+    if (totalEntries === 0xffff || centralStart === 0xffffffff || centralSize === 0xffffffff) {
+      throw new Error('不支持 ZIP64 备份');
+    }
+    if (centralSize > MAX_ZIP_DIRECTORY_BYTES) throw new Error('ZIP 目录过大');
     if (centralStart + centralSize > eocdOffset) throw new Error('ZIP 目录损坏');
 
     const centralBuf = Buffer.alloc(centralSize);
@@ -227,7 +285,10 @@ export async function openZipFile(filePath) {
       return dataStart;
     }
 
-    async function readEntry(entry) {
+    async function readEntry(entry, maxBytes) {
+      if (entry.compressedSize > maxBytes || entry.uncompressedSize > maxBytes) {
+        throw new Error(`ZIP 条目过大: ${entry.name}`);
+      }
       const dataStart = await locateData(entry);
       const compressed = Buffer.alloc(entry.compressedSize);
       if (entry.compressedSize > 0) await fh.read(compressed, 0, entry.compressedSize, dataStart);
@@ -241,43 +302,45 @@ export async function openZipFile(filePath) {
 
     async function extractEntryToFile(entry, targetPath) {
       const dataStart = await locateData(entry);
-      if (entry.compressedSize === 0 && entry.uncompressedSize === 0) {
-        await fs.promises.writeFile(targetPath, Buffer.alloc(0));
-        return;
-      }
       if (entry.method !== 0 && entry.method !== 8) {
         throw new Error(`不支持的 ZIP 压缩算法: ${entry.method}`);
       }
-      if (entry.method === 0 && entry.compressedSize !== entry.uncompressedSize) {
+      if (entry.compressedSize === 0 && entry.method !== 0
+          || entry.method === 0 && entry.compressedSize !== entry.uncompressedSize) {
         throw new Error('ZIP 文件数据损坏');
       }
-      const readStream = fs.createReadStream(filePath, {
-        start: dataStart,
-        end: dataStart + entry.compressedSize - 1,
-        highWaterMark: 256 * 1024,
-      });
+      const tempPath = `${targetPath}.${randomUUID()}.tmp`;
       let crc = 0xffffffff;
       let written = 0;
       const verifier = new Transform({
         transform(chunk, _enc, cb) {
           written += chunk.length;
+          if (written > entry.uncompressedSize) return cb(new Error('ZIP 文件校验失败'));
           crc = updateCrc32(crc, chunk);
           cb(null, chunk);
         },
       });
-      const writeStream = fs.createWriteStream(targetPath);
       try {
-        if (entry.method === 8) {
-          await pipeline(readStream, zlib.createInflateRaw(), verifier, writeStream);
+        if (entry.compressedSize === 0) {
+          await fs.promises.writeFile(tempPath, '', { flag: 'wx', mode: 0o600 });
         } else {
-          await pipeline(readStream, verifier, writeStream);
+          const readStream = fs.createReadStream(filePath, {
+            start: dataStart,
+            end: dataStart + entry.compressedSize - 1,
+          });
+          const writeStream = fs.createWriteStream(tempPath, { flags: 'wx', mode: 0o600 });
+          if (entry.method === 8) {
+            await pipeline(readStream, zlib.createInflateRaw(), verifier, writeStream);
+          } else {
+            await pipeline(readStream, verifier, writeStream);
+          }
         }
         if (written !== entry.uncompressedSize || ((crc ^ 0xffffffff) >>> 0) !== entry.expectedCrc) {
           throw new Error('ZIP 文件校验失败');
         }
-      } catch (err) {
-        await fs.promises.unlink(targetPath).catch(() => {});
-        throw err;
+        await fs.promises.rename(tempPath, targetPath);
+      } finally {
+        await fs.promises.unlink(tempPath).catch(() => {});
       }
     }
 
