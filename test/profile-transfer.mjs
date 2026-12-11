@@ -44,3 +44,13 @@ try {
   assert.equal(fs.readFileSync(path.join(codex, '.codex/auth.json'), 'utf8'), '{}');
   console.log('PASS: Kiro credential roundtrip, native initialization, initialization failure cleanup, Codex unchanged');
 } finally { fs.rmSync(root, { recursive: true, force: true }); }
+
+const { createZip, readZip } = await import('../server/infrastructure/files/zip.mjs');
+const configBytes = Buffer.from('fox config '.repeat(100));
+const configZip = createZip([{ name: 'profiles.json', data: configBytes }]);
+assert.deepEqual(readZip(configZip), [{ name: 'profiles.json', data: configBytes }]);
+assert.throws(() => readZip(configZip, { maxBytes: configBytes.length - 1 }), /ZIP 解压大小超出限制/);
+const damagedZip = Buffer.from(configZip);
+const directoryOffset = damagedZip.readUInt32LE(damagedZip.length - 6);
+damagedZip.writeUInt32LE(0, directoryOffset + 16);
+assert.throws(() => readZip(damagedZip), /ZIP 文件校验失败/);

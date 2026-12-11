@@ -4,11 +4,14 @@ export function sendJson(res, status, value) {
   res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
   res.end(JSON.stringify(value));
 }
-export async function body(req, limit = 1_000_000) {
+export async function readRawBody(req, limit = 1_000_000) {
   // Collect bytes and decode once: decoding per chunk corrupts multibyte characters that straddle a chunk boundary.
   const parts = []; let size = 0;
   for await (const part of req) { size += part.length; if (size > limit) throw new Error('request too large'); parts.push(part); }
-  const raw = Buffer.concat(parts).toString('utf8');
+  return Buffer.concat(parts);
+}
+export async function body(req, limit) {
+  const raw = (await readRawBody(req, limit)).toString('utf8');
   return raw ? JSON.parse(raw) : {};
 }
 export function mime(file) { return ({ '.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8','.svg':'image/svg+xml' })[path.extname(file)] || 'application/octet-stream'; }

@@ -107,6 +107,12 @@ export function setupChannels({ $, toast }) {
   const conflictSkipAllBtn = $('#channel-conflict-skip-all');
   const conflictOverwriteBtn = $('#channel-conflict-overwrite');
   const conflictOverwriteAllBtn = $('#channel-conflict-overwrite-all');
+  const exportModal = $('#channel-export-modal');
+  const exportClose = $('#channel-export-close');
+  const exportCancelBtn = $('#channel-export-cancel');
+  const exportConfirmBtn = $('#channel-export-confirm');
+  const exportToggleAllBtn = $('#channel-export-toggle-all');
+  const exportListEl = $('#channel-export-list');
   const keyActiveCheckbox = $('#channel-key-active');
   const keySaveBtn = $('#channel-key-save');
   const keysListEl = $('#channel-keys-list');
@@ -320,10 +326,69 @@ export function setupChannels({ $, toast }) {
     });
   }
 
-  bundleExportBtn?.addEventListener('click', async () => {
+  function openExportModal() {
+    const channels = (currentStatus?.channels || []).filter(ch => ch && ch.status !== 'archived');
+    exportListEl.innerHTML = '';
+    if (!channels.length) {
+      const empty = document.createElement('p');
+      empty.className = 'settings-note';
+      empty.style.margin = '0';
+      empty.textContent = '暂无频道（仍可导出平台 Key 与全局素材）。';
+      exportListEl.append(empty);
+      exportToggleAllBtn.classList.add('hidden');
+    } else {
+      exportToggleAllBtn.classList.remove('hidden');
+      for (const ch of channels) {
+        const id = String(ch.channel_id || ch.id || '').trim();
+        if (!id) continue;
+        const row = document.createElement('label');
+        row.className = 'checkbox-label';
+        row.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 8px;border-radius:8px;cursor:pointer';
+        const info = document.createElement('span');
+        info.style.cssText = 'min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
+        info.textContent = ch.name && ch.name !== id ? `${ch.name} (${id})` : id;
+        const toggle = document.createElement('input');
+        toggle.type = 'checkbox';
+        toggle.setAttribute('role', 'switch');
+        toggle.checked = true;
+        toggle.dataset.channelId = id;
+        row.append(info, toggle);
+        exportListEl.append(row);
+      }
+    }
+    const syncToggleAllLabel = () => {
+      const boxes = [...exportListEl.querySelectorAll('input[data-channel-id]')];
+      const allChecked = boxes.length > 0 && boxes.every(b => b.checked);
+      exportToggleAllBtn.textContent = allChecked ? '取消全选' : '全选';
+    };
+    exportListEl.onchange = syncToggleAllLabel;
+    exportToggleAllBtn.onclick = () => {
+      const boxes = [...exportListEl.querySelectorAll('input[data-channel-id]')];
+      const nextChecked = !boxes.every(b => b.checked);
+      boxes.forEach(b => { b.checked = nextChecked; });
+      syncToggleAllLabel();
+    };
+    syncToggleAllLabel();
+    exportModal?.classList.remove('hidden');
+  }
+
+  const closeExportModal = () => exportModal?.classList.add('hidden');
+  exportClose?.addEventListener('click', closeExportModal);
+  exportCancelBtn?.addEventListener('click', closeExportModal);
+  exportModal?.querySelector('.modal-backdrop')?.addEventListener('click', closeExportModal);
+
+  bundleExportBtn?.addEventListener('click', () => {
+    openExportModal();
+  });
+
+  exportConfirmBtn?.addEventListener('click', async () => {
+    const boxes = [...exportListEl.querySelectorAll('input[data-channel-id]')];
+    const selectedIds = boxes.filter(b => b.checked).map(b => b.dataset.channelId);
+    exportConfirmBtn.disabled = true;
     bundleExportBtn.disabled = true;
     try {
-      const res = await fetch('/api/channels/bundle/export');
+      const query = boxes.length ? `?channelIds=${encodeURIComponent(selectedIds.join(','))}` : '';
+      const res = await fetch(`/api/channels/bundle/export${query}`);
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
         throw new Error(err.error || `导出失败 (${res.status})`);
@@ -333,10 +398,12 @@ export function setupChannels({ $, toast }) {
       const link = Object.assign(document.createElement('a'), { href: url, download: 'fox-channels-bundle.zip' });
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-      toast('已导出全量频道备份 fox-channels-bundle.zip（含凭据、OAuth Token 与素材库，请妥善保管）');
+      closeExportModal();
+      toast('已导出频道备份 fox-channels-bundle.zip（含凭据、OAuth Token 与素材库，请妥善保管）');
     } catch (err) {
       toast(err);
     } finally {
+      exportConfirmBtn.disabled = false;
       bundleExportBtn.disabled = false;
     }
   });

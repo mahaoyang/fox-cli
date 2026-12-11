@@ -15,7 +15,9 @@ export function createChannelsRoutes({ channelBridge }) {
     }
 
     if (req.method === 'GET' && url.pathname === '/api/channels/bundle/export') {
-      const zipBuffer = await channelBridge.exportChannelBundle();
+      const rawIds = url.searchParams.get('channelIds');
+      const channelIds = rawIds !== null ? rawIds.split(',').map(s => s.trim()).filter(Boolean) : undefined;
+      const zipBuffer = await channelBridge.exportChannelBundle({ channelIds });
       res.writeHead(200, {
         'Content-Type': 'application/zip',
         'Content-Disposition': 'attachment; filename="fox-channels-bundle.zip"',

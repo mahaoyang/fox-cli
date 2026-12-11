@@ -102,7 +102,7 @@ assert.deepEqual(agyUpdates[0].update._meta.fox.context, {
   used: 300, size: 1000, percentage: 30, source: 'antigravity',
   turnUsage: { input: 150, output: 20, reasoning: 10, cacheRead: 40, cacheWrite: 4 },
 });
-assert.deepEqual(await agyAdapter.call('session/compact', { sessionId: 'agy' }), {});
+assert.deepEqual(await agyAdapter.call('session/compact', { sessionId: 'agy' }), { confirmationMissing: 'Antigravity未报告结果' });
 agyResult.compacted = true;
 assert.deepEqual(await agyAdapter.call('session/compact', { sessionId: 'agy' }), { compacted: true });
 assert.equal(agyCalls[1][1].prompt[0].text, '/compact');

@@ -39,11 +39,15 @@ export function initSettings({ onProfilesImported = () => {} } = {}) {
   $('#profiles-export').onclick = async () => {
     transferBusy(true);
     try {
-      const bundle = await api('/api/profile-transfer');
-      if (!bundle.profiles.length) return settingsNotice('没有可导出的配置');
-      const url = URL.createObjectURL(new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' }));
+      const res = await fetch('/api/profile-transfer?format=zip');
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || `导出失败 (${res.status})`);
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
-      link.href = url; link.download = `Fox-CLI-config-${new Date().toISOString().slice(0, 10)}.json`;
+      link.href = url; link.download = `Fox-CLI-config-${new Date().toISOString().slice(0, 10)}.zip`;
       document.body.append(link); link.click(); link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 60000);
     } catch (error) { settingsNotice(error); }
@@ -56,13 +60,26 @@ export function initSettings({ onProfilesImported = () => {} } = {}) {
     transferBusy(true);
     try {
       if (file.size > 20000000) throw new Error('配置文件不能超过 20 MB');
-      const bundle = JSON.parse(await file.text());
-      const result = await api('/api/profile-transfer', 'POST', bundle);
+      let result;
+      if (/\.zip$/i.test(file.name) || file.type === 'application/zip') {
+        const res = await fetch('/api/profile-transfer', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/zip' },
+          body: await file.arrayBuffer(),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || `导入失败 (${res.status})`);
+        result = data;
+      } else {
+        const bundle = JSON.parse(await file.text());
+        result = await api('/api/profile-transfer', 'POST', bundle);
+      }
       if (result.imported) await onProfilesImported();
       const failed = result.failures || [];
       const details = failed.slice(0, 3).map(item => `${item.name || item.provider || '配置'}：${item.error}`).join('；');
       const more = failed.length > 3 ? `；另有 ${failed.length - 3} 个失败` : '';
-      settingsNotice(failed.length ? `已导入 ${result.imported} 个配置，${failed.length} 个失败${details ? `：${details}` : ''}${more}` : `已导入 ${result.imported} 个配置`, undefined, feedbackScope);
+      const cloudPart = result.cloudImported ? `，${result.cloudImported} 项云厂商 Key` : '';
+      settingsNotice(failed.length ? `已导入 ${result.imported} 个配置${cloudPart}，${failed.length} 个失败${details ? `：${details}` : ''}${more}` : `已导入 ${result.imported} 个配置${cloudPart}`, undefined, feedbackScope);
     } catch (error) { settingsNotice(error); }
     finally { transferBusy(false); }
   }
@@ -84,9 +101,9 @@ export function initSettings({ onProfilesImported = () => {} } = {}) {
     event.preventDefault(); event.stopPropagation(); transferZone.classList.remove('drag-active');
     if (transferInProgress) return;
     const files = Array.from(event.dataTransfer.files);
-    if (files.length !== 1) return settingsNotice('请一次拖入一个 JSON 配置文件');
+    if (files.length !== 1) return settingsNotice('请一次拖入一个 ZIP 或 JSON 配置文件');
     const entry = event.dataTransfer.items[0]?.webkitGetAsEntry?.();
-    if (entry?.isDirectory || !/\.json$/i.test(files[0].name)) return settingsNotice('请拖入导出的 JSON 配置文件');
+    if (entry?.isDirectory || !/\.(zip|json)$/i.test(files[0].name)) return settingsNotice('请拖入导出的 ZIP 或 JSON 配置文件');
     void importProfilesFile(files[0]);
   });
 

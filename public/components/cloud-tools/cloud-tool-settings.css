@@ -9,3 +9,7 @@
 .cloud-provider-bar { display: flex; align-items: center; gap: var(--space-8); }
 .cloud-provider-bar input { flex: 1 1 0%; min-width: 0px; background: transparent; color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; font-size: var(--font-size-12); min-height: 30px; }
 .cloud-provider-bar button { flex: 0 0 auto; }
+#featurize-details summary { display: inline-flex; align-items: center; gap: 6px; list-style: none; cursor: pointer; }
+#featurize-details summary::-webkit-details-marker { display: none; }
+#featurize-details summary::before { content: ''; display: inline-block; flex: 0 0 auto; width: 5px; height: 5px; margin-left: 2px; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); transition: transform 0.14s ease; }
+#featurize-details details[open] > summary::before { transform: rotate(45deg); }

@@ -13,7 +13,7 @@ export function createHttpHandler(deps) {
   const { ROOT, queries, eventStreams } = deps;
   const promptHistoryRoutes = createPromptHistoryRoutes({ execute: deps.promptHistory });
   const serveStatic = createStaticHandler(ROOT);
-  const applicationRoutes = createApplicationRoutes({ execute: deps.actions?.application });
+  const applicationRoutes = createApplicationRoutes({ execute: deps.actions?.application, toolSettings: deps.toolSettings });
   const componentRoutes = deps.componentRoutes ?? [];
   const toolsRoutes = createToolsRoutes(deps);
   const profileRoutes = [...(deps.componentProfileRoutes ?? []), createSessionsRoutes({ execute: deps.actions?.sessions }), createTasksRoutes({ execute: deps.actions?.tasks }), createProfilesRoutes({ execute: deps.actions?.profiles })];

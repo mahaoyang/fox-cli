@@ -10,6 +10,17 @@ import { claudeContext, claudeRequestUsage } from '../../../shared/policies/cont
 import { claudeCachedUsage, claudeControl, claudeStreamUsage, claudeUsage } from './claude-control.mjs';
 import { readLines } from '../rpc/read-lines.mjs';
 
+const claudeBackgroundGuidance = [
+  'Keep short prerequisites and interactive commands in the foreground.',
+  'When the user asks to run or render in the background (e.g. 放后台渲染, 后台运行), or when starting a persistent service or long independent job, launch it with the Bash tool and set run_in_background: true in the tool input.',
+  'Keep the launcher running until its work finishes so Claude and Fox can track it.',
+  'Do not detach it with nohup, setsid, disown, or a trailing shell ampersand.',
+  'Confirm the native background task ID before reporting that the task is registered.',
+  'If the native tool is unavailable or fails, report that limitation.',
+  'Check service readiness separately with a timeout.',
+  'Resume dependent work on completion and verify results before reporting success.',
+].join(' ');
+
 // Effort starts at Haiku 5.5, Sonnet 4.6, and Opus 4.5.
 function effortChoices(model) {
   const version = /^claude-(haiku|sonnet|opus)-(\d+)(?:-(\d+))?(?:-|$)/.exec(model);
@@ -145,7 +156,7 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
   function openConnection(id, state, resume, marker, launch) {
     const args = [
       ...controlArgs, '--include-partial-messages',
-      ...(nativeBackground ? ['--replay-user-messages', '--append-system-prompt', 'Keep short prerequisites and interactive commands in the foreground. Use Bash run_in_background for persistent services and long independent jobs. Check service readiness separately with a timeout and report the URL or failure. If a later step depends on a background job, report what is pending and resume on completion. Verify results before reporting success.'] : []),
+      ...(nativeBackground ? ['--replay-user-messages', '--append-system-prompt', claudeBackgroundGuidance] : []),
       ...(choicesFor(state.model).includes(state.effort) && state.effort !== 'auto' ? ['--effort', state.effort] : []),
       ...(state.model === 'default' ? [] : ['--model', state.model]),
       '--permission-mode', state.trusted ? 'bypassPermissions' : 'dontAsk',

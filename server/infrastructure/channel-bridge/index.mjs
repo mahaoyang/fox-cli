@@ -587,8 +587,11 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null, backgr
     return list;
   }
 
-  async function exportChannelBundle() {
+  async function exportChannelBundle({ channelIds } = {}) {
     await ensureDirs();
+    const filterSet = Array.isArray(channelIds)
+      ? new Set(channelIds.map(id => String(id || '').trim()).filter(Boolean))
+      : null;
     const platformKeys = await readAllPlatformKeys();
     const channelMeta = await readChannelMeta();
     let rawChannels = [];
@@ -602,6 +605,7 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null, backgr
     for (const ch of rawChannels) {
       const id = String(ch.channel_id || ch.id || '').trim();
       if (!id || ch.status === 'archived') continue;
+      if (filterSet && !filterSet.has(id)) continue;
       const platform = ch.platform || 'youtube';
       channels.push({
         channel_id: id,
@@ -633,6 +637,10 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null, backgr
     const assetsRoot = path.join(dataDir, 'assets');
     const assetFiles = await collectAssetFiles(assetsRoot);
     for (const file of assetFiles) {
+      if (filterSet) {
+        const m = String(file.rel || '').replace(/\\/g, '/').match(/^channels\/([^/]+)\//);
+        if (m && !filterSet.has(m[1])) continue;
+      }
       zipEntries.push({ name: `assets/${file.rel}`, data: await fs.readFile(file.full) });
     }
     return createZip(zipEntries);

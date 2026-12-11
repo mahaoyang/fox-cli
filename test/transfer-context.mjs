@@ -210,6 +210,16 @@ assert.match(outgoing[0].text, /频道入口/);
 assert.doesNotMatch(outgoing[0].text, /已挂载工具/);
 assert.equal(emptyEntry.workState.mounts.pendingRefresh, undefined);
 
+emptyEntry.session = { foxBackgroundTool: true };
+await emptyService.start({ id: 'p', provider: 'codex' }, 'empty', { text: '放后台渲染' }).promise;
+assert.match(outgoing.at(-2).text, /调用当前会话的 start_background_task/);
+assert.equal(outgoing.at(-1).text, '放后台渲染');
+emptyEntry.workState.mounts.selectedTools = [];
+await emptyService.start({ id: 'p', provider: 'codex' }, 'empty', { text: '后台运行渲染脚本' }).promise;
+assert.match(outgoing.at(-2).text, /没有可用的 Fox 托管任务入口/);
+await emptyService.start({ id: 'p', provider: 'codex' }, 'empty', { text: '看看渲染进度' }).promise;
+assert.deepEqual(outgoing.map(block => block.text), ['看看渲染进度']);
+
 const oversizedHandoff = buildTransferContext({ events: [
   { update: { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: '继续迁移，先验证渲染，禁止发布。' } } },
   { update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: '已移植渲染脚本。' + '长日志'.repeat(5000) + '尚未验证抽帧。' } } },

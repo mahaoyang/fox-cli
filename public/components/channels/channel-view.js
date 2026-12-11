@@ -215,5 +215,25 @@ export function mountChannelDialogs() {
       </div>
     </div>
   </div>
+  <div id="channel-export-modal" class="modal hidden">
+    <div class="modal-backdrop"></div>
+    <div class="modal-card" style="width:min(460px,92vw)">
+      <div class="modal-head">
+        <h2>导出频道备份 (.zip)</h2>
+        <button id="channel-export-close" class="icon-button" aria-label="关闭"><svg class="lucide" aria-hidden="true"><use href="/icons.svg#x"></use></svg></button>
+      </div>
+      <div class="modal-content" style="display:flex;flex-direction:column;gap:10px">
+        <p class="settings-note" style="margin:0">选择要导出的频道（同时包含平台 Key、所选频道的 OAuth Token 与素材库）。</p>
+        <div id="channel-export-list" style="display:flex;flex-direction:column;gap:8px;max-height:280px;overflow-y:auto"></div>
+      </div>
+      <div class="modal-footer" style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+        <button id="channel-export-toggle-all" class="text-button" type="button">取消全选</button>
+        <div style="display:flex;gap:8px">
+          <button id="channel-export-cancel" class="secondary-button small" type="button">取消</button>
+          <button id="channel-export-confirm" class="primary-button small" type="button">导出 (.zip)</button>
+        </div>
+      </div>
+    </div>
+  </div>
 </div>`, 'channel-dialogs');
 }
