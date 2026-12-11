@@ -1089,3 +1089,33 @@
 .channel-card[data-channel-id] .channel-card-head { flex-wrap: wrap; }
 .channel-card[data-channel-id] .channel-card-info { flex: 1 0 auto; max-inline-size: 100%; }
 .channel-card[data-channel-id] .channel-card-actions { flex-wrap: wrap; margin-inline-start: auto; }
+
+.channel-export-progress {
+  position: relative;
+  height: 2px;
+  width: 100%;
+  background: color-mix(in srgb, var(--line) 65%, transparent);
+  overflow: hidden;
+}
+
+.channel-export-progress-bar {
+  height: 100%;
+  width: 0%;
+  background: var(--accent);
+  transition: width 0.12s ease-out;
+}
+
+.channel-export-progress.is-indeterminate .channel-export-progress-bar {
+  width: 36%;
+  animation: channel-export-slide 1.15s ease-in-out infinite;
+}
+
+@keyframes channel-export-slide {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(300%); }
+}
+
+#channel-export-confirm {
+  font-variant-numeric: tabular-nums;
+  min-width: 72px;
+}

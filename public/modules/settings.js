@@ -37,21 +37,45 @@ export function initSettings({ onProfilesImported = () => {} } = {}) {
   let transferInProgress = false;
   const transferBusy = busy => { transferInProgress = busy; transferButtons.forEach(id => $(id).disabled = busy); };
   $('#profiles-export').onclick = async () => {
+    const btn = $('#profiles-export');
+    const idleLabel = btn.textContent;
     transferBusy(true);
+    btn.textContent = '打包中…';
     try {
       const res = await fetch('/api/profile-transfer?format=zip');
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
         throw new Error(err.error || `导出失败 (${res.status})`);
       }
-      const blob = await res.blob();
+      const total = Number(res.headers.get('content-length') || 0);
+      let blob;
+      if (res.body?.getReader && total > 0) {
+        const reader = res.body.getReader();
+        const chunks = [];
+        let received = 0;
+        let lastPct = -1;
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          chunks.push(value);
+          received += value.byteLength;
+          const pct = Math.min(100, Math.round((received / total) * 100));
+          if (pct !== lastPct) {
+            lastPct = pct;
+            btn.textContent = `导出中 ${pct}%`;
+          }
+        }
+        blob = new Blob(chunks, { type: 'application/zip' });
+      } else {
+        blob = await res.blob();
+      }
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url; link.download = `Fox-CLI-config-${new Date().toISOString().slice(0, 10)}.zip`;
       document.body.append(link); link.click(); link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 60000);
     } catch (error) { settingsNotice(error); }
-    finally { transferBusy(false); }
+    finally { btn.textContent = idleLabel; transferBusy(false); }
   };
   $('#profiles-import').onclick = () => $('#profiles-import-file').click();
   async function importProfilesFile(file) {

@@ -113,6 +113,8 @@ export function setupChannels({ $, toast }) {
   const exportConfirmBtn = $('#channel-export-confirm');
   const exportToggleAllBtn = $('#channel-export-toggle-all');
   const exportListEl = $('#channel-export-list');
+  const exportProgressEl = $('#channel-export-progress');
+  const exportProgressBarEl = $('#channel-export-progress-bar');
   const keyActiveCheckbox = $('#channel-key-active');
   const keySaveBtn = $('#channel-key-save');
   const keysListEl = $('#channel-keys-list');
@@ -386,11 +388,21 @@ export function setupChannels({ $, toast }) {
     openExportModal();
   });
 
+  const resetExportProgress = () => {
+    exportProgressEl?.classList.add('hidden');
+    exportProgressEl?.classList.remove('is-indeterminate');
+    if (exportProgressBarEl) exportProgressBarEl.style.width = '0%';
+    if (exportConfirmBtn) exportConfirmBtn.textContent = '导出';
+  };
+
   exportConfirmBtn?.addEventListener('click', async () => {
     const boxes = [...exportListEl.querySelectorAll('input[data-channel-id]')];
     const selectedIds = boxes.filter(b => b.checked).map(b => b.dataset.channelId);
     exportConfirmBtn.disabled = true;
     bundleExportBtn.disabled = true;
+    exportConfirmBtn.textContent = '打包中…';
+    exportProgressEl?.classList.remove('hidden');
+    exportProgressEl?.classList.add('is-indeterminate');
     try {
       const query = boxes.length ? `?channelIds=${encodeURIComponent(selectedIds.join(','))}` : '';
       const res = await fetch(`/api/channels/bundle/export${query}`);
@@ -398,7 +410,33 @@ export function setupChannels({ $, toast }) {
         const err = await res.json().catch(() => ({}));
         throw new Error(err.error || `导出失败 (${res.status})`);
       }
-      const blob = await res.blob();
+      const total = Number(res.headers.get('content-length') || 0);
+      let blob;
+      if (res.body?.getReader && total > 0) {
+        exportProgressEl?.classList.remove('is-indeterminate');
+        const reader = res.body.getReader();
+        const chunks = [];
+        let received = 0;
+        let lastPct = -1;
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          chunks.push(value);
+          received += value.byteLength;
+          const pct = Math.min(100, Math.round((received / total) * 100));
+          if (pct !== lastPct) {
+            lastPct = pct;
+            if (exportProgressBarEl) exportProgressBarEl.style.width = `${pct}%`;
+            exportConfirmBtn.textContent = `导出中 ${pct}%`;
+          }
+        }
+        blob = new Blob(chunks, { type: 'application/zip' });
+      } else {
+        blob = await res.blob();
+        exportProgressEl?.classList.remove('is-indeterminate');
+        if (exportProgressBarEl) exportProgressBarEl.style.width = '100%';
+        exportConfirmBtn.textContent = '导出中 100%';
+      }
       const url = URL.createObjectURL(blob);
       const link = Object.assign(document.createElement('a'), { href: url, download: 'fox-channels-bundle.zip' });
       link.click();
@@ -410,6 +448,7 @@ export function setupChannels({ $, toast }) {
     } finally {
       exportConfirmBtn.disabled = false;
       bundleExportBtn.disabled = false;
+      resetExportProgress();
     }
   });
 
