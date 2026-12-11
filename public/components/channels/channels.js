@@ -521,7 +521,6 @@ export function setupChannels({ $, toast }) {
             </div>
             <div class="channel-card-actions">
               <button class="compact-action" data-action="rename" data-id="${escapeHtml(id)}" ${isPending ? 'disabled' : ''}>改名</button>
-              ${ch.authorized && !isPending ? `<button class="compact-action" data-action="sync-name" data-id="${escapeHtml(id)}" title="用 YouTube 上的频道名更新本地名称">同步频道名</button>` : ''}
               ${ch.authorized ? `<button class="compact-action" data-action="sync" data-id="${escapeHtml(id)}" title="同步往期视频">同步</button>` : ''}
               <button class="compact-action" data-action="episodes" data-id="${escapeHtml(id)}" title="查看已同步的往期视频记忆">${episodes ? '收起' : '记忆'}</button>
               ${ch.authorized ? `<button class="compact-action" data-action="playlists" data-id="${escapeHtml(id)}" title="管理频道播放列表">${playlists ? '收起列表' : '播放列表'}</button>` : ''}
@@ -696,25 +695,28 @@ export function setupChannels({ $, toast }) {
     const action = btn.dataset.action;
     const id = btn.dataset.id;
 
-    if (action === 'rename' || action === 'sync-name') {
+    if (action === 'rename') {
       const endpoint = `/api/channels/${encodeURIComponent(id)}`;
       btn.disabled = true;
       try {
-        if (action === 'rename') {
-          const channel = currentStatus?.channels?.find(ch => (ch.channel_id || ch.id) === id);
-          const name = await confirmAction({
-            title: '修改频道名称',
-            confirmLabel: '保存',
-            body: `<label>频道名称 <input type="text" data-channel-name value="${escapeHtml(channel?.name || id)}"></label>`,
-            collect: modal => modal.querySelector('[data-channel-name]').value.trim(),
-          });
-          if (name === false) return;
-          if (!name) { toast('请输入频道名称'); return; }
-          await api(endpoint, 'PATCH', { name });
-          toast('频道名称已更新');
+        const channel = currentStatus?.channels?.find(ch => (ch.channel_id || ch.id) === id);
+        const result = await confirmAction({
+          title: '修改频道名称',
+          confirmLabel: '保存',
+          body: `<div class="channel-rename-heading">
+            <label for="channel-rename-input">频道名称</label>
+            ${channel?.authorized ? '<button type="button" class="compact-action" data-confirm-choice="sync-name" title="用 YouTube 上的频道名更新本地名称">同步频道名</button>' : ''}
+          </div><input id="channel-rename-input" type="text" value="${escapeHtml(channel?.name || id)}">`,
+          collect: modal => ({ name: modal.querySelector('#channel-rename-input').value.trim() }),
+        });
+        if (result === false) return;
+        if (result === 'sync-name') {
+          const synced = await api(`${endpoint}/sync-name`, 'POST');
+          toast(synced.status === 'active' ? `频道名已同步：${synced.name}` : '频道已失联，请重新授权');
         } else {
-          const result = await api(`${endpoint}/sync-name`, 'POST');
-          toast(result.status === 'active' ? `频道名已同步：${result.name}` : '频道已失联，请重新授权');
+          if (!result.name) { toast('请输入频道名称'); return; }
+          await api(endpoint, 'PATCH', { name: result.name });
+          toast('频道名称已更新');
         }
         await refreshStatus();
       } catch (error) {

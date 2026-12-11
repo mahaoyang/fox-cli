@@ -70,6 +70,9 @@ export function confirmAction({ title, body, confirmLabel = '确定', cancelLabe
     };
     modal.querySelector('[data-cancel]').onclick = () => finish(false);
     modal.querySelector('[data-confirm]').onclick = () => finish(collect ? collect(modal) : true);
+    for (const button of modal.querySelectorAll('button[data-confirm-choice]')) {
+      button.onclick = () => finish(button.dataset.confirmChoice);
+    }
     modal.querySelector('.modal-backdrop').onclick = () => finish(false);
     signal?.addEventListener('abort', onAbort, { once: true });
     document.body.append(modal);

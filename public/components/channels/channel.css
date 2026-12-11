@@ -1,4 +1,12 @@
 /* Multi-platform channel management modal — aligned with Fox CLI design system */
+.channel-rename-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 7px;
+}
+
 #channels-modal .modal-card {
   width: min(780px, 94vw);
   max-height: 86vh;
