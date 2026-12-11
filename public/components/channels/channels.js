@@ -104,9 +104,10 @@ export function setupChannels({ $, toast }) {
   const conflictProgress = $('#channel-conflict-progress');
   const conflictLabel = $('#channel-conflict-label');
   const conflictSkipBtn = $('#channel-conflict-skip');
-  const conflictSkipAllBtn = $('#channel-conflict-skip-all');
+  const conflictRenameBtn = $('#channel-conflict-rename');
   const conflictOverwriteBtn = $('#channel-conflict-overwrite');
-  const conflictOverwriteAllBtn = $('#channel-conflict-overwrite-all');
+  const conflictApplyAllWrap = $('#channel-conflict-apply-all-wrap');
+  const conflictApplyAllInput = $('#channel-conflict-apply-all');
   const exportModal = $('#channel-export-modal');
   const exportClose = $('#channel-export-close');
   const exportCancelBtn = $('#channel-export-cancel');
@@ -288,20 +289,30 @@ export function setupChannels({ $, toast }) {
 
   function resolveConflictsInteractive(conflicts) {
     return new Promise((resolve) => {
-      const decisions = { keys: {}, channels: {}, assets: {} };
+      const decisions = { keys: {}, channels: {}, assets: {}, sharedAssets: 'skip' };
       let index = 0;
       const cleanup = () => {
         conflictModal?.classList.add('hidden');
         conflictSkipBtn.onclick = null;
-        conflictSkipAllBtn.onclick = null;
+        conflictRenameBtn.onclick = null;
         conflictOverwriteBtn.onclick = null;
-        conflictOverwriteAllBtn.onclick = null;
         conflictClose.onclick = null;
       };
       const record = (conflict, action) => {
         if (conflict.scope === 'key') decisions.keys[conflict.id] = action;
+        else if (conflict.scope === 'shared_assets') decisions.sharedAssets = action;
         else if (conflict.scope === 'asset') decisions.assets[conflict.id] = action;
         else decisions.channels[conflict.id] = action;
+      };
+      const applyAction = (action) => {
+        if (conflictApplyAllInput?.checked) {
+          while (index < conflicts.length) record(conflicts[index++], action);
+          cleanup();
+          resolve(decisions);
+          return;
+        }
+        record(conflicts[index++], action);
+        next();
       };
       const next = () => {
         if (index >= conflicts.length) {
@@ -312,20 +323,13 @@ export function setupChannels({ $, toast }) {
         const item = conflicts[index];
         conflictProgress.textContent = `冲突 ${index + 1} / ${conflicts.length}`;
         conflictLabel.textContent = item.label;
+        if (conflictApplyAllInput) conflictApplyAllInput.checked = false;
+        if (conflictApplyAllWrap) conflictApplyAllWrap.classList.toggle('hidden', index >= conflicts.length - 1);
         conflictModal?.classList.remove('hidden');
       };
-      conflictSkipBtn.onclick = () => { record(conflicts[index++], 'skip'); next(); };
-      conflictOverwriteBtn.onclick = () => { record(conflicts[index++], 'overwrite'); next(); };
-      conflictSkipAllBtn.onclick = () => {
-        while (index < conflicts.length) record(conflicts[index++], 'skip');
-        cleanup();
-        resolve(decisions);
-      };
-      conflictOverwriteAllBtn.onclick = () => {
-        while (index < conflicts.length) record(conflicts[index++], 'overwrite');
-        cleanup();
-        resolve(decisions);
-      };
+      conflictSkipBtn.onclick = () => applyAction('skip');
+      conflictRenameBtn.onclick = () => applyAction('rename');
+      conflictOverwriteBtn.onclick = () => applyAction('overwrite');
       conflictClose.onclick = () => { cleanup(); resolve(null); };
       next();
     });
@@ -542,7 +546,8 @@ export function setupChannels({ $, toast }) {
       if (!importRes.ok) throw new Error(res.error || `导入失败 (${importRes.status})`);
       const s = res.summary || {};
       await refreshStatus();
-      toast(`导入完成：Key +${s.keysAdded || 0}/覆${s.keysOverwritten || 0}/跳${s.keysSkipped || 0}；频道 +${s.channelsAdded || 0}/覆${s.channelsOverwritten || 0}/跳${s.channelsSkipped || 0}；素材 +${s.assetsAdded || 0}/覆${s.assetsOverwritten || 0}/跳${s.assetsSkipped || 0}`);
+      const fmt = (add, ov, ren, sk) => `+${add || 0}/覆${ov || 0}${ren ? `/重命名${ren}` : ''}/跳${sk || 0}`;
+      toast(`导入完成：Key ${fmt(s.keysAdded, s.keysOverwritten, s.keysRenamed, s.keysSkipped)}；频道 ${fmt(s.channelsAdded, s.channelsOverwritten, s.channelsRenamed, s.channelsSkipped)}；素材 ${fmt(s.assetsAdded, s.assetsOverwritten, s.assetsRenamed, s.assetsSkipped)}`);
     } catch (err) {
       toast(err);
     } finally {

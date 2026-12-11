@@ -710,129 +710,220 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null, backgr
       || (k.platform === (item.platform || 'youtube') && k.kind === (item.kind || 'api_key') && k.name === (item.name || ''))
     );
 
-    const conflicts = [];
-    for (const item of incomingKeys) {
-      if (!item || typeof item !== 'object' || !item.value) continue;
-      const idx = findMatchingKeyIndex(item);
-      if (idx >= 0) {
-        const keyId = item.id || `${item.platform || 'youtube'}:${item.kind || 'api_key'}:${item.name || ''}`;
-        conflicts.push({
-          scope: 'key',
-          id: keyId,
-          label: `平台 Key「${item.name || existingKeys[idx].name || keyId}」(${item.platform || 'youtube'})`,
-        });
-      }
-    }
-    for (const ch of incomingChannels) {
-      const id = String(ch?.channel_id || '').trim();
-      if (!id) continue;
-      if (existingChannelMap.has(id)) {
-        const cur = existingChannelMap.get(id);
-        conflicts.push({
-          scope: 'channel',
-          id,
-          label: `频道「${ch.name || cur.name || id}」(${id})`,
-        });
-      }
-    }
-    for (const asset of incomingAssets) {
-      const target = path.resolve(assetsRoot, asset.rel);
-      if (!target.startsWith(path.resolve(assetsRoot) + path.sep)) continue;
-      if (await exists(target)) {
-        conflicts.push({
-          scope: 'asset',
-          id: asset.rel,
-          label: `素材文件「${asset.rel}」`,
-        });
-      }
-    }
-
-    if (dryRun) {
-      return { dryRun: true, conflicts, counts: { keys: incomingKeys.length, channels: incomingChannels.length, assets: incomingAssets.length } };
-    }
-
-    const keyDecisions = decisions?.keys || {};
-    const channelDecisions = decisions?.channels || {};
-    const assetDecisions = decisions?.assets || {};
-    let keysAdded = 0, keysOverwritten = 0, keysSkipped = 0;
-    let channelsAdded = 0, channelsOverwritten = 0, channelsSkipped = 0;
-    let assetsAdded = 0, assetsOverwritten = 0, assetsSkipped = 0;
-
-    const nextKeys = [...existingKeys];
-    for (const item of incomingKeys) {
-      if (!item || typeof item !== 'object' || !item.value) continue;
-      const keyId = item.id || `${item.platform || 'youtube'}:${item.kind || 'api_key'}:${item.name || ''}`;
-      const idx = nextKeys.findIndex(k =>
-        (item.id && k.id === item.id)
-        || (k.platform === (item.platform || 'youtube') && k.kind === (item.kind || 'api_key') && k.name === (item.name || ''))
-      );
-      if (idx >= 0) {
-        const action = keyDecisions[keyId] || 'skip';
-        if (action !== 'overwrite') { keysSkipped++; continue; }
-        nextKeys[idx] = { ...nextKeys[idx], ...item, id: nextKeys[idx].id };
-        keysOverwritten++;
-      } else {
-        nextKeys.push({ ...item, id: item.id || randomUUID() });
-        keysAdded++;
-      }
-    }
-    if (keysAdded || keysOverwritten) {
-      await writeAllPlatformKeys(nextKeys);
-      await syncActiveYoutubeFiles(nextKeys);
-    }
-
-    const metaUpdates = {};
-    for (const ch of incomingChannels) {
-      const id = String(ch?.channel_id || '').trim();
-      if (!id || !/^[a-zA-Z0-9_-]+$/.test(id)) continue;
-      const existsLocally = existingChannelMap.has(id);
-      if (existsLocally) {
-        const action = channelDecisions[id] || 'skip';
-        if (action !== 'overwrite') { channelsSkipped++; continue; }
-        channelsOverwritten++;
-      } else {
-        const args = ['channel', 'add', id, '--name', String(ch.name || id), '--language', String(ch.language || 'zh')];
-        if (ch.youtube_channel_id) args.push('--yt-channel-id', String(ch.youtube_channel_id));
-        if (ch.tone) args.push('--tone', String(ch.tone));
-        await runBridge(args);
-        channelsAdded++;
-      }
-      if (incomingMeta[id]) metaUpdates[id] = incomingMeta[id];
-      if (incomingTokens[id]) await writeChannelToken(id, incomingTokens[id], ch.platform || 'youtube');
-    }
-
-    if (Object.keys(metaUpdates).length) {
-      await updateChannelMeta(meta => {
-        for (const [id, value] of Object.entries(metaUpdates)) {
-          meta[id] = value;
-          stopChannelProxy(id);
+      const conflicts = [];
+      for (const item of incomingKeys) {
+        if (!item || typeof item !== 'object' || !item.value) continue;
+        const idx = findMatchingKeyIndex(item);
+        if (idx >= 0) {
+          const keyId = item.id || `${item.platform || 'youtube'}:${item.kind || 'api_key'}:${item.name || ''}`;
+          conflicts.push({
+            scope: 'key',
+            id: keyId,
+            label: `平台 Key「${item.name || existingKeys[idx].name || keyId}」(${item.platform || 'youtube'})`,
+          });
         }
-      });
-    }
-
-    for (const asset of incomingAssets) {
-      const target = path.resolve(assetsRoot, asset.rel);
-      if (!target.startsWith(path.resolve(assetsRoot) + path.sep)) continue;
-      const existsLocally = await exists(target);
-      if (existsLocally) {
-        const action = assetDecisions[asset.rel] || 'skip';
-        if (action !== 'overwrite') { assetsSkipped++; continue; }
-        assetsOverwritten++;
-      } else {
-        assetsAdded++;
       }
-      await fs.mkdir(path.dirname(target), { recursive: true });
-      if (zipReader) {
-        await zipReader.extractEntryToFile(asset.entry, target);
-      } else {
-        await fs.writeFile(target, asset.data);
-      }
-    }
 
-    return {
-      ok: true,
-      summary: { keysAdded, keysOverwritten, keysSkipped, channelsAdded, channelsOverwritten, channelsSkipped, assetsAdded, assetsOverwritten, assetsSkipped },
-    };
+      // Count assets per channel so channel-level conflicts summarize their assets without per-file prompts.
+      const channelAssetCounts = new Map();
+      const sharedConflictAssets = [];
+      const parseChannelAssetRel = (rel) => {
+        const m = rel.match(/^channels\/([^/]+)\/(.+)$/);
+        return m ? { channelId: m[1], subRel: m[2] } : null;
+      };
+      for (const asset of incomingAssets) {
+        const parsed = parseChannelAssetRel(asset.rel);
+        if (parsed) {
+          channelAssetCounts.set(parsed.channelId, (channelAssetCounts.get(parsed.channelId) || 0) + 1);
+          continue;
+        }
+        const target = path.resolve(assetsRoot, asset.rel);
+        if (!target.startsWith(path.resolve(assetsRoot) + path.sep)) continue;
+        if (await exists(target)) sharedConflictAssets.push(asset.rel);
+      }
+
+      for (const ch of incomingChannels) {
+        const id = String(ch?.channel_id || '').trim();
+        if (!id) continue;
+        if (existingChannelMap.has(id)) {
+          const cur = existingChannelMap.get(id);
+          const assetCount = channelAssetCounts.get(id) || 0;
+          const assetHint = assetCount ? ` · 含 ${assetCount} 个素材` : '';
+          conflicts.push({
+            scope: 'channel',
+            id,
+            label: `频道「${ch.name || cur.name || id}」(${id}${assetHint})`,
+          });
+        }
+      }
+      if (sharedConflictAssets.length) {
+        conflicts.push({
+          scope: 'shared_assets',
+          id: 'shared',
+          label: `全局共享素材（${sharedConflictAssets.length} 个已有文件）`,
+        });
+      }
+
+      if (dryRun) {
+        return { dryRun: true, conflicts, counts: { keys: incomingKeys.length, channels: incomingChannels.length, assets: incomingAssets.length } };
+      }
+
+      const keyDecisions = decisions?.keys || {};
+      const channelDecisions = decisions?.channels || {};
+      const assetDecisions = decisions?.assets || {};
+      const sharedDecision = decisions?.sharedAssets || assetDecisions.shared || 'skip';
+      let keysAdded = 0, keysOverwritten = 0, keysRenamed = 0, keysSkipped = 0;
+      let channelsAdded = 0, channelsOverwritten = 0, channelsRenamed = 0, channelsSkipped = 0;
+      let assetsAdded = 0, assetsOverwritten = 0, assetsRenamed = 0, assetsSkipped = 0;
+
+      const nextKeys = [...existingKeys];
+      for (const item of incomingKeys) {
+        if (!item || typeof item !== 'object' || !item.value) continue;
+        const keyId = item.id || `${item.platform || 'youtube'}:${item.kind || 'api_key'}:${item.name || ''}`;
+        const idx = nextKeys.findIndex(k =>
+          (item.id && k.id === item.id)
+          || (k.platform === (item.platform || 'youtube') && k.kind === (item.kind || 'api_key') && k.name === (item.name || ''))
+        );
+        if (idx >= 0) {
+          const action = keyDecisions[keyId] || 'skip';
+          if (action === 'overwrite') {
+            nextKeys[idx] = { ...nextKeys[idx], ...item, id: nextKeys[idx].id };
+            keysOverwritten++;
+          } else if (action === 'rename') {
+            const baseName = item.name || nextKeys[idx].name || item.platform || 'Key';
+            nextKeys.push({ ...item, id: randomUUID(), name: `${baseName} (导入)`, active: false });
+            keysRenamed++;
+          } else {
+            keysSkipped++;
+            continue;
+          }
+        } else {
+          nextKeys.push({ ...item, id: item.id || randomUUID() });
+          keysAdded++;
+        }
+      }
+      if (keysAdded || keysOverwritten || keysRenamed) {
+        await writeAllPlatformKeys(nextKeys);
+        await syncActiveYoutubeFiles(nextKeys);
+      }
+
+      const usedChannelIds = new Set(existingChannelMap.keys());
+      const allocRenamedChannelId = (baseId) => {
+        let n = 2;
+        let candidate = `${baseId}_${n}`;
+        while (usedChannelIds.has(candidate)) { n++; candidate = `${baseId}_${n}`; }
+        usedChannelIds.add(candidate);
+        return candidate;
+      };
+      const channelTargetIdMap = new Map();
+      const channelActionMap = new Map();
+
+      const metaUpdates = {};
+      for (const ch of incomingChannels) {
+        const id = String(ch?.channel_id || '').trim();
+        if (!id || !/^[a-zA-Z0-9_-]+$/.test(id)) continue;
+        const existsLocally = existingChannelMap.has(id);
+        let targetId = id;
+        if (existsLocally) {
+          const action = channelDecisions[id] || 'skip';
+          channelActionMap.set(id, action);
+          if (action === 'overwrite') {
+            channelsOverwritten++;
+          } else if (action === 'rename') {
+            targetId = allocRenamedChannelId(id);
+            const newName = `${String(ch.name || id)} (导入)`;
+            const args = ['channel', 'add', targetId, '--name', newName, '--language', String(ch.language || 'zh')];
+            if (ch.youtube_channel_id) args.push('--yt-channel-id', String(ch.youtube_channel_id));
+            if (ch.tone) args.push('--tone', String(ch.tone));
+            await runBridge(args);
+            channelsRenamed++;
+          } else {
+            channelsSkipped++;
+            continue;
+          }
+        } else {
+          usedChannelIds.add(id);
+          channelActionMap.set(id, 'add');
+          const args = ['channel', 'add', id, '--name', String(ch.name || id), '--language', String(ch.language || 'zh')];
+          if (ch.youtube_channel_id) args.push('--yt-channel-id', String(ch.youtube_channel_id));
+          if (ch.tone) args.push('--tone', String(ch.tone));
+          await runBridge(args);
+          channelsAdded++;
+        }
+        channelTargetIdMap.set(id, targetId);
+        if (incomingMeta[id]) metaUpdates[targetId] = incomingMeta[id];
+        if (incomingTokens[id]) await writeChannelToken(targetId, incomingTokens[id], ch.platform || 'youtube');
+      }
+
+      if (Object.keys(metaUpdates).length) {
+        await updateChannelMeta(meta => {
+          for (const [id, value] of Object.entries(metaUpdates)) {
+            meta[id] = value;
+            stopChannelProxy(id);
+          }
+        });
+      }
+
+      const allocRenamedFile = async (filePath) => {
+        const parsed = path.parse(filePath);
+        let n = 1;
+        let candidate = path.join(parsed.dir, `${parsed.name}_import${parsed.ext}`);
+        while (await exists(candidate)) {
+          n++;
+          candidate = path.join(parsed.dir, `${parsed.name}_import_${n}${parsed.ext}`);
+        }
+        return candidate;
+      };
+
+      for (const asset of incomingAssets) {
+        const parsed = parseChannelAssetRel(asset.rel);
+        let rel = asset.rel;
+        let mode = 'add';
+        if (parsed) {
+          const chAction = channelActionMap.get(parsed.channelId);
+          if (chAction === 'skip') { assetsSkipped++; continue; }
+          if (chAction === 'rename') {
+            const newId = channelTargetIdMap.get(parsed.channelId) || parsed.channelId;
+            rel = `channels/${newId}/${parsed.subRel}`;
+            mode = 'rename';
+          } else if (chAction === 'overwrite') {
+            mode = 'overwrite';
+          }
+        } else {
+          mode = sharedDecision;
+        }
+        let target = path.resolve(assetsRoot, rel);
+        if (!target.startsWith(path.resolve(assetsRoot) + path.sep)) continue;
+        const existsLocally = await exists(target);
+        if (existsLocally) {
+          if (mode === 'overwrite') {
+            assetsOverwritten++;
+          } else if (mode === 'rename') {
+            target = await allocRenamedFile(target);
+            assetsRenamed++;
+          } else {
+            assetsSkipped++;
+            continue;
+          }
+        } else {
+          assetsAdded++;
+        }
+        await fs.mkdir(path.dirname(target), { recursive: true });
+        if (zipReader) {
+          await zipReader.extractEntryToFile(asset.entry, target);
+        } else {
+          await fs.writeFile(target, asset.data);
+        }
+      }
+
+      return {
+        ok: true,
+        summary: {
+          keysAdded, keysOverwritten, keysRenamed, keysSkipped,
+          channelsAdded, channelsOverwritten, channelsRenamed, channelsSkipped,
+          assetsAdded, assetsOverwritten, assetsRenamed, assetsSkipped,
+        },
+      };
     } finally {
       if (zipReader) await zipReader.close().catch(() => {});
     }

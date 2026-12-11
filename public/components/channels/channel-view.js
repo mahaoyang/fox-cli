@@ -207,12 +207,12 @@ export function mountChannelDialogs() {
       <div class="modal-content" style="display:flex;flex-direction:column;gap:10px">
         <p id="channel-conflict-progress" class="settings-note" style="margin:0"></p>
         <p id="channel-conflict-label" style="margin:0;font-weight:500"></p>
-        <p class="settings-note" style="margin:0">目标已存在，是否使用备份文件中的内容覆盖？</p>
+        <p class="settings-note" style="margin:0">本地已存在同名项，请选择处理方式（重命名将保留本地项并另建副本）。</p>
       </div>
-      <div class="modal-footer" style="display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end">
-        <button id="channel-conflict-skip-all" class="secondary-button small" type="button">全部跳过</button>
+      <div class="modal-footer" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;justify-content:flex-end">
+        <label id="channel-conflict-apply-all-wrap" class="checkbox-label" style="margin-right:auto;font-size:12px;cursor:pointer"><input id="channel-conflict-apply-all" type="checkbox"> 后续均按此处理</label>
         <button id="channel-conflict-skip" class="secondary-button small" type="button">跳过</button>
-        <button id="channel-conflict-overwrite-all" class="secondary-button small" type="button">全部覆盖</button>
+        <button id="channel-conflict-rename" class="secondary-button small" type="button">重命名</button>
         <button id="channel-conflict-overwrite" class="primary-button small" type="button">覆盖</button>
       </div>
     </div>
