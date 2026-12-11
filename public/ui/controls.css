@@ -192,6 +192,11 @@ input[role="switch"] { transition: none; }
 }
 
 #profiles-transfer.drag-active { background: color-mix(in oklch, var(--green) 12%, var(--bg)); outline: 2px dashed var(--green); outline-offset: -2px; border-radius: 8px; }
+#profiles-import, #profiles-export { font-variant-numeric: tabular-nums; }
+.transfer-progress { position: relative; height: 2px; width: 100%; margin-top: 8px; border-radius: 999px; background: color-mix(in srgb, var(--line) 65%, transparent); overflow: hidden; }
+.transfer-progress-bar { height: 100%; width: 0%; background: var(--accent); transition: width 0.12s ease-out; }
+.transfer-progress.is-indeterminate .transfer-progress-bar { width: 36%; animation: transfer-progress-slide 1.15s ease-in-out infinite; }
+@keyframes transfer-progress-slide { 0% { transform: translateX(-100%); } 100% { transform: translateX(300%); } }
 
 .inline-switch {
   display: inline-flex;

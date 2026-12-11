@@ -34,13 +34,49 @@ export function initSettings({ onProfilesImported = () => {} } = {}) {
     toast(value, options);
   }
   const transferButtons = ['#profiles-import', '#profiles-export'];
+  const transferProgressEl = $('#profiles-transfer-progress');
+  const transferProgressBarEl = $('#profiles-transfer-progress-bar');
   let transferInProgress = false;
   const transferBusy = busy => { transferInProgress = busy; transferButtons.forEach(id => $(id).disabled = busy); };
+  const setTransferProgress = (pct = null) => {
+    transferProgressEl?.classList.remove('hidden');
+    if (pct == null) {
+      transferProgressEl?.classList.add('is-indeterminate');
+    } else {
+      transferProgressEl?.classList.remove('is-indeterminate');
+      if (transferProgressBarEl) transferProgressBarEl.style.width = `${pct}%`;
+    }
+  };
+  const resetTransferProgress = () => {
+    transferProgressEl?.classList.add('hidden');
+    transferProgressEl?.classList.remove('is-indeterminate');
+    if (transferProgressBarEl) transferProgressBarEl.style.width = '0%';
+  };
+  const uploadTransferWithProgress = (url, { body, contentType, onProgress, onProcessing }) => new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', url);
+    if (contentType) xhr.setRequestHeader('Content-Type', contentType);
+    let lastPct = -1;
+    xhr.upload.onprogress = ev => {
+      if (!ev.lengthComputable || ev.total <= 0) return;
+      const pct = Math.min(100, Math.round((ev.loaded / ev.total) * 100));
+      if (pct !== lastPct) { lastPct = pct; onProgress?.(pct); }
+    };
+    xhr.upload.onload = () => onProcessing?.();
+    xhr.onerror = () => reject(new Error('网络错误，导入请求失败'));
+    xhr.onload = () => {
+      let data = {};
+      try { data = JSON.parse(xhr.responseText || '{}'); } catch {}
+      resolve({ ok: xhr.status >= 200 && xhr.status < 300, status: xhr.status, data });
+    };
+    xhr.send(body);
+  });
   $('#profiles-export').onclick = async () => {
     const btn = $('#profiles-export');
     const idleLabel = btn.textContent;
     transferBusy(true);
     btn.textContent = '打包中…';
+    setTransferProgress(null);
     try {
       const res = await fetch('/api/profile-transfer?format=zip');
       if (!res.ok) {
@@ -63,11 +99,13 @@ export function initSettings({ onProfilesImported = () => {} } = {}) {
           if (pct !== lastPct) {
             lastPct = pct;
             btn.textContent = `导出中 ${pct}%`;
+            setTransferProgress(pct);
           }
         }
         blob = new Blob(chunks, { type: 'application/zip' });
       } else {
         blob = await res.blob();
+        setTransferProgress(100);
       }
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
@@ -75,28 +113,40 @@ export function initSettings({ onProfilesImported = () => {} } = {}) {
       document.body.append(link); link.click(); link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 60000);
     } catch (error) { settingsNotice(error); }
-    finally { btn.textContent = idleLabel; transferBusy(false); }
+    finally { btn.textContent = idleLabel; resetTransferProgress(); transferBusy(false); }
   };
   $('#profiles-import').onclick = () => $('#profiles-import-file').click();
   async function importProfilesFile(file) {
     if (!file || transferInProgress) return;
     const feedbackScope = captureNotificationScope();
+    const btn = $('#profiles-import');
+    const idleLabel = btn.textContent;
     transferBusy(true);
+    btn.textContent = '导入中…';
+    setTransferProgress(null);
     try {
       if (file.size > 20000000) throw new Error('配置文件不能超过 20 MB');
       let result;
       if (/\.zip$/i.test(file.name) || file.type === 'application/zip') {
-        const res = await fetch('/api/profile-transfer', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/zip' },
-          body: await file.arrayBuffer(),
+        const res = await uploadTransferWithProgress('/api/profile-transfer', {
+          contentType: 'application/zip',
+          body: file,
+          onProgress: pct => { btn.textContent = `导入中 ${pct}%`; setTransferProgress(pct); },
+          onProcessing: () => { btn.textContent = '导入中…'; setTransferProgress(null); },
         });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.error || `导入失败 (${res.status})`);
-        result = data;
+        if (!res.ok) throw new Error(res.data?.error || `导入失败 (${res.status})`);
+        result = res.data;
       } else {
-        const bundle = JSON.parse(await file.text());
-        result = await api('/api/profile-transfer', 'POST', bundle);
+        const text = await file.text();
+        JSON.parse(text);
+        const res = await uploadTransferWithProgress('/api/profile-transfer', {
+          contentType: 'application/json',
+          body: text,
+          onProgress: pct => { btn.textContent = `导入中 ${pct}%`; setTransferProgress(pct); },
+          onProcessing: () => { btn.textContent = '导入中…'; setTransferProgress(null); },
+        });
+        if (!res.ok) throw new Error(res.data?.error || `导入失败 (${res.status})`);
+        result = res.data;
       }
       if (result.imported) await onProfilesImported();
       const failed = result.failures || [];
@@ -105,7 +155,7 @@ export function initSettings({ onProfilesImported = () => {} } = {}) {
       const cloudPart = result.cloudImported ? `，${result.cloudImported} 项云厂商 Key` : '';
       settingsNotice(failed.length ? `已导入 ${result.imported} 个配置${cloudPart}，${failed.length} 个失败${details ? `：${details}` : ''}${more}` : `已导入 ${result.imported} 个配置${cloudPart}`, undefined, feedbackScope);
     } catch (error) { settingsNotice(error); }
-    finally { transferBusy(false); }
+    finally { btn.textContent = idleLabel; resetTransferProgress(); transferBusy(false); }
   }
   $('#profiles-import-file').onchange = event => {
     const file = event.target.files[0]; event.target.value = '';

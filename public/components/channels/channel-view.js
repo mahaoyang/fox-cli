@@ -29,12 +29,13 @@ export function mountChannelDialogs() {
           <div class="channel-subbar">
             <div id="channels-creds-badges" class="channel-badges-row"></div>
             <div class="channel-actions-row" style="margin-top:0">
-              <button id="channel-bundle-export" class="secondary-button small" type="button" title="导出全部平台 Key、频道、代理、OAuth Token 与 IP 素材库（.zip）">导出全量</button>
-              <label class="secondary-button small" style="cursor:pointer" title="导入全量备份（.zip，冲突项可逐个或全部选择覆盖/跳过）">导入全量<input id="channel-bundle-file" type="file" accept=".zip,application/zip" hidden /></label>
+              <button id="channel-bundle-export" class="secondary-button small" type="button" title="导出全部平台 Key、频道、代理、OAuth Token 与 IP 素材库">导出全量</button>
+              <label id="channel-bundle-import-label" class="secondary-button small" style="cursor:pointer" title="导入全量备份（冲突项可逐个或全部选择覆盖/跳过）"><span id="channel-bundle-import-text">导入全量</span><input id="channel-bundle-file" type="file" accept=".zip,application/zip" hidden /></label>
               <button id="channels-goto-keys" class="text-button" type="button">配置平台 Key →</button>
               <button id="channel-connect-btn" class="primary-button small" type="button">+ 新建频道</button>
             </div>
           </div>
+          <div id="channel-import-progress" class="channel-export-progress channel-import-progress hidden"><div id="channel-import-progress-bar" class="channel-export-progress-bar"></div></div>
           <div id="channels-list" class="channels-list"></div>
         </div>
 

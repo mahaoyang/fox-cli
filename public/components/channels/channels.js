@@ -452,38 +452,98 @@ export function setupChannels({ $, toast }) {
     }
   });
 
+  const bundleImportLabel = $('#channel-bundle-import-label');
+  const bundleImportText = $('#channel-bundle-import-text');
+  const importProgressEl = $('#channel-import-progress');
+  const importProgressBarEl = $('#channel-import-progress-bar');
+
+  const uploadBundleWithProgress = (url, { body, headers = {}, onProgress, onProcessing }) => new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', url);
+    for (const [k, v] of Object.entries(headers)) xhr.setRequestHeader(k, v);
+    let lastPct = -1;
+    xhr.upload.onprogress = (ev) => {
+      if (!ev.lengthComputable || ev.total <= 0) return;
+      const pct = Math.min(100, Math.round((ev.loaded / ev.total) * 100));
+      if (pct !== lastPct) {
+        lastPct = pct;
+        onProgress?.(pct);
+      }
+    };
+    xhr.upload.onload = () => onProcessing?.();
+    xhr.onerror = () => reject(new Error('网络错误，导入请求失败'));
+    xhr.onload = () => {
+      let data = {};
+      try { data = JSON.parse(xhr.responseText || '{}'); } catch {}
+      resolve({ ok: xhr.status >= 200 && xhr.status < 300, status: xhr.status, data });
+    };
+    xhr.send(body);
+  });
+
+  const setImportProgress = (label, pct = null) => {
+    if (bundleImportText) bundleImportText.textContent = label;
+    importProgressEl?.classList.remove('hidden');
+    if (pct == null) {
+      importProgressEl?.classList.add('is-indeterminate');
+    } else {
+      importProgressEl?.classList.remove('is-indeterminate');
+      if (importProgressBarEl) importProgressBarEl.style.width = `${pct}%`;
+    }
+  };
+
+  const resetImportProgress = () => {
+    importProgressEl?.classList.add('hidden');
+    importProgressEl?.classList.remove('is-indeterminate');
+    if (importProgressBarEl) importProgressBarEl.style.width = '0%';
+    if (bundleImportText) bundleImportText.textContent = '导入全量';
+    bundleImportLabel?.classList.remove('is-busy');
+    if (bundleFileInput) bundleFileInput.disabled = false;
+    if (bundleExportBtn) bundleExportBtn.disabled = false;
+  };
+
   bundleFileInput?.addEventListener('change', async (e) => {
     const file = e.target.files?.[0];
     bundleFileInput.value = '';
     if (!file) return;
+    bundleImportLabel?.classList.add('is-busy');
+    bundleFileInput.disabled = true;
+    if (bundleExportBtn) bundleExportBtn.disabled = true;
+    setImportProgress('检查中…', null);
     try {
-      const checkRes = await fetch('/api/channels/bundle/import?dryRun=1', {
-        method: 'POST',
+      const checkRes = await uploadBundleWithProgress('/api/channels/bundle/import?dryRun=1', {
         headers: { 'Content-Type': 'application/zip' },
         body: file,
+        onProgress: (pct) => setImportProgress(`检查中 ${pct}%`, pct),
+        onProcessing: () => setImportProgress('检查中…', null),
       });
-      const check = await checkRes.json().catch(() => ({}));
+      const check = checkRes.data || {};
       if (!checkRes.ok) throw new Error(check.error || `导入检查失败 (${checkRes.status})`);
       let decisions = { keys: {}, channels: {}, assets: {} };
       if (check.conflicts?.length) {
+        importProgressEl?.classList.add('hidden');
+        if (bundleImportText) bundleImportText.textContent = '等待确认…';
         decisions = await resolveConflictsInteractive(check.conflicts);
         if (!decisions) return;
       }
-      const importRes = await fetch('/api/channels/bundle/import', {
-        method: 'POST',
+      setImportProgress('导入中…', null);
+      const importRes = await uploadBundleWithProgress('/api/channels/bundle/import', {
         headers: {
           'Content-Type': 'application/zip',
           'X-Channel-Decisions': encodeURIComponent(JSON.stringify(decisions)),
         },
         body: file,
+        onProgress: (pct) => setImportProgress(`导入中 ${pct}%`, pct),
+        onProcessing: () => setImportProgress('导入中…', null),
       });
-      const res = await importRes.json().catch(() => ({}));
+      const res = importRes.data || {};
       if (!importRes.ok) throw new Error(res.error || `导入失败 (${importRes.status})`);
       const s = res.summary || {};
       await refreshStatus();
       toast(`导入完成：Key +${s.keysAdded || 0}/覆${s.keysOverwritten || 0}/跳${s.keysSkipped || 0}；频道 +${s.channelsAdded || 0}/覆${s.channelsOverwritten || 0}/跳${s.channelsSkipped || 0}；素材 +${s.assetsAdded || 0}/覆${s.assetsOverwritten || 0}/跳${s.assetsSkipped || 0}`);
     } catch (err) {
       toast(err);
+    } finally {
+      resetImportProgress();
     }
   });
 

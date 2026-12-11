@@ -1119,3 +1119,17 @@
   font-variant-numeric: tabular-nums;
   min-width: 72px;
 }
+
+#channel-bundle-import-label {
+  font-variant-numeric: tabular-nums;
+}
+
+#channel-bundle-import-label.is-busy {
+  opacity: 0.65;
+  pointer-events: none;
+}
+
+.channel-import-progress {
+  border-radius: 999px;
+  margin-top: -6px;
+}
