@@ -317,8 +317,29 @@ export function createPrompting({ clearConversation, isClearing, annotations, st
     } catch (e) { if (isCurrent()) toast(e, { prefix: '自动创建会话失败：', suffix: '' }); return false; }
     finally { activity.busy = false; renderSessions(); if (activated || isCurrent()) focusPromptInput(); }
   }
+  function clearQueueNoticeTimer(activity, field) {
+    const timerKey = `${field}Timer`;
+    if (activity[timerKey]) {
+      clearTimeout(activity[timerKey]);
+      activity[timerKey] = null;
+    }
+  }
+  function scheduleQueueNoticeDismiss(key, field, message, onDismiss, delayMs = 6000) {
+    const activity = activityFor(key);
+    clearQueueNoticeTimer(activity, field);
+    if (!message) return;
+    activity[`${field}Timer`] = setTimeout(() => {
+      activity[`${field}Timer`] = null;
+      if (activity[field] !== message) return;
+      activity[field] = '';
+      onDismiss?.();
+      if (queueKey() === key) renderQueue();
+    }, delayMs);
+  }
   function reportQueueAttention(key, message) {
-    activityFor(key).queueAttention = message;
+    const activity = activityFor(key);
+    activity.queueAttention = message;
+    scheduleQueueNoticeDismiss(key, 'queueAttention', message);
     if (queueKey() === key) renderQueue();
   }
   const queueClient = createQueueClient({
@@ -335,8 +356,21 @@ export function createPrompting({ clearConversation, isClearing, annotations, st
       if (entry) entry.workState = data.workState;
     }
     const result = data.workState?.lastQueueResult || data.result;
-    activity.queueResultAttention = result?.status === 'unconfirmed' && result.kind !== 'compact' ? result.error || '队列任务结果待核实' : '';
-    if (data.enabled) activity.queueAttention = '';
+    const resultMsg = result?.status === 'unconfirmed' && result.kind !== 'compact' ? result.error || '队列任务结果待核实' : '';
+    const resultSig = resultMsg ? `${result.id || result.finishedAt || result.updatedAt || ''}:${resultMsg}` : '';
+    if (!resultMsg) {
+      clearQueueNoticeTimer(activity, 'queueResultAttention');
+      activity.queueResultAttention = '';
+    } else if (activity.dismissedResultAttention !== resultSig) {
+      activity.queueResultAttention = resultMsg;
+      scheduleQueueNoticeDismiss(key, 'queueResultAttention', resultMsg, () => {
+        activity.dismissedResultAttention = resultSig;
+      });
+    }
+    if (data.enabled) {
+      clearQueueNoticeTimer(activity, 'queueAttention');
+      activity.queueAttention = '';
+    }
     activity.queueMayContinue = data.enabled;
     activity.queuePauseReason = data.pauseReason || null;
     activity.queueDraining = data.draining;

@@ -1203,6 +1203,7 @@ export function setupChannels({ $, toast }) {
     }
 
     if (action === 'goto-assets') {
+      assetFilterTouched = true;
       if (assetFilterScope) assetFilterScope.value = `channel:${id}`;
       if (assetInputScope) assetInputScope.value = `channel:${id}`;
       switchTab('assets');
@@ -1210,9 +1211,11 @@ export function setupChannels({ $, toast }) {
     }
   });
 
+  let assetFilterTouched = false;
+
   function syncAssetChannelOptions(channels = []) {
     if (!assetFilterScope || !assetInputScope) return;
-    const prevFilter = assetFilterScope.value || 'all';
+    const prevFilter = assetFilterScope.value || '';
     const prevInput = assetInputScope.value || 'shared';
 
     const channelOpts = channels.map(ch => {
@@ -1221,14 +1224,23 @@ export function setupChannels({ $, toast }) {
       return `<option value="channel:${escapeHtml(cid)}">${escapeHtml(label)}</option>`;
     }).join('');
 
-    const activeChannelOpts = channels.filter(ch => ch.status !== 'archived').map(ch => {
+    const activeChannels = channels.filter(ch => ch.status !== 'archived');
+    const activeChannelOpts = activeChannels.map(ch => {
       const id = ch.channel_id || ch.id;
       return `<option value="channel:${escapeHtml(id)}">${escapeHtml(ch.name || id)}</option>`;
     }).join('');
-    assetFilterScope.innerHTML = `<option value="all">全部素材</option><option value="shared">仅全局共享</option><option value="unassigned">待认领</option>${channelOpts}`;
+    assetFilterScope.innerHTML = `${channelOpts}<option value="shared">仅全局共享</option><option value="unassigned">待认领</option><option value="all">全部素材</option>`;
     assetInputScope.innerHTML = `<option value="shared">全局共享（多频道共用）</option><option value="unassigned">待认领</option>${activeChannelOpts}`;
 
-    if ([...assetFilterScope.options].some(o => o.value === prevFilter)) assetFilterScope.value = prevFilter;
+    const firstChannel = activeChannels[0] || channels[0];
+    const defaultFilter = firstChannel ? `channel:${firstChannel.channel_id || firstChannel.id || ''}` : 'all';
+    if (assetFilterTouched && [...assetFilterScope.options].some(o => o.value === prevFilter)) {
+      assetFilterScope.value = prevFilter;
+    } else if ([...assetFilterScope.options].some(o => o.value === defaultFilter)) {
+      assetFilterScope.value = defaultFilter;
+    } else {
+      assetFilterScope.value = 'all';
+    }
     if ([...assetInputScope.options].some(o => o.value === prevInput)) assetInputScope.value = prevInput;
   }
 
@@ -1657,7 +1669,10 @@ export function setupChannels({ $, toast }) {
     if (assetDropzoneTitle) assetDropzoneTitle.textContent = '拖入素材文件到这里，或点击选择文件';
   }
 
-  assetFilterScope?.addEventListener('change', () => void refreshAssets());
+  assetFilterScope?.addEventListener('change', () => {
+    assetFilterTouched = true;
+    void refreshAssets();
+  });
   assetFilterCategory?.addEventListener('change', () => void refreshAssets());
   assetRefreshBtn?.addEventListener('click', () => void refreshAssets());
 
