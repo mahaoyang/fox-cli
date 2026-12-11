@@ -10,16 +10,16 @@ import { ApplicationError } from '../../../shared/contracts/errors.js';
 import { lastContextKey, readMounts } from '../../domain/session-mounts.mjs';
 import { sessionTrustAllTools } from '../../../shared/policies/settings.js';
 
-const explicitBackgroundRequest = /后台(?:运行|执行|渲染|跑|启动|处理|挂)|(?:放|丢|转|切)(?:到|进)?后台|在后台[^\n。！？]{0,12}(?:跑|渲染|执行|运行|启动)|(?:run|start|render|execute)\b[^\n.!?]{0,120}\bin (?:the )?background\b/i;
+const explicitBackgroundRequest = /后台(?:运行|执行|渲染|跑|启动|处理|挂|做|干|弄|打包|发布|构建|编译|下载|导出)|(?:放|丢|转|切)(?:到|进)?后台|在后台[^\n。！？]{0,12}(?:跑|渲染|执行|运行|启动|做|干|弄|打包|发布|构建|编译|下载|导出)|(?:run|start|render|execute)\b[^\n.!?]{0,120}\bin (?:the )?background\b/i;
 
 function backgroundRequestBlock(content, client, mode, launch) {
   if (client === 'claude' || !explicitBackgroundRequest.test(content)) return;
   const entry = launch
-    ? mode === 'provider-tool' ? '调用当前会话的 start_background_task 工具。' : '使用本轮提供的 Fox 后台任务启动命令。'
+    ? mode === 'provider-tool' ? '调用 fox-background MCP 的 start_background_task 工具。' : '使用本轮提供的 Fox 后台任务启动命令。'
     : '当前轮没有可用的 Fox 托管任务入口。';
   return {
     type: 'text',
-    text: `[Fox 后台任务] 当用户明确要求启动后台任务时，${entry} 收到任务登记回执后再报告已登记。入口不可用或登记失败时说明限制。不要用 nohup、setsid、disown 或 shell 的 & 脱离进程代替登记。`,
+    text: `[Fox 后台任务] 当用户明确要求启动后台任务时，${entry} 收到任务登记回执后再报告已登记。入口不可用或登记失败时说明限制。不要用 nohup、setsid、disown、shell 的 & 或客户端内置命令的异步后台模式代替登记。`,
   };
 }
 
