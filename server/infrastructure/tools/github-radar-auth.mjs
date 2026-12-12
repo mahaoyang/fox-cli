@@ -15,8 +15,6 @@ export function normalizeServerIp(value, baseUrl) {
   return ip;
 }
 
-export const DEFAULT_BASE_URL = 'https://haoyangma.com/ops/radar-9f4c2e8a7b1d603e/';
-
 export const DEFAULT_TARGETS = {
   github: 'github/report.md',
   youtube: 'youtube/report.md',
@@ -27,9 +25,14 @@ export const DEFAULT_TARGETS = {
   media: 'media/index.html',
 };
 
-export function normalizeBaseUrl(raw) {
+export function normalizeBaseUrl(raw, { strict = false } = {}) {
   const s = String(raw || '').trim();
-  if (!s) return DEFAULT_BASE_URL;
+  if (!s) return '';
+  const url = URL.parse(s);
+  if (!url || url.protocol !== 'https:' || url.username || url.password || s.includes('?') || s.includes('#')) {
+    if (!strict) return '';
+    throw new Error('请填写有效的 HTTPS 雷达目录地址');
+  }
   return s.endsWith('/') ? s : `${s}/`;
 }
 
@@ -64,7 +67,7 @@ export function resolveRadarAuth({ configPath, legacyAuthPath, env = process.env
   const fileData = readJsonFile(configPath);
   const fileUser = String(fileData.username || '').trim();
   const filePass = String(fileData.password || '').trim();
-  if (fileUser && filePass) {
+  if (fileUser && filePass && normalizeBaseUrl(fileData.baseUrl || fileData.base_url)) {
     return {
       configured: true,
       source: 'file',
@@ -77,7 +80,7 @@ export function resolveRadarAuth({ configPath, legacyAuthPath, env = process.env
 
   const envUser = String(env.RADAR_USERNAME || '').trim();
   const envPass = String(env.RADAR_PASSWORD || '').trim();
-  if (envUser && envPass) {
+  if (envUser && envPass && normalizeBaseUrl(env.RADAR_BASE_URL)) {
     return {
       configured: true,
       source: 'env',
@@ -91,7 +94,7 @@ export function resolveRadarAuth({ configPath, legacyAuthPath, env = process.env
   if (legacyAuthPath && fs.existsSync(legacyAuthPath)) {
     try {
       const parsed = parseKeyValueAuth(fs.readFileSync(legacyAuthPath, 'utf8'));
-      if (parsed.username && parsed.password) {
+      if (parsed.username && parsed.password && normalizeBaseUrl(parsed.baseUrl)) {
         return {
           configured: true,
           source: 'legacy',

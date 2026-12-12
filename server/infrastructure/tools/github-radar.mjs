@@ -37,7 +37,7 @@ if (!arg || arg === 'list' || arg === '--help' || arg === '-h') {
 
 const auth = resolveRadarAuth({ configPath: CONFIG_PATH, legacyAuthPath: LEGACY_AUTH_PATH });
 if (!auth.configured) {
-  throw new Error('未找到云端趋势雷达凭据，请先配置 ' + CONFIG_PATH + ' 或设置环境变量 RADAR_USERNAME / RADAR_PASSWORD');
+  throw new Error('缺少趋势雷达地址或凭据，请先配置 ' + CONFIG_PATH + ' 或设置环境变量 RADAR_BASE_URL / RADAR_USERNAME / RADAR_PASSWORD');
 }
 
 const { url, relPath } = resolveRadarTargetUrl(arg, auth.baseUrl);
@@ -124,9 +124,11 @@ export function createGithubRadarComponent({ DATA, directory }) {
   const saveConfig = ({ baseUrl, serverIp, username, password } = {}) => {
     const user = String(username || '').trim();
     const pass = String(password || '').trim();
+    const address = normalizeBaseUrl(baseUrl, { strict: true });
+    if (!address) throw new Error('请填写趋势雷达云端地址');
     if (!user || !pass) throw new Error('请填写趋势雷达账号与密码');
     writeJsonFile(configPath, {
-      baseUrl: normalizeBaseUrl(baseUrl),
+      baseUrl: address,
       serverIp: normalizeServerIp(serverIp, baseUrl),
       username: user,
       password: pass,
