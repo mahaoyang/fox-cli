@@ -69,7 +69,7 @@ Fox 通过 `agy acp` 处理会话，使用配置目录作为该进程的 HOME。
 
 ## 功能检查（2026-10-27）
 
-运行 `npm test`，使用临时数据目录和模拟 CLI/代理检查配置隔离、会话切换和回放、ACP 崩溃、SS/hy2 配置、登录代理注入和配置重启保留，不访问现有账号。可用 `FOX_PLAYWRIGHT_PATH=/绝对路径/playwright/index.mjs npm test` 增加浏览器交互检查。`FOX_DATA_DIR` 可覆盖数据目录。
+运行 `npm test`，使用临时数据目录和模拟 CLI/代理检查配置隔离、会话切换和回放、ACP 崩溃、SS/hy2 配置、登录代理注入和配置重启保留，不访问现有账号。安装测试浏览器后运行 `npm run test:browser` 检查浏览器交互（首次可用 `npx playwright install chromium`）。正式发布前会运行这组检查。已有 Chromium 可通过 `FOX_CHROMIUM_PATH` 指定。`FOX_DATA_DIR` 可覆盖数据目录。
 
 本次检查：加入 Chromium 浏览器交互后共 89 项断言通过。真实本机 Kiro CLI 2.30.0 支持 V3 引擎，设备登录能返回 URL；已验证从本机 `.kiro` 连同 CLI 登录数据导入后，真实 ACP 初始化和会话创建成功；未发送真实模型 prompt。本机缺少 sing-box，未验证真实代理出口。
 

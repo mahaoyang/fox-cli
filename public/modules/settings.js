@@ -179,7 +179,7 @@ export function initSettings({ onProfilesImported = () => {} } = {}) {
     const target = r.latest?.version;
     const order = current && target ? target.localeCompare(current, undefined, { numeric: true }) : null;
     const status = !installed ? '未安装' : current ? '当前 ' + current : '版本未知';
-    const label = !installed ? '未安装'
+    const label = !installed ? (target ? '安装 ' + target : '安装')
       : target && (order === null || order > 0) ? '升级 ' + target
       : order === 0 || order < 0 ? '已是最新' : '升级';
     const download = r.busy && r.phase?.includes('下载') && r.downloaded != null;
@@ -190,7 +190,8 @@ export function initSettings({ onProfilesImported = () => {} } = {}) {
     const progress = percent == null ? '' : ` ${percent}%`;
     return `<div class="runtime-row" data-key="${esc(r.name)}"><div class="runtime-heading"><b>${esc(runtimeNames[r.name] || r.name)}</b>
       <span>${esc(status)}</span>
-      <button class="secondary-button small" data-install="${esc(r.name)}" ${r.busy || !installed || (order !== null && order <= 0) ? 'disabled' : ''}>${esc(r.busy ? (r.phase || '处理中') + progress : label)}</button></div>
+      <button class="secondary-button small" data-install="${esc(r.name)}" ${r.busy || (installed && order !== null && order <= 0) ? 'disabled' : ''}>${esc(r.busy ? (r.phase || '处理中') + progress : label)}</button>
+      ${installed ? `<button class="text-button" data-uninstall="${esc(r.name)}" ${r.busy ? 'disabled' : ''}>卸载</button>` : ''}</div>
       <small class="runtime-detail" title="${esc(detail + bytes)}">${esc(detail + bytes)}</small></div>`;
   }
 
@@ -201,6 +202,14 @@ export function initSettings({ onProfilesImported = () => {} } = {}) {
     list.querySelectorAll('[data-install]').forEach(b => b.onclick = async () => {
       b.disabled = true;
       try { await api(`/api/runtimes/${b.dataset.install}/install`, 'POST', { system: true }); await refreshRuntimes(); }
+      catch (e) { settingsNotice(e); b.disabled = false; }
+    });
+    list.querySelectorAll('[data-uninstall]').forEach(b => b.onclick = async () => {
+      const name = b.dataset.uninstall;
+      const label = runtimeNames[name] || name;
+      if (!await confirmAction({ title: `卸载 ${label}`, body: `<p>确定卸载系统中的 ${esc(label)} 吗？</p>`, confirmLabel: '卸载', danger: true })) return;
+      b.disabled = true;
+      try { await api(`/api/runtimes/${name}/uninstall`, 'POST', {}); await refreshRuntimes(); }
       catch (e) { settingsNotice(e); b.disabled = false; }
     });
   }

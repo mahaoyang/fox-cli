@@ -12,7 +12,12 @@ import { createCheckpointScheduler } from '../../foundation/checkpoint-scheduler
 
 // Metadata stays resident; event arrays are loaded only for the selected or busy
 // sessions. One Worker owns transactional writes. The legacy JSON is retained.
-export function createConversationPersistence({ file, conversationState, conversations, instances, sessions, delayMs = 500, maxIdleHistories = 8, canEvict = () => true }) {
+const defaultWriter = options => new Worker(new URL('./conversation-worker.mjs', import.meta.url), options);
+
+export function createConversationPersistence({
+  file, conversationState, conversations, instances, sessions, delayMs = 500, maxIdleHistories = 8,
+  canEvict = () => true, onWriteStatus = () => {}, createWriter = defaultWriter,
+}) {
   const databaseFile = path.join(path.dirname(file), 'sessions.sqlite');
   const db = new DatabaseSync(databaseFile);
   db.exec(`PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL;
@@ -67,20 +72,70 @@ export function createConversationPersistence({ file, conversationState, convers
   // Validate legacy input before creating a Worker; a failed migration never
   // replaces its source or marks the database initialized.
   try { load(); } catch (error) { db.close(); throw error; }
-  const worker = new Worker(new URL('./conversation-worker.mjs', import.meta.url), { workerData: { file: databaseFile } });
-  worker.unref();
-  let active, closed = false, closing;
+  let worker, active, closed = false, closing, writeError = null;
+  function reportWrite(error) {
+    const message = error?.message ?? null;
+    if (message === writeError) return;
+    writeError = message;
+    if (error) console.error(`无法保存会话: ${message}`);
+    onWriteStatus(message);
+  }
+  function settleWrite(error) {
+    const job = active;
+    active = undefined;
+    worker?.unref();
+    if (error) {
+      reportWrite(error);
+      job.reject(error);
+    } else {
+      for (const [entry, revision] of job.saved) histories.acknowledge(entry, revision);
+      reportWrite(null);
+      try { histories.evict(); } catch (error) { console.error(`无法释放会话缓存: ${error.message}`); }
+      job.resolve();
+    }
+  }
+  function startWriter() {
+    const current = createWriter({ workerData: { file: databaseFile } });
+    let failure;
+    current.on('message', ({ version, error }) => {
+      if (closed || worker !== current || active?.message.version !== version) return;
+      settleWrite(error ? new Error(error) : null);
+    });
+    current.on('error', error => { failure = error; });
+    current.on('exit', code => {
+      if (closed || worker !== current) return;
+      worker = undefined;
+      const error = failure ?? new Error(`会话存储 Worker 意外退出 (${code})`);
+      if (!active) {
+        console.error(error.message);
+        return;
+      }
+      if (active.retries++ >= 2) { settleWrite(error); return; }
+      // Event arrays can mutate while a Worker is writing. Capture matching
+      // metadata, histories and acknowledgement revisions again for the retry.
+      try {
+        const { saved, ...message } = snapshot(active.message.version);
+        Object.assign(active, { saved, message });
+      } catch (error) { settleWrite(error); return; }
+      postCheckpoint();
+    });
+    return current;
+  }
+  function postCheckpoint() {
+    try {
+      worker ??= startWriter();
+      worker.ref();
+      worker.postMessage(active.message);
+    } catch (error) { settleWrite(error); }
+  }
   const scheduler = createCheckpointScheduler({
     delayMs,
-    onError: error => console.error(`无法保存会话: ${error.message}`),
+    onError: reportWrite,
     submit(version) {
-      worker.ref();
+      const { saved, ...message } = snapshot(version);
       return new Promise((resolve, reject) => {
-        try {
-          active = { ...snapshot(version), resolve, reject };
-          const { saved, resolve: done, reject: failed, ...job } = active;
-          worker.postMessage(job);
-        } catch (error) { active = undefined; worker.unref(); reject(error); }
+        active = { message, saved, resolve, reject, retries: 0 };
+        postCheckpoint();
       });
     },
   });
@@ -99,23 +154,6 @@ export function createConversationPersistence({ file, conversationState, convers
     }
     return { version, profiles, rows, saved };
   }
-  worker.on('message', ({ version, error }) => {
-    if (closed || !active || version !== active.version) return;
-    const job = active; active = undefined;
-    if (!error) {
-      for (const [entry, savedRevision] of job.saved) histories.acknowledge(entry, savedRevision);
-    }
-    worker.unref();
-    // Cache maintenance must not prevent the acknowledged write from settling.
-    try { histories.evict(); } catch (error) { console.error(`无法释放会话缓存: ${error.message}`); }
-    if (error) job.reject(new Error(error)); else job.resolve();
-  });
-  function fail(error) {
-    active?.reject(error); active = undefined;
-    scheduler.stop(error); worker.unref();
-  }
-  worker.on('error', fail);
-  worker.on('exit', code => { if (!closed) fail(new Error(`会话存储 Worker 意外退出 (${code})`)); });
   let reader, readSequence = 0;
   const reads = new Map();
   function failReader(error) {
@@ -160,12 +198,15 @@ export function createConversationPersistence({ file, conversationState, convers
   function schedule() { scheduler.schedule(); }
   function close() {
     if (closing) return closing;
-    closed = true; fail(new Error('会话存储已关闭'));
-    worker.ref();
+    closed = true;
+    scheduler.stop(new Error('会话存储已关闭'));
+    active?.reject(new Error('会话存储已关闭'));
+    active = undefined;
+    worker?.ref();
     const reading = reader;
     failReader(new Error('会话存储已关闭'));
-    closing = Promise.all([worker.terminate(), reading?.terminate()]).finally(() => { histories.dispose(); db.close(); });
+    closing = Promise.all([worker?.terminate(), reading?.terminate()]).finally(() => { histories.dispose(); db.close(); });
     return closing;
   }
-  return { readTranscriptPage, save: scheduler.save, checkpoint: scheduler.checkpoint, schedule, close, databaseFile };
+  return { readTranscriptPage, writeStatus: () => writeError, save: scheduler.save, checkpoint: scheduler.checkpoint, schedule, close, databaseFile };
 }

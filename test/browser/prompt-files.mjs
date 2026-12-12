@@ -6,18 +6,20 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 const dir=await fs.mkdtemp(path.join(os.tmpdir(),'fox-file-ui-'));
-const port=14209, base=`http://127.0.0.1:${port}`;
-const server=spawn(process.execPath,['server.mjs'],{env:{...process.env,FOX_DATA_DIR:dir,PORT:String(port),HOST:'127.0.0.1'},stdio:['ignore','pipe','pipe']});
+let base;
+const server=spawn(process.execPath,['server.mjs'],{env:{...process.env,FOX_DATA_DIR:dir,PORT:'0',HOST:'127.0.0.1'},stdio:['ignore','pipe','pipe']});
 let browser;
 async function api(url,data,method=data?'POST':'GET') {const r=await fetch(base+'/api/'+url,{method,headers:{'content-type':'application/json'},body:data?JSON.stringify(data):undefined});const v=await r.json();assert.ok(r.ok,JSON.stringify(v));return v;}
 try {
- await once(server.stdout,'data');
+ const [ready] = await once(server.stdout, 'data');
+ base = 'http://127.0.0.1:' + String(ready).match(/FOX_READY:(\d+)/)[1];
  const {instance}=await api('instances',{provider:'codex',name:'File Test',codexPath:path.resolve('test/fixtures/codex.mjs')});
  const route='instances/'+instance.id, session=await api(route+'/sessions',{});
  await fs.mkdir(path.join(session.session.cwd,'nested'));await fs.writeFile(path.join(session.session.cwd,'nested','example.txt'),'local file body');
  browser=await chromium.launch({...(process.env.FOX_CHROMIUM_PATH?{executablePath:process.env.FOX_CHROMIUM_PATH}:{}),headless:true,args:['--no-sandbox']});
  const page=await browser.newPage({viewport:{width:1200,height:900}}), errors=[];page.on('pageerror',e=>errors.push(e.message));
- await page.goto(base);await page.locator('.instance-item').dispatchEvent('click');
+ await page.goto(base);
+ await page.waitForFunction(() => document.querySelector('#status-chip').textContent.includes('已连接'));
  assert.equal(await page.locator('#auto-resize').count(),0);
  const input=page.locator('#prompt-input');await input.fill('before  after');await input.evaluate(el=>el.setSelectionRange(7,7));
  assert.equal(await page.locator('.prompt-attach').count(),0);

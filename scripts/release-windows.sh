@@ -21,6 +21,7 @@ draft=$(gh release view "$tag" --repo "$repo" --json isDraft --jq .isDraft 2>/de
 [[ $draft != false ]] || fail "$tag 已发布，请递增版本号"
 
 npm test
+npm run test:browser
 
 notes=(--generate-notes)
 if [[ $# -gt 0 ]]; then notes=(--notes-file "$1"); fi

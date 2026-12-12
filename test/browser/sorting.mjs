@@ -21,9 +21,14 @@ try {
   for (let i = 0; i < 3; i++) await api(`instances/${profiles[0].id}/sessions`, {});
   browser = await chromium.launch({ headless: true, ...(process.env.FOX_CHROMIUM_PATH ? { executablePath: process.env.FOX_CHROMIUM_PATH } : {}), args: ['--no-sandbox'] });
   const page = await browser.newPage({ viewport: { width: 1200, height: 900 } });
+  async function openAccounts() {
+    const rows = page.locator('#instance-list .instance-item');
+    await rows.first().waitFor({ state: 'attached' });
+    await page.locator('#account-open').click();
+    await rows.first().waitFor();
+  }
   await page.goto(base);
-  await page.locator('#account-open').click();
-  await page.waitForSelector('#instance-list .instance-item');
+  await openAccounts();
   await page.waitForFunction(() => document.querySelector('#status-chip').textContent.includes('已连接'));
   async function reorder(selector, attribute, saveRoute) {
     const rows = page.locator(`${selector} > .instance-item`);
@@ -46,14 +51,22 @@ try {
     const expected = [...before.slice(1), before[0]];
     assert.deepEqual(await rows.evaluateAll((items, attr) => items.map(item => item.getAttribute(attr)), attribute), expected);
     await page.reload();
-    await page.locator('#account-open').click();
-    await page.waitForSelector(`${selector} > .instance-item`);
+    await openAccounts();
     assert.deepEqual(await rows.evaluateAll((items, attr) => items.map(item => item.getAttribute(attr)), attribute), expected, 'order survives reload');
   }
   await reorder('#instance-list', 'data-id', '/api/order/instances');
   // The icon still selects normally after a drag and reload.
   await page.locator('#instance-list > .instance-item').last().locator('.profile-select').click();
   await page.waitForFunction(() => document.querySelector('#instance-list > .instance-item:last-child').classList.contains('active'));
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: async text => { window.copiedCommand = text; } },
+    });
+  });
+  await page.locator('.directory-menu > summary').click();
+  await page.locator('#copy-cli').click();
+  await page.waitForFunction(() => window.copiedCommand?.startsWith('cd -- '));
+  assert.match(await page.evaluate(() => window.copiedCommand), /codex\.mjs/);
   console.log('Account handles reorder with real mouse input and persist after reload');
 } finally {
   await browser?.close(); server.kill(); await once(server, 'exit'); await fs.rm(dir, { recursive: true, force: true });

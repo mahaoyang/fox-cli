@@ -10,8 +10,22 @@ const tests = (await readdir(directory, { withFileTypes: true }))
   .map(entry => entry.name)
   .sort();
 
-if (!tests.length) throw new Error('No test files found');
-for (const test of tests) {
+const browser = process.argv.includes('--browser');
+const suite = browser ? [
+  'browser/optional-components.mjs',
+  'browser/first-message.mjs',
+  'browser/concurrent-sessions.mjs',
+  'browser/navigation-races.mjs',
+  'browser/session-operations.mjs',
+  'browser/context-usage.mjs',
+  'browser/sorting.mjs',
+  'browser/channel-assets.mjs',
+  'browser/prompt-files.mjs',
+] : tests;
+if (!browser) console.log('SKIP: browser suite (run npm run test:browser)');
+
+if (!suite.length) throw new Error('No test files found');
+for (const test of suite) {
   console.log(`\n> ${test}`);
   const result = spawnSync(process.execPath, [path.join(directory, test)], { stdio: 'inherit', env: { ...process.env, FOX_DESKTOP: '0', FOX_HOME_MODE: process.env.FOX_HOME_MODE || 'isolated' } });
   if (result.error) throw result.error;

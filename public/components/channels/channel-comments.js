@@ -19,7 +19,8 @@ export function bindChannelComments(modal, parent) {
 
   function close() {
     if (!active) return false;
-    const { opener } = active;
+    const { opener, reads } = active;
+    reads.abort();
     active = undefined;
     modal.classList.add('hidden');
     parent.inert = false;
@@ -28,9 +29,9 @@ export function bindChannelComments(modal, parent) {
     return true;
   }
 
-  async function readPage(endpoint, token) {
+  async function readPage(endpoint, token, signal) {
     const query = token ? '?' + new URLSearchParams({ pageToken: token }) : '';
-    return api(endpoint + query, 'GET', undefined, { timeout: 65000, retry: false });
+    return api(endpoint + query, 'GET', undefined, { timeout: 65000, retry: false, signal });
   }
 
   function renderComment(comment, owner) {
@@ -78,7 +79,7 @@ export function bindChannelComments(modal, parent) {
       }
       const checking = needsRefresh || unseenWrites.has(endpoint);
       try {
-        const page = await readPage(endpoint, checking ? '' : token);
+        const page = await readPage(endpoint, checking ? '' : token, view.reads.signal);
         if (active !== view) return;
         page.comments.forEach(appendReply);
         token = page.next_page_token;
@@ -92,7 +93,7 @@ export function bindChannelComments(modal, parent) {
         feedback.textContent = checking ? '请核对已有回复，再决定是否重新发送。'
           : children.childElementCount ? '' : '暂无可查看的回复';
       } catch (error) {
-        feedback.textContent = error.message;
+        if (active === view) feedback.textContent = error.message;
       } finally {
         loadReplies.disabled = false;
       }
@@ -170,7 +171,7 @@ export function bindChannelComments(modal, parent) {
     more.disabled = true;
     status.textContent = '正在读取评论…';
     try {
-      const page = await readPage(view.endpoint, view.token);
+      const page = await readPage(view.endpoint, view.token, view.reads.signal);
       if (active !== view) return;
       view.owner = page.youtube_channel_id;
       for (const thread of page.comments) {
@@ -199,7 +200,8 @@ export function bindChannelComments(modal, parent) {
     close,
     open({ channelId, videoId, title, channelName, opener }) {
       const base = '/api/channels/' + encodeURIComponent(channelId);
-      active = { base, channelName, opener, endpoint: base + '/videos/' + encodeURIComponent(videoId) + '/comments', token: '', seen: new Set() };
+      active?.reads.abort();
+      active = { reads: new AbortController(), base, channelName, opener, endpoint: base + '/videos/' + encodeURIComponent(videoId) + '/comments', token: '', seen: new Set() };
       context.textContent = channelName + ' · ' + title;
       list.replaceChildren();
       more.disabled = false;

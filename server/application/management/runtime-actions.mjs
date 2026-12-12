@@ -46,7 +46,7 @@ export function createRuntimeActions({ antigravityEnv, resolveAntigravity, claud
     const runtimeRoute = variant;
     if (command === 'runtime-operation') {
       const [, name, action] = runtimeRoute;
-      if (action === 'uninstall') { runtimes.uninstall(name); return actionResult( 200, { runtimes: runtimes.status() }); }
+      if (action === 'uninstall') { await runtimes.uninstallSystem(name); return actionResult( 200, { runtimes: runtimes.status() }); }
       if (action === 'install') { runtimes.start(name, { user: true, system: true }).catch(() => {}); return actionResult( 202, { runtimes: runtimes.status() }); }
       const data = input; await runtimes.rollback(name, data.version);
       return actionResult( 200, { runtimes: runtimes.status() });

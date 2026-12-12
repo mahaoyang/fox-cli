@@ -16,8 +16,9 @@ export function createTabReplies({ tabKey, selectedKey, onChange }) {
     completed.set(key, reply.taskId);
   }
 
-  function connect() {
+  function connect(onWriteStatus) {
     const source = new EventSource('/api/session-replies/events');
+    if (onWriteStatus) source.addEventListener('conversation-write-status', event => onWriteStatus(JSON.parse(event.data)));
     source.addEventListener('ready', event => {
       const replies = JSON.parse(event.data);
       running.clear();

@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { HEARTBEAT_MS, OUTPUT_LIMIT, VERSION, terminal } from './protocol.mjs';
-import { writeAtomic } from './storage.mjs';
+import { writeAtomic } from '../persistence/atomic-file.mjs';
 
 const directory = process.argv[2];
 const record = JSON.parse(fs.readFileSync(path.join(directory, 'task.json'), 'utf8'));

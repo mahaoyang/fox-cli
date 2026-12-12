@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { createProjectStorage } from '../files/projects.mjs';
 import { readJson } from '../persistence/json.mjs';
 import { STALE_MS, VERSION, terminal } from './protocol.mjs';
-import { syncDirectory, writeAtomic } from './storage.mjs';
+import { syncDirectory, writeAtomic } from '../persistence/atomic-file.mjs';
 
 const implementation = fileURLToPath(new URL('.', import.meta.url));
 const RETENTION_MS = 7 * 86400000;
@@ -95,7 +95,9 @@ export function createDurableTaskStore(data) {
 
   function prepareWorker() {
     if (workerScript) return workerScript;
-    const sources = ['worker.mjs', 'protocol.mjs', 'storage.mjs'].map(name => [name, fs.readFileSync(path.join(implementation, name))]);
+    // Keep the relative module layout in the detached worker snapshot.
+    const files = ['durable-tasks/worker.mjs', 'durable-tasks/protocol.mjs', 'persistence/atomic-file.mjs'];
+    const sources = files.map(name => [name, fs.readFileSync(path.join(implementation, '..', name))]);
     const hash = createHash('sha256');
     for (const [, source] of sources) hash.update(source);
     const worker = path.join(root, `worker-v${VERSION}-${hash.digest('hex').slice(0, 16)}`);
@@ -103,11 +105,11 @@ export function createDurableTaskStore(data) {
     for (const [file, source] of sources) {
       const target = path.join(worker, file);
       if (!fs.existsSync(target)) {
-        fs.writeFileSync(target + '.tmp', source, { mode: 0o600 });
-        fs.renameSync(target + '.tmp', target);
+        fs.mkdirSync(path.dirname(target), { recursive: true, mode: 0o700 });
+        writeAtomic(target, source);
       }
     }
-    workerScript = path.join(worker, 'worker.mjs');
+    workerScript = path.join(worker, 'durable-tasks', 'worker.mjs');
     return workerScript;
   }
 

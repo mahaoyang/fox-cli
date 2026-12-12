@@ -50,6 +50,17 @@ try {
   });
   await page.goto(base);
   await page.locator(`[data-tab-session="${first.sessionId}"]`).waitFor();
+  await page.waitForFunction(() => Boolean(window.replyTestEventSource));
+  const writeStatus = value => page.evaluate(message => {
+    window.replyTestEventSource.connection.dispatchEvent(new MessageEvent('conversation-write-status', {
+      data: JSON.stringify(message),
+    }));
+  }, value);
+  await writeStatus('写入故障测试');
+  const status = page.locator('#work-save-status');
+  await status.filter({ hasText: '会话保存失败 · 写入故障测试' }).waitFor();
+  await writeStatus(null);
+  await status.waitFor({ state: 'hidden' });
   await page.locator('#prompt-input').fill('第一个会话独立执行');
   await page.locator('#prompt-input').press('Enter');
   await page.locator('#cancel-reply').waitFor({ state: 'visible' });

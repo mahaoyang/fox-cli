@@ -31,6 +31,7 @@ import { adoptAttachmentAliases, listAttachments } from '../infrastructure/files
 import { collectAttachments, promptBlocks } from '../infrastructure/files/attachments.mjs';
 import { createProviderSessionProtocol } from '../infrastructure/providers/session-protocol.mjs';
 import { normalizeDirectory, ensureWorkspace, discardEmptyWorkspace, referencePathExists } from '../infrastructure/files/paths.mjs';
+import { createHttpDrain } from '../transport/http-drain.mjs';
 import { createEventPackets } from '../transport/event-packet.mjs';
 import { createPromptHistoryStore } from '../infrastructure/persistence/prompt-history.mjs';
 import { createPromptHistoryActions } from '../application/management/prompt-history.mjs';
@@ -195,7 +196,10 @@ const SETTINGS_STORE = path.join(DATA, 'settings.json');
 const appSettings = readJson(SETTINGS_STORE, {});
 const rememberModelCatalog = createModelCatalog({ appSettings, persist: value => writeJson(SETTINGS_STORE, value) });
 const CHAT_STORE = path.join(DATA, 'sessions.json');
+const eventPackets = createEventPackets();
+const publishEvent = createEventPublisher({ streams, eventPackets });
 const conversationPersistence = createConversationPersistence({ file: CHAT_STORE, conversationState, conversations, instances, sessions,
+  onWriteStatus: message => publishEvent(SESSION_REPLY_STREAM, 'conversation-write-status', message),
   canEvict: (id, sid) => !runner.busy(id, sid) && !lifecycle.isLocked(id, sid),
 });
 const saveConversations = conversationPersistence.save;
@@ -206,8 +210,6 @@ const formDefaults = appSettings.creationDefaults;
 writeJson(SETTINGS_STORE, appSettings); save();
 
 function save() { writeJson(STORE, [...instances.values()]); }
-const eventPackets = createEventPackets();
-const publishEvent = createEventPublisher({ streams, eventPackets });
 function publish(id, event, data) {
   // Attach the durable transcript revision at the composition boundary so all
   // ACP update producers participate in client cache validation consistently.
@@ -299,14 +301,16 @@ const eventStreams = createEventStreams({ streams, runtimeResources, eventPacket
 const actions = createBackendActions({ ...backendDependencies, toolSettings, mountContexts, agentEnv, closeStreams: eventStreams.close });
 const queries = createBackendQueries({ ...backendDependencies, defaultImportPath: os.homedir(), machineId: machineSeed() });
 const promptHistory = createPromptHistoryActions({ store: promptHistoryStore, instances });
-const server = http.createServer(createHttpHandler({
+const httpDrain = createHttpDrain(createHttpHandler({
   componentRoutes: [...componentRoutes, ...sessionComponents.routes],
   componentProfileRoutes: sessionComponents.profileRoutes,
   componentAvailability: () => ({ ...availability, ...sessionComponents.availability() }),
   toolsService, toolSettings, toolCatalogFields,
   ROOT, accessToken, promptHistory, actions, queries, eventStreams,
+  conversationWriteStatus: conversationPersistence.writeStatus,
   orderProfiles: ids => { profileState.reorder(ids); save(); },
 }));
+const server = http.createServer(httpDrain.handle);
 const HOST = process.env.HOST || '127.0.0.1';
 server.listen(PORT, HOST, () => {
   console.log(`FOX_READY:${server.address().port}${accessToken ? `:${accessToken}` : ''}`);
@@ -320,7 +324,8 @@ if (process.env.FOX_DESKTOP === '1') {
 const shutdown = createShutdown({
   onError: (name, error) => console.error(`退出清理失败 (${name})：`, error),
   stages: [
-    ['stop-accepting', () => { server.close(); runtimeResources.dispose(); for (const id of instances.keys()) queueService.forget(id); }],
+    ['http', () => httpDrain.close(server, eventStreams.closeAll)],
+    ['runtime-resources', () => { runtimeResources.dispose(); for (const id of instances.keys()) queueService.forget(id); }],
     ['background-work', () => { clearInterval(durableCleanup); return durableLaunch?.close(); }],
     ['session-components', () => sessionComponents.dispose?.()],
     ['maintenance', () => maintenance.dispose()],

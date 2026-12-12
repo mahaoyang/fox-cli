@@ -12,8 +12,7 @@ export function systemRuntimeEnvironment() {
 }
 
 // Replace user-owned standalone files in ~/.local/bin only; package managers and symlinks keep their own updater.
-export function inspectStandaloneSystemTarget(name, binary) {
-  if (name !== 'sing-box' && name !== 'agy') return null;
+function ownedStandaloneTarget(binary) {
   const target = path.resolve(binary);
   const userBin = path.resolve(realUserHome(), '.local', 'bin');
   const stat = fs.lstatSync(target);
@@ -21,22 +20,70 @@ export function inspectStandaloneSystemTarget(name, binary) {
   if (path.dirname(target) === userBin && owned && stat.isFile() && stat.nlink === 1 && fs.realpathSync(target) === target) {
     return { path: target, stat };
   }
-  if (name === 'sing-box') throw new Error('此系统 sing-box 请通过原安装方式更新');
   return null;
 }
 
+export function inspectStandaloneSystemTarget(name, binary) {
+  const standalone = ownedStandaloneTarget(binary);
+  if (!standalone && name === 'sing-box') throw new Error('此系统 sing-box 请通过原安装方式更新');
+  return standalone;
+}
+
+export function uninstallSystemRuntime(name, binary) {
+  const standalone = ownedStandaloneTarget(binary);
+  if (standalone) {
+    fs.unlinkSync(standalone.path);
+    return Promise.resolve();
+  }
+  const real = fs.realpathSync(binary);
+  const packageName = name === 'codex' ? '@openai/codex' : name === 'claude' ? '@anthropic-ai/claude-code' : '';
+  const packagePath = real.split(path.sep).join('/');
+  const packageRoot = packageName && packagePath.split('/node_modules/' + packageName + '/')[0];
+  const npmPackage = packageRoot && packageRoot !== packagePath;
+  const npm = npmPackage ? installedBinary('npm') : undefined;
+  if (!npmPackage || !npm) {
+    throw new Error('该版本由系统包管理器或外部路径安装，请使用原安装方式卸载');
+  }
+  const prefix = process.platform === 'win32' ? packageRoot : path.dirname(packageRoot || '.');
+  return new Promise((resolve, reject) => {
+    const child = execFile(npm, ['uninstall', '--global', '--prefix', prefix, packageName], {
+      cwd: realUserHome(), env: systemRuntimeEnvironment(), timeout: 180000, windowsHide: true, maxBuffer: 1024 * 1024,
+    }, (error, stdout, stderr) => {
+      if (!error) return resolve();
+      const detail = (stderr || stdout).split(/[\r\n]+/).map(line => line.trim()).filter(Boolean).at(-1)?.slice(0, 240);
+      reject(new Error(error.killed ? '卸载超时' : detail || '卸载命令执行失败，请检查原安装方式'));
+    });
+    child.stdin.end();
+  });
+}
+
+export function standaloneSystemTargetForNewInstall(name, platform = process.platform) {
+  const userBin = path.resolve(realUserHome(), '.local', 'bin');
+  return { path: path.join(userBin, name + (platform === 'win32' ? '.exe' : '')), stat: null };
+}
+
 export async function replaceStandaloneSystemBinary(sourceBinary, { path: target, stat }, isInUse) {
-  const targetStage = await fs.promises.mkdtemp(path.join(path.dirname(target), '.fox-update-'));
+  const dir = path.dirname(target);
+  await fs.promises.mkdir(dir, { recursive: true });
+  const targetStage = await fs.promises.mkdtemp(path.join(dir, '.fox-update-'));
   const temporary = path.join(targetStage, path.basename(target));
   try {
     await fs.promises.copyFile(sourceBinary, temporary);
-    await fs.promises.chmod(temporary, stat.mode & 0o777);
-    const latest = await fs.promises.lstat(target);
-    if (isInUse?.(target) || !latest.isFile() || latest.nlink !== 1
-      || latest.dev !== stat.dev || latest.ino !== stat.ino || latest.ctimeMs !== stat.ctimeMs) {
-      throw new Error('系统程序正在使用或路径已变化');
+    await fs.promises.chmod(temporary, stat ? (stat.mode & 0o777) : 0o755);
+    if (stat) {
+      const latest = await fs.promises.lstat(target);
+      if (isInUse?.(target) || !latest.isFile() || latest.nlink !== 1
+        || latest.dev !== stat.dev || latest.ino !== stat.ino || latest.ctimeMs !== stat.ctimeMs) {
+        throw new Error('系统程序正在使用或路径已变化');
+      }
+      await fs.promises.rename(temporary, target);
+    } else {
+      if (isInUse?.(target)) throw new Error('系统程序正在使用');
+      await fs.promises.link(temporary, target).catch(error => {
+        if (error.code === 'EEXIST') throw new Error('安装路径已有程序，请刷新后再试');
+        throw error;
+      });
     }
-    await fs.promises.rename(temporary, target);
   } finally {
     await fs.promises.rm(targetStage, { recursive: true, force: true });
   }

@@ -1,6 +1,6 @@
 import { probeRuntime } from './runtime-probe.mjs';
 import { installedBinary } from '../processes/installed-binary.mjs';
-import { inspectStandaloneSystemTarget, replaceStandaloneSystemBinary, systemRuntimeEnvironment, updateSystemRuntime } from './system-runtime-update.mjs';
+import { inspectStandaloneSystemTarget, replaceStandaloneSystemBinary, standaloneSystemTargetForNewInstall, systemRuntimeEnvironment, uninstallSystemRuntime, updateSystemRuntime } from './system-runtime-update.mjs';
 import { fetchRuntime } from './runtime-download.mjs';
 import { writeJson } from '../persistence/json.mjs';
 import fs from 'node:fs';
@@ -62,15 +62,16 @@ export async function extractBinaries(archive, destination, wanted) {
 }
 
 export class RuntimeManager {
-  constructor(data, { fetcher = fetchRuntime, platform = process.platform, arch = process.arch, runtimeProbe = probeRuntime, findSystemBinary = installedBinary, runSystemUpdate = updateSystemRuntime } = {}) {
+  constructor(data, { fetcher = fetchRuntime, platform = process.platform, arch = process.arch, runtimeProbe = probeRuntime, findSystemBinary = installedBinary, runSystemUpdate = updateSystemRuntime, runSystemUninstall = uninstallSystemRuntime } = {}) {
     this.probe = runtimeProbe;
     this.findSystemBinary = findSystemBinary;
     this.runSystemUpdate = runSystemUpdate;
+    this.runSystemUninstall = runSystemUninstall;
     this.root = path.join(data, 'runtimes'); this.fetch = fetcher; this.platform = platform; this.arch = arch;
     fs.mkdirSync(this.root, { recursive: true, mode: 0o700 });
     this.file = path.join(this.root, 'versions.json');
     try { this.records = JSON.parse(fs.readFileSync(this.file, 'utf8')); } catch { this.records = {}; }
-    this.jobs = new Map(); this.repairs = new Map(); this.activity = {}; this.latest = {}; this.systemCache = new Map();
+    this.jobs = new Map(); this.uninstalls = new Set(); this.repairs = new Map(); this.activity = {}; this.latest = {}; this.systemCache = new Map();
   }
   detectSystem(name) {
     const binary = this.findSystemBinary(name);
@@ -133,7 +134,7 @@ export class RuntimeManager {
         userVersion: record?.userVersion || null,
         latest: this.latest[name] || null,
         ...this.activity[name],
-        busy: this.jobs.has(name),
+        busy: this.jobs.has(name) || this.uninstalls.has(name),
       };
     });
   }
@@ -142,7 +143,7 @@ export class RuntimeManager {
       try {
         const release = await this.release(name);
         this.latest[name] = { version: release.version };
-        if (!this.jobs.has(name) && !this.repairs.has(name)) await this.evictStalePackages(name, release.version);
+        if (!this.jobs.has(name) && !this.uninstalls.has(name) && !this.repairs.has(name)) await this.evictStalePackages(name, release.version);
       } catch (error) { this.latest[name] = { error: error.message }; }
       return { name, ...this.latest[name] };
     }));
@@ -219,10 +220,37 @@ export class RuntimeManager {
   }
   uninstall(name) {
     this.check(name);
-    if (this.jobs.has(name) || this.repairs.has(name) || this.inUse?.(name)) throw new Error('组件正在使用，请先断开并等待安装结束');
+    if (this.jobs.has(name) || this.uninstalls.has(name) || this.repairs.has(name) || this.inUse?.(name)) throw new Error('组件正在使用，请先断开并等待安装结束');
+    this.removeManagedRuntime(name);
+    delete this.activity[name];
+  }
+  removeManagedRuntime(name) {
     const parent = this.safeParent(name);
     fs.rmSync(parent, { recursive: true, force: true });
-    delete this.records[name]; delete this.activity[name]; this.save();
+    delete this.records[name];
+    this.save();
+  }
+  async uninstallSystem(name) {
+    this.check(name);
+    if (this.jobs.has(name) || this.uninstalls.has(name) || this.repairs.has(name)) throw new Error('请等待当前操作完成');
+    const current = this.detectSystem(name);
+    const parent = this.safeParent(name);
+    if (this.inUse?.(name, current?.binary)) throw new Error('该程序正在使用，请先断开连接');
+    this.uninstalls.add(name);
+    this.activity[name] = { phase: '卸载中', systemOperation: true };
+    try {
+      if (current) {
+        await this.runSystemUninstall(name, current.binary);
+        this.systemCache.delete(name);
+      }
+      if (this.records[name] || fs.existsSync(parent)) this.removeManagedRuntime(name);
+      delete this.activity[name];
+    } catch (error) {
+      this.activity[name] = { phase: '卸载失败', error: error.message, systemOperation: true };
+      throw error;
+    } finally {
+      this.uninstalls.delete(name);
+    }
   }
   cleanupLegacyManaged() {
     let cleaned = 0, skipped = 0;
@@ -230,7 +258,7 @@ export class RuntimeManager {
     for (const name of names) {
       const parent = path.join(this.root, name);
       if (!this.records[name] && !fs.existsSync(parent)) continue;
-      if (this.jobs.has(name) || this.repairs.has(name) || this.inUse?.(name)) { skipped++; continue; }
+      if (this.jobs.has(name) || this.uninstalls.has(name) || this.repairs.has(name) || this.inUse?.(name)) { skipped++; continue; }
       try { this.uninstall(name); cleaned++; }
       catch (error) { errors.push(`${name}：${error.message}`); }
     }
@@ -241,7 +269,7 @@ export class RuntimeManager {
     let cleaned = 0, skipped = 0;
     const errors = [];
     for (const name of names) {
-      if (this.jobs.has(name) || this.repairs.has(name) || this.inUse?.(name)) { skipped++; continue; }
+      if (this.jobs.has(name) || this.uninstalls.has(name) || this.repairs.has(name) || this.inUse?.(name)) { skipped++; continue; }
       try {
         const parent = this.safeParent(name);
         if (kind === 'versions') { cleaned += this.prune(name, 0); continue; }
@@ -370,6 +398,7 @@ export class RuntimeManager {
   }
   start(name, { user = false, system = false } = {}) {
     this.check(name);
+    if (this.uninstalls.has(name)) throw new Error('请等待卸载完成');
     if (this.jobs.has(name)) return this.jobs.get(name);
     this.activity[name] = { phase: '查询版本', error: null, downloaded: 0, systemOperation: system };
     const job = (system ? this.installSystem(name) : this.install(name, { user })).catch(error => {
@@ -381,10 +410,12 @@ export class RuntimeManager {
   }
   async installSystem(name) {
     const current = this.detectSystem(name);
-    if (!current) throw new Error('未找到系统安装');
-    if (this.inUse?.(name, current.binary)) throw new Error('该程序正在使用，请先断开连接');
+    if (current && this.inUse?.(name, current.binary)) throw new Error('该程序正在使用，请先断开连接');
     const release = await this.release(name);
     this.latest[name] = { version: release.version };
+    if (!current) {
+      return this.install(name, { release, systemTarget: standaloneSystemTargetForNewInstall(name, this.platform) });
+    }
     if (current.version && current.version.localeCompare(release.version, undefined, { numeric: true }) >= 0) {
       await this.evictStalePackages(name, release.version);
       if (!this.packageNeededForReuse(name, release.version, current.version)) {
@@ -571,9 +602,12 @@ export class RuntimeManager {
   }
   async resolve(name, override) {
     if (override && override !== name) return override;
+    if (this.uninstalls.has(name)) throw new Error('请等待卸载完成');
     const system = this.detectSystem(name);
     if (system?.binary) return system.binary;
     if (!this.records[name]?.current || !fs.existsSync(this.binary(name))) await this.start(name);
+    const installed = this.detectSystem(name);
+    if (installed?.binary) return installed.binary;
     if (name === 'codex') {
       if (!this.repairs.has(name)) this.repairs.set(name, this.ensureCompanions(name, path.dirname(this.binary(name)), this.records[name].current).finally(() => this.repairs.delete(name)));
       await this.repairs.get(name);
@@ -582,7 +616,7 @@ export class RuntimeManager {
   }
   async rollback(name, version) {
     this.check(name);
-    if (this.jobs.has(name)) throw new Error('请等待下载完成');
+    if (this.jobs.has(name) || this.uninstalls.has(name)) throw new Error('请等待当前操作完成');
     if (!validVersion(version || '') || !this.records[name]?.versions.some(v => v.version === version)) throw new Error('请选择本地已安装版本');
     // Lock rollback against upgrades and first-use downloads too.
     const job = (async () => {

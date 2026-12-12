@@ -429,5 +429,15 @@ export function createChannelBundleService({
     }
   }
 
-  return { exportChannelBundle, importChannelBundle };
+  // Apply backups in order so overlapping requests cannot use the same snapshot
+  // or allocate the same renamed channel. Dry runs remain independent.
+  let pendingImport = Promise.resolve();
+  function importBundle(options) {
+    if (options?.dryRun) return importChannelBundle(options);
+    const result = pendingImport.then(() => importChannelBundle(options));
+    pendingImport = result.catch(() => {});
+    return result;
+  }
+
+  return { exportChannelBundle, importChannelBundle: importBundle };
 }

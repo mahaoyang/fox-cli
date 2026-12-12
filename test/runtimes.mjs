@@ -222,6 +222,46 @@ try {
     await fs.writeFile(binary, '#!/bin/sh\necho sing-box version 1.5.0\n');
     await shared.start('sing-box', { user: true });
     check(packageRequests === 7 && (await cachedPackages()).length === 0);
+    // System uninstall removes ~/.local/bin standalone binary and any legacy managed record
+    await shared.uninstallSystem('sing-box');
+    check(await fs.stat(binary).then(() => false, () => true));
+    check(!shared.records['sing-box']);
+    // Fresh system install installs directly into ~/.local/bin when absent
+    let installedSystemPath = null;
+    const freshSystem = new RuntimeManager(path.join(root, 'fresh-system'), {
+      findSystemBinary: name => name === 'sing-box' ? installedSystemPath : null,
+      fetcher: async () => new Response(packageBytes()),
+    });
+    freshSystem.release = shared.release;
+    await freshSystem.start('sing-box', { system: true });
+    installedSystemPath = binary;
+    check((await fs.stat(binary)).isFile());
+    check(freshSystem.detectSystem('sing-box')?.version === latest);
+    let finishUninstall;
+    const pendingUninstall = new Promise(resolve => { finishUninstall = resolve; });
+    freshSystem.runSystemUninstall = async (_name, target) => {
+      await pendingUninstall;
+      await fs.unlink(target);
+    };
+    const uninstall = freshSystem.uninstallSystem('sing-box');
+    try {
+      check(freshSystem.status().find(runtime => runtime.name === 'sing-box').busy);
+      assert.throws(() => freshSystem.start('sing-box', { system: true }), /等待卸载/);
+      await assert.rejects(freshSystem.resolve('sing-box'), /等待卸载/);
+      await assert.rejects(freshSystem.uninstallSystem('sing-box'), /等待当前操作/);
+    } finally {
+      finishUninstall();
+      await uninstall;
+    }
+
+    installedSystemPath = null;
+    const release = await shared.release('sing-box');
+    freshSystem.release = async () => {
+      await fs.writeFile(binary, 'another installer', { flag: 'wx' });
+      return release;
+    };
+    await assert.rejects(freshSystem.start('sing-box', { system: true }), /安装路径已有程序/);
+    assert.equal(await fs.readFile(binary, 'utf8'), 'another installer');
   } finally { os.userInfo = userInfo; }
   lazy.status(); lazy.cleanup('versions'); lazy.cleanup('packages');
   check(!queried);

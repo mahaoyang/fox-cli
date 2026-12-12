@@ -45,17 +45,19 @@ export async function loadComponents() {
 
   let panelsMounted = false;
   return {
-    pricing: rates?.createPricing(credits?.accountUsage.read),
+    pricing: rates && initialize('model-pricing', () => rates.createPricing(credits?.accountUsage.read)),
     accountUsage: credits?.accountUsage,
     bindMountContext: channels && (options => initialize('channel-mount', () => channels.bindChannelMount(options))),
     mountConversation(options) {
       if (!panels) return;
-      const sync = initialize('session-panels', () => panels.mountPanels({ ...options, ...views }));
-      if (sync) {
-        registerMarkdownExtension(panels.panelMarkdown(views));
-        panelsMounted = true;
-      }
-      return sync;
+      return initialize('session-panels', () => {
+        const sync = panels.mountPanels({ ...options, ...views });
+        if (sync) {
+          registerMarkdownExtension(panels.panelMarkdown(views));
+          panelsMounted = true;
+        }
+        return sync;
+      });
     },
     bindConversationEvents(item, onEvent) {
       if (panelsMounted && views.realtime) panels.bindConversationEvents(item, onEvent);

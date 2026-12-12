@@ -2,7 +2,7 @@
 
 > Linux 版暂时停止维护，不再提供后续构建、验证和发布支持。本文仅保留历史构建记录。
 
-构建 x86-64 包：`npm ci && npm run build:linux`。
+历史版本曾通过 `npm run build:linux` 构建 x86-64 包，该入口已退役。
 
 推荐在 Ubuntu 26.04 上安装 `dist/fox-cli-manager_1.0.0_amd64.deb`：
 

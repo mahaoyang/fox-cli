@@ -37,7 +37,7 @@ return async (req, res) => {
   }
   if (req.method === 'GET' && url.pathname === '/api/state') return sendJson(res, 200, queries.state());
   if (req.method === 'GET' && url.pathname === '/api/session-replies/events') {
-    eventStreams.attach(req, res, SESSION_REPLY_STREAM, queries.sessionReplies(), { lease: false }); return;
+    eventStreams.attach(req, res, SESSION_REPLY_STREAM, queries.sessionReplies(), { lease: false, initialEvents: [['conversation-write-status', deps.conversationWriteStatus?.() ?? null]] }); return;
   }
   if (req.method === 'GET' && url.pathname.startsWith('/api/events/')) {
     const id = url.pathname.split('/').pop(), ready = queries.ready(id);
