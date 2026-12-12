@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   normalizeBaseUrl,
+  normalizeServerIp,
   parseKeyValueAuth,
   resolveRadarAuth,
 } from './github-radar-auth.mjs';
@@ -18,7 +19,7 @@ function writeJsonFile(filePath, data) {
 }
 
 const buildFetchScript = ({ configPath, legacyAuthPath }) => `#!/usr/bin/env node
-import { DEFAULT_TARGETS, resolveRadarAuth, resolveRadarTargetUrl } from './github-radar-auth.mjs';
+import { DEFAULT_TARGETS, fetchRadar, readRadarResponse, resolveRadarAuth, resolveRadarTargetUrl } from './github-radar-auth.mjs';
 
 const CONFIG_PATH = ${JSON.stringify(configPath)};
 const LEGACY_AUTH_PATH = ${JSON.stringify(legacyAuthPath)};
@@ -42,16 +43,13 @@ if (!auth.configured) {
 const { url, relPath } = resolveRadarTargetUrl(arg, auth.baseUrl);
 const authHeader = 'Basic ' + Buffer.from(\`\${auth.username}:\${auth.password}\`, 'utf8').toString('base64');
 
-const res = await fetch(url, {
-  headers: { Authorization: authHeader, Accept: '*/*' },
-  redirect: 'error',
-  signal: AbortSignal.timeout(30000),
-});
-if (!res.ok) {
-  console.error(\`拉取失败: HTTP \${res.status} \${res.statusText} (\${relPath})\`);
-  process.exit(1);
+try {
+  const res = await fetchRadar(url, auth.serverIp, { Authorization: authHeader, Accept: '*/*' });
+  process.stdout.write(await readRadarResponse(res, relPath));
+} catch (error) {
+  console.error('拉取失败: ' + error.message);
+  process.exitCode = 1;
 }
-process.stdout.write(await res.text());
 `;
 
 const contract = ({ fetchScriptPath, directory }) => `# github-radar 趋势雷达（云端优先）
@@ -76,6 +74,7 @@ node "${fetchScriptPath}" <主题或路径>
 | 全球事件 | \`node "${fetchScriptPath}" news\` | \`news/index.html\` |
 | 科技媒体 | \`node "${fetchScriptPath}" media\` | \`media/index.html\` |
 
+- 配置服务器 IP 后通过 HTTPS 直连，仍校验域名证书及账号密码。验证页不能说明密码失效。
 - 回答时注明数据的采集/更新时间。
 - 需要细粒度筛选或统计时，可读取 \`github/index.data.json\` 或 \`youtube/index.data.json\`。
 
@@ -115,19 +114,20 @@ export function createGithubRadarComponent({ DATA, directory }) {
     const auth = resolveRadarAuth({ configPath, legacyAuthPath });
     return {
       configPath,
-      baseUrl: auth.baseUrl,
+      baseUrl: auth.baseUrl, serverIp: auth.serverIp,
       configured: auth.configured,
       source: auth.source,
       username: auth.username,
     };
   };
 
-  const saveConfig = ({ baseUrl, username, password } = {}) => {
+  const saveConfig = ({ baseUrl, serverIp, username, password } = {}) => {
     const user = String(username || '').trim();
     const pass = String(password || '').trim();
     if (!user || !pass) throw new Error('请填写趋势雷达账号与密码');
     writeJsonFile(configPath, {
       baseUrl: normalizeBaseUrl(baseUrl),
+      serverIp: normalizeServerIp(serverIp, baseUrl),
       username: user,
       password: pass,
     });
@@ -142,26 +142,22 @@ export function createGithubRadarComponent({ DATA, directory }) {
   const exportConfig = () => {
     const auth = resolveRadarAuth({ configPath, legacyAuthPath });
     if (!auth.configured) throw new Error('趋势雷达尚未配置');
-    return { baseUrl: auth.baseUrl, username: auth.username, password: auth.password };
+    return { baseUrl: auth.baseUrl, serverIp: auth.serverIp, username: auth.username, password: auth.password };
   };
 
   const importConfig = ({ text } = {}) => {
     const raw = String(text || '').trim();
     if (!raw) throw new Error('请提供趋势雷达配置内容');
-    try {
-      const parsed = JSON.parse(raw);
-      if (parsed && typeof parsed === 'object') {
-        return saveConfig({
-          baseUrl: parsed.baseUrl ?? parsed.base_url ?? parsed.url,
-          username: parsed.username ?? parsed.user,
-          password: parsed.password ?? parsed.pass,
-        });
-      }
-    } catch {
-      // fall through to key-value format
-    }
-    const kv = parseKeyValueAuth(raw);
-    return saveConfig(kv);
+    let parsed;
+    try { parsed = JSON.parse(raw); }
+    catch { return saveConfig(parseKeyValueAuth(raw)); }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('趋势雷达配置格式无效');
+    return saveConfig({
+      baseUrl: parsed.baseUrl ?? parsed.base_url ?? parsed.url,
+      serverIp: parsed.serverIp,
+      username: parsed.username ?? parsed.user,
+      password: parsed.password ?? parsed.pass,
+    });
   };
 
   return {

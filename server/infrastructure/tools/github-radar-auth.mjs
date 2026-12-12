@@ -1,4 +1,19 @@
 import fs from 'node:fs';
+import { createGunzip } from 'node:zlib';
+import { pipeline } from 'node:stream/promises';
+import https from 'node:https';
+import { isIPv4 } from 'node:net';
+
+export function normalizeServerIp(value, baseUrl) {
+  const ip = String(value ?? '').trim();
+  if (!ip) return '';
+  if (!isIPv4(ip)) throw new Error('请填写有效的服务器 IPv4 地址');
+  const url = new URL(normalizeBaseUrl(baseUrl));
+  if (url.protocol !== 'https:' || url.username || url.password || isIPv4(url.hostname) || url.hostname.startsWith('[')) {
+    throw new Error('指定服务器 IP 时，云端地址须使用 HTTPS 域名');
+  }
+  return ip;
+}
 
 export const DEFAULT_BASE_URL = 'https://haoyangma.com/ops/radar-9f4c2e8a7b1d603e/';
 
@@ -28,6 +43,7 @@ export function parseKeyValueAuth(text) {
     const key = match[1].toLowerCase();
     const val = match[2].trim().replace(/^['"]|['"]$/g, '');
     if (['url', 'base_url', 'baseurl', 'radar_url'].includes(key)) out.baseUrl = val;
+    else if (['serverip', 'server_ip', 'radar_server_ip'].includes(key)) out.serverIp = val;
     else if (['username', 'user', 'radar_user'].includes(key)) out.username = val;
     else if (['password', 'pass', 'radar_password'].includes(key)) out.password = val;
   }
@@ -52,6 +68,7 @@ export function resolveRadarAuth({ configPath, legacyAuthPath, env = process.env
     return {
       configured: true,
       source: 'file',
+      serverIp: normalizeServerIp(fileData.serverIp, fileData.baseUrl || fileData.base_url),
       baseUrl: normalizeBaseUrl(fileData.baseUrl || fileData.base_url),
       username: fileUser,
       password: filePass,
@@ -64,6 +81,7 @@ export function resolveRadarAuth({ configPath, legacyAuthPath, env = process.env
     return {
       configured: true,
       source: 'env',
+      serverIp: normalizeServerIp(env.RADAR_SERVER_IP, env.RADAR_BASE_URL),
       baseUrl: normalizeBaseUrl(env.RADAR_BASE_URL),
       username: envUser,
       password: envPass,
@@ -77,6 +95,7 @@ export function resolveRadarAuth({ configPath, legacyAuthPath, env = process.env
         return {
           configured: true,
           source: 'legacy',
+          serverIp: normalizeServerIp(parsed.serverIp, parsed.baseUrl),
           baseUrl: normalizeBaseUrl(parsed.baseUrl),
           username: parsed.username,
           password: parsed.password,
@@ -113,4 +132,49 @@ export function resolveRadarTargetUrl(arg, baseUrl) {
     throw new Error(`路径越出趋势雷达根目录: ${raw}`);
   }
   return { url, relPath };
+}
+
+// Pin only DNS resolution. Host, SNI and certificate verification stay bound to the URL.
+export function radarHttpsOptions(url, serverIp) {
+  const ip = normalizeServerIp(serverIp, url);
+  if (!ip) throw new Error('缺少服务器 IP');
+  return {
+    agent: false, family: 4, rejectUnauthorized: true,
+    lookup: (_host, _options, callback) => callback(null, ip, 4),
+  };
+}
+
+export async function fetchRadar(url, serverIp, headers) {
+  const signal = AbortSignal.timeout(url.pathname.endsWith('.json') ? 300000 : 60000);
+  if (!serverIp) return fetch(url, { headers, signal, redirect: 'error' });
+  return new Promise((resolve, reject) => {
+    https.get(url, { ...radarHttpsOptions(url, serverIp), headers: { ...headers, 'Accept-Encoding': 'gzip' }, signal }, res => {
+      if (res.statusCode !== 200) {
+        res.destroy();
+        reject(new Error('雷达直连 · HTTP ' + res.statusCode));
+        return;
+      }
+      const chunks = [];
+      let size = 0;
+      const streams = res.headers['content-encoding'] === 'gzip' ? [res, createGunzip()] : [res];
+      pipeline(...streams, async source => {
+        for await (const chunk of source) {
+          size += chunk.length;
+          if (size > 32 * 1024 * 1024) throw new Error('雷达响应超过 32 MiB');
+          chunks.push(chunk);
+        }
+        return new Response(Buffer.concat(chunks));
+      }, { signal }).then(resolve, reject);
+    }).on('error', reject);
+  });
+}
+
+export async function readRadarResponse(res, relPath) {
+  if (res.headers.get('cf-mitigated') === 'challenge') {
+    await res.body?.cancel();
+    const ray = res.headers.get('cf-ray');
+    throw new Error('Cloudflare 要求浏览器验证，可在趋势雷达设置中填写服务器 IP' + (ray ? ' · Ray ID ' + ray : ''));
+  }
+  if (!res.ok) throw new Error(`HTTP ${res.status} ${res.statusText} (${relPath})`);
+  return res.text();
 }

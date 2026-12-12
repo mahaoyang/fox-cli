@@ -96,3 +96,28 @@ for (const unsafe of ['https://evil.example/github/report.md', '//evil.example/x
   assert.throws(() => resolveRadarTargetUrl(unsafe, 'https://example.com/ops/radar/'));
 }
 console.log('PASS: HTTP 400/413 guards, application-layer async config ZIP roundtrip, and radar URL boundary checks');
+
+{
+  const { DEFAULT_BASE_URL, readRadarResponse, radarHttpsOptions } = await import('../server/infrastructure/tools/github-radar-auth.mjs');
+  const { createGithubRadarComponent } = await import('../server/infrastructure/tools/github-radar.mjs');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fox-radar-'));
+  try {
+    const settings = createGithubRadarComponent({DATA: dir}).settings;
+    const config = { baseUrl: DEFAULT_BASE_URL, username: 'test', password: 'test', serverIp: '192.0.2.1' };
+    settings.save(config);
+    const text = JSON.stringify(settings.export());
+    settings.clear();
+    settings.import({text});
+    assert.deepEqual(settings.export(), config);
+    assert.throws(() => settings.import({text: JSON.stringify({...config, serverIp: 'invalid'})}), /IPv4/);
+    assert.deepEqual(settings.export(), config);
+    const opts = radarHttpsOptions(DEFAULT_BASE_URL, settings.read().serverIp);
+    assert.equal(opts.rejectUnauthorized, true);
+    opts.lookup('example.org', {}, (err, ip) => assert.equal(ip, config.serverIp));
+    assert.throws(() => settings.save({...config, serverIp: 'invalid'}), /IPv4/);
+    assert.throws(() => settings.save({...config, baseUrl: 'http:\/\/example.org'}), /HTTPS/);
+    const challenge = new Response('challenge', {status: 403, headers: {'cf-mitigated':'challenge','cf-ray':'1234-PDX'}});
+    await assert.rejects(readRadarResponse(challenge, 'github'), /Cloudflare.*1234-PDX/);
+    for (const status of [401,403]) await assert.rejects(readRadarResponse(new Response('', {status}), 'github'), /HTTP/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}

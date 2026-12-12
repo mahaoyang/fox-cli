@@ -15,3 +15,10 @@
 #featurize-details summary::-webkit-details-marker { display: none; }
 #featurize-details summary::before { content: ''; display: inline-block; flex: 0 0 auto; width: 5px; height: 5px; margin-left: 2px; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); transition: transform 0.14s ease; }
 #featurize-details details[open] > summary::before { transform: rotate(45deg); }
+
+#github-radar-config-section .cloud-provider-bar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+}
+#github-radar-base-url { grid-column: span 2; }
+#github-radar-server-ip { min-width: 132px; }

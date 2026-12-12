@@ -31,7 +31,7 @@ function channelDocuments(homeDir) {
 1. 开期用 \`memory start <channel_id> --title "<选题>" --workspace <单期目录>\`。撞题先确认，目录占用则换目录。仅查重用 \`memory check <channel_id> --title "<选题>"\`，按需看 archive_path、performance 和复盘。放弃用 \`memory drop <channel_id> --episode-id <id>\`。
 2. 制作用 video-studio 在同一目录初始化。
 
-用 \`memory list\`、\`memory add\`、\`memory sync\` 查看、补录或同步往期记忆。
+用 \`memory list\`、\`memory add\`、\`memory sync\` 查看、补录或同步往期记忆。完整简介读 description，summary 可能是人工摘要。旧记录缺少简介时用 memory sync <channel_id> --backfill-descriptions 只补简介。
 ` },
     { file: 'publishing.md', topic: '播放列表、发布与归档', content: `# 播放列表、发布与归档
 
