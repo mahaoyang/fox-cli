@@ -52,7 +52,7 @@ export function initPromptEditor(old = document.querySelector('#prompt-input')) 
       layout.revealCaret(text, caret);
     }
   }
-  let disabled = false;
+  let disabled = false, composing = false;
   const history = createPromptUndo(ids => retainAnnotations?.(ids));
   // Moving the caret updates the current snapshot without creating an edit.
   function rememberSelection() {
@@ -71,6 +71,7 @@ export function initPromptEditor(old = document.querySelector('#prompt-input')) 
     changed(redo ? 'historyRedo' : 'historyUndo');
   }
   Object.defineProperties(input,{
+    composing:{get:()=>composing},
     value:{get:value,set:text=>{text=String(text ?? '');if(text===value()) return;render(text);history.reset(text, annotationItems);input.dispatchEvent(new Event('promptchange'));}},
     selectionStart:{get:()=>selection()[0]}, selectionEnd:{get:()=>selection()[1]},
     disabled:{get:()=>disabled,set:v=>{v=!!v;if(v===disabled) return;disabled=v;input.contentEditable=String(!disabled);input.setAttribute('aria-disabled',String(disabled));}}
@@ -83,22 +84,23 @@ export function initPromptEditor(old = document.querySelector('#prompt-input')) 
   input.addEventListener('input',e=>{
     projection.restore();
     updateEmptyState();
-    if(e.isComposing) return;
+    if(composing || e.isComposing) return;
     // A programmatic draft update must not move selection out of another editor.
     const text=value(), caret=selection();
     // Keep native DOM positions around projected cards while typing.
     if (!projection.present) render(text,document.activeElement === input ? caret : null);
     history.record(text, caret, annotationItems);
   });
-  input.addEventListener('compositionstart',()=>{rememberSelection();input.classList.remove('is-empty');});
+  input.addEventListener('compositionstart',()=>{composing=true;rememberSelection();input.classList.remove('is-empty');});
   input.addEventListener('compositionend',()=>{
+    composing=false;
     const text=value(), caret=selection();
-    if (!projection.present) render(text,caret);
+    updateEmptyState();
     history.record(text, caret, annotationItems);
   });
   function changed(type) {input.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:type || 'insertText'}));}
   input.addEventListener('beforeinput',e=>{
-    if(e.isComposing) return;
+    if(composing || e.isComposing) return;
     if(e.inputType==='historyUndo'||e.inputType==='historyRedo') {e.preventDefault();undo(e.inputType==='historyRedo');return;}
     if (projection.deleteSelection(e)) { changed(); return; }
     rememberSelection();
@@ -115,6 +117,10 @@ export function initPromptEditor(old = document.querySelector('#prompt-input')) 
     if(e.clipboardData.files.length) return;
     e.preventDefault();input.setRangeText(readPromptClipboard(e.clipboardData));changed('insertFromPaste');
   });
+  // Leave candidate navigation and confirmation to the IME, including legacy Process keys.
+  input.addEventListener('keydown', e => {
+    if (composing || e.isComposing || e.keyCode === 229) e.stopImmediatePropagation();
+  }, true);
   input.addEventListener('keydown',e=>{if(!e.isComposing && (e.ctrlKey||e.metaKey) && ['z','y'].includes(e.key.toLowerCase())) {e.preventDefault();undo(e.key.toLowerCase()==='y'||e.shiftKey);}},true);
   input.addEventListener('copy',e=>{const [a,b]=selection();if(a!==b){e.preventDefault();writePromptClipboard(e.clipboardData,value().slice(a,b));}});
   input.addEventListener('cut',e=>{const [a,b]=selection();if(a!==b){e.preventDefault();writePromptClipboard(e.clipboardData,value().slice(a,b));input.setRangeText('',a,b);changed();}});

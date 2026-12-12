@@ -481,7 +481,8 @@ export function createPrompting({ clearConversation, isClearing, annotations, st
   });
   $('#cancel-reply').onclick = cancelReply;
   // The contenteditable grows intrinsically; CSS caps its height and enables scrolling.
-  $('#prompt-input').addEventListener('input', () => { saveDraft(); });
+  $('#prompt-input').addEventListener('input', event => { if (!event.isComposing) saveDraft(); });
+  $('#prompt-input').addEventListener('compositionend', saveDraft);
   function pauseQueue(item, sessionId) { return queueClient.pause(item, sessionId); }
   function clearChatWork(profileId, sessionId) {
     clearStoredWork(profileId, sessionId);

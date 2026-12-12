@@ -47,6 +47,7 @@ export function createChatStorage({ selected, getQueueEditor, clearQueueEditor, 
     } catch {}
   }
   function saveDraft() {
+    if ($('#prompt-input').composing) return;
     if (draftKey) {
       const input = $('#prompt-input');
       const value = annotations ? annotations.migrate(draftKey, input.value) : input.value;
@@ -83,6 +84,10 @@ export function createChatStorage({ selected, getQueueEditor, clearQueueEditor, 
     const key = visibleDraftKey(captured);
     const visible = currentDraftKey() === key && draftKey === key;
     const input = $('#prompt-input');
+    if (visible && input.composing) {
+      input.addEventListener('compositionend', () => insertAttachment({ profileId, sessionId, before, start, stop }, text), { once: true });
+      return;
+    }
     const value = visible ? input.value : drafts.get(key) || '';
     // Editing, sending, or another upload invalidates the old selection.
     const next = value === before ? value.slice(0, start) + text + value.slice(stop)
@@ -102,6 +107,11 @@ export function createChatStorage({ selected, getQueueEditor, clearQueueEditor, 
     const input = $('#prompt-input');
     const current = input?.value || '';
     const idx = current.indexOf(placeholder);
+    if (idx >= 0 && input.composing) {
+      // Resolve the placeholder again after commit, even if the user changed drafts.
+      input.addEventListener('compositionend', () => replaceAttachment(placeholder, replacement), { once: true });
+      return true;
+    }
     if (idx >= 0) {
       const focused = document.activeElement === input;
       const selStart = input.selectionStart, selEnd = input.selectionEnd;

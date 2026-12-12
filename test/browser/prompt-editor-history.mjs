@@ -137,6 +137,32 @@ try {
  await page.evaluate(()=>document.querySelector('#prompt-input').setRangeText('pending'));
  await page.keyboard.press('Control+z');assert.equal((await state())[0],'draft');
  await page.keyboard.press('Control+y');assert.equal((await state())[0],'draftpending');
+ // Finish an upload while Chromium is composing Chinese next to its placeholder.
+ const pending='⟦上传中:image.png⟧', ready='⟦image.png⟧';
+ await page.evaluate(async draft=>{
+   const {createChatStorage}=await import('/modules/chat-storage.js');
+   const input=document.querySelector('#prompt-input');
+   const records=new Map([['p:s',{draft}]]);
+   const storage=createChatStorage({selected:()=>({id:'p',sessionId:'s'}),resources:{
+     records,set:(key,patch)=>Object.assign(records.get(key),patch)
+   }});
+   storage.syncDraft();
+   input.addEventListener('input',storage.saveDraft);
+   input.addEventListener('compositionend',storage.saveDraft);
+   window.imeTest={storage,records};
+ },pending);
+ await select(null,pending.length);
+ await page.addStyleTag({content:(await readPublicAsset("/ui/composer.css")).toString()+(await readPublicAsset("/ui/attachments.css")).toString()});
+ const cdp=await page.context().newCDPSession(page);
+ await cdp.send('Input.imeSetComposition',{text:'yu',selectionStart:2,selectionEnd:2});
+ assert.deepEqual(await page.evaluate(([from,to])=>{
+   const input=document.querySelector('#prompt-input');
+   window.imeTest.storage.replaceAttachment(from,to);
+   return [input.composing,input.value,window.imeTest.records.get('p:s').draft];
+ },[pending,ready]),[true,pending+'yu',pending]);
+ await cdp.send('Input.insertText',{text:'宇'});
+ assert.deepEqual(await state(),[ready+'宇',ready.length+1,ready.length+1]);
+ assert.equal(await page.evaluate(()=>window.imeTest.records.get('p:s').draft),ready+'宇');
  // Sent messages reuse the editor's attachment UI, including decoded folder paths.
  await page.evaluate(async()=>{
    const {renderUserText}=await import('/modules/attachment-view.js');
