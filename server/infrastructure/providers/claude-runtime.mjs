@@ -2,8 +2,7 @@ import path from 'node:path';
 import { installedBinary } from '../processes/installed-binary.mjs';
 
 export function resolveClaude(runtimes) {
-  const managed = runtimes.status().find(runtime => runtime.name === 'claude')?.current;
-  return runtimes.resolve('claude', managed ? undefined : installedBinary('claude'));
+  return runtimes.resolve('claude', installedBinary('claude'));
 }
 
 // Keep the inherited provider and credentials from overriding this account.

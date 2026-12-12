@@ -33,7 +33,7 @@ const fetcher = async url => {
   downloads++; return new Response(data);
 };
 try {
-  const manager = new RuntimeManager(root, { runtimeProbe: async () => {}, fetcher, platform: 'linux', arch: 'x64' });
+  const manager = new RuntimeManager(root, { runtimeProbe: async () => {}, fetcher, platform: 'linux', arch: 'x64', findSystemBinary: () => null });
   check(manager.status()[0].current === null);
   check(await manager.resolve('kiro-cli', '/external/kiro') === '/external/kiro');
   check(downloads === 0);
@@ -71,7 +71,7 @@ try {
       { name: 'codex-code-mode-host-x86_64-unknown-linux-musl.tar.gz', browser_download_url: 'https://github.com/openai/codex/releases/download/rust-v0.165.0/host', digest: 'sha256:' + createHash('sha256').update(companion).digest('hex') }
     ] });
     companionDownloads++; return new Response(companion);
-  } });
+  }, findSystemBinary: () => null });
   codexManager.records.codex = { current: '0.165.0', versions: [{ version: '0.165.0' }] };
   await Promise.all([codexManager.resolve('codex'), codexManager.resolve('codex')]);
   check(companionDownloads === 1);
@@ -179,14 +179,21 @@ try {
     await fs.writeFile(binary, '#!/bin/sh\necho sing-box version 1.0.0\n', { mode: 0o700 });
     const directory = path.join(shared.root, 'sing-box');
     const cachedPackages = async () => (await fs.readdir(directory)).filter(file => file.startsWith('.package-'));
-    // Order 1: update system first (retains package for managed), then install managed (both on 1.1.0 -> cleans package immediately)
+    // System-only update when no managed version exists cleans package immediately
     await shared.start('sing-box', { system: true });
-    check((await cachedPackages()).length === 1);
-    await shared.start('sing-box', { user: true });
     check(packageRequests === 1);
     check(shared.detectSystem('sing-box').version === latest);
-    check(shared.records['sing-box'].current === latest);
     check((await cachedPackages()).length === 0);
+    // resolve() prefers system binary even if a managed version exists
+    await shared.start('sing-box', { user: true });
+    check(packageRequests === 2);
+    check(shared.records['sing-box'].current === latest);
+    check(await shared.resolve('sing-box') === binary);
+    // cleanupLegacyManaged() removes legacy managed directories and records while leaving system binary untouched
+    const legacyCleanup = shared.cleanupLegacyManaged();
+    check(legacyCleanup.cleaned === 1 && legacyCleanup.errors.length === 0);
+    check(!shared.records['sing-box'] && await fs.stat(directory).then(() => false, () => true));
+    check((await fs.stat(binary)).isFile());
     // Order 2: update managed first (retains package because standalone system is still 1.1.0), then update system (both on 1.2.0 -> cleans package immediately)
     latest = '1.2.0';
     await shared.start('sing-box', { user: true });
@@ -194,27 +201,27 @@ try {
     // Corrupted cached package falls back to re-downloading cleanly
     await fs.writeFile(path.join(directory, (await cachedPackages())[0]), 'corrupted cached archive');
     await shared.start('sing-box', { system: true });
-    check(packageRequests === 3 && shared.detectSystem('sing-box').version === latest);
+    check(packageRequests === 4 && shared.detectSystem('sing-box').version === latest);
     check((await cachedPackages()).length === 0);
     // Reverse reuse without corruption: managed 1.3.0 -> system 1.3.0 downloads once and leaves zero package files
     latest = '1.3.0';
     await shared.start('sing-box', { user: true });
-    check(packageRequests === 4 && (await cachedPackages()).length === 1);
+    check(packageRequests === 5 && (await cachedPackages()).length === 1);
     await shared.start('sing-box', { system: true });
-    check(packageRequests === 4 && shared.detectSystem('sing-box').version === latest);
+    check(packageRequests === 5 && shared.detectSystem('sing-box').version === latest);
     check((await cachedPackages()).length === 0);
     // Stale package left for reuse is evicted immediately as soon as checkUpdates() sees a newer version (1.4.0), never hoarding old installers
     latest = '1.4.0';
     await fs.writeFile(binary, '#!/bin/sh\necho sing-box version 1.2.0\n');
     await shared.start('sing-box', { user: true });
-    check(packageRequests === 5 && (await cachedPackages()).length === 1);
+    check(packageRequests === 6 && (await cachedPackages()).length === 1);
     latest = '1.5.0';
     await shared.checkUpdates();
     check((await cachedPackages()).length === 0);
     // Managed-only install when system is already up-to-date does not retain any package
     await fs.writeFile(binary, '#!/bin/sh\necho sing-box version 1.5.0\n');
     await shared.start('sing-box', { user: true });
-    check(packageRequests === 6 && (await cachedPackages()).length === 0);
+    check(packageRequests === 7 && (await cachedPackages()).length === 0);
   } finally { os.userInfo = userInfo; }
   lazy.status(); lazy.cleanup('versions'); lazy.cleanup('packages');
   check(!queried);

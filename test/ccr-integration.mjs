@@ -29,13 +29,12 @@ const streamAbort = new AbortController();
 try {
   const source = await fs.readFile(new URL('./fixtures/ccr-client.mjs', import.meta.url), 'utf8');
   const codexPath = path.join(root, 'codex-fixture');
-  const runtime = path.join(root, 'runtimes', 'claude', '1.0.0');
-  await fs.mkdir(runtime, { recursive: true });
+  const systemBin = path.join(root, 'bin');
+  await fs.mkdir(systemBin, { recursive: true });
   await fs.writeFile(codexPath, source, { mode: 0o700 });
-  await fs.writeFile(path.join(runtime, 'claude'), source, { mode: 0o700 });
-  await fs.writeFile(path.join(root, 'runtimes', 'versions.json'), JSON.stringify({ claude: { current: '1.0.0' } }));
+  await fs.writeFile(path.join(systemBin, 'claude'), source, { mode: 0o700 });
   child = spawn(process.execPath, ['server.mjs'], {
-    env: { ...process.env, FOX_DATA_DIR: root, FOX_DESKTOP: '0', FOX_HOME_MODE: 'isolated', PORT: '0' },
+    env: { ...process.env, PATH: `${systemBin}${path.delimiter}${process.env.PATH || ''}`, FOX_DATA_DIR: root, FOX_DESKTOP: '0', FOX_HOME_MODE: 'isolated', PORT: '0' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let output = '', errors = '';

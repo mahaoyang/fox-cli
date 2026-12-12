@@ -224,6 +224,18 @@ export class RuntimeManager {
     fs.rmSync(parent, { recursive: true, force: true });
     delete this.records[name]; delete this.activity[name]; this.save();
   }
+  cleanupLegacyManaged() {
+    let cleaned = 0, skipped = 0;
+    const errors = [];
+    for (const name of names) {
+      const parent = path.join(this.root, name);
+      if (!this.records[name] && !fs.existsSync(parent)) continue;
+      if (this.jobs.has(name) || this.repairs.has(name) || this.inUse?.(name)) { skipped++; continue; }
+      try { this.uninstall(name); cleaned++; }
+      catch (error) { errors.push(`${name}：${error.message}`); }
+    }
+    return { cleaned, skipped, errors };
+  }
   cleanup(kind) {
     if (!['versions', 'packages'].includes(kind)) throw new Error('未知缓存类型');
     let cleaned = 0, skipped = 0;
@@ -540,7 +552,7 @@ export class RuntimeManager {
           target => this.inUse?.(name, target),
         );
         this.systemCache.delete(name);
-        await this.clearDownloads(parent, [path.basename(stage), ...(this.records[name]?.current === release.version ? [] : [packageName])]);
+        await this.clearDownloads(parent, [path.basename(stage), ...(this.packageNeededForReuse(name, release.version, release.version) ? [packageName] : [])]);
         this.activity[name] = { phase: '系统更新完成', systemOperation: true };
         return;
       }
@@ -559,6 +571,8 @@ export class RuntimeManager {
   }
   async resolve(name, override) {
     if (override && override !== name) return override;
+    const system = this.detectSystem(name);
+    if (system?.binary) return system.binary;
     if (!this.records[name]?.current || !fs.existsSync(this.binary(name))) await this.start(name);
     if (name === 'codex') {
       if (!this.repairs.has(name)) this.repairs.set(name, this.ensureCompanions(name, path.dirname(this.binary(name)), this.records[name].current).finally(() => this.repairs.delete(name)));
