@@ -41,7 +41,7 @@ const ASSET_CATEGORY_LABELS = {
   other: '其他',
 };
 
-export function setupChannels({ $, toast }) {
+export function setupChannels({ $, toast, fishAudio = false }) {
   mountChannelDialogs();
   const modal = $('#channels-modal');
   const openBtn = $('#channels-open');
@@ -128,6 +128,16 @@ export function setupChannels({ $, toast }) {
   }
   const expandedPlaylists = new Map(); // channelId -> playlists[]
   const expandedProxies = new Set();  // channelId
+  const expandedVoices = new Set();   // channelId
+  let previewRequest, activePreviewAudio;
+  function stopPreview() {
+    previewRequest?.abort();
+    previewRequest = null;
+    if (!activePreviewAudio) return;
+    activePreviewAudio.pause();
+    URL.revokeObjectURL(activePreviewAudio.src);
+    activePreviewAudio = null;
+  }
 
   const switchTab = (tab) => {
     activeTab = tab;
@@ -165,6 +175,7 @@ export function setupChannels({ $, toast }) {
     assetRefreshRevision++;
     bundleUi.closeAll();
     comments.close();
+    stopPreview();
     if (assetAddModal && !assetAddModal.classList.contains('hidden')) closeAssetModal();
     modal.classList.add('hidden');
     clearAllPolls();
@@ -420,7 +431,9 @@ export function setupChannels({ $, toast }) {
       const episodes = episodePage?.rows;
       const playlists = expandedPlaylists.get(id);
       const proxyOpen = expandedProxies.has(id);
+      const voiceOpen = expandedVoices.has(id);
       const proxy = ch.proxy;
+      const voice = ch.voice;
       const needsProxy = !ch.oauth_token_path && (!proxy?.configured || !proxy.enabled);
       if (isPending && !pollTimers.has(id)) startAuthPoll(id);
 
@@ -434,6 +447,7 @@ export function setupChannels({ $, toast }) {
                 <span class="status-badge">${escapeHtml(PLATFORM_LABELS[ch.platform] || ch.platform || 'YouTube')}</span>
                 <span class="status-badge ${ch.authorized ? 'ok' : 'warn'}">${ch.status === 'archived' ? '已归档' : ch.status === 'disconnected' ? '已失联' : ch.authorized ? '已授权' : '未授权'}</span>
                 ${proxy?.configured ? `<span class="status-badge ${proxy.enabled ? 'ok' : 'warn'}" title="${escapeHtml(proxy.label || '')}">代理${proxy.enabled ? '已开' : '已停'}</span>` : ''}
+                ${voice?.referenceId ? `<span class="status-badge ok" title="Fish Audio: ${escapeHtml(voice.referenceId)}">音色</span>` : ''}
               </div>
             </div>
             <div class="channel-card-actions">
@@ -442,6 +456,7 @@ export function setupChannels({ $, toast }) {
               <button class="compact-action" data-action="episodes" data-id="${escapeHtml(id)}" title="查看已同步的往期视频记忆">${episodes ? '收起' : '记忆'}</button>
               ${ch.authorized ? `<button class="compact-action" data-action="playlists" data-id="${escapeHtml(id)}" title="管理频道播放列表">${playlists ? '收起列表' : '播放列表'}</button>` : ''}
               <button class="compact-action" data-action="goto-assets" data-id="${escapeHtml(id)}" title="查看该频道 IP 素材">素材</button>
+              ${fishAudio ? `<button class="compact-action" data-action="voice-toggle" data-id="${escapeHtml(id)}" title="配置频道 Fish Audio 音色">音色</button>` : ''}
               <button class="compact-action" data-action="proxy-toggle" data-id="${escapeHtml(id)}" title="配置频道代理">${needsProxy ? '先配置代理' : '代理'}</button>
               ${needsProxy || isPending ? '' : `<button class="compact-action" data-action="auth" data-id="${escapeHtml(id)}" title="${ch.authorized ? '重新进行 OAuth 授权' : '进行 OAuth 授权登录'}">${ch.authorized ? '重授' : '授权'}</button>`}
               ${ch.authorized ? `<button class="compact-action" data-action="verify" data-id="${escapeHtml(id)}">检查授权</button>` : ''}
@@ -471,6 +486,21 @@ export function setupChannels({ $, toast }) {
                   </span>
                 </div>
               `).join('') : '<p class="settings-note" style="margin:4px 0">该频道还没有播放列表。</p>'}
+            </div>
+          ` : ''}
+          ${voiceOpen ? `
+            <div class="channel-proxy-box">
+              <p class="settings-note">配置该频道的 Fish Audio 默认音色 ID（<code>reference_id</code>），随频道备份迁移；API Key 在设置 → 云厂商中统一管理。</p>
+              <div class="channel-proxy-row" style="margin-top:6px">
+                <input type="text" data-voice-ref="${escapeHtml(id)}" value="${escapeHtml(voice?.referenceId || '')}" placeholder="Fish Audio 音色 ID（reference_id）" style="flex:1;min-width:180px" />
+                <select data-voice-model="${escapeHtml(id)}" class="channel-inline-select" aria-label="Fish Audio 模型">
+                  <option value="s1" ${(voice?.model || 's1') === 's1' ? 'selected' : ''}>s1</option>
+                  <option value="speech-1.6" ${voice?.model === 'speech-1.6' ? 'selected' : ''}>speech-1.6</option>
+                </select>
+                <button type="button" class="outline-button small" data-action="voice-preview" data-id="${escapeHtml(id)}">试听</button>
+                <button type="button" class="primary-button small" data-action="voice-save" data-id="${escapeHtml(id)}">保存</button>
+                ${voice?.referenceId ? `<button type="button" class="outline-button small" data-action="voice-clear" data-id="${escapeHtml(id)}">清除</button>` : ''}
+              </div>
             </div>
           ` : ''}
           ${proxyOpen ? `
@@ -662,6 +692,86 @@ export function setupChannels({ $, toast }) {
         toast('授权链接已复制');
       } catch {
         toast('复制失败，请在授权链接框中手动复制');
+      }
+      return;
+    }
+
+    if (action === 'voice-toggle') {
+      if (expandedVoices.has(id)) expandedVoices.delete(id);
+      else expandedVoices.add(id);
+      render();
+      return;
+    }
+
+    if (action === 'voice-save') {
+      const card = btn.closest('.channel-card');
+      const referenceId = card?.querySelector(`input[data-voice-ref="${CSS.escape(id)}"]`)?.value?.trim() || '';
+      const model = card?.querySelector(`select[data-voice-model="${CSS.escape(id)}"]`)?.value || 's1';
+      if (!referenceId) { toast('请填写 Fish Audio 音色 ID'); return; }
+      btn.disabled = true;
+      try {
+        await api(`/api/channels/${encodeURIComponent(id)}/voice`, 'PUT', { referenceId, model });
+        toast('频道音色已保存');
+        await refreshStatus();
+      } catch (error) {
+        toast(error);
+      } finally {
+        btn.disabled = false;
+      }
+      return;
+    }
+
+    if (action === 'voice-clear') {
+      btn.disabled = true;
+      try {
+        await api(`/api/channels/${encodeURIComponent(id)}/voice`, 'PUT', { clear: true });
+        toast('频道音色已清除');
+        await refreshStatus();
+      } catch (error) {
+        toast(error);
+      } finally {
+        btn.disabled = false;
+      }
+      return;
+    }
+
+    if (action === 'voice-preview') {
+      const card = btn.closest('.channel-card');
+      const referenceId = card?.querySelector(`input[data-voice-ref="${CSS.escape(id)}"]`)?.value?.trim() || '';
+      const model = card?.querySelector(`select[data-voice-model="${CSS.escape(id)}"]`)?.value || 's1';
+      const prevText = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = '生成中…';
+      stopPreview();
+      const request = previewRequest = new AbortController();
+      try {
+        const resp = await fetch('/api/fish-audio/preview', {
+          signal: request.signal,
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ referenceId, model }),
+        });
+        if (!resp.ok) {
+          let errMsg = `试听失败（HTTP ${resp.status}）`;
+          try { const j = await resp.json(); if (j?.error) errMsg = j.error; } catch {}
+          throw new Error(errMsg);
+        }
+        const blob = await resp.blob();
+        if (request.signal.aborted) return;
+        const url = URL.createObjectURL(blob);
+        const audio = new Audio(url);
+        activePreviewAudio = audio;
+        audio.onended = audio.onerror = () => {
+          if (activePreviewAudio === audio) stopPreview();
+        };
+        await audio.play();
+      } catch (error) {
+        if (request.signal.aborted) return;
+        stopPreview();
+        toast(error);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = prevText;
       }
       return;
     }

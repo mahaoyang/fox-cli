@@ -230,9 +230,9 @@ const { syncSelectedUsage, renderSessionUsage, renderCreditPlaceholder = () => {
 const composerDefaults = createComposerDefaults({ state, selected, resources, render: () => { syncCompressionSettings(); renderUsage(); } });
 const compression = createCompressionSettings({ state, selected, resources, composerDefaults });
 const { compactElapsed, syncCompressionSettings, compressionKey } = compression;
-const { modelRate, pendingModelOptions, applyPendingModelOptions, openModels, changeModel } = createModelsController({ state, selected, conversationScope, resources, queueKey: () => queueKey(), activityFor, renderUsage, setConfigOptions, rebuildCommands, modelChoices, refreshProfileModels, refreshCredits, pricing: components.pricing, ensureSession: (...args) => ensureSession(...args), rememberDefaults: composerDefaults.remember });
+const { modelRate, blocked: modelBlocked, pendingModelOptions, applyPendingModelOptions, openModels, changeModel } = createModelsController({ state, selected, conversationScope, resources, queueKey: () => queueKey(), activityFor, renderUsage, setConfigOptions, rebuildCommands, modelChoices, refreshProfileModels, refreshCredits, pricing: components.pricing, ensureSession: (...args) => ensureSession(...args), rememberDefaults: composerDefaults.remember });
 const modelUsage = createModelUsage({
-  $, state, selected, modelChoices, supports, pendingModelOptions: () => pendingModelOptions(),
+  $, state, selected, modelChoices, supports, modelBlocked, pendingModelOptions: () => pendingModelOptions(),
   modelRate: model => modelRate(model), renderChatTarget: () => renderChatTarget(),
   renderCreditPlaceholder: () => renderCreditPlaceholder(),
 });
@@ -240,6 +240,12 @@ function composerModel() { return modelUsage.composerModel(); }
 function renderUsage() { modelUsage.render(); }
 let quietMode = browserPreference('quiet') === 'true';
 const conversationView = createConversationView({
+  onModelLock(scope) {
+    if ((state.modelLock ?? null) === scope) return;
+    state.modelLock = scope;
+    if (selected()?.provider === 'ccr') $('#model-modal').classList.add('hidden');
+    renderUsage();
+  },
   syncConversationExtensions: components.mountConversation({ selected, annotations }),
   renderSessionUsage,
   hasEarlierHistory,

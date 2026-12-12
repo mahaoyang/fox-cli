@@ -156,6 +156,7 @@ html[data-glass="on"] .scroll-to-bottom {
   mask-image: linear-gradient(to right, var(--mask-opaque) calc(var(--name-max) - 1.5em), transparent var(--name-max));
 }
 #account-select { --name-max: 9em; }
+:root #current-model:disabled, :root #current-effort:disabled { color: var(--muted); cursor: not-allowed; }
 #current-model { --name-max: 13em; }
 @container composer-toolbar (max-width: 1200px) {
   #account-select { --name-max: 7.5em; }

@@ -7,7 +7,7 @@ import path from 'node:path';
 
 const { chromium } = await import(process.env.FOX_PLAYWRIGHT_PATH || 'playwright');
 const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'fox-optional-components-'));
-const componentIds = ['channel-bridge', 'compshare', 'xiangongyun', 'featurize', 'github-radar', 'local-env', 'media-postprocess', 'fox-live', 'session-panels', 'storybook', 'flow', 'model-pricing', 'account-usage'];
+const componentIds = ['channel-bridge', 'compshare', 'xiangongyun', 'fish-audio', 'featurize', 'github-radar', 'local-env', 'media-postprocess', 'fox-live', 'session-panels', 'storybook', 'flow', 'model-pricing', 'account-usage'];
 let server, base, browser;
 
 async function start(disabled = []) {
@@ -138,7 +138,7 @@ try {
   await start(componentIds);
   assert.deepEqual(await request('/api/components'), Object.fromEntries(componentIds.map(id => [id, false])));
   for (const [route, method] of [
-    ['/api/channels/status', 'GET'], ['/api/codex-prices', 'GET'], [`${profile}/live?sessionId=${sessionId}`, 'GET'], [`${profile}/usage`, 'POST'],
+    ['/api/channels/status', 'GET'], ['/api/fish-audio/test', 'POST'], ['/api/codex-prices', 'GET'], [`${profile}/live?sessionId=${sessionId}`, 'GET'], [`${profile}/usage`, 'POST'],
   ]) {
     assert.equal((await fetch(base + route, { method })).status, 404);
   }

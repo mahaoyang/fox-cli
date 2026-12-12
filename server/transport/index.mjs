@@ -47,7 +47,7 @@ return async (req, res) => {
   await promptHistoryRoutes({ req, res, url });
   if (res.headersSent) return;
   for (const route of componentRoutes) {
-    await route({ req, res, url });
+    await route({ req, res, url, body, sendJson });
     if (res.headersSent) return;
   }
   await toolsRoutes({ req, res, url });

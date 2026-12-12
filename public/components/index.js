@@ -25,7 +25,7 @@ export async function loadComponents() {
   const optional = (id, initialize) => enabled(id) ? load(id, initialize) : undefined;
   const [channels, cloudSettings, panels, rates, credits] = await Promise.all([
     optional('channel-bridge', () => import('./channels/channels.js')),
-    (enabled('compshare') || enabled('xiangongyun') || enabled('featurize') || enabled('github-radar')) && load('cloud-tool-settings', () => import('./cloud-tools/cloud-tool-settings.js')),
+    (enabled('compshare') || enabled('xiangongyun') || enabled('fish-audio') || enabled('featurize') || enabled('github-radar')) && load('cloud-tool-settings', () => import('./cloud-tools/cloud-tool-settings.js')),
     Object.values(views).some(Boolean) && load('session-panels', () => import('./session-panels/session-panels.js')),
     optional('model-pricing', () => import('./model-pricing/model-pricing.js')),
     optional('account-usage', () => import('./account-usage/credits.js')),
@@ -71,7 +71,7 @@ export async function loadComponents() {
       });
     },
     initialize({ $, toast }) {
-      if (channels) initialize(['channel-actions', 'channel-dialogs'], () => channels.setupChannels({ $, toast }));
+      if (channels) initialize(['channel-actions', 'channel-dialogs'], () => channels.setupChannels({ $, toast, fishAudio: enabled('fish-audio') }));
       if (cloudSettings) initialize('cloud-tool-settings', () => cloudSettings.bindCloudToolSettings($, enabled));
     },
   };

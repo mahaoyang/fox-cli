@@ -29,7 +29,14 @@ export function createModelService({ runner, conversations, providerSessions, sa
       const choices = optionChoices(option);
       if (!choices.some(o => o.value === data.value)) throw new ApplicationError('模型不在当前可用列表中', { code: 'invalid_input', status: 400 });
       const { executionClient, nativeSessionId, ccrThreads } = entry.session;
-      const { result, reasoningEffort } = await providerSessions.setOption(item, entry, configId, data.value);
+      let selection;
+      try {
+        selection = await providerSessions.setOption(item, entry, configId, data.value);
+      } catch (error) {
+        if (error.rpcRejected) throw new ApplicationError(error.message, { code: 'model_option_rejected' });
+        throw error;
+      }
+      const { result, reasoningEffort } = selection;
       applySessionOptions(entry.session, result);
       reconcileMountDelivery(entry, { executionClient, nativeSessionId, ccrThreads }, entry.session);
       if (reasoningEffort !== undefined) entry.settings.reasoningEffort = reasoningEffort;

@@ -382,6 +382,11 @@ export function createChannelsRoutes({ channelBridge }) {
       return sendJson(res, 200, await channelBridge.saveChannelProxy(channelId, payload || {}));
     }
 
+    if (action === 'voice' && req.method === 'PUT') {
+      const payload = await body(req);
+      return sendJson(res, 200, await channelBridge.saveChannelVoice(channelId, payload || {}));
+    }
+
     if (action === 'sync' && req.method === 'POST') {
       const payload = await body(req);
       return sendJson(res, 200, await channelBridge.syncChannel(channelId, payload || {}));

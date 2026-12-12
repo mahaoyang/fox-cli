@@ -75,11 +75,19 @@ const modelService = createModelService({
   lifecycle: { isLocked: () => false },
   providerSessions: {
     refreshModelOptions() {},
-    setOption: () => ({ result: ccrCodex }),
+    setOption(item, entry, configId, value) {
+      if (value === 'blocked') throw Object.assign(new Error('拒绝切换'), { rpcRejected: true });
+      return { result: ccrCodex };
+    },
   },
   saveConversations() {},
 });
 await modelService.change({ id: 'relay', provider: 'ccr' }, 'same-session', { value: 'codex-test' });
+const previousModel = switchedEntry.settings.model;
+switchedEntry.session.configOptions = [{ id: 'model', options: [{ value: 'blocked' }] }];
+await assert.rejects(modelService.change({ id: 'relay', provider: 'ccr' }, 'same-session', { value: 'blocked' }),
+  { code: 'model_option_rejected', status: 409 });
+assert.equal(switchedEntry.settings.model, previousModel);
 assert.equal(switchedEntry.workState.mounts.pendingRefresh.tools, true);
 assert.deepEqual(switchedEntry.workState.mounts.injectedTools, []);
 switchedEntry.workState.mounts.selectedTools = [];

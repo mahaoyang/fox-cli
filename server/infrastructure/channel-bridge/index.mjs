@@ -430,6 +430,25 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null, backgr
     return { channelId: id, proxy: sanitizeProxyForUi(proxy) };
   }
 
+  async function saveChannelVoice(channelId, { referenceId, model = 's1', clear = false } = {}) {
+    const id = String(channelId || '').trim();
+    if (!id) throw Object.assign(new Error('缺少频道标识'), { status: 400 });
+    const ref = String(referenceId || '').trim();
+    const cleanModel = String(model || 's1').trim() || 's1';
+    if (!clear && !ref) {
+      throw Object.assign(new Error('请填写 Fish Audio 音色 ID（reference_id）'), { status: 400 });
+    }
+    const voice = await updateChannelMeta(meta => {
+      if (clear) {
+        if (meta[id]) delete meta[id].voice;
+      } else {
+        meta[id] = { ...meta[id], voice: { provider: 'fish-audio', referenceId: ref, model: cleanModel } };
+      }
+      return meta[id]?.voice || null;
+    });
+    return { channelId: id, voice };
+  }
+
   async function readAllPlatformKeys() {
     await ensureDirs();
     let list = [];
@@ -850,6 +869,7 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null, backgr
           authorized,
           avatar,
           proxy: id ? sanitizeProxyForUi(channelMeta[id]?.proxy) : null,
+          voice: id ? (channelMeta[id]?.voice || null) : null,
           playlists: id && Array.isArray(channelMeta[id]?.playlists) ? channelMeta[id].playlists : [],
           playlistsUpdatedAt: id ? (channelMeta[id]?.playlistsUpdatedAt || null) : null,
           authJob: id ? serializeAuthJob(authJobs.get(id)) : null,
@@ -1478,6 +1498,7 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null, backgr
     exportChannelBundle,
     importChannelBundle,
     saveChannelProxy,
+    saveChannelVoice,
     addChannel,
     renameChannel,
     deleteChannel,

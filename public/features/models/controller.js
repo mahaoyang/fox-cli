@@ -2,6 +2,7 @@ import { restoreRunningTask } from '../../modules/session-activity.js';
 import { $, esc, toast } from '../../modules/ui.js';
 import { api } from '../../modules/api.js';
 import { effortNames, effortChoices, effortOption } from '../../../shared/policies/reasoning.js';
+import { ccrClientFamily } from '../../../shared/policies/providers.js';
 import { bindModelKeyboard } from './keyboard.js';
 
 export function createModelsController({ state, selected, conversationScope, resources, queueKey, activityFor, renderUsage, setConfigOptions, rebuildCommands, modelChoices, refreshProfileModels, refreshCredits, pricing, ensureSession, rememberDefaults }) {
@@ -9,7 +10,19 @@ export function createModelsController({ state, selected, conversationScope, res
   bindModelKeyboard($('#model-modal'));
   const modelRate = model => pricing?.modelRate(selected(), model, modelChoices()) || '';
 
-  function pendingModelOptions() { const key = queueKey(); return key ? resources.get(key).pendingModelOptions || null : null; }
+  function blocked(model) {
+    const item = selected(), lock = state.modelLock;
+    if (!lock || lock.profileId !== item?.id || lock.sessionId !== item.sessionId) return false;
+    if (item.provider !== 'ccr') return true;
+    const value = model || state.configOptions.find(option => option.id === 'model')?.currentValue;
+    const client = modelChoices().find(choice => choice.value === value)?._meta?.fox?.executionClient;
+    return (client || ccrClientFamily(value || '')) === 'claude';
+  }
+  function pendingModelOptions() {
+    const key = queueKey();
+    const pending = key && resources.get(key).pendingModelOptions;
+    return pending && !blocked(pending.model) ? pending : null;
+  }
   async function applyPendingModelOptions() {
     const item = selected(), key = queueKey(), pending = pendingModelOptions();
     if (!pending || !item || item.status !== 'running') return !pending;
@@ -27,6 +40,7 @@ export function createModelsController({ state, selected, conversationScope, res
         if (!configId || !value) continue;
         const option = options.find(o => o.id === configId);
         if (option?.currentValue === value) continue;
+        if (blocked(pending.model)) return true;
         const data = await api(`/api/instances/${item.id}/model`, 'POST', { value, configId, sessionId });
         options = data.session.configOptions || [];
         if (current()) setConfigOptions(options);
@@ -39,6 +53,11 @@ export function createModelsController({ state, selected, conversationScope, res
       // Missing context after a model change is filled by future CLI updates. Limit display work to cached state.
       return true;
     } catch (error) {
+      if (blocked(pending.model)) return true;
+      if (error.code === 'model_option_rejected' || error.code === 'invalid_input') {
+        resources.set(key, { pendingModelOptions: null });
+        await resources.flush();
+      }
       activity.queueMayContinue = false;
       if (current()) state.queueMayContinue = false;
       if (current()) toast(error, { prefix: '切换失败：', suffix: '，请重新选择' });
@@ -58,6 +77,7 @@ export function createModelsController({ state, selected, conversationScope, res
     }).join('');
   }
   function openModels() {
+    if (blocked() && selected()?.provider !== 'ccr') return;
     if (state.busy && !state.replyPending && !state.compacting) return toast('请等待当前操作完成');
     const item = selected(), modal = $('#model-modal');
     const opening = modal.classList.contains('hidden');
@@ -87,10 +107,10 @@ export function createModelsController({ state, selected, conversationScope, res
       const current = o.value === (pending?.model || (!selected()?.sessionId ? selected()?.settings?.model : '') || option?.currentValue);
       const name = `${current ? '<svg class="model-current-dot" viewBox="0 0 8 8" aria-hidden="true"><circle cx="4" cy="4" r="3"/></svg>' : ''}${esc(o.name || o.value)}${o.isDefault === true ? '<span class="model-default-badge" role="img" aria-label="CLI 默认" title="CLI 默认">◇</span>' : ''}`;
       const cells = showPrices ? `<span class="model-name">${name}</span>${showRate ? `<span>${esc(modelRate(o))}</span>` : ''}${[0, 1, 2].map(i => `<span>${formatPrice(pricing.modelPrice(item, o)?.[i], o)}</span>`).join('')}` : `<span class="model-name">${name}</span>${showRate ? `<span>${esc(modelRate(o))}</span>` : ''}`;
-      return `<button class="command-option model-grid-row" data-model="${esc(o.value)}" aria-pressed="${current}">${cells}</button>`;
+      return `<button class="command-option model-grid-row" data-model="${esc(o.value)}" ${blocked(o.value) ? 'disabled' : ''} aria-pressed="${current}">${cells}</button>`;
     }).join('');
     $('#model-options').innerHTML = rows ? `${showPrices ? '<div class="model-price-unit" title="标准 API 参考价。账户额度另计，长上下文和加速档价格以供应商为准。">官方参考价 · USD / 百万 token</div>' : ''}${header}${rows}` : '<p>当前 CLI 未提供模型列表</p>';
-    const depthOptions = pending?.model && pending.model !== option?.currentValue ? [] : state.configOptions.filter(o => o.id !== 'model' && o.type === 'select' && (o.category === 'thought_level' || /effort|thinking|reasoning|思考|深度/i.test(o.id + ' ' + o.name)));
+    const depthOptions = blocked() || (pending?.model && pending.model !== option?.currentValue) ? [] : state.configOptions.filter(o => o.id !== 'model' && o.type === 'select' && (o.category === 'thought_level' || /effort|thinking|reasoning|思考|深度/i.test(o.id + ' ' + o.name)));
     if (selected()?.provider === 'kiro' && (pending?.model || (!selected()?.sessionId ? selected()?.settings?.model : '') || option?.currentValue) === 'auto') $('#model-options').insertAdjacentHTML('beforeend', '<p class="settings-note">思考强度：自动。Kiro auto 不支持手动设置；请选择具体模型以查看其支持的档位。</p>');
     $('#model-options').insertAdjacentHTML('beforeend', depthOptions.map(o => `<div class="effort-options"><span>思考程度</span><div>${effortButtons(o, 'data-effort')}</div></div>`).join(''));
     if (selected()?.provider === 'ccr' && selected()?.sessionId) $('#model-options').insertAdjacentHTML('beforeend', '<p class="settings-note">Codex 和 Claude 各自保留对话上下文。</p>');
@@ -112,6 +132,8 @@ export function createModelsController({ state, selected, conversationScope, res
   }
   async function changeModel(value, configId = 'model') {
     if (state.busy && !state.replyPending && !state.compacting) return;
+    const locked = () => blocked(configId === 'model' ? value : undefined);
+    if (locked()) return;
     const item = selected(), sessionId = item?.sessionId;
     const current = conversationScope.latest('model-choice');
     let effortId;
@@ -125,6 +147,7 @@ export function createModelsController({ state, selected, conversationScope, res
         effortId = depth?.id;
         if (!sessionId) setConfigOptions(preview.configOptions || []);
       }
+      if (locked()) return;
       await rememberDefaults(patch);
     } catch (error) { if (current()) toast(error, { prefix: '默认值保存失败：', suffix: '' }); return; }
     function pendingSelection(previous = {}) {
@@ -135,7 +158,7 @@ export function createModelsController({ state, selected, conversationScope, res
       } else { pending.effortId = configId; pending.effort = value; }
       return pending;
     }
-    if (!current()) return;
+    if (!current() || locked()) return;
     if (!sessionId) { $('#model-modal').classList.add('hidden'); await refreshProfileModels(item); if (current()) renderUsage(); return; }
     if (state.busy && (state.replyPending || state.compacting) && !state.applyingModelOptions) {
       const key = queueKey(); if (!key) return;
@@ -153,7 +176,7 @@ export function createModelsController({ state, selected, conversationScope, res
       return;
     }
     const targetKey = queueKey();
-    if (!await ensureSession(item) || !current() || (targetKey && queueKey() !== targetKey)) return;
+    if (!await ensureSession(item) || !current() || locked() || (targetKey && queueKey() !== targetKey)) return;
     const pending = pendingSelection();
     resources.set(queueKey(), { pendingModelOptions: pending });
     $('#model-modal').classList.add('hidden');
@@ -171,5 +194,5 @@ export function createModelsController({ state, selected, conversationScope, res
   document.addEventListener('click', event => { if (!event.target.closest('.model-controls')) $('#effort-menu').classList.add('hidden'); });
   $('#model-close').onclick = () => $('#model-modal').classList.add('hidden');
 
-  return { modelRate, pendingModelOptions, applyPendingModelOptions, openModels, changeModel };
+  return { modelRate, blocked, pendingModelOptions, applyPendingModelOptions, openModels, changeModel };
 }

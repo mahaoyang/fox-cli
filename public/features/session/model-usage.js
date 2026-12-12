@@ -48,7 +48,7 @@ export function createContextState({ state, selected }) {
   return { currentModel, setContextUsage, restoreContextUsage, setConfigOptions };
 }
 
-export function createModelUsage({ $, state, selected, modelChoices, supports, pendingModelOptions, modelRate, renderChatTarget, renderCreditPlaceholder }) {
+export function createModelUsage({ modelBlocked = () => false, $, state, selected, modelChoices, supports, pendingModelOptions, modelRate, renderChatTarget, renderCreditPlaceholder }) {
   function composerModel() {
     const option = state.configOptions.find(o => o.id === 'model');
     const value = pendingModelOptions()?.model || (!selected()?.sessionId && selected()?.settings?.model) || option?.currentValue;
@@ -75,9 +75,20 @@ export function createModelUsage({ $, state, selected, modelChoices, supports, p
     const depthValue = pending?.effort || (hasSession ? depth?.currentValue : selected()?.settings?.reasoningEffort || depth?.currentValue);
     $('#current-effort').textContent = `· ${effortNames[depthValue] || (depthValue && depthValue !== 'default' ? depthValue : '深度待确认')}`;
     $('#current-effort').title = pending?.effort ? '待当前任务结束后生效' : '选择思维深度';
-    $('#current-effort').disabled = (state.busy && !state.replyPending && !state.compacting) || (!hasSession && selected()?.status !== 'running');
+    const locked = modelBlocked();
+    const modelLocked = locked && selected()?.provider !== 'ccr';
+    const hint = '后台任务运行中，结束后可切换';
+    if (locked) {
+      $('#current-effort').title = hint;
+      $('#effort-menu').classList.add('hidden');
+    }
+    if (modelLocked) {
+      $('#current-model').title = hint;
+      $('#model-modal').classList.add('hidden');
+    }
+    $('#current-effort').disabled = locked || (state.busy && !state.replyPending && !state.compacting) || (!hasSession && selected()?.status !== 'running');
     // Without a session the list comes from the profile catalog. A running profile can open the picker, which re-requests the catalog when the list is still empty.
-    $('#current-model').disabled = !hasSession && selected()?.status !== 'running';
+    $('#current-model').disabled = modelLocked || (!hasSession && selected()?.status !== 'running');
     $('#compact-button').disabled = !hasSession || selected()?.status !== 'running' || !supports('compact');
     const percentage = hasSession ? state.contextUsage : null;
     const showEstimatedPercentage = state.contextDetails?.percentageEstimated && !state.contextDetails.hideEstimateMark;

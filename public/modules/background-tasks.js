@@ -67,7 +67,7 @@ function taskRow(task, request, output = element('pre')) {
   return row;
 }
 
-export function createBackgroundTasksView() {
+export function createBackgroundTasksView(onModelLock = () => {}) {
   let scope, revision, connectionStatus, tasks = [], dialog, refreshRequest, boundTrigger, refreshTimer;
   let listStatus = '';
 
@@ -77,6 +77,8 @@ export function createBackgroundTasksView() {
   }
 
   function draw(trigger) {
+    const locked = tasks.some(task => !task.owner && task.toolCallId?.startsWith('claude-background:'));
+    onModelLock(locked ? scope : null);
     const active = tasks.filter(inProgress).length;
     trigger.querySelector('span').textContent = active ? String(active) : '';
     trigger.title = listStatus || (active ? `后台任务 ${active} 个进行中` : tasks.length ? '查看后台任务' : '暂无后台任务');

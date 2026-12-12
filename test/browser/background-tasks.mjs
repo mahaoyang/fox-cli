@@ -57,7 +57,7 @@ try {
   });
   await page.goto(base + '/background-fixture');
   await page.evaluate(async () => {
-    window.renderBackgroundTasks = (await import('/modules/background-tasks.js')).createBackgroundTasksView();
+    window.renderBackgroundTasks = (await import('/modules/background-tasks.js')).createBackgroundTasksView(scope => { window.modelLock = scope; });
     window.renderBackgroundTasks(undefined, 0);
   });
   const dialog = page.getByRole('dialog', { name: '后台任务' });
@@ -112,6 +112,13 @@ try {
   releaseOutput();
   await dialog.getByText('ready on 5173').waitFor();
   assert.deepEqual(operations.map(({ sessionId, action }) => [sessionId, action]), [['current', 'output'], ['current', 'stop'], ['offline', 'output']]);
+  assert.equal(await page.evaluate(() => window.modelLock), null);
+  tasks = [{ toolCallId: 'claude-background:render', title: '渲染', actions: ['stop'] }];
+  await show('render', 1);
+  await page.waitForFunction(() => window.modelLock?.sessionId === 'render');
+  tasks = [{ ...tasks[0], owner: { profileId: instance.id, sessionId: 'other' } }];
+  await show('render', 2);
+  await page.waitForFunction(() => window.modelLock === null);
   assert.deepEqual(errors, []);
   console.log('PASS browser: task list ignores obsolete sessions and supports output and targeted stop');
 } finally {
