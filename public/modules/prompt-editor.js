@@ -1,3 +1,4 @@
+import { backgroundPrefix, parseBackground } from '../../shared/policies/background-request.js';
 import { userInputStatus } from './user-input.js';
 import { createPromptUndo } from '../features/composer/prompt-undo.js';
 import { createPromptDocument } from '../features/composer/prompt-document.js';
@@ -15,12 +16,34 @@ export function initPromptEditor(old = document.querySelector('#prompt-input')) 
   input.setAttribute('role','textbox'); input.setAttribute('aria-multiline','true'); input.setAttribute('aria-label','输入消息'); input.spellcheck = false;
   old.replaceWith(input);
   const layout = createPromptLayout(input);
-  const { value, selection, setSelection } = createPromptDocument(input);
+  const { value, selection, setSelection, point } = createPromptDocument(input);
   const projection = createAnnotationProjection(input);
+  // Paint ranges without adding DOM boundaries to the editable text or IME.
+  const backgroundButton = document.querySelector('#background-request');
+  function paintBackground(text) {
+    const task = parseBackground(text);
+    backgroundButton?.setAttribute('aria-pressed', String(Boolean(task)));
+    if (!globalThis.CSS?.highlights) return;
+    CSS.highlights.delete('fox-task-label');
+    CSS.highlights.delete('fox-task-body');
+    if (!task) return;
+    const start = text.length - text.trimStart().length;
+    const from = start + backgroundPrefix.length;
+    const to = from + task.body.length;
+    function range(a, b) {
+      const span = document.createRange();
+      span.setStart(...point(a));
+      span.setEnd(...point(b));
+      return span;
+    }
+    CSS.highlights.set('fox-task-label', new Highlight(range(start, from), range(to, task.end)));
+    CSS.highlights.set('fox-task-body', new Highlight(range(from, to)));
+  }
   function updateEmptyState() {
     const text = value();
     input.classList.toggle('is-empty', !text && !projection.present);
     input.dataset.inputStatus = userInputStatus(text);
+    paintBackground(text);
   }
   let annotationItems = [], annotationScope, restoreAnnotations, retainAnnotations, restoring = false;
   input.setAnnotationCards = (nodes, binding) => {

@@ -19,6 +19,7 @@ createUpdateIpc({
   currentOrigin: () => origin,
 });
 const readInfo = handlers.get('update:info');
+assert.throws(() => handlers.get('update:syncTime')({ sender, senderFrame: {} }), /无效请求/);
 const frame = { url: 'http://127.0.0.1:4177/' };
 assert.throws(() => readInfo({ sender, senderFrame: frame }), /无效请求/);
 origin = 'http://127.0.0.1:4177';

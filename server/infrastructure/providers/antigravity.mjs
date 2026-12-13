@@ -1,3 +1,4 @@
+import { checkpointReader } from './antigravity-checkpoint.mjs';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { installedBinary } from '../processes/installed-binary.mjs';
@@ -21,17 +22,33 @@ export function antigravityEnv(home, env) {
 const runFile = promisify(execFile);
 const workerFlags = new Map();
 
-export function configureAntigravitySessions(adapter, { compact, context, emit }) {
+// Multiple windows may have different adapters for the same AGY transcript.
+const pendingCompactions = new Map();
+function compactSession(call, home, sessionId) {
+  const key = JSON.stringify([home, sessionId]);
+  if (home && pendingCompactions.has(key)) return pendingCompactions.get(key);
+  const run = async () => {
+    const confirmed = await checkpointReader(home, sessionId);
+    const result = await call('session/prompt', { sessionId: sessionId, prompt: [{ type: 'text', text: '/compact' }] });
+    if (result?.stopReason === 'cancelled') return { stopReason: 'cancelled' };
+    if (result?.compacted === true) return { compacted: true };
+    if (result?.stopReason === 'end_turn' && result.compacted !== false) {
+      if (await confirmed?.()) return { compacted: true };
+      return { confirmationMissing: 'Antigravity未报告结果' };
+    }
+    return { compacted: false, error: 'Antigravity 未正常结束压缩命令' };
+  };
+  if (!home) return run();
+  const pending = run().finally(() => pendingCompactions.delete(key));
+  pendingCompactions.set(key, pending);
+  return pending;
+}
+
+export function configureAntigravitySessions(adapter, { home, compact, context, emit }) {
   const call = adapter.call.bind(adapter);
   adapter.call = async (method, params = {}) => {
     if (method === 'session/compact' && !compact) {
-      const result = await call('session/prompt', { sessionId: params.sessionId, prompt: [{ type: 'text', text: '/compact' }] });
-      if (result?.stopReason === 'cancelled') return { stopReason: 'cancelled' };
-      if (result?.compacted === true) return { compacted: true };
-      if (result?.stopReason === 'end_turn' && result.compacted !== false) {
-        return { confirmationMissing: 'Antigravity未报告结果' };
-      }
-      return { compacted: false, error: 'Antigravity 未正常结束压缩命令' };
+      return compactSession(call, home, params.sessionId);
     }
     const result = await call(method, params);
     if (method === 'session/prompt' && !result?.compacted) {

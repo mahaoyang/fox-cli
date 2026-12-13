@@ -168,7 +168,7 @@ async function startAcpOnce(item, { signal, checkAborted = () => {} } = {}) {
     checkAborted();
     const compact = antigravity && agentFeatureMethod(init, 'compact', item.provider);
     if (antigravity) configureAntigravitySessions(p, {
-      compact,
+      home: env.HOME, compact,
       context: sessionId => latestContext(conversations.get(item.id)?.get(sessionId)?.events, { provider: item.provider }),
       emit: packet => handleAcpLine(item.id, JSON.stringify({ method: 'session/update', params: packet })),
     });

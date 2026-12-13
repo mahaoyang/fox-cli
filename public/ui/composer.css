@@ -143,7 +143,7 @@ html[data-glass="on"] .scroll-to-bottom {
 }
 .composer-bottom { container: composer-toolbar / inline-size; align-items: end; margin-top: var(--space-8); }
 /* Separators belong to control groups, in the composer toolbar. */
-.usage-status > :is(#credit-usage, #context-usage, .auto-compact-controls, #background-tasks, .model-controls:not(.chat-target)) {
+.usage-status > :is(#credit-usage, #context-usage, .auto-compact-controls, #background-request, .model-controls:not(.chat-target)) {
   position: relative;
   padding-inline-start: var(--space-10);
   background: linear-gradient(var(--line), var(--line)) left center / 1px 12px no-repeat;
@@ -193,14 +193,15 @@ html[data-glass="on"] .scroll-to-bottom {
 .session-creating-overlay button { cursor: pointer; }
 .usage-status .composer-action { color: var(--muted); }
 .usage-status .composer-action:is(:hover, :focus-visible):enabled { color: var(--text); }
-#compact-button {
+#background-request, #compact-button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   block-size: 20px;
   margin-inline-start: -4px;
 }
-#compact-button .lucide { width: 14px; height: 14px; }
+#background-request { margin-inline-start: 0; }
+#background-request .lucide, #compact-button .lucide { width: 14px; height: 14px; }
 #composer-defaults { display: inline-flex; align-items: center; } #composer-defaults .lucide { width: 13px; height: 13px; }
 
 
@@ -216,3 +217,24 @@ html[data-glass="on"] .scroll-to-bottom {
 .prompt-history-list summary { overflow: hidden; white-space: nowrap; cursor: pointer; }
 .prompt-history-list pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 35vh; overflow: auto; }
 }
+
+#background-request[aria-pressed="true"] {
+  color: var(--green);
+  background-color: color-mix(in srgb, var(--green) 10%, transparent);
+  border-radius: var(--radius-4);
+}
+.prompt-editor::highlight(fox-task-label) {
+  color: var(--green);
+  background-color: color-mix(in srgb, var(--green) 15%, transparent);
+}
+.prompt-editor::highlight(fox-task-body) {
+  background-color: color-mix(in srgb, var(--green) 7%, transparent);
+}
+.background-tag {
+  background-color: color-mix(in srgb, var(--green) 8%, transparent);
+  border-radius: var(--radius-4);
+  padding-block: 0.12em;
+  margin-inline-end: 0.3em;
+  box-decoration-break: clone;
+}
+.background-tag > span:not(.prompt-file) { color: var(--green); }

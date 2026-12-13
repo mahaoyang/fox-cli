@@ -56,6 +56,7 @@ import { initSettings } from './modules/settings.js';
 import { initProxy } from './modules/proxy.js';
 import { browserPreference, rememberBrowserPreference } from './modules/preferences.js';
 import { createTranscriptEventHandler } from './features/session/transcript-events.js';
+initTooltips();
 // Begin the local state read while optional components load. Its result is
 // applied only after the UI controllers and event listeners are initialized.
 const firstState = api('/api/state').then(data => ({ data }), error => ({ error }));
@@ -364,5 +365,3 @@ initSelects();
 
 const slashSearch = initSlashSearch({ input: $('#prompt-input'), commands: () => cliCommands({ provider: selected()?.provider, compact: supports('compact'), modes: state.modes, advertised: state.advertisedCommands }), providerName: () => providerFor(selected()).name });
 initPromptFiles({ selected, ensureSession, insertAttachment, replaceAttachment });
-
-initTooltips();

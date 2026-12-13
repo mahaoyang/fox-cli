@@ -1,3 +1,4 @@
+const { syncWindowsTime } = require('./time-sync.cjs');
 const path = require('node:path');
 const { createDesktopUpdates } = require('./app-update.cjs');
 
@@ -25,6 +26,7 @@ function createUpdateIpc({ app, ipcMain, currentWindow, currentOrigin, spawn, lo
   });
   for (const [name, operation] of Object.entries({
     info: updates.info,
+    syncTime: syncWindowsTime,
     check: updates.check,
     auto: updates.setEnabled,
     install: updates.install,

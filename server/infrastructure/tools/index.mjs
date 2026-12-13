@@ -2,8 +2,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 
+const contractNames = ['CONTRACT.md', 'SKILL.md', 'README.md'];
 function findContractFile(dirPath) {
-  for (const name of ['CONTRACT.md', 'SKILL.md', 'README.md']) {
+  for (const name of contractNames) {
     const full = path.join(dirPath, name);
     const stat = fs.statSync(full, { throwIfNoEntry: false });
     if (stat?.isFile()) return { path: full, revision: `${stat.mtimeMs}:${stat.size}` };
@@ -19,15 +20,7 @@ function readSummary(filePath) {
     const bytes = Buffer.alloc(6000);
     const size = fs.readSync(fd, bytes, 0, bytes.length, 0);
     const text = bytes.toString('utf8', 0, size).slice(0, 1500);
-    const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
-    for (const line of lines) {
-      if (line.startsWith('#')) continue;
-      if (line.startsWith('---') || line.startsWith('```') || line.startsWith('>')) continue;
-      const cleaned = line.replace(/[`*_]/g, '').trim();
-      if (cleaned.length >= 6) return cleaned.slice(0, 100);
-    }
-    const heading = lines.find(l => l.startsWith('#'));
-    return heading ? heading.replace(/^#+\s*/, '').trim().slice(0, 100) : '';
+    return summary(text);
   } catch {
     return '';
   } finally {
@@ -35,12 +28,56 @@ function readSummary(filePath) {
   }
 }
 
+function summary(text) {
+  const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+  for (const line of lines) {
+    if (line.startsWith('#')) continue;
+    if (line.startsWith('---') || line.startsWith('```') || line.startsWith('>')) continue;
+    const cleaned = line.replace(/[`*_]/g, '').trim();
+    if (cleaned.length >= 6) return cleaned.slice(0, 100);
+  }
+  const heading = lines.find(l => l.startsWith('#'));
+  return heading ? heading.replace(/^#+\s*/, '').trim().slice(0, 100) : '';
+}
+
+// Mounted directories may be on another filesystem. Never block the ACP
+// receive loop on their metadata or contract contents during a turn.
+async function promptTool(entry, labels, descriptions) {
+  const dir = String(entry.path || '').trim();
+  const stat = async file => fs.promises.stat(file).catch(error => {
+    if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') throw error;
+  });
+  const exists = Boolean(dir && (await stat(dir))?.isDirectory());
+  let contract, description = '';
+  if (exists) for (const name of contractNames) {
+    const file = path.join(dir, name);
+    const info = await stat(file);
+    if (!info?.isFile()) continue;
+    contract = { path: file, revision: `${info.mtimeMs}:${info.size}` };
+    if (!entry.description && !descriptions[path.basename(dir)]) {
+      let handle;
+      try {
+        handle = await fs.promises.open(file, 'r');
+        const { buffer, bytesRead } = await handle.read({ length: 6000 });
+        description = summary(buffer.toString('utf8', 0, bytesRead).slice(0, 1500));
+      } catch { /* Optional description. */ }
+      finally { await handle?.close(); }
+    }
+    break;
+  }
+  return formatTool(entry, labels, descriptions, dir, exists, contract, description);
+}
+
 function hydrateTool(entry, labels, descriptions) {
   const dirPath = String(entry.path || '').trim();
   const exists = Boolean(dirPath && fs.existsSync(dirPath) && fs.statSync(dirPath).isDirectory());
   const contract = exists ? findContractFile(dirPath) : null;
+  return formatTool(entry, labels, descriptions, dirPath, exists, contract);
+}
+
+function formatTool(entry, labels, descriptions, dirPath, exists, contract, hint) {
   const contractPath = contract?.path || '';
-  const description = entry.description || descriptions[path.basename(dirPath)] || (contractPath ? readSummary(contractPath) : '');
+  const description = entry.description || descriptions[path.basename(dirPath)] || (hint ?? readSummary(contractPath));
   const baseName = dirPath ? path.basename(dirPath) : '';
   const name = entry.name || baseName || 'tool';
   const displayName = labels[name.toLowerCase()] || labels[baseName.toLowerCase()] || name;
@@ -96,8 +133,7 @@ export function createToolsService({ DATA, components = [], defaultDirectories =
   };
 
   const describeLocalTool = entry => hydrateTool(entry, labels, descriptions);
-  const list = ids => {
-    const store = loadStore();
+  const select = (store, ids) => {
     const selected = ids === undefined ? null : new Set(ids);
     const defaultSet = new Set(store.defaultTools);
     const builtin = components.flatMap(component => {
@@ -109,9 +145,23 @@ export function createToolsService({ DATA, components = [], defaultDirectories =
         return [];
       }
     });
-    return [...builtin, ...store.tools.filter(tool => !selected || selected.has(tool.id)).map(describeLocalTool)]
-      .map(tool => ({ ...tool, defaultEnabled: defaultSet.has(tool.id) }));
+    const local = store.tools.filter(tool => !selected || selected.has(tool.id));
+    return { local, combine: tools => [...builtin, ...tools].map(tool => ({ ...tool, defaultEnabled: defaultSet.has(tool.id) })) };
   };
+  const list = ids => {
+    const { local, combine } = select(loadStore(), ids);
+    return combine(local.map(describeLocalTool));
+  };
+  async function listForPrompt(ids) {
+    let store;
+    try { store = JSON.parse(await fs.promises.readFile(storePath, 'utf8')); }
+    catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+      store = defaultDirectories.length ? loadStore() : { tools: [] };
+    }
+    const { local, combine } = select({ tools: store.tools || [], defaultTools: store.defaultTools || [] }, ids);
+    return combine(await Promise.all(local.map(entry => promptTool(entry, labels, descriptions))));
+  }
 
   const defaultIds = tools => tools.filter(tool => tool.defaultEnabled && tool.exists !== false).map(tool => tool.id);
   const getDefaultTools = (tools = list()) => defaultIds(tools);
@@ -174,7 +224,7 @@ export function createToolsService({ DATA, components = [], defaultDirectories =
   };
 
   return {
-    list,
+    list, listForPrompt,
     getDefaultTools,
     setDefaultTools,
     add,

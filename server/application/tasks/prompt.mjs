@@ -10,17 +10,20 @@ import { ApplicationError } from '../../../shared/contracts/errors.js';
 import { lastContextKey, readMounts } from '../../domain/session-mounts.mjs';
 import { sessionTrustAllTools } from '../../../shared/policies/settings.js';
 
-const explicitBackgroundRequest = /后台(?:运行|执行|渲染|跑|启动|处理|挂|做|干|弄|打包|发布|构建|编译|下载|导出)|(?:放|丢|转|切)(?:到|进)?后台|在后台[^\n。！？]{0,12}(?:跑|渲染|执行|运行|启动|做|干|弄|打包|发布|构建|编译|下载|导出)|(?:run|start|render|execute)\b[^\n.!?]{0,120}\bin (?:the )?background\b/i;
+import { parseBackground } from '../../../shared/policies/background-request.js';
 
-function backgroundRequestBlock(content, client, mode, launch) {
-  if (client === 'claude' || !explicitBackgroundRequest.test(content)) return;
-  const entry = launch
-    ? mode === 'provider-tool' ? '调用 fox-background MCP 的 start_background_task 工具。' : '使用本轮提供的 Fox 后台任务启动命令。'
-    : '当前轮没有可用的 Fox 托管任务入口。';
-  return {
-    type: 'text',
-    text: `[Fox 后台任务] 当用户明确要求启动后台任务时，${entry} 收到任务登记回执后再报告已登记。入口不可用或登记失败时说明限制。不要用 nohup、setsid、disown、shell 的 & 或客户端内置命令的异步后台模式代替登记。`,
-  };
+function backgroundRequestBlock(client, mode, launch) {
+  let instruction;
+  if (client === 'claude') {
+    instruction = '使用 Bash 的 run_in_background: true，凭原生任务 ID 确认登记。';
+  } else if (!launch) {
+    instruction = '当前轮没有可用的 Fox 托管任务入口。请说明限制，不要自行启动或改为前台执行。';
+  } else if (mode === 'provider-tool') {
+    instruction = '调用 fox-background MCP 的 start_background_task 工具，凭回执确认登记。';
+  } else {
+    instruction = '使用本轮提供的 Fox 后台任务启动命令，凭回执确认登记。';
+  }
+  return { type: 'text', text: `[Fox 后台任务] 仅将开头【后台执行：…】内的任务放到后台。括号外是普通请求，独立处理。${instruction}失败时说明原因，勿用 shell 脱离替代。` };
 }
 
 function formatToolLabel(tool) {
@@ -32,7 +35,7 @@ function formatToolLabel(tool) {
   return display || raw || base || 'tool';
 }
 
-export function createPromptService({ transferReferences, runner, promptBlocks, conversations, lifecycle, initializations, reconnectSession, rpc, saveConversations, checkpointConversations = saveConversations, cancellingPrompts, publish, listTools = () => [], mountContexts = new Map(), durableLaunch }) {
+export function createPromptService({ turnTiming, transferReferences, runner, promptBlocks, conversations, lifecycle, initializations, reconnectSession, rpc, saveConversations, checkpointConversations = saveConversations, cancellingPrompts, publish, listTools = () => [], mountContexts = new Map(), durableLaunch }) {
   async function resolveMountBlocks(entry, backgroundLaunch) {
     const rawMounts = entry.workState?.mounts;
     if (!rawMounts || typeof rawMounts !== 'object') return { blocks: [], notes: [], commit: () => {} };
@@ -137,11 +140,14 @@ export function createPromptService({ transferReferences, runner, promptBlocks, 
     const id = item.id, entry = conversations.get(id)?.get(sessionId), content = String(data.text || '').trim();
     if (!sessionId) throw new ApplicationError('请先创建会话');
     if (hasPendingAttachments(content)) throw new ApplicationError('附件尚未就绪，请重新上传后发送', { code: 'attachment_not_ready', status: 409 });
+    const task = parseBackground(content);
+    if (task?.error) throw new ApplicationError(task.error, { code: 'invalid_input', status: 400 });
     if (!content) throw new ApplicationError('请输入内容', { code: 'invalid_input', status: 400 });
     if (!entry || entry.archivedAt) throw new ApplicationError('会话已关闭或不存在，请重新选择会话', { code: 'session_unavailable' });
     if (lifecycle.isLocked(id, sessionId)) throw new ApplicationError('会话正在切换或管理操作中，请稍后重试', { code: 'session_busy' });
     return runner.start(id, sessionId, 'prompt', async () => {
-      let launch;
+      let launch, outcome = 'error';
+      const timing = turnTiming?.start(id, sessionId, item.provider);
       try {
         if (entry.disconnected) {
           try { await reconnectSession(id, entry); }
@@ -179,10 +185,12 @@ export function createPromptService({ transferReferences, runner, promptBlocks, 
         }
         if (cancellingPrompts.has(`${id}:${sessionId}`)) return { stopReason: 'cancelled' };
         const launchBlocks = launch?.text ? [{ type: 'text', text: launch.text }] : [];
-        const guidance = item.simulation ? undefined : backgroundRequestBlock(content, capabilities.client, backgroundLaunch, launch);
+        const guidance = item.simulation || task === null ? undefined : backgroundRequestBlock(capabilities.client, backgroundLaunch, launch);
         if (guidance) launchBlocks.push(guidance);
+        timing?.sent();
         const result = await rpc(id, 'session/prompt', { sessionId, prompt: [...context, ...handoff, ...mountResolution.blocks, ...launchBlocks, ...blocks], ...(item.simulation ? { queued: data.queued === true } : {}) });
-        if (result?.stopReason !== 'cancelled') {
+        outcome = result?.stopReason === 'cancelled' ? 'cancelled' : 'returned';
+        if (outcome !== 'cancelled') {
           mountResolution.commit();
           markContexts(id, sessionId, entry, message, mountResolution.notes);
           delete entry.continuation;
@@ -193,6 +201,7 @@ export function createPromptService({ transferReferences, runner, promptBlocks, 
         data.onAccepted?.();
         return result;
       } finally {
+        timing?.finish(cancellingPrompts.has(`${id}:${sessionId}`) ? 'cancelled' : outcome);
         launch?.dispose();
         cancellingPrompts.delete(`${id}:${sessionId}`);
         checkpointConversations();

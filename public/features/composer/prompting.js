@@ -1,3 +1,4 @@
+import { backgroundPrefix, parseBackground } from '../../../shared/policies/background-request.js';
 import { QUEUE_BUSY, RESULT_UNCONFIRMED } from '../../../shared/contracts/errors.js';
 import { compactionText } from '../../../shared/policies/compaction.js';
 import { createComposerHistory } from './history-controller.js';
@@ -60,6 +61,21 @@ export function createPrompting({ clearConversation, isClearing, annotations, st
     }
     await compactSession(false);
   }
+  $('#background-request').onclick = () => {
+    const input = $('#prompt-input');
+    if (input.disabled) return;
+    const text = input.value;
+    const marked = parseBackground(text);
+    input.focus();
+    if (marked) {
+      input.setRangeText(marked.body, 0, marked.end, 'end');
+    } else {
+      input.setRangeText(backgroundPrefix + '】', 0, 0, 'end');
+    }
+    const caret = marked ? marked.body.length : backgroundPrefix.length;
+    input.setSelectionRange(caret, caret);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  };
   $('#compact-button').onclick = requestCompression;
   const stagingQueue = createStagingQueue({
     onChange: key => { if (queueKey() === key) renderQueue(); },
@@ -208,6 +224,8 @@ export function createPrompting({ clearConversation, isClearing, annotations, st
     return annotations.snapshot(`${item?.id}:${item?.sessionId || '@new'}`, $('#prompt-input').value);
   }
   function prepareSnapshot(sent) {
+    const error = parseBackground(sent.text)?.error;
+    if (error) { toast(error); return null; }
     if (captureUserInput(sent.text).status === 'failed') { toast('请移除上传失败的附件，再重新粘贴或发送'); return null; }
     if (sent.text.length > 200000) { toast('正文与批注合计过长，请分批发送；草稿已保留'); return null; }
     return sent;

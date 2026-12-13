@@ -1,3 +1,4 @@
+import { createTurnTiming } from '../application/runtime/turn-timing.mjs';
 import { createTaskMcpEndpoint } from '../infrastructure/durable-tasks/mcp.mjs';
 import { createKiroUpdateNormalizer } from '../infrastructure/providers/kiro-update.mjs';
 import { createProviderTurnTracker } from '../application/tasks/provider-turns.mjs';
@@ -148,7 +149,8 @@ const importingProfiles = new Set();
 const durableTasks = createDurableTaskStore(DATA);
 const { profileFiles, instanceHome, sharedWorkspace, newWorkspace, ensureProfile, importProfile, sessionRegistry, saveSessionRegistry, managedWorkspace, cleanupWorkspace } = createProfileStore(DATA, importingProfiles, agentEnv);
 const { rememberSession, markDisconnected } = createConversationCatalog({ conversationState, conversations, sessions, instances, changed: id => { checkpointConversations(); publish(id, 'conversations', sanitize(instances.get(id))); }, checkpoint: () => checkpointConversations() });
-const { rpc, notify, answerPermission, handleAcpLine, rejectPending, settleCancelledPrompt } = createAcpTransport({ acpProcesses, permissionRequests, cancellingPrompts, compactWaiters, conversations, publish, logRuntime, normalizeUpdate: createKiroUpdateNormalizer(conversations), contextChanged: (id, sid) => queueService?.contextChanged(id, sid) });
+const turnTiming = createTurnTiming(logRuntime);
+const { rpc, notify, answerPermission, handleAcpLine, rejectPending, settleCancelledPrompt } = createAcpTransport({ turnTiming, acpProcesses, permissionRequests, cancellingPrompts, compactWaiters, conversations, publish, logRuntime, normalizeUpdate: createKiroUpdateNormalizer(conversations), contextChanged: (id, sid) => queueService?.contextChanged(id, sid) });
 const { stopChild, stopAndWait: stopAcpAndWait } = createProcessControl({ defaultGroup: acpProcesses, onStop: (group, id) => { if (group === acpProcesses) rejectPending(id, new Error('Kiro ACP 已断开')); } });
 const { operation, requireSessionCapability, listSavedSessions } = createSessionDiscovery({ instances, initializations, conversations, rpc });
 const providerSessions = createProviderSessionProtocol({ rpc, acpProcesses, kiroModels, kiroModelRefreshes, refreshKiroModels: (...args) => refreshKiroModels(...args) });
@@ -273,7 +275,7 @@ function cleanDurableOutput() {
   catch (error) { logRuntime({ source: 'background-work', event: 'cleanup-error', reason: error.message }); }
 }
 const durableCleanup = durableTasks && setInterval(cleanDurableOutput, 3600000).unref();
-const promptService = createPromptService({ durableLaunch, transferReferences, runner, promptBlocks, conversations, lifecycle, initializations, reconnectSession, rpc, saveConversations, checkpointConversations, cancellingPrompts, publish, listTools: toolsService.list, mountContexts });
+const promptService = createPromptService({ durableLaunch, transferReferences, runner, promptBlocks, conversations, lifecycle, initializations, reconnectSession, rpc, saveConversations, checkpointConversations, cancellingPrompts, publish, listTools: toolsService.listForPrompt, turnTiming, mountContexts });
 queueService = createQueueService({ runner, instances, conversations, lifecycle, modelService, compactService, promptService, sessionService, modeService, operation, saveConversations, publish, reconnectSession, startAcp });
 const maintenance = createMaintenance({ collectAttachments, DATA, conversations, saveConversations, lifecycle, runtimes, appSettings });
 const cleanupAttachments = maintenance.cleanupAttachments;

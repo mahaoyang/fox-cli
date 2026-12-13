@@ -127,6 +127,36 @@ const mcp = createTaskMcpEndpoint(async (actual, declaration, authorized) => {
   return { receipt: declaration.title };
 });
 try {
+  const logs = path.join(cwd, '.gemini', 'antigravity-cli', 'brain', 'test-session', '.system_generated', 'logs');
+  await fs.mkdir(logs, { recursive: true });
+  const transcript = path.join(logs, 'transcript_full.jsonl');
+  const command = JSON.stringify({ type: 'USER_INPUT', content: '<USER_REQUEST>\n/compact\n</USER_REQUEST>' }) + '\n';
+  const done = JSON.stringify({ type: 'CHECKPOINT', source: 'SYSTEM', status: 'DONE' }) + '\n';
+  await fs.writeFile(transcript, command + done);
+  const started = Promise.withResolvers();
+  let signalStart = false;
+  const adapter = { async call() { if (signalStart) started.resolve(); return { stopReason: 'end_turn' }; } };
+  configureAntigravitySessions(adapter, { home: cwd });
+  const compact = () => adapter.call('session/compact', { sessionId: 'test-session' });
+  assert.equal((await compact()).confirmationMissing, 'Antigravity未报告结果', 'old checkpoint is not reused');
+  signalStart = true;
+  const delayed = compact();
+  await started.promise;
+  const secondWindow = { async call() { assert.fail('duplicate compact sent'); } };
+  configureAntigravitySessions(secondWindow, { home: cwd });
+  const duplicate = secondWindow.call('session/compact', { sessionId: 'test-session' });
+  await new Promise(resolve => setTimeout(resolve, 100));
+  await fs.appendFile(transcript, command + done);
+  assert.deepEqual(await delayed, { compacted: true });
+  assert.deepEqual(await duplicate, { compacted: true });
+  const overlapping = { async call() {
+    await fs.appendFile(transcript, command + done + command);
+    return { stopReason: 'end_turn' };
+  } };
+  configureAntigravitySessions(overlapping, { home: cwd });
+  assert.equal((await overlapping.call('session/compact', { sessionId: 'test-session' })).confirmationMissing,
+    'Antigravity未报告结果', 'ambiguous transcript cannot confirm a particular command');
+
   const emitted = [];
   const startCodex = () => createCodexAdapter(spawn(process.execPath, [path.resolve('test/fixtures/codex.mjs')], {
     cwd, env: { ...process.env, CODEX_HOME: cwd, FOX_FIXTURE_CONTEXT: '1', FOX_FIXTURE_DUPLICATE_USAGE: '1' },

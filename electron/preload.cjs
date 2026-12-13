@@ -13,6 +13,7 @@ contextBridge.exposeInMainWorld('foxDesktop', {
   appearance: ipcRenderer.sendSync('window:get-appearance'),
   setAppearance: value => ipcRenderer.send('window:set-appearance', value),
   update: { info: () => ipcRenderer.invoke('update:info'), check: () => ipcRenderer.invoke('update:check'), setAuto: value => ipcRenderer.invoke('update:auto', value),
+    syncTime: () => ipcRenderer.invoke('update:syncTime'),
     onStatus: callback => { ipcRenderer.on('update:status', (_event, status) => callback(status)); }, install: () => ipcRenderer.invoke('update:install') },
   runtime: () => ipcRenderer.invoke('runtime:get'),
   setRuntime: value => ipcRenderer.invoke('runtime:set', value),

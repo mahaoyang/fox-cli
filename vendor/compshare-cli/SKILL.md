@@ -165,7 +165,6 @@ instance price, resize-price, billing, refund, charge
 instance network, models, ports, schedule, software, template
 ```
 
-Inspect each workflow with `compshare --json instance COMMAND --help` before invoking it.
 
 ## SSH and file transfer
 

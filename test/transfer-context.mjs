@@ -142,10 +142,10 @@ const emptyService = createPromptService({
   durableLaunch: {
     connectionGuidance: 'Stable Fox background entry',
     async forPrompt(_profile, _entry, tools, options) {
-      assert.equal(options.connection, true);
+      assert.equal(typeof options.connection, 'boolean');
       assert(tools.has('local-test'));
       launchChecks++;
-      return { dispose() {} };
+      return { text: options.connection ? undefined : 'Fox inline launcher', dispose() {} };
     },
   },
   rpc: async (_id, _method, params) => {
@@ -212,10 +212,20 @@ assert.equal(emptyEntry.workState.mounts.pendingRefresh, undefined);
 
 emptyEntry.session = { foxBackgroundTool: true };
 await emptyService.start({ id: 'p', provider: 'codex' }, 'empty', { text: '放后台渲染' }).promise;
+assert.ok(outgoing.every(block => !block.text.includes('[Fox 后台任务]')));
+for (const provider of ['claude', 'kiro', 'antigravity', 'deepseek', 'codex']) {
+  emptyEntry.session = { foxBackgroundTool: provider === 'codex' };
+  await emptyService.start({ id: 'p', provider }, 'empty', { text: '【后台执行：渲染【第一集】】检查文案', queued: true }).promise;
+  const pattern = provider === 'claude' ? /run_in_background: true/ : ['kiro', 'antigravity'].includes(provider) ? /启动命令/ : /start_background_task/;
+  assert.match(outgoing.at(-2).text, pattern);
+  assert.equal(outgoing.some(block => block.text === 'Fox inline launcher'), ['kiro', 'antigravity'].includes(provider));
+}
+assert.throws(() => emptyService.start({ id: 'p', provider: 'codex' }, 'empty', { text: '【后台执行： 】普通请求' }), /括号内/);
+assert.throws(() => emptyService.start({ id: 'p', provider: 'codex' }, 'empty', { text: '【后台执行：未闭合' }), /右括号/);
 assert.match(outgoing.at(-2).text, /调用 fox-background MCP 的 start_background_task/);
-assert.equal(outgoing.at(-1).text, '放后台渲染');
+assert.equal(outgoing.at(-1).text, '【后台执行：渲染【第一集】】检查文案');
 emptyEntry.workState.mounts.selectedTools = [];
-await emptyService.start({ id: 'p', provider: 'codex' }, 'empty', { text: '后台运行渲染脚本' }).promise;
+await emptyService.start({ id: 'p', provider: 'codex' }, 'empty', { text: '【后台执行：后台运行渲染脚本】' }).promise;
 assert.match(outgoing.at(-2).text, /没有可用的 Fox 托管任务入口/);
 await emptyService.start({ id: 'p', provider: 'codex' }, 'empty', { text: '看看渲染进度' }).promise;
 assert.deepEqual(outgoing.map(block => block.text), ['看看渲染进度']);

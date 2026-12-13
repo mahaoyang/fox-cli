@@ -9,36 +9,58 @@ export function positionHoverCard(card, anchor) {
 export function initTooltips() {
   const tip=document.createElement('div');tip.id='app-tooltip';tip.className='hover-card text-tooltip hidden';tip.setAttribute('role','tooltip');document.body.append(tip);
   let target=null,text='',timer,described=false;
-  function hide() {
+  function dismiss() {
     clearTimeout(timer);tip.classList.add('hidden');
     if(target) {
-      if(target.getAttribute('title')==='') target.setAttribute('title',text);
       if(described) {const ids=(target.getAttribute('aria-describedby')||'').split(/\s+/).filter(id=>id && id!==tip.id);if(ids.length)target.setAttribute('aria-describedby',ids.join(' '));else target.removeAttribute('aria-describedby');}
     }
-    target=null;described=false;
+    described=false;
+  }
+  function hide() {
+    dismiss();
+    if(target?.getAttribute('title')==='') target.setAttribute('title',text);
+    target=null;
+  }
+  function renderText() {
+    tip.textContent=text.length>1200 ? text.slice(0,1200)+'…' : text;
+    positionHoverCard(tip,target);
   }
   function start(node) {
-    if(node===target)return;
+    if(node && node===target)return;
     hide();if(!node || !node.getAttribute('title'))return;
     target=node;text=node.getAttribute('title');node.setAttribute('title','');
     timer=setTimeout(()=>{
       if(!target?.isConnected)return hide();
       // Rich previews take priority; unsupported files retain the path/name tip.
       if(document.querySelector('.hover-card:not(.hidden)'))return;
-      const current=target.getAttribute('title');if(current)text=current;
-      tip.textContent=text.length>1200 ? text.slice(0,1200)+'…' : text;
-      tip.classList.remove('hidden');positionHoverCard(tip,target);
+      tip.classList.remove('hidden');renderText();
       const ids=(target.getAttribute('aria-describedby')||'').split(/\s+/).filter(Boolean);described=!ids.includes(tip.id);if(described)target.setAttribute('aria-describedby',[...ids,tip.id].join(' '));
     },550);
   }
-  document.addEventListener('pointerover',e=>start(e.target.closest?.('[title]')));
-  document.addEventListener('pointerout',e=>{if(target && !target.contains(e.relatedTarget))hide();});
+  document.addEventListener('pointerover',e=>start(e.target.closest?.('[title]')),true);
+  document.addEventListener('pointerout',e=>{if(target && !target.contains(e.relatedTarget))hide();},true);
   document.addEventListener('focusin',e=>{if(e.target.matches(':focus-visible'))start(e.target.closest('[title]'));});
-  document.addEventListener('focusout',hide);
-  document.addEventListener('keydown',hide,true);document.addEventListener('pointerdown',hide,true);
-  document.addEventListener('scroll',hide,true);window.addEventListener('blur',hide);window.addEventListener('resize',hide);
-  // Rerenders and changing status text must not leave detached or stale tips behind.
-  const observer=new MutationObserver(()=>{if(target && (!target.isConnected || target.getAttribute('title')))hide();});
+  function cancel() {
+    // Keep native hints suppressed until the pointer leaves, even after Escape.
+    if(target?.matches(':hover')) dismiss(); else hide();
+  }
+  document.addEventListener('focusout',cancel);
+  document.addEventListener('keydown',cancel,true);document.addEventListener('pointerdown',cancel,true);
+  document.addEventListener('scroll',cancel,true);window.addEventListener('blur',hide);window.addEventListener('resize',cancel);
+  const observer=new MutationObserver(()=>{
+    if(!target)return;
+    if(!target.isConnected || !target.hasAttribute('title'))return hide();
+    // Startup renders can rewrite the title while the pointer stays still.
+    const next=target.getAttribute('title');
+    if(!next)return;
+    target.setAttribute('title','');
+    if(next===text)return;
+    text=next;
+    if(!tip.classList.contains('hidden'))renderText();
+  });
   observer.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['title']});
+  // The first pointerover may have fired before the module graph loaded.
+  const hovered=document.querySelectorAll(':hover');
+  start(hovered[hovered.length-1]?.closest('[title]'));
   return hide;
 }

@@ -9,7 +9,7 @@ const COMPACTION_STATUS = Object.freeze({
   summarization_cancelled: 'cancelled',
 });
 
-export function createNotificationHandler({ permissionRequests, cancellingPrompts, compactWaiters, conversations, publish, answerPermission, contextChanged = () => {} }) {
+export function createNotificationHandler({ turnTiming, permissionRequests, cancellingPrompts, compactWaiters, conversations, publish, answerPermission, contextChanged = () => {} }) {
   return (id, msg) => {
     if (msg.method === 'session/update') {
       const packet = msg.params || {};
@@ -35,6 +35,7 @@ export function createNotificationHandler({ permissionRequests, cancellingPrompt
         publish(id, 'acp-update', packet);
         return true;
       }
+      if (!meta?.replay) turnTiming?.received(id, packet.sessionId, update?.sessionUpdate, update);
       if (compactionStatus === 'completed') requestMountRefresh(entry);
       editHistory(entry, events => appendStoredAcpEvent(events, packet));
       if (!meta?.replay) contextChanged(id, packet.sessionId);

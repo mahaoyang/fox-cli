@@ -1,10 +1,24 @@
-import { $, confirmAction } from './ui.js';
+import { $, confirmAction, toast } from './ui.js';
 import { api } from './api.js';
 
 export function initAppUpdate() {
   const check = $('#app-update-check'), install = $('#app-update-install'), note = $('#app-update-note');
   const desktop = window.foxDesktop?.update;
   const automatic = $('#app-update-auto'), autoNote = $('#app-update-auto-note');
+  if (window.foxDesktop?.platform === 'win32' && desktop?.syncTime) {
+    const clock = $('#app-sync-time');
+    clock.classList.remove('hidden');
+    clock.onclick = async () => {
+      clock.disabled = true;
+      clock.setAttribute('aria-busy', 'true');
+      try { toast(await desktop.syncTime()); }
+      catch { toast('无法启动 Windows 校时'); }
+      finally {
+        clock.disabled = false;
+        clock.removeAttribute('aria-busy');
+      }
+    };
+  }
   let status = {};
   let release;
   let checking = false;

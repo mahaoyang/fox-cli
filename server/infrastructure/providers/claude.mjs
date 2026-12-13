@@ -11,14 +11,9 @@ import { claudeCachedUsage, claudeControl, claudeStreamUsage, claudeUsage } from
 import { readLines } from '../rpc/read-lines.mjs';
 
 const claudeBackgroundGuidance = [
-  'Keep short prerequisites and interactive commands in the foreground.',
-  'When the user asks to run or render in the background (e.g. 放后台渲染, 后台运行), or when starting a persistent service or long independent job, launch it with the Bash tool and set run_in_background: true in the tool input.',
-  'Keep the launcher running until its work finishes so Claude and Fox can track it.',
-  'Do not detach it with nohup, setsid, disown, or a trailing shell ampersand.',
-  'Confirm the native background task ID before reporting that the task is registered.',
-  'If the native tool is unavailable or fails, report that limitation.',
-  'Check service readiness separately with a timeout.',
-  'Resume dependent work on completion and verify results before reporting success.',
+  'For requested background jobs, use Bash with run_in_background: true.',
+  'Keep the launcher attached. Report registration only with a native task ID, otherwise report failure.',
+  'For background services check readiness with a timeout. Resume dependent work on completion.',
 ].join(' ');
 
 // Effort starts at Haiku 5.5, Sonnet 4.6, and Opus 4.5.

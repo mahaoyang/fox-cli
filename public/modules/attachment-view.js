@@ -1,3 +1,4 @@
+import { backgroundPrefix, parseBackground } from '../../shared/policies/background-request.js';
 import { readAttachmentToken } from '../../shared/contracts/attachment.js';
 import { readFlowInstruction, flowInstructionLabel } from '../../shared/contracts/flow-instruction.js';
 import { parsePendingToken } from './pending-attachments.js';
@@ -55,6 +56,14 @@ export function renderAttachment(token) {
 }
 export function renderUserText(text) {
   text=String(text ?? '');
+  const task = parseBackground(text);
+  if (!task || task.error) return renderInline(text);
+  const from = task.end - task.body.length - 1;
+  return esc(text.slice(0, from - backgroundPrefix.length)) +
+    '<span class="background-tag"><span>' + backgroundPrefix + '</span>' +
+    renderInline(task.body) + '<span>】</span></span>' + renderInline(text.slice(task.end));
+}
+function renderInline(text) {
   let result='', end=0;
   for (const match of text.matchAll(/⟦[^⟧\n]+⟧/g)) {
     result+=esc(text.slice(end,match.index))+renderAttachment(match[0]);

@@ -1,3 +1,4 @@
+import { createCompactionManager } from '../server/application/tasks/compaction-jobs.mjs';
 import assert from 'node:assert/strict';
 import { runCompaction } from '../public/modules/compaction.js';
 const sleep = async () => {};
@@ -23,3 +24,13 @@ let longReads = 0;
 assert.equal((await runCompaction('p', 's', { ...options, now: () => Number.MAX_SAFE_INTEGER, request: async (_, method) => method === 'POST' ? {status:'running'} : {status: ++longReads < 185 ? 'running' : 'completed'} })).status, 'completed');
 assert.equal(longReads, 185, 'healthy running job must not become a false failure after three minutes');
 console.log('PASS: compaction submission recovery, transient polling failures, bounded retries, session identity and no duplicate POST');
+
+// An adapter that has exhausted its own confirmation window must not wait another 30s.
+const manager = createCompactionManager({
+  waiters: new Map(), operation: () => 'session/compact',
+  rpc: () => ({ confirmationMissing: 'Antigravity未报告结果' }),
+});
+const pending = manager.prepare('p', 's')();
+const missing = await Promise.race([pending, new Promise(resolve => setImmediate(resolve))]);
+assert.equal(missing?.status, 'unconfirmed');
+assert.equal(missing.error, 'Antigravity未报告结果');

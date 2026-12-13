@@ -59,5 +59,5 @@ export function createPromptDocument(input) {
     selected.removeAllRanges();
     selected.addRange(range);
   }
-  return { value, selection, setSelection };
+  return { value, selection, setSelection, point };
 }
