@@ -2,7 +2,7 @@
 import http from 'node:http';
 
 if (process.argv.at(-1) === '--help') {
-  console.log(`仅用于退出 Fox 后仍需继续的任务。
+  console.log(`用于 Fox 托管后台任务，可跨退出继续运行。
 在 Bash 前台运行启动命令，去掉 --help，保留原有参数。
 从 stdin 传 JSON，字段为 requestId（UUID，重试沿用）、toolId、kind（render|preview|job）、title、command、args[]。
 依赖即时结果、凭据或交互的步骤沿用普通执行。预览在宿主内前台常驻，用独立且有时限的探测确认就绪。

@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { writeJson } from '../persistence/json.mjs';
 import {
   normalizeBaseUrl,
   normalizeServerIp,
@@ -10,13 +11,6 @@ import {
 const toolId = 'local:github-radar';
 const authModuleSource = fs.readFileSync(new URL('./github-radar-auth.mjs', import.meta.url), 'utf8');
 
-function writeJsonFile(filePath, data) {
-  fs.mkdirSync(path.dirname(filePath), { recursive: true });
-  fs.writeFileSync(filePath, `${JSON.stringify(data, null, 2)}\n`, 'utf8');
-  if (process.platform !== 'win32') {
-    try { fs.chmodSync(filePath, 0o600); } catch { /* ignore */ }
-  }
-}
 
 const buildFetchScript = ({ configPath, legacyAuthPath }) => `#!/usr/bin/env node
 import { DEFAULT_TARGETS, fetchRadar, readRadarResponse, resolveRadarAuth, resolveRadarTargetUrl } from './github-radar-auth.mjs';
@@ -127,7 +121,8 @@ export function createGithubRadarComponent({ DATA, directory }) {
     const address = normalizeBaseUrl(baseUrl, { strict: true });
     if (!address) throw new Error('请填写趋势雷达云端地址');
     if (!user || !pass) throw new Error('请填写趋势雷达账号与密码');
-    writeJsonFile(configPath, {
+    fs.mkdirSync(path.dirname(configPath), { recursive: true });
+    writeJson(configPath, {
       baseUrl: address,
       serverIp: normalizeServerIp(serverIp, baseUrl),
       username: user,

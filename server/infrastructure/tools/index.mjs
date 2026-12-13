@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { writeJson } from '../persistence/json.mjs';
 
 const contractNames = ['CONTRACT.md', 'SKILL.md', 'README.md'];
 function findContractFile(dirPath) {
@@ -96,12 +97,17 @@ function formatTool(entry, labels, descriptions, dirPath, exists, contract, hint
 export function createToolsService({ DATA, components = [], defaultDirectories = [], labels = {}, descriptions = {} }) {
   const storePath = path.join(DATA, 'tools.json');
 
-  const saveStore = ({ tools, defaultTools }) => {
-    fs.mkdirSync(path.dirname(storePath), { recursive: true });
-    const cleanDefaults = Array.isArray(defaultTools)
-      ? [...new Set(defaultTools.map(id => String(id || '').trim()).filter(Boolean))]
+  function normalizeStore(parsed) {
+    const tools = Array.isArray(parsed?.tools) ? parsed.tools.filter(tool => tool && typeof tool === 'object') : [];
+    const defaultTools = Array.isArray(parsed?.defaultTools)
+      ? [...new Set(parsed.defaultTools.map(id => String(id || '').trim()).filter(Boolean))]
       : [];
-    fs.writeFileSync(storePath, JSON.stringify({ tools, defaultTools: cleanDefaults }, null, 2), 'utf8');
+    return { tools, defaultTools };
+  }
+
+  const saveStore = store => {
+    fs.mkdirSync(path.dirname(storePath), { recursive: true });
+    writeJson(storePath, normalizeStore(store));
   };
 
   const loadStore = () => {
@@ -121,12 +127,7 @@ export function createToolsService({ DATA, components = [], defaultDirectories =
       return { tools: seeded, defaultTools: [] };
     }
     try {
-      const parsed = JSON.parse(fs.readFileSync(storePath, 'utf8'));
-      const tools = Array.isArray(parsed?.tools) ? parsed.tools : [];
-      const defaultTools = Array.isArray(parsed?.defaultTools)
-        ? [...new Set(parsed.defaultTools.map(id => String(id || '').trim()).filter(Boolean))]
-        : [];
-      return { tools, defaultTools };
+      return normalizeStore(JSON.parse(fs.readFileSync(storePath, 'utf8')));
     } catch {
       return { tools: [], defaultTools: [] };
     }
@@ -156,10 +157,11 @@ export function createToolsService({ DATA, components = [], defaultDirectories =
     let store;
     try { store = JSON.parse(await fs.promises.readFile(storePath, 'utf8')); }
     catch (error) {
-      if (error.code !== 'ENOENT') throw error;
-      store = defaultDirectories.length ? loadStore() : { tools: [] };
+      if (error instanceof SyntaxError) store = {};
+      else if (error.code === 'ENOENT') store = defaultDirectories.length ? loadStore() : {};
+      else throw error;
     }
-    const { local, combine } = select({ tools: store.tools || [], defaultTools: store.defaultTools || [] }, ids);
+    const { local, combine } = select(normalizeStore(store), ids);
     return combine(await Promise.all(local.map(entry => promptTool(entry, labels, descriptions))));
   }
 

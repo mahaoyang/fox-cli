@@ -10,7 +10,7 @@ import { ApplicationError } from '../../../shared/contracts/errors.js';
 import { lastContextKey, readMounts } from '../../domain/session-mounts.mjs';
 import { sessionTrustAllTools } from '../../../shared/policies/settings.js';
 
-import { parseBackground } from '../../../shared/policies/background-request.js';
+import { parseBackgrounds } from '../../../shared/policies/background-request.js';
 
 function backgroundRequestBlock(client, mode, launch) {
   let instruction;
@@ -23,7 +23,7 @@ function backgroundRequestBlock(client, mode, launch) {
   } else {
     instruction = '使用本轮提供的 Fox 后台任务启动命令，凭回执确认登记。';
   }
-  return { type: 'text', text: `[Fox 后台任务] 仅将开头【后台执行：…】内的任务放到后台。括号外是普通请求，独立处理。${instruction}失败时说明原因，勿用 shell 脱离替代。` };
+  return { type: 'text', text: `[Fox 后台任务] 将本条消息中每个【后台执行：…】块内的任务分别放到后台。块外请求按常规规则处理。${instruction}失败时说明原因，勿用 shell 脱离替代。` };
 }
 
 function formatToolLabel(tool) {
@@ -140,8 +140,9 @@ export function createPromptService({ turnTiming, transferReferences, runner, pr
     const id = item.id, entry = conversations.get(id)?.get(sessionId), content = String(data.text || '').trim();
     if (!sessionId) throw new ApplicationError('请先创建会话');
     if (hasPendingAttachments(content)) throw new ApplicationError('附件尚未就绪，请重新上传后发送', { code: 'attachment_not_ready', status: 409 });
-    const task = parseBackground(content);
-    if (task?.error) throw new ApplicationError(task.error, { code: 'invalid_input', status: 400 });
+    const tasks = parseBackgrounds(content);
+    const bgError = tasks.find(task => task.error)?.error;
+    if (bgError) throw new ApplicationError(bgError, { code: 'invalid_input', status: 400 });
     if (!content) throw new ApplicationError('请输入内容', { code: 'invalid_input', status: 400 });
     if (!entry || entry.archivedAt) throw new ApplicationError('会话已关闭或不存在，请重新选择会话', { code: 'session_unavailable' });
     if (lifecycle.isLocked(id, sessionId)) throw new ApplicationError('会话正在切换或管理操作中，请稍后重试', { code: 'session_busy' });
@@ -185,7 +186,7 @@ export function createPromptService({ turnTiming, transferReferences, runner, pr
         }
         if (cancellingPrompts.has(`${id}:${sessionId}`)) return { stopReason: 'cancelled' };
         const launchBlocks = launch?.text ? [{ type: 'text', text: launch.text }] : [];
-        const guidance = item.simulation || task === null ? undefined : backgroundRequestBlock(capabilities.client, backgroundLaunch, launch);
+        const guidance = item.simulation || !tasks.length ? undefined : backgroundRequestBlock(capabilities.client, backgroundLaunch, launch);
         if (guidance) launchBlocks.push(guidance);
         timing?.sent();
         const result = await rpc(id, 'session/prompt', { sessionId, prompt: [...context, ...handoff, ...mountResolution.blocks, ...launchBlocks, ...blocks], ...(item.simulation ? { queued: data.queued === true } : {}) });

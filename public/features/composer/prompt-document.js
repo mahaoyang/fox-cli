@@ -40,11 +40,11 @@ export function createPromptDocument(input) {
   }
   function point(pos) {
     let remain = Math.max(0, pos);
-    for (const node of input.childNodes) {
-      const n = read(node).length;
+    const ignored = placeholder();
+    for (const [index, node] of input.childNodes.entries()) {
+      const n = readPromptNode(node, ignored).length;
       if (remain <= n) {
         if (node.nodeType === 3) return [node, remain];
-        const index = [...input.childNodes].indexOf(node);
         return [input, index + (remain > 0 ? 1 : 0)];
       }
       remain -= n;

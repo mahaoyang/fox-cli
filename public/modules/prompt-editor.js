@@ -1,4 +1,4 @@
-import { backgroundPrefix, parseBackground } from '../../shared/policies/background-request.js';
+import { backgroundPrefix, parseBackgrounds } from '../../shared/policies/background-request.js';
 import { userInputStatus } from './user-input.js';
 import { createPromptUndo } from '../features/composer/prompt-undo.js';
 import { createPromptDocument } from '../features/composer/prompt-document.js';
@@ -19,25 +19,18 @@ export function initPromptEditor(old = document.querySelector('#prompt-input')) 
   const { value, selection, setSelection, point } = createPromptDocument(input);
   const projection = createAnnotationProjection(input);
   // Paint ranges without adding DOM boundaries to the editable text or IME.
-  const backgroundButton = document.querySelector('#background-request');
   function paintBackground(text) {
-    const task = parseBackground(text);
-    backgroundButton?.setAttribute('aria-pressed', String(Boolean(task)));
     if (!globalThis.CSS?.highlights) return;
-    CSS.highlights.delete('fox-task-label');
     CSS.highlights.delete('fox-task-body');
-    if (!task) return;
-    const start = text.length - text.trimStart().length;
-    const from = start + backgroundPrefix.length;
-    const to = from + task.body.length;
-    if (to <= from) return;
-    function range(a, b) {
+    const ranges = [];
+    for (const task of parseBackgrounds(text)) {
+      if (!task.closed || task.to <= task.from) continue;
       const span = document.createRange();
-      span.setStart(...point(a));
-      span.setEnd(...point(b));
-      return span;
+      span.setStart(...point(task.from));
+      span.setEnd(...point(task.to));
+      ranges.push(span);
     }
-    CSS.highlights.set('fox-task-body', new Highlight(range(from, to)));
+    if (ranges.length) CSS.highlights.set('fox-task-body', new Highlight(...ranges));
   }
   function updateEmptyState() {
     const text = value();
@@ -93,22 +86,19 @@ export function initPromptEditor(old = document.querySelector('#prompt-input')) 
   }
   function render(text, caret) {
     const nodes = [];
-    const task = parseBackground(text);
-    if (task && text[task.end - 1] === '】') {
-      const start = text.length - text.trimStart().length;
-      const from = start + backgroundPrefix.length;
-      const to = task.end - 1;
+    const tasks = parseBackgrounds(text).filter(task => task.closed);
+    let cursor = 0;
+    for (const task of tasks) {
+      if (task.start > cursor) appendInlineNodes(nodes, text.slice(cursor, task.start));
       const isEmpty = !task.body;
-      if (start > 0) nodes.push(document.createTextNode(text.slice(0, start)));
       nodes.push(makeBackgroundOpen(isEmpty));
-      appendInlineNodes(nodes, text.slice(from, to));
+      appendInlineNodes(nodes, text.slice(task.from, task.to));
       nodes.push(makeBackgroundClose(isEmpty));
-      const tail = text.slice(task.end);
-      if (tail) appendInlineNodes(nodes, tail);
-      else nodes.push(document.createTextNode(''));
-    } else {
-      appendInlineNodes(nodes, text);
+      cursor = task.end;
     }
+    const tail = text.slice(cursor);
+    if (tail) appendInlineNodes(nodes, tail);
+    else if (tasks.length) nodes.push(document.createTextNode(''));
     if (text.endsWith('\n')) {
       const br = document.createElement('br');
       br.dataset.editorEnd = 'true';
@@ -151,38 +141,39 @@ export function initPromptEditor(old = document.querySelector('#prompt-input')) 
     const before=value(); render(before.slice(0,start)+text+before.slice(end),mode==='select'?[start,start+text.length]:[start+text.length,start+text.length]);
   };
   input.addEventListener('keydown', e => {
+    if (!['ArrowRight', 'Backspace', 'Delete'].includes(e.key)) return;
     if (e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return;
     const text = value();
-    const task = parseBackground(text);
-    if (!task || text[task.end - 1] !== '】') return;
-    const openStart = text.length - text.trimStart().length;
-    const from = openStart + backgroundPrefix.length;
-    const to = task.end - 1;
+    const tasks = parseBackgrounds(text).filter(task => task.closed);
+    if (!tasks.length) return;
     const [selStart, selEnd] = selection();
     if (selStart !== selEnd) return;
 
-    if (e.key === 'ArrowRight' && selStart === to) {
-      e.preventDefault();
-      setSelection(task.end, task.end);
-      return;
-    }
-    // Inside the block: cannot delete the outer 「后台执行 · ...」 shell.
-    if (e.key === 'Backspace' && selStart === from) {
-      e.preventDefault();
-      return;
-    }
-    if (e.key === 'Delete' && selStart === to) {
-      e.preventDefault();
-      return;
-    }
-    // Outside the block: Backspace after 」 or Delete before 「 removes the whole block.
-    if ((e.key === 'Backspace' && selStart === task.end) || (e.key === 'Delete' && selStart === openStart)) {
-      e.preventDefault();
-      rememberSelection();
-      const next = text.slice(0, openStart) + text.slice(task.end);
-      render(next, [openStart, openStart]);
-      history.record(next, [openStart, openStart], annotationItems);
-      changed('deleteContentBackward');
+    for (const task of tasks) {
+      if (e.key === 'ArrowRight' && selStart === task.to) {
+        e.preventDefault();
+        setSelection(task.end, task.end);
+        return;
+      }
+      // Inside a block: cannot delete the outer 「后台执行 · ...」 shell.
+      if (e.key === 'Backspace' && selStart === task.from) {
+        e.preventDefault();
+        return;
+      }
+      if (e.key === 'Delete' && selStart === task.to) {
+        e.preventDefault();
+        return;
+      }
+      // Outside a block: Backspace after 」 or Delete before 「 removes the whole block.
+      if ((e.key === 'Backspace' && selStart === task.end) || (e.key === 'Delete' && selStart === task.start)) {
+        e.preventDefault();
+        rememberSelection();
+        const next = text.slice(0, task.start) + text.slice(task.end);
+        render(next, [task.start, task.start]);
+        history.record(next, [task.start, task.start], annotationItems);
+        changed(e.key === 'Delete' ? 'deleteContentForward' : 'deleteContentBackward');
+        return;
+      }
     }
   });
   input.addEventListener('input',e=>{
@@ -203,12 +194,20 @@ export function initPromptEditor(old = document.querySelector('#prompt-input')) 
     history.record(text, caret, annotationItems);
   });
   function changed(type) {input.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:type || 'insertText'}));}
+  // A selection may replace a task body or whole tasks, never half a shell.
+  function splitsTask(text, start, end) {
+    return start !== end && parseBackgrounds(text).some(task => task.closed &&
+      start < task.end && end > task.start &&
+      !(start >= task.from && end <= task.to) &&
+      !(start <= task.start && end >= task.end));
+  }
   input.addEventListener('beforeinput',e=>{
     if(composing || e.isComposing) return;
     if(e.inputType==='historyUndo'||e.inputType==='historyRedo') {e.preventDefault();undo(e.inputType==='historyRedo');return;}
     if (projection.deleteSelection(e)) { changed(); return; }
     rememberSelection();
     const text=value(); let [start,end]=selection();
+    if (splitsTask(text, start, end)) { e.preventDefault(); return; }
     if(e.inputType.startsWith('delete')) {
       for(const m of text.matchAll(pattern)) {
         const a=m.index,b=a+m[0].length;
@@ -219,7 +218,11 @@ export function initPromptEditor(old = document.querySelector('#prompt-input')) 
   });
   input.addEventListener('paste',e=>{
     if(e.clipboardData.files.length) return;
-    e.preventDefault();input.setRangeText(readPromptClipboard(e.clipboardData));changed('insertFromPaste');
+    e.preventDefault();
+    const [start, end] = selection();
+    if (splitsTask(value(), start, end)) return;
+    input.setRangeText(readPromptClipboard(e.clipboardData), start, end);
+    changed('insertFromPaste');
   });
   // Leave candidate navigation and confirmation to the IME, including legacy Process keys.
   input.addEventListener('keydown', e => {
@@ -227,6 +230,15 @@ export function initPromptEditor(old = document.querySelector('#prompt-input')) 
   }, true);
   input.addEventListener('keydown',e=>{if(!e.isComposing && (e.ctrlKey||e.metaKey) && ['z','y'].includes(e.key.toLowerCase())) {e.preventDefault();undo(e.key.toLowerCase()==='y'||e.shiftKey);}},true);
   input.addEventListener('copy',e=>{const [a,b]=selection();if(a!==b){e.preventDefault();writePromptClipboard(e.clipboardData,value().slice(a,b));}});
-  input.addEventListener('cut',e=>{const [a,b]=selection();if(a!==b){e.preventDefault();writePromptClipboard(e.clipboardData,value().slice(a,b));input.setRangeText('',a,b);changed();}});
+  input.addEventListener('cut', e => {
+    const [start, end] = selection();
+    if (start === end) return;
+    e.preventDefault();
+    const text = value();
+    if (splitsTask(text, start, end)) return;
+    writePromptClipboard(e.clipboardData, text.slice(start, end));
+    input.setRangeText('', start, end);
+    changed('deleteByCut');
+  });
   render(old.value || ''); history.reset(old.value || ''); return input;
 }

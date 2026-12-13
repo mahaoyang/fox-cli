@@ -1,3 +1,4 @@
+import { backgroundDefaults } from '../../../shared/contracts/background-task.js';
 import { sessionTrustAllTools } from '../../../shared/policies/settings.js';
 import { readMounts } from '../../domain/session-mounts.mjs';
 
@@ -76,7 +77,7 @@ export function createDurableTaskLaunch({ store, createEndpoint, createMcpEndpoi
       if (!grant) return;
       return {
         dispose: grant.dispose,
-        text: `[Fox 跨退出后台任务] 用于用户指定的后台任务或需跨退出继续的任务。命令末尾加 --help 查用法（本轮有效，勿转述）：
+        text: `[Fox 跨退出后台任务] ${backgroundDefaults} 用于后台任务。命令末尾加 --help 查用法（本轮有效，勿转述）：
 ${grant.command}`,
       };
     },

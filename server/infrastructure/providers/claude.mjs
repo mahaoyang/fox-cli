@@ -1,3 +1,4 @@
+import { backgroundDefaults } from '../../../shared/contracts/background-task.js';
 import { open } from 'node:fs/promises';
 import { createOutputProgress, estimateOutputTokens } from '../../../shared/policies/output-progress.js';
 import { UnconfirmedResultError } from '../../../shared/contracts/errors.js';
@@ -11,7 +12,8 @@ import { claudeCachedUsage, claudeControl, claudeStreamUsage, claudeUsage } from
 import { readLines } from '../rpc/read-lines.mjs';
 
 const claudeBackgroundGuidance = [
-  'For requested background jobs, use Bash with run_in_background: true.',
+  backgroundDefaults,
+  'For background jobs, use Bash with run_in_background: true.',
   'Keep the launcher attached. Report registration only with a native task ID, otherwise report failure.',
   'For background services check readiness with a timeout. Resume dependent work on completion.',
 ].join(' ');

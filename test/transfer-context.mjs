@@ -215,15 +215,15 @@ await emptyService.start({ id: 'p', provider: 'codex' }, 'empty', { text: '放�
 assert.ok(outgoing.every(block => !block.text.includes('[Fox 后台任务]')));
 for (const provider of ['claude', 'kiro', 'antigravity', 'deepseek', 'codex']) {
   emptyEntry.session = { foxBackgroundTool: provider === 'codex' };
-  await emptyService.start({ id: 'p', provider }, 'empty', { text: '【后台执行：渲染【第一集】】检查文案', queued: true }).promise;
+  await emptyService.start({ id: 'p', provider }, 'empty', { text: '检查文案【后台执行：渲染【第一集】】再【后台执行：打包】', queued: true }).promise;
   const pattern = provider === 'claude' ? /run_in_background: true/ : ['kiro', 'antigravity'].includes(provider) ? /启动命令/ : /start_background_task/;
   assert.match(outgoing.at(-2).text, pattern);
   assert.equal(outgoing.some(block => block.text === 'Fox inline launcher'), ['kiro', 'antigravity'].includes(provider));
 }
-assert.throws(() => emptyService.start({ id: 'p', provider: 'codex' }, 'empty', { text: '【后台执行： 】普通请求' }), /括号内/);
+assert.throws(() => emptyService.start({ id: 'p', provider: 'codex' }, 'empty', { text: '【后台执行：打包】普通请求【后台执行： 】' }), /块内/);
 assert.throws(() => emptyService.start({ id: 'p', provider: 'codex' }, 'empty', { text: '【后台执行：未闭合' }), /右括号/);
 assert.match(outgoing.at(-2).text, /调用 fox-background MCP 的 start_background_task/);
-assert.equal(outgoing.at(-1).text, '【后台执行：渲染【第一集】】检查文案');
+assert.equal(outgoing.at(-1).text, '检查文案【后台执行：渲染【第一集】】再【后台执行：打包】');
 emptyEntry.workState.mounts.selectedTools = [];
 await emptyService.start({ id: 'p', provider: 'codex' }, 'empty', { text: '【后台执行：后台运行渲染脚本】' }).promise;
 assert.match(outgoing.at(-2).text, /没有可用的 Fox 托管任务入口/);

@@ -178,6 +178,9 @@ export async function readRadarResponse(res, relPath) {
     const ray = res.headers.get('cf-ray');
     throw new Error('Cloudflare 要求浏览器验证，可在趋势雷达设置中填写服务器 IP' + (ray ? ' · Ray ID ' + ray : ''));
   }
-  if (!res.ok) throw new Error(`HTTP ${res.status} ${res.statusText} (${relPath})`);
+  if (!res.ok) {
+    await res.body?.cancel();
+    throw new Error(`HTTP ${res.status} ${res.statusText} (${relPath})`);
+  }
   return res.text();
 }

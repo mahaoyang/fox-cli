@@ -57,5 +57,9 @@ try {
   await fs.writeFile(path.join(DATA, 'CONTRACT.md'), 'Updated tool description');
   assert.equal((await tools.listForPrompt(ids))[0].description, 'Updated tool description');
   assert.deepEqual(await tools.listForPrompt([]), []);
+  for (const raw of ['{', 'null', '{"tools":{},"defaultTools":42}', JSON.stringify({ tools: [null, tool], defaultTools: [' ' + tool.id] })]) {
+    await fs.writeFile(path.join(DATA, 'tools.json'), raw);
+    assert.deepEqual(await tools.listForPrompt(ids), tools.list(ids));
+  }
 } finally { await fs.rm(DATA, { recursive: true, force: true }); }
 console.log('PASS: concurrent turn timing and async mounted tool refresh');

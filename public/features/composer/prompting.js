@@ -1,4 +1,4 @@
-import { backgroundPrefix, parseBackground } from '../../../shared/policies/background-request.js';
+import { backgroundPrefix, backgroundError, parseBackgrounds } from '../../../shared/policies/background-request.js';
 import { QUEUE_BUSY, RESULT_UNCONFIRMED } from '../../../shared/contracts/errors.js';
 import { compactionText } from '../../../shared/policies/compaction.js';
 import { createComposerHistory } from './history-controller.js';
@@ -61,19 +61,22 @@ export function createPrompting({ clearConversation, isClearing, annotations, st
     }
     await compactSession(false);
   }
-  $('#background-request').onclick = () => {
+  const bgButton = $('#background-request');
+  bgButton.onmousedown = event => event.preventDefault();
+  bgButton.onclick = () => {
     const input = $('#prompt-input');
     if (input.disabled) return;
     const text = input.value;
-    const marked = parseBackground(text);
+    const hasFocus = document.activeElement === input;
+    const start = hasFocus ? input.selectionStart : text.length;
+    const end = hasFocus ? input.selectionEnd : text.length;
     input.focus();
-    if (marked) {
-      input.setRangeText(marked.body, 0, marked.end, 'end');
-    } else {
-      input.setRangeText(backgroundPrefix + '】', 0, 0, 'end');
+    if (parseBackgrounds(text).some(task => task.closed && start < task.end && end > task.start)) {
+      return toast('请在已有后台任务之外添加');
     }
-    const caret = marked ? marked.body.length : backgroundPrefix.length;
-    input.setSelectionRange(caret, caret);
+    const wrapped = backgroundPrefix + text.slice(start, end) + '】';
+    input.setRangeText(wrapped, start, end);
+    if (start === end) input.setSelectionRange(start + backgroundPrefix.length);
     input.dispatchEvent(new Event('input', { bubbles: true }));
   };
   $('#compact-button').onclick = requestCompression;
@@ -224,7 +227,7 @@ export function createPrompting({ clearConversation, isClearing, annotations, st
     return annotations.snapshot(`${item?.id}:${item?.sessionId || '@new'}`, $('#prompt-input').value);
   }
   function prepareSnapshot(sent) {
-    const error = parseBackground(sent.text)?.error;
+    const error = backgroundError(sent.text);
     if (error) { toast(error); return null; }
     if (captureUserInput(sent.text).status === 'failed') { toast('请移除上传失败的附件，再重新粘贴或发送'); return null; }
     if (sent.text.length > 200000) { toast('正文与批注合计过长，请分批发送；草稿已保留'); return null; }

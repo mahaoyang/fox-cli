@@ -1,4 +1,4 @@
-import { backgroundPrefix, parseBackground } from '../../shared/policies/background-request.js';
+import { parseBackgrounds } from '../../shared/policies/background-request.js';
 import { readAttachmentToken } from '../../shared/contracts/attachment.js';
 import { readFlowInstruction, flowInstructionLabel } from '../../shared/contracts/flow-instruction.js';
 import { parsePendingToken } from './pending-attachments.js';
@@ -55,13 +55,17 @@ export function renderAttachment(token) {
   return `<span class="prompt-file${failed ? ' is-upload-failed' : uploading ? ' is-uploading' : ''}" contenteditable="false" data-token="${esc(token)}" data-kind="${kind}"${uploading ? ' data-uploading="true"' : ''}${path ? ` data-path="${esc(path)}"` : ''} title="${esc(title)}" aria-label="${kind==='instruction'?'框图指令':kind==='folder'?'目录':'附件'}：${esc(title)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[kind]}"/></svg><span class="prompt-file-name"><span class="prompt-file-stem">${esc(tail ? name.slice(0,-10) : name)}</span><span class="prompt-file-suffix">${esc(tail)}</span></span></span>`;
 }
 export function renderUserText(text) {
-  text=String(text ?? '');
-  const task = parseBackground(text);
-  if (!task || task.error) return renderInline(text);
-  const from = task.end - task.body.length - 1;
-  return esc(text.slice(0, from - backgroundPrefix.length)) +
-    '<span class="background-tag"><span class="background-tag-bracket">「</span><span class="background-tag-label">后台执行 · </span><span class="background-tag-body">' +
-    renderInline(task.body) + '</span><span class="background-tag-bracket">」</span></span>' + renderInline(text.slice(task.end));
+  text = String(text ?? '');
+  const tasks = parseBackgrounds(text).filter(task => task.closed && !task.error);
+  if (!tasks.length) return renderInline(text);
+  let out = '', cursor = 0;
+  for (const task of tasks) {
+    if (task.start > cursor) out += renderInline(text.slice(cursor, task.start));
+    out += '<span class="background-tag"><span class="background-tag-bracket">「</span><span class="background-tag-label">后台执行 · </span><span class="background-tag-body">' +
+      renderInline(task.body) + '</span><span class="background-tag-bracket">」</span></span>';
+    cursor = task.end;
+  }
+  return out + renderInline(text.slice(cursor));
 }
 function renderInline(text) {
   let result='', end=0;

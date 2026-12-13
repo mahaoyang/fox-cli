@@ -157,6 +157,16 @@ try {
   assert.equal((await overlapping.call('session/compact', { sessionId: 'test-session' })).confirmationMissing,
     'Antigravity未报告结果', 'ambiguous transcript cannot confirm a particular command');
 
+  const rotated = { async call() {
+    await fs.rename(transcript, transcript + '.old');
+    await fs.copyFile(transcript + '.old', transcript);
+    await fs.appendFile(transcript, command + done);
+    return { stopReason: 'end_turn' };
+  } };
+  configureAntigravitySessions(rotated, { home: cwd });
+  assert.equal((await rotated.call('session/compact', { sessionId: 'test-session' })).confirmationMissing,
+    'Antigravity未报告结果', 'a replacement transcript cannot confirm the original command');
+
   const emitted = [];
   const startCodex = () => createCodexAdapter(spawn(process.execPath, [path.resolve('test/fixtures/codex.mjs')], {
     cwd, env: { ...process.env, CODEX_HOME: cwd, FOX_FIXTURE_CONTEXT: '1', FOX_FIXTURE_DUPLICATE_USAGE: '1' },
@@ -222,7 +232,11 @@ try {
     return fetch(server.url, { method: 'POST', headers: { ...headers, ...options.headers, 'Content-Type': 'application/json' },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) });
   };
-  assert.equal((await (await request('tools/list')).json()).result.tools[0].name, 'start_background_task');
+  const [taskTool] = (await (await request('tools/list')).json()).result.tools;
+  assert.equal(taskTool.name, 'start_background_task');
+  assert.match(taskTool.description, /long FFmpeg jobs.*Remotion Studio.*foreground/);
+  assert.match(taskTool.description, /noninteractive packaging.*wails build.*electron-builder.*electron-forge.*scripts wrapping/);
+  assert.match(taskTool.description, /interactive commands, help, version checks.*foreground/);
   const declaration = { name: 'start_background_task', arguments: { title: 'ACP job' } };
   assert((await (await request('tools/call', declaration)).json()).result.isError);
   scope = {};

@@ -123,6 +123,10 @@ console.log('PASS: HTTP 400/413 guards, application-layer async config ZIP round
     assert.throws(() => settings.save({...config, baseUrl: 'http:\/\/example.org'}), /HTTPS/);
     const challenge = new Response('challenge', {status: 403, headers: {'cf-mitigated':'challenge','cf-ray':'1234-PDX'}});
     await assert.rejects(readRadarResponse(challenge, 'github'), /Cloudflare.*1234-PDX/);
-    for (const status of [401,403]) await assert.rejects(readRadarResponse(new Response('', {status}), 'github'), /HTTP/);
+    for (const status of [401, 403]) {
+      const response = new Response('denied', { status });
+      await assert.rejects(readRadarResponse(response, 'github'), /HTTP/);
+      assert.equal(response.bodyUsed, true);
+    }
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
