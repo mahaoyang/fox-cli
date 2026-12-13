@@ -21,6 +21,7 @@ const suite = browser ? [
   'browser/sorting.mjs',
   'browser/channel-assets.mjs',
   'browser/prompt-files.mjs',
+  'browser/prompt-editor-history.mjs',
 ] : tests;
 if (!browser) console.log('SKIP: browser suite (run npm run test:browser)');
 

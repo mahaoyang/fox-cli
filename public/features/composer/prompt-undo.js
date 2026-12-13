@@ -34,6 +34,15 @@ export function createPromptUndo(retain = () => {}) {
     retain([...new Set(entries.flatMap(entry => entry.annotations))]);
   }
 
+  // Upload completion is not a user edit. Undo must never revive a pending token.
+  function settleAttachment(token, replacement) {
+    for (const entry of entries) {
+      if (!entry.text.includes(token)) continue;
+      entry.caret = entry.caret.map(pos => entry.text.slice(0, pos).replaceAll(token, () => replacement).length);
+      entry.text = entry.text.replaceAll(token, () => replacement);
+    }
+  }
+
   function move(redo) {
     const next = index + (redo ? 1 : -1);
     if (next < 0 || next >= entries.length) return null;
@@ -42,5 +51,5 @@ export function createPromptUndo(retain = () => {}) {
     return { text: entry.text, caret: [...entry.caret], annotations: [...entry.annotations] };
   }
 
-  return { reset, rememberSelection, record, move };
+  return { reset, rememberSelection, record, move, settleAttachment };
 }

@@ -135,6 +135,17 @@ export function initPromptEditor(old = document.querySelector('#prompt-input')) 
     selectionStart:{get:()=>selection()[0]}, selectionEnd:{get:()=>selection()[1]},
     disabled:{get:()=>disabled,set:v=>{v=!!v;if(v===disabled) return;disabled=v;input.contentEditable=String(!disabled);input.setAttribute('aria-disabled',String(disabled));}}
   });
+  input.settleAttachment = (token, replacement) => {
+    history.settleAttachment(token, replacement);
+    const matches = [...input.querySelectorAll('.prompt-file')].filter(node => node.dataset.token === token);
+    if (!matches.length) return false;
+    // Keep the native IME text node and selection alive during composition.
+    const template = document.createElement('template');
+    template.innerHTML = renderAttachment(replacement);
+    for (const node of matches) node.replaceWith(template.content.firstElementChild.cloneNode(true));
+    updateEmptyState();
+    return true;
+  };
   input.setSelectionRange=setSelection;
   input.setRangeText=(text,start=selection()[0],end=selection()[1],mode='end')=>{
     rememberSelection();

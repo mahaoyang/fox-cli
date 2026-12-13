@@ -76,6 +76,7 @@ export async function addFile(entry, root, data, provider) {
     const ext = path.extname(String(data.name || 'file')).toLowerCase();
     for (const [token, ref] of Object.entries(entry.files || {})) {
       if (ref.local || path.extname(ref.name).toLowerCase() !== ext) continue;
+      if (ref.hash && ref.hash !== hash) continue;
       try {
         // Backfill older uploads lazily; deleted attachments are never cache hits.
         const stat = await fs.stat(ref.path);

@@ -107,12 +107,19 @@ export function createChatStorage({ selected, getQueueEditor, clearQueueEditor, 
     const input = $('#prompt-input');
     const current = input?.value || '';
     const idx = current.indexOf(placeholder);
-    if (idx >= 0 && input.composing) {
+    const settled = input?.settleAttachment?.(placeholder, replacement);
+    if (!settled && idx >= 0 && input.composing) {
       // Resolve the placeholder again after commit, even if the user changed drafts.
       input.addEventListener('compositionend', () => replaceAttachment(placeholder, replacement), { once: true });
       return true;
     }
-    if (idx >= 0) {
+    if (settled) {
+      // During IME only persist the token substitution in the last committed draft.
+      if (!input.composing) {
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        replaced = true;
+      }
+    } else if (idx >= 0) {
       const focused = document.activeElement === input;
       const selStart = input.selectionStart, selEnd = input.selectionEnd;
       const delta = replacement.length - placeholder.length;
@@ -135,7 +142,7 @@ export function createChatStorage({ selected, getQueueEditor, clearQueueEditor, 
       if (group && seenGroups.has(group)) continue;
       if (typeof value === 'string' && value.includes(placeholder)) {
         if (group) seenGroups.add(group);
-        const next = value.replace(placeholder, replacement);
+        const next = value.replaceAll(placeholder, () => replacement);
         if (next) drafts.set(key, next);
         else drafts.delete(key);
         draftsChanged = true;
@@ -143,7 +150,7 @@ export function createChatStorage({ selected, getQueueEditor, clearQueueEditor, 
       }
     }
     if (draftsChanged) persistChatWork();
-    return replaced;
+    return replaced || !!settled;
   }
   function syncDraft() {
     const key = currentDraftKey();

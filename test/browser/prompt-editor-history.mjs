@@ -138,7 +138,7 @@ try {
  await page.keyboard.press('Control+z');assert.equal((await state())[0],'draft');
  await page.keyboard.press('Control+y');assert.equal((await state())[0],'draftpending');
  // Finish an upload while Chromium is composing Chinese next to its placeholder.
- const pending='⟦上传中:image.png⟧', ready='⟦image.png⟧';
+ const pending='⟦上传中:12345678:image.png⟧', ready='⟦image.png⟧';
  await page.evaluate(async draft=>{
    const {createChatStorage}=await import('/modules/chat-storage.js');
    const input=document.querySelector('#prompt-input');
@@ -159,10 +159,14 @@ try {
    const input=document.querySelector('#prompt-input');
    window.imeTest.storage.replaceAttachment(from,to);
    return [input.composing,input.value,window.imeTest.records.get('p:s').draft];
- },[pending,ready]),[true,pending+'yu',pending]);
+ },[pending,ready]),[true,ready+'yu',ready]);
  await cdp.send('Input.insertText',{text:'宇'});
  assert.deepEqual(await state(),[ready+'宇',ready.length+1,ready.length+1]);
  assert.equal(await page.evaluate(()=>window.imeTest.records.get('p:s').draft),ready+'宇');
+ await page.keyboard.press('Control+z');
+ assert.equal((await state())[0],ready);
+ await page.keyboard.press('Control+y');
+ assert.equal((await state())[0],ready+'宇');
  // Sent messages reuse the editor's attachment UI, including decoded folder paths.
  await page.evaluate(async()=>{
    const {renderUserText}=await import('/modules/attachment-view.js');
