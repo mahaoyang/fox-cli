@@ -44,6 +44,12 @@ export function createCodexAdapter(child, { emit, permission, trustSession = () 
     return [{ id: 'model', name: '模型', type: 'select', currentValue: value, options: models.filter(m => !m.hidden).map(m => ({ value: m.model, name: m.displayName || m.model, isDefault: m.isDefault === true, description: m.description || '' })) },
       ...(levels.length ? [{ id: 'reasoning_effort', category: 'thought_level', name: '思考深度', type: 'select', currentValue: levels.some(e => e.value === effort) ? effort : model.defaultReasoningEffort || levels[0].value, options: levels }] : [])];
   };
+  async function interrupt(id, task) {
+    if (!task.turnId || task.interruptSent) return;
+    task.interruptSent = true;
+    try { await wire.request('turn/interrupt', { threadId: physical(id), turnId: task.turnId }, 5000); }
+    catch (error) { task.interruptSent = false; throw error; }
+  }
   function finish(id, turn) {
     const task = turns.get(id);
     if (!task || (task.turnId && turn.id !== task.turnId)) return;
@@ -134,7 +140,13 @@ export function createCodexAdapter(child, { emit, permission, trustSession = () 
       return;
     }
     notification(msg.method, p);
-    if (msg.method === 'turn/started') { const task = turns.get(id); if (task) task.turnId = p.turn.id; return; }
+    if (msg.method === 'turn/started') {
+      const task = turns.get(id);
+      if (!task) return;
+      task.turnId = p.turn.id;
+      if (task.cancelled) void interrupt(id, task).catch(error => log(error.message));
+      return;
+    }
     if (msg.method === 'turn/completed') { finish(id, p.turn); return; }
     // Older App Server versions confirm compaction without the item lifecycle.
     if (msg.method === 'thread/compacted') {
@@ -318,7 +330,7 @@ export function createCodexAdapter(child, { emit, permission, trustSession = () 
       const task = turns.get(id); if (!task) return {};
       task.cancelled = true;
       task.abort.abort();
-      if (task.turnId) await wire.request('turn/interrupt', { threadId: physical(id), turnId: task.turnId }, 5000);
+      await interrupt(id, task);
       return {};
     }
     if (method === 'session/prompt' || method === 'session/compact') {
@@ -332,7 +344,7 @@ export function createCodexAdapter(child, { emit, permission, trustSession = () 
         const r = await wire.request(task.compact ? 'thread/compact/start' : 'turn/start', task.compact ? { threadId: physical(id) } : { threadId: physical(id), ...(params.foxLiveDirectory && !states.get(id)?.trusted ? { sandboxPolicy: { type: 'workspaceWrite', writableRoots: [states.get(id)?.cwd, params.foxLiveDirectory].filter(Boolean), networkAccess: false } } : {}), input: codexInput(params.prompt), model: states.get(id)?.model, effort: modelOptions(states.get(id)?.model, states.get(id)?.effort).find(o => o.id === 'reasoning_effort')?.currentValue });
         if (turns.get(id) === task) {
           task.turnId ||= r.turn?.id;
-          if (task.cancelled && task.turnId) await wire.request('turn/interrupt', { threadId: physical(id), turnId: task.turnId });
+          if (task.cancelled) await interrupt(id, task);
         }
         const result = await completion;
         return task.compact ? { compacted: result.status === 'completed' && task.compactionSeen === true, stopReason: result.stopReason } : result;

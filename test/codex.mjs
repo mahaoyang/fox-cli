@@ -125,8 +125,14 @@ try {
   ]);
   assert.equal(result.compacted, true, 'completed compaction item settles manual operation without turn/completed');
 } finally { clearTimeout(compactTimeout); }
+noCompaction = true;
+const delayed = adapter.call('session/compact', { sessionId: 'thread-1' });
+await new Promise(resolve => queueMicrotask(resolve));
+await adapter.call('session/cancel', { sessionId: 'thread-1' });
+assert.equal((await delayed).stopReason, 'cancelled');
+assert.equal(requests.filter(r => r.method === 'turn/interrupt' && r.params.turnId === 'compact-turn').length, 1);
 itemOnlyCompaction = false;
-noCompaction = true; assert.equal((await adapter.call('session/compact', { sessionId: 'thread-1' })).compacted, false, 'completed turn without compaction item is not successful compaction');
+ assert.equal((await adapter.call('session/compact', { sessionId: 'thread-1' })).compacted, false, 'completed turn without compaction item is not successful compaction');
 legacyCompaction = true;
 assert.equal((await adapter.call('session/compact', { sessionId: 'thread-1' })).compacted, true, 'legacy completion notification settles without waiting for a turn');
 legacyCompaction = false;

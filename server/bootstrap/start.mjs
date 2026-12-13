@@ -154,7 +154,7 @@ const { rpc, notify, answerPermission, handleAcpLine, rejectPending, settleCance
 const { stopChild, stopAndWait: stopAcpAndWait } = createProcessControl({ defaultGroup: acpProcesses, onStop: (group, id) => { if (group === acpProcesses) rejectPending(id, new Error('Kiro ACP 已断开')); } });
 const { operation, requireSessionCapability, listSavedSessions } = createSessionDiscovery({ instances, initializations, conversations, rpc });
 const providerSessions = createProviderSessionProtocol({ rpc, acpProcesses, kiroModels, kiroModelRefreshes, refreshKiroModels: (...args) => refreshKiroModels(...args) });
-const compaction = createCompactionManager({ waiters: compactWaiters, rpc, operation });
+const compaction = createCompactionManager({ waiters: compactWaiters, rpc, operation, notify, settleCancelledPrompt, logRuntime });
 
 const { checkProxyConfig, startProxy, applyProxy, assertProxy, proxyDiagnostics, forgetProxyDiagnostics } = createProxyManager({ createProxyDiagnostics, parseProxy, waitForPort, findLoopbackPort, configStorage: createProxyConfigStorage(DATA), runtimes, spawn, ensureProfile, proxyProcesses, proxyDefaults, publish, logRuntime,
   onFailure: (id, error) => {
@@ -300,7 +300,7 @@ const backendDependencies = {
   ROOT, DATA, profileFiles, transferReferences, transferContextPlan, sharedWorkspace, newWorkspace, instances, streams, loginProcesses, proxyProcesses, acpProcesses, activeSessionIds, formDefaults, importingProfiles, instanceHome, ensureProfile, initializeKiroCredentials, save, appSettings, SETTINGS_STORE, lifecycle, runtimeResources, runtimes, prepareKiro, applyProxy, cleanupAttachments, importProfile, conversations, sessions, saveConversations, sanitize, startAcp, abortStart, kiroModelRefreshes, kiroModels, rpc, rejectPending, hasActivePrompt, markDisconnected, publish, rememberSession, sessionRegistry, saveSessionRegistry, stopAcpAndWait, compactWaiters, starts, codexLogin, checkProxyConfig, startLogin, stopChild, initializations, reconnectSession, operation, promptKey, cancellingPrompts, notify, settleCancelledPrompt, permissionRequests, answerPermission, compaction, diagnostics, proxyDefaults, startProxy, managedWorkspace, cleanupWorkspace, runner, promptBlocks, promptService, modelService, modeService, compactService, sessionService, providerSessions, queueService, proxyDiagnostics, forgetProxyDiagnostics
 };
 const eventStreams = createEventStreams({ streams, runtimeResources, eventPackets, exists: id => instances.has(id) });
-const actions = createBackendActions({ ...backendDependencies, readAttachmentReferences: conversationPersistence.readAttachmentReferences, toolSettings, mountContexts, agentEnv, closeStreams: eventStreams.close });
+const actions = createBackendActions({ ...backendDependencies, listTools: toolsService.listForPrompt, readAttachmentReferences: conversationPersistence.readAttachmentReferences, toolSettings, mountContexts, agentEnv, closeStreams: eventStreams.close });
 const queries = createBackendQueries({ ...backendDependencies, defaultImportPath: os.homedir(), machineId: machineSeed() });
 const promptHistory = createPromptHistoryActions({ store: promptHistoryStore, instances });
 const httpDrain = createHttpDrain(createHttpHandler({

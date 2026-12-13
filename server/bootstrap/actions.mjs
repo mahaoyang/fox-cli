@@ -63,7 +63,7 @@ export function createBackendActions(deps) {
     mountContexts: deps.mountContexts,
     transferReferences: deps.transferReferences,
     transferContextPlan: deps.transferContextPlan,
-    openInFileManager, addFile, searchFiles, previewFile,
+    listTools: deps.listTools, openInFileManager, addFile, searchFiles, previewFile,
     queueService: deps.queueService,
     profileState: deps.profileState,
     conversationState: deps.conversationState,

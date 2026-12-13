@@ -1,7 +1,7 @@
 import { RESULT_UNCONFIRMED } from '../../../shared/contracts/errors.js';
 
 // Completed jobs remain queryable when a submission response is lost.
-export function createCompactionManager({ waiters, rpc, operation }) {
+export function createCompactionManager({ waiters, rpc, operation, notify, settleCancelledPrompt, logRuntime = () => {}, timeoutMs = 110000, graceMs = 5000 }) {
   const jobs = new Map(), cancelling = new Set();
   const keyFor = (id, sessionId) => `${id}:${sessionId}`;
   function get(id, sessionId) { return jobs.get(keyFor(id, sessionId)); }
@@ -16,12 +16,27 @@ export function createCompactionManager({ waiters, rpc, operation }) {
   function prepare(id, sessionId) {
     const key = keyFor(id, sessionId);
     const method = operation(id, 'compact', sessionId);
-    let settle, timer;
+    let settle, timer, deadline, fallback, timedOut = false;
     const terminal = new Promise(resolve => { settle = resolve; });
     waiters.set(key, settle);
-    return async () => {
+    // Leave room for cancellation before the transport's 120s RPC limit.
+    function expire() {
+      timedOut = !cancelling.has(key);
+      cancelling.add(key);
+      clearTimeout(timer);
+      fallback = setTimeout(() => {
+        settle({ status: 'unconfirmed', error: '压缩超时 · 提供商未确认停止，请重新连接后核实' });
+        settleCancelledPrompt(id, sessionId);
+      }, graceMs);
+      if (!timedOut) return;
+      logRuntime({ source: 'acp', event: 'compact-timeout', profileId: id, sessionId, method, timeoutMs });
+      try { notify(id, 'session/cancel', { sessionId }); }
+      catch { /* The fallback also covers a disconnected transport. */ }
+    }
+    async function run() {
       try {
         if (cancelling.has(key)) { settle({ status: 'cancelled' }); return await terminal; }
+        deadline = setTimeout(expire, timeoutMs);
         const request = Promise.resolve().then(() => rpc(id, method, { sessionId }));
         const first = await Promise.race([
           request.then(result => ({ result }), error => ({ error })),
@@ -42,12 +57,23 @@ export function createCompactionManager({ waiters, rpc, operation }) {
           // The adapter already waited for local confirmation.
           settle({ status: 'unconfirmed', error: result.confirmationMissing });
         }
-        else timer = setTimeout(() => settle({
+        else if (!timedOut) timer = setTimeout(() => settle({
           status: 'unconfirmed',
           error: '未收到完成通知',
         }), 30000);
         return { result, ...await terminal };
-      } finally { clearTimeout(timer); waiters.delete(key); cancelling.delete(key); }
+      } finally {
+        clearTimeout(timer);
+        clearTimeout(deadline);
+        clearTimeout(fallback);
+        waiters.delete(key);
+        cancelling.delete(key);
+      }
+    }
+    return async () => {
+      const outcome = await run();
+      if (timedOut && outcome.status === 'cancelled') return { status: 'failed', error: '压缩超时 · 已停止' };
+      return outcome;
     };
   }
   function start(id, sessionId, jobId, run) {

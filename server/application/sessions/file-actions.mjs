@@ -1,7 +1,8 @@
 import { actionResult } from '../result.mjs';
+import { readMounts } from '../../domain/session-mounts.mjs';
 import path from 'node:path';
 
-export function createSessionFileActions({ openInFileManager, addFile, searchFiles, previewFile, DATA, lifecycle, conversations, saveConversations }) {
+export function createSessionFileActions({ listTools, openInFileManager, addFile, searchFiles, previewFile, DATA, lifecycle, conversations, saveConversations }) {
   return async ({ operation: command, input = {}, query = new URLSearchParams(), id, variant, item }) => {
       if (['search-files', 'preview-file', 'add-file'].includes(command)) {
         const entry = conversations.get(id)?.get(query.get('sessionId'));
@@ -24,7 +25,11 @@ export function createSessionFileActions({ openInFileManager, addFile, searchFil
         const entry = conversations.get(id)?.get(data.sessionId);
         if (data.target === 'path') {
           if (!entry) return actionResult( 400, { error: '会话不存在' });
-          await openInFileManager(data.path, { cwd: entry.cwd });
+          const { selectedTools, contexts } = readMounts(entry.workState?.mounts);
+          await openInFileManager(data.path, {
+            cwd: entry.cwd,
+            episode: { selectedTools, listTools, channelId: contexts['channel-bridge']?.channelId },
+          });
         } else {
           const directory = data.target === 'workspace' ? item.cwd : data.target === 'session' ? entry?.cwd : null;
           if (!directory) return actionResult( 400, { error: '目录不存在或未选择会话' });

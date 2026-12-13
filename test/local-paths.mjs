@@ -45,5 +45,31 @@ try {
   assert.ok(calls.at(-1).args[0].startsWith('\\\\wsl.localhost\\Ubuntu\\'));
   await assert.rejects(openInFileManager('https://example.com/a', { cwd: dir, launch }), /路径无效/);
   await assert.rejects(openInFileManager('./missing', { cwd: dir, launch }), /不存在/);
+  const relative = 'publish/01_成片/测试 标题，做了什么？.mp4';
+  assert.equal(localPath(relative, { inline: true }), relative);
+  const episode = {
+    selectedTools: ['studio'], channelId: 'one', env: { VIDEO_STUDIO_EPISODES_ROOT: dir },
+    listTools: async () => [{ id: 'studio', name: 'video-studio', exists: true }],
+  };
+  const reveal = options => openInFileManager(relative, { cwd: dir, launch, platform: 'linux', distro: '', episode: { ...episode, ...options } });
+  async function createVideo(folder) {
+    const root = path.join(dir, folder);
+    const target = path.join(root, relative);
+    await fs.mkdir(path.dirname(target), { recursive: true });
+    await fs.writeFile(path.join(root, 'project.json'), '{}');
+    await fs.writeFile(target, '');
+    return path.dirname(target);
+  }
+  const archived = await createVideo('archive/one/2026/old');
+  await createVideo('active/two/other');
+  assert.equal(await reveal(), archived);
+  const active = await createVideo('active/one/current');
+  assert.equal(await reveal(), active);
+  await assert.rejects(reveal({ selectedTools: ['other'] }), /不存在/);
+  await assert.rejects(reveal({ channelId: undefined }), /多个视频项目/);
+  await createVideo('active/one/duplicate');
+  await assert.rejects(reveal(), /多个视频项目/);
+  const local = await createVideo('.');
+  assert.equal(await reveal(), local);
 } finally { await fs.rm(dir, { recursive: true, force: true }); }
 console.log('PASS: local file URLs, Windows/relative paths, line references, URL rejection and file-manager directory reveal without shell execution');

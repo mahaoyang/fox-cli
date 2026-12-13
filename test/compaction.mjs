@@ -34,3 +34,27 @@ const pending = manager.prepare('p', 's')();
 const missing = await Promise.race([pending, new Promise(resolve => setImmediate(resolve))]);
 assert.equal(missing?.status, 'unconfirmed');
 assert.equal(missing.error, 'Antigravity未报告结果');
+
+// No RPC reply, no completion event. Only the affected session may be interrupted.
+for (const confirmation of ['cancelled', 'completed', null]) {
+  const waiters = new Map(), calls = [];
+  const guarded = createCompactionManager({
+    waiters, operation: () => 'session/compact', timeoutMs: 10, graceMs: 10,
+    rpc: () => new Promise(() => {}),
+    notify(id, method, { sessionId }) {
+      calls.push([id, method, sessionId]);
+      if (confirmation) waiters.get('p:s')({ status: confirmation });
+    },
+    settleCancelledPrompt: (id, sid) => calls.push([id, 'fallback', sid]),
+  });
+  const slow = guarded.prepare('p', 's')();
+  const other = guarded.prepare('p', 'other')();
+  waiters.get('p:other')({ status: 'completed' });
+  assert.equal((await other).status, 'completed');
+  const result = await slow;
+  assert.equal(result.status, confirmation === 'completed' ? 'completed' : confirmation ? 'failed' : 'unconfirmed');
+  if (confirmation !== 'completed') assert.match(result.error, /压缩超时/);
+  assert.deepEqual(calls, confirmation ? [['p','session/cancel','s']] : [['p','session/cancel','s'], ['p','fallback','s']]);
+  assert.equal(waiters.size, 0);
+  assert.equal(guarded.isCancelling('p', 's'), false);
+}
