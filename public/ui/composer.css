@@ -143,7 +143,7 @@ html[data-glass="on"] .scroll-to-bottom {
 }
 .composer-bottom { container: composer-toolbar / inline-size; align-items: end; margin-top: var(--space-8); }
 /* Separators belong to control groups, in the composer toolbar. */
-.usage-status > :is(#credit-usage, #context-usage, .auto-compact-controls, #background-request, .model-controls:not(.chat-target)) {
+.usage-status > :is(#credit-usage, #context-usage, .auto-compact-controls, .model-controls:not(.chat-target)) {
   position: relative;
   padding-inline-start: var(--space-10);
   background: linear-gradient(var(--line), var(--line)) left center / 1px 12px no-repeat;
@@ -200,7 +200,25 @@ html[data-glass="on"] .scroll-to-bottom {
   block-size: 20px;
   margin-inline-start: -4px;
 }
-#background-request { margin-inline-start: 0; }
+#background-request {
+  position: relative;
+  inline-size: 22px;
+  padding: 0;
+  margin-inline-start: var(--space-10);
+  border-radius: var(--radius-6, 6px);
+  transition: color 0.14s ease, background-color 0.14s ease, box-shadow 0.14s ease;
+}
+#background-request::before {
+  content: '';
+  position: absolute;
+  inset-inline-start: calc(var(--space-10) * -0.5);
+  top: 50%;
+  width: 1px;
+  height: 12px;
+  transform: translateY(-50%);
+  background: var(--line);
+  pointer-events: none;
+}
 #background-request .lucide, #compact-button .lucide { width: 14px; height: 14px; }
 #composer-defaults { display: inline-flex; align-items: center; } #composer-defaults .lucide { width: 13px; height: 13px; }
 
@@ -220,21 +238,58 @@ html[data-glass="on"] .scroll-to-bottom {
 
 #background-request[aria-pressed="true"] {
   color: var(--green);
-  background-color: color-mix(in srgb, var(--green) 10%, transparent);
-  border-radius: var(--radius-4);
+  background-color: color-mix(in srgb, var(--green) 14%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--green) 28%, transparent);
 }
-.prompt-editor::highlight(fox-task-label) {
+.bg-task-open {
+  display: inline;
   color: var(--green);
-  background-color: color-mix(in srgb, var(--green) 15%, transparent);
+  padding: 1px 0 1px 5px;
+  border-radius: 5px 0 0 5px;
+  background: color-mix(in srgb, var(--green) 11%, transparent);
+  user-select: none;
+}
+.bg-task-bracket {
+  color: color-mix(in srgb, var(--green) 80%, transparent);
+}
+.bg-task-label {
+  font-weight: 500;
+}
+.bg-task-close {
+  display: inline;
+  color: color-mix(in srgb, var(--green) 80%, transparent);
+  padding: 1px 5px 1px 2px;
+  margin-inline-end: 0.3em;
+  border-radius: 0 5px 5px 0;
+  background: color-mix(in srgb, var(--green) 11%, transparent);
+  user-select: none;
+}
+.bg-task-close.is-empty::before {
+  content: attr(data-placeholder);
+  color: color-mix(in srgb, var(--green) 48%, var(--muted));
+  font-size: 0.94em;
+  margin-inline-end: 0.15em;
+  pointer-events: none;
 }
 .prompt-editor::highlight(fox-task-body) {
-  background-color: color-mix(in srgb, var(--green) 7%, transparent);
+  color: var(--text);
+  background-color: color-mix(in srgb, var(--green) 11%, transparent);
 }
 .background-tag {
-  background-color: color-mix(in srgb, var(--green) 8%, transparent);
-  border-radius: var(--radius-4);
-  padding-block: 0.12em;
+  display: inline;
+  padding: 1px 6px;
   margin-inline-end: 0.3em;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--green) 11%, transparent);
   box-decoration-break: clone;
 }
-.background-tag > span:not(.prompt-file) { color: var(--green); }
+.background-tag-bracket {
+  color: color-mix(in srgb, var(--green) 80%, transparent);
+}
+.background-tag-label {
+  color: var(--green);
+  font-weight: 500;
+}
+.background-tag-body {
+  color: var(--text);
+}

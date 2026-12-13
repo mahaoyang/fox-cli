@@ -30,13 +30,13 @@ export function initPromptEditor(old = document.querySelector('#prompt-input')) 
     const start = text.length - text.trimStart().length;
     const from = start + backgroundPrefix.length;
     const to = from + task.body.length;
+    if (to <= from) return;
     function range(a, b) {
       const span = document.createRange();
       span.setStart(...point(a));
       span.setEnd(...point(b));
       return span;
     }
-    CSS.highlights.set('fox-task-label', new Highlight(range(start, from), range(to, task.end)));
     CSS.highlights.set('fox-task-body', new Highlight(range(from, to)));
   }
   function updateEmptyState() {
@@ -61,16 +61,62 @@ export function initPromptEditor(old = document.querySelector('#prompt-input')) 
     projection.replace(nodes);
     updateEmptyState();
   };
-  function render(text, caret) {
-    const nodes=[]; let end=0;
-    for (const m of text.matchAll(pattern)) {
-      nodes.push(document.createTextNode(text.slice(end,m.index)));
-      const template=document.createElement('template'); template.innerHTML=renderAttachment(m[0]);
-      nodes.push(template.content.firstElementChild); end=m.index+m[0].length;
+  function appendInlineNodes(nodes, segment) {
+    let end = 0;
+    for (const m of segment.matchAll(pattern)) {
+      if (m.index > end) nodes.push(document.createTextNode(segment.slice(end, m.index)));
+      const template = document.createElement('template');
+      template.innerHTML = renderAttachment(m[0]);
+      nodes.push(template.content.firstElementChild);
+      end = m.index + m[0].length;
     }
-    nodes.push(document.createTextNode(text.slice(end))); if(text.endsWith('\n')) {const br=document.createElement('br');br.dataset.editorEnd='true';nodes.push(br);}
-    input.replaceChildren(...nodes, ...projection.nodes); updateEmptyState();
-    if(caret) {
+    if (end < segment.length) nodes.push(document.createTextNode(segment.slice(end)));
+  }
+  function makeBackgroundOpen(isEmpty) {
+    const el = document.createElement('span');
+    el.className = isEmpty ? 'bg-task-open is-empty' : 'bg-task-open';
+    el.contentEditable = 'false';
+    el.dataset.token = backgroundPrefix;
+    el.title = '后台执行任务（填完后将光标移到右侧继续输入普通内容）';
+    el.innerHTML = '<span class="bg-task-bracket">「</span><span class="bg-task-label">后台执行 · </span>';
+    return el;
+  }
+  function makeBackgroundClose(isEmpty) {
+    const el = document.createElement('span');
+    el.className = isEmpty ? 'bg-task-close is-empty' : 'bg-task-close';
+    el.contentEditable = 'false';
+    el.dataset.token = '】';
+    el.setAttribute('aria-hidden', 'true');
+    if (isEmpty) el.dataset.placeholder = '输入后台任务';
+    el.textContent = '」';
+    return el;
+  }
+  function render(text, caret) {
+    const nodes = [];
+    const task = parseBackground(text);
+    if (task && text[task.end - 1] === '】') {
+      const start = text.length - text.trimStart().length;
+      const from = start + backgroundPrefix.length;
+      const to = task.end - 1;
+      const isEmpty = !task.body;
+      if (start > 0) nodes.push(document.createTextNode(text.slice(0, start)));
+      nodes.push(makeBackgroundOpen(isEmpty));
+      appendInlineNodes(nodes, text.slice(from, to));
+      nodes.push(makeBackgroundClose(isEmpty));
+      const tail = text.slice(task.end);
+      if (tail) appendInlineNodes(nodes, tail);
+      else nodes.push(document.createTextNode(''));
+    } else {
+      appendInlineNodes(nodes, text);
+    }
+    if (text.endsWith('\n')) {
+      const br = document.createElement('br');
+      br.dataset.editorEnd = 'true';
+      nodes.push(br);
+    }
+    input.replaceChildren(...nodes, ...projection.nodes);
+    updateEmptyState();
+    if (caret) {
       setSelection(...caret);
       layout.revealCaret(text, caret);
     }
@@ -104,6 +150,41 @@ export function initPromptEditor(old = document.querySelector('#prompt-input')) 
     rememberSelection();
     const before=value(); render(before.slice(0,start)+text+before.slice(end),mode==='select'?[start,start+text.length]:[start+text.length,start+text.length]);
   };
+  input.addEventListener('keydown', e => {
+    if (e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return;
+    const text = value();
+    const task = parseBackground(text);
+    if (!task || text[task.end - 1] !== '】') return;
+    const openStart = text.length - text.trimStart().length;
+    const from = openStart + backgroundPrefix.length;
+    const to = task.end - 1;
+    const [selStart, selEnd] = selection();
+    if (selStart !== selEnd) return;
+
+    if (e.key === 'ArrowRight' && selStart === to) {
+      e.preventDefault();
+      setSelection(task.end, task.end);
+      return;
+    }
+    // Inside the block: cannot delete the outer 「后台执行 · ...」 shell.
+    if (e.key === 'Backspace' && selStart === from) {
+      e.preventDefault();
+      return;
+    }
+    if (e.key === 'Delete' && selStart === to) {
+      e.preventDefault();
+      return;
+    }
+    // Outside the block: Backspace after 」 or Delete before 「 removes the whole block.
+    if ((e.key === 'Backspace' && selStart === task.end) || (e.key === 'Delete' && selStart === openStart)) {
+      e.preventDefault();
+      rememberSelection();
+      const next = text.slice(0, openStart) + text.slice(task.end);
+      render(next, [openStart, openStart]);
+      history.record(next, [openStart, openStart], annotationItems);
+      changed('deleteContentBackward');
+    }
+  });
   input.addEventListener('input',e=>{
     projection.restore();
     updateEmptyState();

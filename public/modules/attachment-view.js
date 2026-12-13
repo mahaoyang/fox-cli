@@ -60,8 +60,8 @@ export function renderUserText(text) {
   if (!task || task.error) return renderInline(text);
   const from = task.end - task.body.length - 1;
   return esc(text.slice(0, from - backgroundPrefix.length)) +
-    '<span class="background-tag"><span>' + backgroundPrefix + '</span>' +
-    renderInline(task.body) + '<span>】</span></span>' + renderInline(text.slice(task.end));
+    '<span class="background-tag"><span class="background-tag-bracket">「</span><span class="background-tag-label">后台执行 · </span><span class="background-tag-body">' +
+    renderInline(task.body) + '</span><span class="background-tag-bracket">」</span></span>' + renderInline(text.slice(task.end));
 }
 function renderInline(text) {
   let result='', end=0;
