@@ -10,18 +10,34 @@ const upsert = db.prepare(`INSERT INTO conversations(profile, session, metadata,
  WHERE conversations.metadata <> excluded.metadata OR excluded.events IS NOT NULL`);
 const keep = db.prepare('INSERT INTO checkpoint_keys VALUES (?, ?)');
 const initialize = db.prepare("INSERT OR REPLACE INTO store_info(key,value) VALUES ('initialized','1')");
+// Keep only committed metadata. A different SQLite connection writing to
+// the database invalidates the cache, as does restarting this worker.
+const dataVersion = db.prepare('PRAGMA data_version');
+let committed, committedVersion;
 parentPort.on('message', ({ version, profiles, rows }) => {
   try {
-    db.exec('BEGIN IMMEDIATE; DELETE FROM profiles; DELETE FROM checkpoint_keys;');
-    for (const [id, active] of profiles) profile.run(id, active ?? null);
+    db.exec('BEGIN IMMEDIATE; DELETE FROM checkpoint_keys;');
+    const currentVersion = dataVersion.get().data_version;
+    const previous = currentVersion === committedVersion ? committed : undefined;
+    const next = { profiles: JSON.stringify(profiles), metadata: new Map() };
+    if (previous?.profiles !== next.profiles) {
+      db.exec('DELETE FROM profiles');
+      for (const [id, active] of profiles) profile.run(id, active ?? null);
+    }
     for (const row of rows) {
       keep.run(row.profile, row.session);
-      upsert.run(row.profile, row.session, JSON.stringify(row.metadata), row.events === undefined ? null : JSON.stringify(row.events));
+      const key = JSON.stringify([row.profile, row.session]);
+      const metadata = JSON.stringify(row.metadata);
+      next.metadata.set(key, metadata);
+      if (row.events === undefined && previous?.metadata.get(key) === metadata) continue;
+      upsert.run(row.profile, row.session, metadata, row.events === undefined ? null : JSON.stringify(row.events));
       if (row.events !== undefined) pages.write(row.profile, row.session, row.events);
     }
     db.exec('DELETE FROM conversations WHERE NOT EXISTS (SELECT 1 FROM checkpoint_keys k WHERE k.profile=conversations.profile AND k.session=conversations.session)');
-    initialize.run();
+    if (!previous) initialize.run();
     db.exec('COMMIT');
+    committed = next;
+    committedVersion = currentVersion;
     parentPort.postMessage({ version });
   } catch (error) {
     try { db.exec('ROLLBACK'); } catch {}

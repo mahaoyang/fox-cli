@@ -25,6 +25,12 @@ try {
   index[file].createdAt = new Date(now - 259200001).toISOString();
   index[readAttachmentToken(png.token).path].createdAt = new Date(now - 259200000).toISOString();
   await fs.writeFile(indexPath, JSON.stringify(index));
+  const cold = { get events() { throw new Error('unexpected history read'); } };
+  const before = await fs.stat(indexPath);
+  const metadata = listAttachments(root, [cold], { references: false });
+  assert.equal(metadata.length, 2);
+  assert.ok(metadata.every(row => !('references' in row)));
+  assert.equal((await fs.stat(indexPath)).ino, before.ino, 'unchanged index is not replaced');
   const referenced = { sessionId: 'active', workState: { draft: upload.token }, events: [] };
   assert.equal(collectAttachments(root, [referenced], now).cleaned, 0);
   const orphan = await addFile(entry, root, { name: 'orphan.txt', data: Buffer.from('old orphan').toString('base64') });

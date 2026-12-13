@@ -28,9 +28,22 @@ try {
   store = createConversationPersistence({ file, conversations, instances, sessions, maxIdleHistories: 0 });
   const cold = conversations.get('p').get('cold');
   assert.equal(conversationMetadata(cold).sessionId, 'cold');
+  const attachment = { path: '/tmp/attachments/library/a.txt', name: 'a.txt' };
+  cold.workState = { draft: encodeURIComponent(attachment.path) };
+  assert.ok((await store.readAttachmentReferences('p', cold, [attachment])).has(attachment.path));
+  delete cold.workState;
+  assert.equal((await store.readAttachmentReferences('p', cold, [attachment])).size, 0);
   // Corrupt an event payload after metadata load: projection and unrelated saves
   // must never read or overwrite a cold history. Access must surface corruption.
   const external = new DatabaseSync(store.databaseFile);
+  await store.save();
+  const revision = external.prepare('PRAGMA data_version');
+  const before = revision.get().data_version;
+  await store.save();
+  assert.equal(revision.get().data_version, before, 'unchanged checkpoint does not write the main database');
+  external.prepare("UPDATE profiles SET active=NULL WHERE id='p'").run();
+  await store.save();
+  assert.equal(external.prepare("SELECT active FROM profiles WHERE id='p'").get().active, 's', 'external writes invalidate the checkpoint cache');
   external.prepare('UPDATE conversations SET events=? WHERE session=?').run('{broken', 'cold');
   external.close();
   assert.equal(conversationMetadata(cold).archivedAt, '2020');
@@ -38,6 +51,10 @@ try {
   assert.throws(() => cold.events, /JSON|Unexpected|Expected/);
   const live = conversations.get('p').get('s');
   assert.deepEqual(live.events, [{ text: 'original' }, { text: 'latest' }]);
+  live.events = [{ text: attachment.path }];
+  assert.ok((await store.readAttachmentReferences('p', live, [attachment])).has(attachment.path));
+  await store.save();
+  assert.ok((await store.readAttachmentReferences('p', live, [attachment])).has(attachment.path));
   live.events = [{ text: 'replacement' }];
   await store.save();
   conversations.get('p').delete('s'); sessions.delete('p');

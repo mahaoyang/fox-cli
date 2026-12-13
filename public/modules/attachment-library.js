@@ -4,15 +4,23 @@ import { setClipboardAttachments } from './prompt-clipboard.js';
 
 const size = bytes => bytes < 1024 * 1024 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 export function initAttachmentLibrary({ sessionId, legacyFiles }) {
-  let files = [], pending;
+  let files = [], pending, generation = 0;
   async function refresh() {
+    const request = ++generation;
+    files = (await api('/api/attachments')).files;
+    if (request === generation) setClipboardAttachments(files, sessionId, legacyFiles);
+  }
+  function refreshClipboard() {
     if (pending) return pending;
-    pending = api('/api/attachments').then(result => { files = result.files; setClipboardAttachments(files, sessionId, legacyFiles); }).finally(() => { pending = null; });
+    const request = ++generation;
+    pending = api('/api/attachments?references=0').then(result => {
+      if (request === generation) setClipboardAttachments(result.files, sessionId, legacyFiles);
+    }).finally(() => { pending = null; });
     return pending;
   }
   setClipboardAttachments(files, sessionId, legacyFiles);
-  void refresh().catch(error => toast(error));
-  window.addEventListener('focus', () => { void refresh().catch(() => {}); });
+  void refreshClipboard().catch(error => toast(error));
+  window.addEventListener('focus', () => { void refreshClipboard().catch(() => {}); });
   $('#attachment-library-open').onclick = async () => {
     try { await refresh(); } catch (error) { return toast(error); }
     const modal = document.createElement('div');

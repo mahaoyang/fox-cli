@@ -12,7 +12,7 @@ import { parseProxy } from '../infrastructure/network/proxy.mjs';
 import { exportProfile, validateProfileBundleHeader, validateProfileEntry, restoreProfile } from '../infrastructure/files/profile-transfer.mjs';
 import { createZip, readZip } from '../infrastructure/files/zip.mjs';
 import { ccrOrigin, saveDeepseekCredentials } from '../infrastructure/providers/deepseek-credentials.mjs';
-import { listAttachments, deleteAttachments } from '../infrastructure/files/attachment-library.mjs';
+import { appendReferences, listAttachments, deleteAttachments } from '../infrastructure/files/attachment-library.mjs';
 import { previewFile } from '../infrastructure/files/attachments.mjs';
 import { openInFileManager } from '../infrastructure/files/file-manager.mjs';
 import appUpdate from '../infrastructure/system/app-update.cjs';
@@ -30,7 +30,7 @@ export function createBackendActions(deps) {
     writeJson,
     ccrOrigin, saveDeepseekCredentials, exportProfile, validateProfileBundleHeader, validateProfileEntry, restoreProfile, parseProxy,
     createZip, readZip, toolSettings: deps.toolSettings,
-    listAttachments, deleteAttachments, previewFile, openInFileManager,
+    appendReferences, readAttachmentReferences: deps.readAttachmentReferences, listAttachments, deleteAttachments, previewFile, openInFileManager,
     checkUpdate: appUpdate.checkUpdate,
     profileState: deps.profileState,
     conversationState: deps.conversationState,

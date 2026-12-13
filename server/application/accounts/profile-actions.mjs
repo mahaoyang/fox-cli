@@ -46,7 +46,7 @@ export function createAccountProfileActions({ durableTasks, profileFiles, listAt
         if (durableTasks?.blocks({ profileId: id })) return actionResult(409, { error: '请先结束该账号的跨退出后台任务' });
         if (!profileFiles.hasSafeProfileHome(id)) return actionResult(403, { error: '配置目录路径已改变，禁止删除' });
         await Promise.all([stopAcpAndWait(id), stopAcpAndWait(id, proxyProcesses), stopAcpAndWait(id, loginProcesses)]);
-        listAttachments(DATA, [...conversations.values()].flatMap(rows => [...rows.values()]));
+        listAttachments(DATA, [...conversations.values()].flatMap(rows => [...rows.values()]), { references: false });
         await profileFiles.deleteProfileHome(id);
         // Session directories sit in the shared root, so they outlive the home folder; remove the ones nothing else uses.
         const within = (a, b) => { const r = path.relative(path.resolve(a), path.resolve(b)); return r === '' || (!r.startsWith('..' + path.sep) && r !== '..' && !path.isAbsolute(r)); };

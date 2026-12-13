@@ -1,3 +1,4 @@
+import { referenceContext, referencedPaths } from '../../domain/attachment-references.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { attachmentToken, readAttachmentToken } from '../../../shared/contracts/attachment.js';
@@ -64,42 +65,44 @@ export function adoptAttachmentAliases(data, entries) {
   if (adoptAliases(data, entries, index)) writeJson(file, index);
 }
 
-export function listAttachments(data, entries = []) {
+export function listAttachments(data, entries = [], { references = true } = {}) {
   const root = rootOf(data), indexFile = path.join(data, 'attachment-library.json');
   const index = readJson(indexFile, {}), rows = [...entries];
-  adoptAliases(data, rows, index);
-  const contexts = rows.map(entry => ({ entry, text: JSON.stringify({ events: entry.events, workState: entry.workState, session: entry.session, continuation: entry.continuation, transferSeed: entry.transferSeed, transferReferences: entry.transferReferences }) }));
+  let changed = adoptAliases(data, rows, index);
+  const present = new Set();
   const files = [];
   for (const dir of fs.existsSync(root) ? fs.readdirSync(root, { withFileTypes: true }) : []) {
     if (!dir.isDirectory() || dir.isSymbolicLink()) continue;
     for (const child of fs.readdirSync(path.join(root, dir.name), { withFileTypes: true })) {
       if (!child.isFile() || child.isSymbolicLink()) continue;
       const file = path.join(root, dir.name, child.name), stat = fs.statSync(file);
+      present.add(file);
+      if (!index[file]) changed = true;
       const meta = index[file] ||= { path: file, name: child.name, createdAt: stat.birthtime.toISOString(), sourceSessionId: dir.name, aliases: [] };
-      const references = [];
-      for (const { entry, text } of contexts) {
-        const escaped = value => JSON.stringify(value).slice(1, -1);
-        const named = Object.entries(entry.files || {}).some(([token, ref]) => ref.path === file && text.includes(escaped(token)));
-        if (named || text.includes(escaped(file)) || text.includes(encodeURIComponent(file)) || text.includes(encodeURIComponent(JSON.stringify({ path: file, name: meta.name })))) {
-          references.push({ sessionId: entry.sessionId, title: entry.title || entry.sessionId, archived: !!entry.archivedAt });
-        }
-      }
-      files.push({ ...meta, size: stat.size, token: attachmentToken(file, meta.name), references });
+      files.push({ ...meta, size: stat.size, token: attachmentToken(file, meta.name), ...(references ? { references: [] } : {}) });
     }
   }
-  for (const file of Object.keys(index)) if (!files.some(row => row.path === file)) delete index[file];
-  writeJson(indexFile, index);
+  for (const file of Object.keys(index)) if (!present.has(file)) { delete index[file]; changed = true; }
+  if (changed) writeJson(indexFile, index);
+  if (references && files.length) for (const entry of rows) {
+    appendReferences(files, entry, referencedPaths(files, referenceContext(entry), entry.events));
+  }
   return files.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+export function appendReferences(files, entry, hits) {
+  for (const file of files) if (hits.has(file.path)) {
+    file.references.push({ sessionId: entry.sessionId, title: entry.title || entry.sessionId, archived: !!entry.archivedAt });
+  }
 }
 export function deleteAttachments(data, paths, entries, confirmed) {
   if (confirmed !== true || !Array.isArray(paths) || !paths.length) throw new Error('请明确确认要删除的附件');
-  const files = listAttachments(data, entries), selected = paths.map(file => files.find(row => row.path === file));
+  const files = listAttachments(data, entries, { references: false }), selected = paths.map(file => files.find(row => row.path === file));
   if (selected.some(row => !row)) throw new Error('附件不存在，请刷新列表');
   const result = { cleaned: 0, bytes: 0, errors: [] };
   for (const row of selected) {
     try { fs.unlinkSync(fileOf(data, row.path)); result.cleaned++; result.bytes += row.size; }
     catch (error) { result.errors.push(error.message); }
   }
-  listAttachments(data, entries);
+  listAttachments(data, entries, { references: false });
   return result;
 }

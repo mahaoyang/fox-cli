@@ -1,3 +1,4 @@
+import { referenceContext } from '../../domain/attachment-references.mjs';
 import { createConversationPages } from './conversation-pages.mjs';
 import { createLazyHistory } from '../../foundation/lazy-history.mjs';
 import fs from 'node:fs';
@@ -161,7 +162,7 @@ export function createConversationPersistence({
     reads.clear();
     reader = undefined;
   }
-  function readDiskPage(profile, session, before) {
+  function requestRead(payload) {
     if (closed) throw new Error('会话存储已关闭');
     if (!reader) {
       reader = new Worker(new URL('./conversation-reader.mjs', import.meta.url), { workerData: { file: databaseFile } });
@@ -180,8 +181,20 @@ export function createConversationPersistence({
     reader.ref();
     return new Promise((resolve, reject) => {
       reads.set(id, { resolve, reject });
-      reader.postMessage({ id, profile, session, before });
+      try { reader.postMessage({ id, ...payload }); }
+      catch (error) {
+        reads.delete(id);
+        if (!reads.size) reader.unref();
+        reject(error);
+      }
     });
+  }
+  function readAttachmentReferences(profile, entry, files) {
+    histories.attach(profile, entry);
+    const current = histories.capture(entry);
+    return requestRead({ profile, session: entry.sessionId, references: {
+      files, context: referenceContext(entry), events: current.dirty ? current.events : undefined,
+    } });
   }
   async function readTranscriptPage(profile, entry, { before, historyVersion } = {}) {
     for (;;) {
@@ -191,7 +204,7 @@ export function createConversationPersistence({
       const current = histories.capture(entry);
       const page = current.dirty
         ? historyPage(current.events, before, before == null ? historyContext(current.events) : undefined)
-        : transcriptIndex.readIndexed(profile, entry.sessionId, before) ?? await readDiskPage(profile, entry.sessionId, before);
+        : transcriptIndex.readIndexed(profile, entry.sessionId, before) ?? await requestRead({ profile, session: entry.sessionId, before });
       if (entry.historyVersion === version) return { ...page, historyVersion: version };
     }
   }
@@ -208,5 +221,5 @@ export function createConversationPersistence({
     closing = Promise.all([worker?.terminate(), reading?.terminate()]).finally(() => { histories.dispose(); db.close(); });
     return closing;
   }
-  return { readTranscriptPage, writeStatus: () => writeError, save: scheduler.save, checkpoint: scheduler.checkpoint, schedule, close, databaseFile };
+  return { readAttachmentReferences, readTranscriptPage, writeStatus: () => writeError, save: scheduler.save, checkpoint: scheduler.checkpoint, schedule, close, databaseFile };
 }

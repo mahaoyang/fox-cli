@@ -11,7 +11,10 @@ try {
   await page.route('http://fox.test/**', async route => {
     const url = new URL(route.request().url());
     if (url.pathname === '/') return route.fulfill({ contentType: 'text/html', body: '<meta charset="utf-8"><button id="attachment-library-open">管理附件</button><div id="toast"></div>' });
-    if (url.pathname === '/api/attachments') return route.fulfill({ json: { files } });
+    if (url.pathname === '/api/attachments') {
+      const lightweight = url.searchParams.get('references') === '0';
+      return route.fulfill({ json: { files: lightweight ? files.map(({ references, ...rest }) => rest) : files } });
+    }
     if (url.pathname === '/api/attachments/preview') return route.fulfill({ json: { kind: 'text', text: 'kept original content' } });
     if (url.pathname === '/api/attachments/delete') {
       const body = route.request().postDataJSON(); assert.equal(body.confirmed, true); deleted.push(...body.paths);
@@ -21,12 +24,17 @@ try {
     await route.fulfill({ contentType: 'text/javascript', body: await readPublicAsset(url.pathname) });
   });
   await page.goto('http://fox.test/');
+  const startup = page.waitForResponse('**/api/attachments?references=0');
   await page.evaluate(async () => { (await import('/modules/attachment-library.js')).initAttachmentLibrary({ sessionId: () => 'new' }); });
+  await startup;
   await page.getByRole('button', { name: '管理附件' }).click();
   await page.locator('[data-pick]').first().waitFor();
   assert.equal(await page.locator('[data-pick]').count(), 2);
   await page.locator('[data-preview-file]').first().click();
   await page.getByText('kept original content', { exact: true }).waitFor();
+  const focus = page.waitForResponse('**/api/attachments?references=0');
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await focus;
   await page.locator('[data-unused]').check();
   assert.equal(await page.locator('[data-pick]').count(), 1);
   await page.locator('[data-all]').click(); await page.locator('[data-delete]').click();

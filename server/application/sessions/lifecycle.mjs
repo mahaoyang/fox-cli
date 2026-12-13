@@ -207,7 +207,7 @@ export function createSessionLifecycle(deps) {
       if (tombstones[id][sid].nativePending) warning = `会话已删除，CLI 资源待回收：${tombstones[id][sid].nativeError}`;
       if (e.session?.nativeSessionId && e.session.nativeSessionId !== sid) tombstones[id][e.session.nativeSessionId] = { deletedAt: now() };
       writeJson(file, tombstones);
-      listAttachments(DATA, [...conversations.values()].flatMap(rows => [...rows.values()]));
+      listAttachments(DATA, [...conversations.values()].flatMap(rows => [...rows.values()]), { references: false });
       conversationState.remove(id, sid);
       deps.onRemoved?.(id, sid);
       if (sessions.get(id) === sid) conversationState.select(id, null);
@@ -303,7 +303,7 @@ export function createSessionLifecycle(deps) {
     // collect an owned CLI session now, and leave the durable tombstone for retry
     // if the CLI is unavailable or deletion fails.
     await collectNative(id, e.sessionId, tombstones[id][e.sessionId]);
-    listAttachments(DATA, [...conversations.values()].flatMap(rows => [...rows.values()]));
+    listAttachments(DATA, [...conversations.values()].flatMap(rows => [...rows.values()]), { references: false });
     conversationState.remove(id, e.sessionId);
     // Resource cleanup requires the conversation to have left the catalog,
     // just as it does for permanent deletion from history.
