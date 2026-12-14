@@ -274,6 +274,9 @@ html[data-glass="on"] .modal-card {
   white-space: nowrap;
 }
 .modal-card .secondary-button.small.icon-only { aspect-ratio: 1; padding: 0; }
+.modal-card #app-sync-time { width: 24px; height: 24px; min-height: 24px; padding: 0; border-radius: 6px; background: transparent; color: var(--muted); }
+.modal-card #app-sync-time:hover:not(:disabled) { background: color-mix(in oklch, var(--text) 10%, transparent); color: var(--text); }
+.modal-card #app-sync-time .lucide { width: 14px; height: 14px; }
 .modal-card .secondary-button:hover:not(:disabled) {
   border: 0;
   background: color-mix(in oklch, var(--text) 12%, transparent);

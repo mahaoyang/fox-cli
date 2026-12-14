@@ -30,9 +30,9 @@ try{
  assert.equal(await page.locator('#profile-template').count(),0);
  await page.locator('#modal-cancel').click();
  await page.locator('#accounts-close').click();
- assert.equal(await page.locator('#auto-compact').isEnabled(),true);
+ assert.equal(await page.locator('#compact-threshold-display').isEnabled(),true);
  const remember=page.waitForResponse(response=>response.url().endsWith('/session-defaults')&&response.request().method()==='PATCH');
- await page.locator('#auto-compact').check();await remember;
+ await page.locator('#compact-threshold-display').click();await remember;
  assert.equal(await page.locator('#composer-defaults').getAttribute('aria-label'),'重置默认');
  let current=(await api('/api/state')).instances.find(item=>item.id===a.id);
  assert.equal(current.conversations.length,0,'adjusting an empty composer must not create a session');
@@ -49,7 +49,7 @@ try{
  await page.locator('#composer-defaults').click();await reset;
  assert.equal(await page.locator('#defaults-menu').count(),0);
  assert.equal(await page.locator('#composer-defaults').getAttribute('aria-label'),'重置默认');
- assert.equal(await page.locator('#auto-compact').isChecked(),true,'reset does not change the active session');
+ assert.equal(await page.locator('#compact-threshold-display').getAttribute('aria-pressed'),'true','reset does not change the active session');
  assert.equal(await page.locator('#compact-threshold').inputValue(),'80');
  await page.locator('#session-tab-new').click();await page.locator('#session-modal').waitFor({state:'visible'});
  assert.equal(await page.locator('#session-auto').isChecked(),false);assert.equal(await page.locator('#session-threshold').inputValue(),'93');

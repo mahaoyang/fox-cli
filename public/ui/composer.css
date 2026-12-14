@@ -68,12 +68,9 @@
 .usage-status > * { flex: 0 0 auto; white-space: nowrap; }
 .composer-hint { grid-area: 1 / 1; place-self: end; display: inline-flex; align-items: center; gap: var(--space-4); max-width: 100%; min-width: 0px; white-space: nowrap; visibility: hidden; pointer-events: none; }
 .composer-hint.is-visible { visibility: visible; }
-.auto-compact-controls { display: inline-flex; align-items: center; gap: var(--space-6); white-space: nowrap; }
-.auto-compact { display: inline-flex; align-items: center; gap: var(--space-4); white-space: nowrap; font-size: inherit; color: var(--muted); }
-.compact-threshold { display: inline-flex; align-items: center; gap: var(--space-4); white-space: nowrap; font-size: inherit; color: var(--muted); }
-.auto-compact { cursor: pointer; gap: 5px; }
-.compact-threshold { margin-left: 0px; }
+.compact-threshold { display: inline-flex; align-items: center; gap: var(--space-4); white-space: nowrap; font-size: inherit; color: var(--muted); margin-left: 0px; }
 .compact-threshold .text-button { padding: 0px; min-width: 0px; font: inherit; color: var(--muted); }
+.compact-threshold .text-button.is-active { color: var(--user-accent); }
 .compact-threshold input { box-sizing: content-box; width: 3ch; min-width: 0px; padding: 0px; border-top: 0px; border-right: 0px; border-left: 0px; border-image: initial; border-bottom: 1px solid var(--line); border-radius: 0px; background: transparent; color: var(--text); font: inherit; text-align: left; appearance: textfield; }
 .compact-threshold input::-webkit-inner-spin-button { appearance: none; }
 .composer-input textarea { grid-area: 1 / 2; }
@@ -143,7 +140,7 @@ html[data-glass="on"] .scroll-to-bottom {
 }
 .composer-bottom { container: composer-toolbar / inline-size; align-items: end; margin-top: var(--space-8); }
 /* Separators belong to control groups, in the composer toolbar. */
-.usage-status > :is(#credit-usage, #context-usage, .auto-compact-controls, .model-controls:not(.chat-target)) {
+.usage-status > :is(#credit-usage, #context-usage, .model-controls:not(.chat-target)) {
   position: relative;
   padding-inline-start: var(--space-10);
   background: linear-gradient(var(--line), var(--line)) left center / 1px 12px no-repeat;

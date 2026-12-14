@@ -131,7 +131,7 @@ try {
  await page.locator('#history-modal').waitFor({state:'hidden'});
  await page.waitForFunction(()=>document.querySelector('#prompt-input').value==='saved draft');
  assert.match(await page.locator('#current-model').textContent(),/model-b|Model B/i);
- assert.equal(await page.locator('#auto-compact').isChecked(),true);
+ assert.equal(await page.locator('#compact-threshold-display').getAttribute('aria-pressed'),'true');
  assert.equal(await page.locator('#compact-threshold-display').textContent(),'73%');
  assert.match(await page.locator('#messages').textContent(),/saved conversation/);
  await page.locator('.session-tab.active .tab-label').dblclick();

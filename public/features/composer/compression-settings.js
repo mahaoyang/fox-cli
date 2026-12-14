@@ -15,40 +15,55 @@ export function createCompressionSettings({ state, selected, resources, composer
   }, 1000);
   let autoCompactEnabled = false;
   let compactThreshold = 80;
-  $('#auto-compact').checked = autoCompactEnabled;
-  $('#compact-threshold').value = compactThreshold;
-  $('#compact-threshold-display').textContent = `${compactThreshold}%`;
+  const thresholdInput = $('#compact-threshold');
+  const thresholdDisplay = $('#compact-threshold-display');
+  function syncThresholdVisual() {
+    const nativeCompaction = agentExecution(selected()?.provider, currentAgentSession(selected())).nativeCompaction;
+    const status = autoCompactEnabled ? '已开启' : '已关闭';
+    thresholdDisplay.textContent = `${compactThreshold}%`;
+    thresholdDisplay.setAttribute('aria-pressed', String(autoCompactEnabled));
+    thresholdDisplay.classList.toggle('is-active', autoCompactEnabled);
+    thresholdDisplay.title = nativeCompaction
+      ? `自动压缩（${status}）：CLI 自行管理原生压缩，开启后达到 ${compactThreshold}% 时额外触发 Fox 压缩。单击启停，双击修改阈值`
+      : `自动压缩（${status}）：上下文达到 ${compactThreshold}% 时自动压缩。单击启停，双击修改阈值`;
+  }
+  thresholdInput.value = compactThreshold;
+  syncThresholdVisual();
   function compressionKey() { return selected()?.sessionId ? `${state.selected}:${selected().sessionId}` : null; }
   function syncCompressionSettings() {
     const key = compressionKey(), value = composerWorkSettings(selected(), resources.get(key));
     autoCompactEnabled = value.autoCompact === true;
     compactThreshold = value.threshold || 80;
-    $('#auto-compact').checked = autoCompactEnabled;
-    $('#auto-compact').disabled = !selected();
-    $('#compact-threshold').disabled = !selected();
-    $('#compact-threshold-display').disabled = !selected();
-    const nativeCompaction = agentExecution(selected()?.provider, currentAgentSession(selected())).nativeCompaction;
-    $('#auto-compact').closest('label').title = nativeCompaction
-      ? 'CLI 自行管理原生压缩。开启此开关会按设定阈值额外触发 Fox 压缩。'
-      : '上下文用量达到阈值时自动压缩对话';
-    $('#compact-threshold').value = compactThreshold;
-    $('#compact-threshold-display').textContent = `${compactThreshold}%`;
+    thresholdInput.disabled = !selected();
+    thresholdDisplay.disabled = !selected();
+    thresholdInput.value = compactThreshold;
+    syncThresholdVisual();
   }
   async function changeComposerSetting(patch) {
     const key = compressionKey();
     if (key) resources.set(key, patch);
     try { await composerDefaults.remember(patch); } catch (error) { toast(error, { prefix: '默认值保存失败：', suffix: '' }); }
   }
-  $('#auto-compact').onchange = () => { autoCompactEnabled = $('#auto-compact').checked; void changeComposerSetting({ autoCompact: autoCompactEnabled }); };
-  const thresholdInput = $('#compact-threshold');
-  const thresholdDisplay = $('#compact-threshold-display');
+  let clickTimer = 0;
   thresholdDisplay.onclick = () => {
+    if (clickTimer) { clearTimeout(clickTimer); clickTimer = 0; return; }
+    const profile = state.selected, key = compressionKey();
+    clickTimer = setTimeout(() => {
+      clickTimer = 0;
+      if (profile !== state.selected || key !== compressionKey()) return;
+      autoCompactEnabled = !autoCompactEnabled;
+      syncThresholdVisual();
+      void changeComposerSetting({ autoCompact: autoCompactEnabled });
+    }, 220);
+  };
+  thresholdDisplay.ondblclick = () => {
+    if (clickTimer) { clearTimeout(clickTimer); clickTimer = 0; }
     thresholdDisplay.classList.add('hidden'); thresholdInput.classList.remove('hidden');
     thresholdInput.value = compactThreshold; thresholdInput.dataset.original = String(compactThreshold); thresholdInput.focus(); thresholdInput.select();
   };
   thresholdInput.onblur = () => {
     compactThreshold = Math.min(100, Math.max(1, Number(thresholdInput.value) || compactThreshold));
-    thresholdInput.value = compactThreshold; thresholdDisplay.textContent = `${compactThreshold}%`;
+    thresholdInput.value = compactThreshold; syncThresholdVisual();
     thresholdInput.classList.add('hidden'); thresholdDisplay.classList.remove('hidden');
     if (compactThreshold !== Number(thresholdInput.dataset.original)) void changeComposerSetting({ threshold: compactThreshold });
   };

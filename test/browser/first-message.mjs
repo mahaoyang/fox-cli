@@ -62,7 +62,7 @@ try {
   assert.equal(entry.workState.autoCompact, true);
   assert.equal(entry.workState.threshold, 67);
   assert.equal(entry.trustAllTools, false);
-  assert.equal(await page.locator('#auto-compact').isChecked(), true);
+  assert.equal(await page.locator('#compact-threshold-display').getAttribute('aria-pressed'), 'true');
   assert.equal(await page.locator('#compact-threshold').inputValue(), '67');
   assert.equal(await page.locator('#prompt-input').evaluate(element => element.value), '');
   await page.unroute('**/sessions');
