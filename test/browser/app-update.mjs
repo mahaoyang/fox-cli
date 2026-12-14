@@ -59,7 +59,7 @@ try {
     const { height, borderRadius, borderWidth, backgroundColor } = getComputedStyle(node);
     return { height, borderRadius, borderWidth, backgroundColor };
   };
-  assert.deepEqual(await clock.evaluate(style), await page.locator('#app-update-check').evaluate(style));
+  assert.deepEqual(await clock.evaluate(style), { height: '24px', borderRadius: '6px', borderWidth: '0px', backgroundColor: 'rgba(0, 0, 0, 0)' });
   const bounds = await clock.evaluate(node => ({ width: node.offsetWidth, height: node.offsetHeight }));
   assert.equal(bounds.width, bounds.height);
   await clock.click();
