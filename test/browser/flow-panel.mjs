@@ -87,7 +87,10 @@ try {
     document.querySelector('#flow-toggle').click();
     const { bindLocalPaths } = await import('/modules/local-paths.js');
     window.openedPaths = [];
-    bindLocalPaths({ selected: () => ({ id: 'fixture', sessionId: 'A' }), api: async (url, method, data) => openedPaths.push(data.path), toast: message => { throw new Error(String(message)); } });
+    bindLocalPaths({ selected: () => ({ id: 'fixture', sessionId: 'A' }), api: async (url, method, data) => {
+      openedPaths.push(data.path);
+      if (data.path === 'publish/封面.jpg') return { candidates: ['/甲/publish/封面.jpg', '/乙/publish/封面.jpg'] };
+    }, toast: message => { throw new Error(String(message)); } });
   });
   assert.equal(await page.locator('.flow-panel:not(.storybook-panel)').isVisible(), true);
   assert.equal(await page.locator('.flow-card strong').textContent(), '<script>safe</script>');
@@ -119,6 +122,15 @@ try {
   await artifacts.nth(4).getByText('打开位置', { exact: true }).click();
   await artifacts.nth(5).getByText('打开目录', { exact: true }).click();
   assert.deepEqual(await page.evaluate(() => openedPaths), ['/tmp/成片/unknown.bin', '/tmp/成片/']);
+  await page.evaluate(() => {
+    const link = document.createElement('button');
+    link.dataset.localPath = 'publish/封面.jpg';
+    document.querySelector('.flow-panel').append(link);
+    link.click();
+    link.remove();
+  });
+  await page.locator('.path-choices button').filter({hasText:'/乙/'}).click();
+  await page.waitForFunction(() => openedPaths.at(-1) === '/乙/publish/封面.jpg');
   assert.equal(await artifacts.nth(5).getByText('预览', { exact: true }).isVisible(), false);
   await page.locator('#flow-toggle').click();
   await page.evaluate(() => { testGraph.nodes[0].status = 'done'; testFlow.sync('A', flowMessages()); });

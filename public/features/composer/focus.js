@@ -46,6 +46,7 @@ export function createComposerFocus({ input, root, surfaces = [] }) {
   }
   function keydown(event) {
     if (event.key === 'Tab') { pending = false; return; }
+    if (input.contains(event.target)) { pending = false; return; }
     if (owns(event.target) && ['Enter', 'Escape'].includes(event.key)) {
       pending = true;
       settle();

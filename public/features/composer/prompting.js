@@ -489,7 +489,7 @@ export function createPrompting({ clearConversation, isClearing, annotations, st
   }
   const promptHistory = createComposerHistory({ input: $('#prompt-input'), selected, confirm: text => {
     const input = $('#prompt-input');
-    input.value = text; input.setSelectionRange(text.length, text.length); saveDraft();
+    input.value = text; saveDraft();
   } });
   $('#prompt-input').addEventListener('keydown', e => {
     if (promptHistory.handle(e)) return;

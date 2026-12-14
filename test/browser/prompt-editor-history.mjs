@@ -70,6 +70,20 @@ try {
  await sizingStyle.evaluate(el=>el.remove());
  const state=()=>page.evaluate(()=>{const e=document.querySelector('#prompt-input');return [e.value,e.selectionStart,e.selectionEnd];});
  const select=(text,start,end=start)=>page.evaluate(({text,start,end})=>{const e=document.querySelector('#prompt-input');if(text!==null)e.value=text;e.focus();e.setSelectionRange(start,end);},{text,start,end});
+ await select('【后台执行：任务】后文',6,9);
+ await page.keyboard.press('Control+x');
+ assert.deepEqual(await state(),['【后台执行：】后文',6,6]);
+ await page.keyboard.press('Control+v');
+ assert.equal((await state())[0],'【后台执行：任务】后文');
+ await select('前后',1);
+ await page.evaluate(()=>{
+   const e=document.querySelector('#prompt-input');
+   e.setRangeText('⟦上传中:1⟧',1,1);
+   e.settleAttachment('⟦上传中:1⟧','⟦image.png⟧');
+   e.dispatchEvent(new Event('input',{bubbles:true}));
+ });
+ await page.keyboard.type('X');
+ assert.equal((await state())[0],'前⟦image.png⟧X后');
  // Native trailing caret placeholders must never become persisted newlines.
  for (const text of ['', 'typing', 'line\n', 'line\n\n', '⟦example.txt⟧']) {
    await select(text,text.length);
@@ -201,6 +215,8 @@ try {
  await page.evaluate(async text=>{
    const {createComposerHistory}=await import('/features/composer/history-controller.js');
    const input=document.querySelector('#prompt-input');
+   const {createComposerFocus}=await import('/features/composer/focus.js');
+   createComposerFocus({input,root:input.parentElement});
    const history=createComposerHistory({ input, selected:()=>({id:'profile',sessionId:'session'}), confirm:value=>{input.value=value;} });
    input.addEventListener('keydown',history.handle);
    input.value='';
@@ -215,7 +231,8 @@ try {
  assert.equal(await preview.textContent(),'Windows 要安装什么 <b>原样显示</b> '+fileName);
  assert.equal(await preview.locator('b').count(),0);
  await page.keyboard.press('Enter');
- assert.equal((await state())[0],historyText);
+ await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+ assert.deepEqual(await state(),[historyText,historyText.length,historyText.length]);
  assert.equal(await page.locator('#prompt-input .prompt-file-name').textContent(),fileName);
  console.log('prompt editor history browser PASS');
 } finally {await browser.close();}

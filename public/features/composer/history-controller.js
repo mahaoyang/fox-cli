@@ -13,7 +13,13 @@ export function createComposerHistory({ input, selected, confirm }) {
   preview.setAttribute('aria-label', '历史命令预览，点击或 Enter 确认，Esc 取消');
   input.parentElement.append(preview);
   const navigation = createPromptHistory({ input, scope: () => `${selected()?.id}:${selected()?.sessionId}`,
-    entries: () => (cache.get(`${selected()?.id}:${selected()?.sessionId}`) || []).map(row => row.text), confirm,
+    entries: () => (cache.get(`${selected()?.id}:${selected()?.sessionId}`) || []).map(row => row.text),
+    confirm(text) {
+      confirm(text);
+      input.focus();
+      input.setSelectionRange(input.value.length, input.value.length);
+      input.scrollTop = input.scrollHeight;
+    },
     preview: text => {
       preview.innerHTML = text === null ? '' : renderUserText(text.replace(/\s*\r?\n\s*/g, ' ↵ '));
       preview.classList.toggle('hidden', text === null);

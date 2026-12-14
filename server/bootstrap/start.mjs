@@ -52,6 +52,8 @@ import { createConversationPersistence } from '../infrastructure/persistence/con
 import { createEventPublisher } from '../infrastructure/events/hub.mjs';
 import { createProviderRuntime } from '../application/connections/runtime.mjs';
 import { createRuntimeResources } from '../infrastructure/processes/resources.mjs';
+import { createSteerAction } from '../application/tasks/control-actions.mjs';
+import { createProviderTaskProtocol } from '../infrastructure/providers/task-protocol.mjs';
 import { createQueueService } from '../application/queues/controller.mjs';
 import { createSessionService } from '../application/sessions/create.mjs';
 import { createModeService } from '../application/tasks/mode.mjs';
@@ -276,7 +278,8 @@ function cleanDurableOutput() {
 }
 const durableCleanup = durableTasks && setInterval(cleanDurableOutput, 3600000).unref();
 const promptService = createPromptService({ durableLaunch, transferReferences, runner, promptBlocks, conversations, lifecycle, initializations, reconnectSession, rpc, saveConversations, checkpointConversations, cancellingPrompts, publish, listTools: toolsService.listForPrompt, turnTiming, mountContexts });
-queueService = createQueueService({ runner, instances, conversations, lifecycle, modelService, compactService, promptService, sessionService, modeService, operation, saveConversations, publish, reconnectSession, startAcp });
+const steer = createSteerAction({ runner, promptBlocks, conversations, providerTasks: createProviderTaskProtocol({ rpc, notify }), initializations, hasActivePrompt, promptKey, cancellingPrompts });
+queueService = createQueueService({ steer, runner, instances, conversations, lifecycle, modelService, compactService, promptService, sessionService, modeService, operation, saveConversations, publish, reconnectSession, startAcp });
 const maintenance = createMaintenance({ collectAttachments, DATA, conversations, saveConversations, lifecycle, runtimes, appSettings });
 const cleanupAttachments = maintenance.cleanupAttachments;
 const runtimeResources = createRuntimeResources({

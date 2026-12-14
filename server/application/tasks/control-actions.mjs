@@ -4,7 +4,41 @@ import { actionResult } from '../result.mjs';
 import { randomUUID } from 'node:crypto';
 const CANCEL_FALLBACK_MS = 5000;
 
-export function createTaskControlActions({ durableTasks, runner, promptBlocks, modeService, compaction, acpProcesses, conversations, providerTasks, initializations, hasActivePrompt, promptKey, cancellingPrompts, settleCancelledPrompt, permissionRequests, answerPermission }) {
+export function createSteerAction({ runner, promptBlocks, conversations, providerTasks, initializations, hasActivePrompt, promptKey, cancellingPrompts }) {
+  return async (item, data, canSend = () => true) => {
+    // Only a definite rejection permits enqueueing. Transport failures leave
+    // acceptance unknown and must not cause a second delivery.
+    const rejected = error => actionResult(409, { error, code: 'steer_rejected' });
+    const id = item.id;
+    const sessionId = data.sessionId, key = promptKey(id, sessionId), message = String(data.text || '').trim();
+    const entry = conversations.get(id)?.get(sessionId);
+    const capabilities = resolveAgentCapabilities(initializations.get(id), item.provider, entry?.session);
+    const method = capabilities.operations.steer;
+    if (!method) return rejected('当前 CLI 未声明支持中途插话');
+    if (!hasActivePrompt(id, sessionId) || cancellingPrompts.has(key)) return rejected('当前没有可插话的运行任务');
+    if (hasPendingAttachments(message)) return actionResult(409, { error: '附件尚未就绪，请重新上传后发送', code: 'attachment_not_ready' });
+    if (!message || message.startsWith('/')) return rejected('插话仅支持普通消息');
+    const taskId = runner?.list(id).find(task => task.sessionId === sessionId)?.taskId;
+    let prompt;
+    try { prompt = await promptBlocks(message, entry, capabilities.prompt); }
+    catch (error) { return rejected(error.message); }
+    const payload = providerTasks.steerPayload(item, { sessionId, message, prompt, session: entry?.session });
+    if (!payload) return rejected('当前 CLI 插话不支持图片');
+    // Attachment resolution is asynchronous: do not steer a different or finished turn.
+    if (!hasActivePrompt(id, sessionId) || cancellingPrompts.has(key) || (taskId && runner.list(id).find(task => task.sessionId === sessionId)?.taskId !== taskId)) return rejected('当前回复已结束');
+    if (!canSend()) return rejected('队列已暂停或回复已切换');
+    let result;
+    try { result = await providerTasks.steer(id, method, { ...payload, messageId: randomUUID() }); }
+    catch (error) { if (error.rpcRejected) return rejected(error.message); throw error; }
+    if (result?.queued === false || result?.dropped) return rejected(result?.dropped || '插话未被接收');
+    if (result?.queued !== true) return actionResult(409, { error: '插话接收结果尚未确认，输入已保留，请检查对话后再试', code: 'steer_unconfirmed' });
+    return actionResult( 200, { result });
+  };
+}
+
+export function createTaskControlActions(deps) {
+  const { durableTasks, runner, modeService, compaction, acpProcesses, conversations, providerTasks, initializations, hasActivePrompt, promptKey, cancellingPrompts, settleCancelledPrompt, permissionRequests, answerPermission } = deps;
+  const steer = createSteerAction(deps);
   return async ({ operation: command, input = {}, query = new URLSearchParams(), id, variant, item }) => {
       if (command === 'cancel') {
         const data = input, sessionId = data.sessionId;
@@ -99,32 +133,7 @@ export function createTaskControlActions({ durableTasks, runner, promptBlocks, m
         catch (error) { if (error.rpcRejected) return actionResult(409, { error: error.message }); throw error; }
       }
 
-      if (command === 'steer') {
-        // Only a definite rejection permits enqueueing. Transport failures leave
-        // acceptance unknown and must not cause a second delivery.
-        const rejected = error => actionResult(409, { error, code: 'steer_rejected' });
-        const data = input;
-        const sessionId = data.sessionId, key = promptKey(id, sessionId), message = String(data.text || '').trim();
-        const entry = conversations.get(id)?.get(sessionId);
-        const capabilities = resolveAgentCapabilities(initializations.get(id), item.provider, entry?.session);
-        const method = capabilities.operations.steer;
-        if (!method) return rejected('当前 CLI 未声明支持中途插话');
-        if (!hasActivePrompt(id, sessionId) || cancellingPrompts.has(key)) return rejected('当前没有可插话的运行任务');
-        if (hasPendingAttachments(message)) return actionResult(409, { error: '附件尚未就绪，请重新上传后发送', code: 'attachment_not_ready' });
-        if (!message || message.startsWith('/')) return rejected('插话仅支持普通消息');
-        const taskId = runner?.list(id).find(task => task.sessionId === sessionId)?.taskId;
-        const prompt = await promptBlocks(message, entry, capabilities.prompt);
-        const payload = providerTasks.steerPayload(item, { sessionId, message, prompt, session: entry?.session });
-        if (!payload) return rejected('当前 CLI 插话不支持图片');
-        // Attachment resolution is asynchronous: do not steer a different or finished turn.
-        if (!hasActivePrompt(id, sessionId) || cancellingPrompts.has(key) || (taskId && runner.list(id).find(task => task.sessionId === sessionId)?.taskId !== taskId)) return rejected('当前回复已结束');
-        let result;
-        try { result = await providerTasks.steer(id, method, { ...payload, messageId: randomUUID() }); }
-        catch (error) { if (error.rpcRejected) return rejected(error.message); throw error; }
-        if (result?.queued === false || result?.dropped) return rejected(result?.dropped || '插话未被接收');
-        if (result?.queued !== true) return actionResult(409, { error: '插话接收结果尚未确认，输入已保留，请检查对话后再试', code: 'steer_unconfirmed' });
-        return actionResult( 200, { result });
-      }
+      if (command === 'steer') return steer(item, input);
 
       if (command === 'mode') { const data = input; const sessionId = data.sessionId; if (!sessionId) return actionResult( 409, { error: '请先创建会话' }); const result = await modeService.change(item, sessionId, data); return actionResult( 200, { result }); }
 

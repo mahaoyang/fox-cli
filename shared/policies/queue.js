@@ -10,7 +10,32 @@ export function mergeQueue(base = [], desired = [], current = [], consumed = [])
     if (retired.has(id)) continue;
     if (!before.has(id) || JSON.stringify(before.get(id)) !== JSON.stringify(entry)) merged.set(id, entry);
   }
-  const ordered = desired.map(entry => merged.get(entry.id)).filter(Boolean);
-  const seen = new Set(ordered.map(entry => entry.id));
-  return [...ordered, ...[...merged.values()].filter(entry => !seen.has(entry.id))];
+  // Keep concurrent additions (especially automatic compaction) in their
+  // server slots. Only an explicit drag may change the shared rows' order.
+  const existing = new Set(current.map(entry => entry.id));
+  const shared = id => existing.has(id) && next.has(id) && merged.has(id);
+  const order = [...next.keys()].filter(shared);
+  const baseline = [...before.keys()].filter(shared);
+  const moved = order.filter(id => before.has(id)).some((id, index) => id !== baseline[index]);
+  const insertions = new Map();
+  let additions = [];
+  for (const id of next.keys()) {
+    if (!merged.has(id)) continue;
+    if (!existing.has(id)) additions.push(merged.get(id));
+    else { insertions.set(id, additions); additions = []; }
+  }
+  const result = [];
+  let index = 0;
+  for (const id of existing) {
+    if (!merged.has(id)) continue;
+    const key = moved && shared(id) ? order[index++] : id;
+    result.push(...(insertions.get(key) || []), merged.get(key));
+  }
+  return result.concat(additions);
+}
+
+// A merged prompt retains every original ID until the provider settles it.
+export function reservedQueueIds(work) {
+  return [work?.queueRunning, work?.queueSteering].flatMap(command =>
+    command ? command.batchIds || [command.id] : []);
 }

@@ -11,16 +11,31 @@ function commandKind(command) {
   return command.text.match(/^\/(model|mode|help|clear)(?:\s|$)/)?.[1] || 'prompt';
 }
 
+function nextBatch(queue, control) {
+  const first = queue[0], entries = [first], seen = new Set([first.id]);
+  if (commandKind(first) === 'prompt') {
+    for (const next of queue.slice(1)) {
+      if (commandKind(next) !== 'prompt' || next.id === control.editingId || hasPendingAttachments(next.text)) break;
+      if (!seen.has(next.id)) entries.push(next);
+      seen.add(next.id);
+    }
+  }
+  const ids = entries.map(value => value.id);
+  const command = entries.length === 1 ? first : { ...first, batchIds: ids, text: entries.map(value => value.text).join('\n') };
+  return { entries, ids, command, pending: queue.filter(value => !seen.has(value.id)) };
+}
+
 function recordResult(work, command, status, error, task) {
-  const result = { id: command.id, kind: commandKind(command), status, error, startedAt: task?.startedAt, finishedAt: task?.finishedAt ?? Date.now() };
+  const result = { kind: commandKind(command), status, error, startedAt: task?.startedAt, finishedAt: task?.finishedAt ?? Date.now() };
   const previous = work.lastQueueResult;
   const history = work.queueResults || (previous ? [{ id: previous.id, kind: commandKind(previous), status: previous.status, error: previous.error }] : []);
-  work.queueResults = [...history.filter(value => value.id !== result.id), result].slice(-1000);
+  const ids = new Set(command.batchIds || [command.id]);
+  work.queueResults = [...history.filter(value => !ids.has(value.id)), ...Array.from(ids, id => ({ ...result, id }))].slice(-1000);
   work.lastQueueResult = { ...command, status, error };
 }
 
 // Queue execution has one owner on the server. No browser callback consumes entries.
-export function createQueueService({ runner, instances, conversations, lifecycle, modelService, compactService, promptService, sessionService, rpc, operation = () => undefined, saveConversations, publish, reconnectSession, startAcp, modeService = createModeService({ runner, conversations, lifecycle, reconnectSession, rpc }) }) {
+export function createQueueService({ steer, runner, instances, conversations, lifecycle, modelService, compactService, promptService, sessionService, rpc, operation = () => undefined, saveConversations, publish, reconnectSession, startAcp, modeService = createModeService({ runner, conversations, lifecycle, reconnectSession, rpc }) }) {
   const controllers = new Map(), versions = new Map(), profiles = new Map();
   const generation = randomUUID();
   let revision = 0;
@@ -32,12 +47,14 @@ export function createQueueService({ runner, instances, conversations, lifecycle
       const entry = get(id, sid);
       // The persisted reservation predates the provider call. Losing the
       // process leaves no reliable way to tell how far that call progressed.
-      if (entry?.workState?.queueRunning) {
-        const work = entry.workState, command = work.queueRunning;
-        work.queue = (work.queue || []).filter(value => value.id !== command.id);
-        work.queueConsumed = [...new Set([...(work.queueConsumed || []), command.id])].slice(-1000);
+      for (const slot of ['queueRunning', 'queueSteering']) {
+        const work = entry?.workState, command = work?.[slot];
+        if (!command) continue;
+        const ids = new Set(command.batchIds || [command.id]);
+        work.queue = (work.queue || []).filter(value => !ids.has(value.id));
+        work.queueConsumed = [...new Set([...(work.queueConsumed || []), ...ids])].slice(-1000);
         recordResult(work, command, 'unconfirmed', '应用重启，原任务结果待核实');
-        work.queueRunning = null;
+        work[slot] = null;
       }
       const control = { enabled: entry?.workState?.queueEnabled !== false, draining: false, pauseReason: entry?.workState?.queueEnabled === false ? 'user' : null, editing: false, editingId: null, editToken: null, wake: null, pendingAutoCompact: null };
       controllers.set(key, control);
@@ -56,7 +73,7 @@ export function createQueueService({ runner, instances, conversations, lifecycle
   }
   function snapshot(id, sid) {
     const control = state(id, sid);
-    return { generation, revision: versions.get(id)?.get(sid) || 0, sessionId: sid, enabled: control?.enabled === true, draining: control?.draining === true, pauseReason: control?.pauseReason || null, workState: get(id, sid)?.workState || {} };
+    return { generation, revision: versions.get(id)?.get(sid) || 0, sessionId: sid, enabled: control?.enabled === true, draining: Boolean(control?.draining || control?.steering), pauseReason: control?.pauseReason || null, workState: get(id, sid)?.workState || {} };
   }
   function emit(id, sid) {
     if (!versions.has(id)) versions.set(id, new Map());
@@ -99,7 +116,7 @@ export function createQueueService({ runner, instances, conversations, lifecycle
     for (const [sid, entry] of conversations.get(id) || []) {
       if (entry.archivedAt) continue;
       const control = profiles.get(id)?.get(sid);
-      if (control?.enabled || control?.draining) pause(id, sid);
+      if (control?.enabled || control?.draining || control?.steering) pause(id, sid);
     }
   }
   function resume(id, sid) {
@@ -251,19 +268,89 @@ export function createQueueService({ runner, instances, conversations, lifecycle
     if (result?.stopReason === 'cancelled') return 'cancelled';
     return result?.stopReason === 'end_turn';
   }
+  async function steerPending(item, sid, entry, control) {
+    const id = item.id, first = entry.workState.queue[0];
+    if (commandKind(first) !== 'prompt' || first.text.trimStart().startsWith('/') ||
+        editingNext(control, entry) || hasPendingAttachments(first.text) ||
+        lifecycle.isLocked(id, sid) || !operation(id, 'steer', sid)) return;
+    const active = () => runner.list(id).find(task => task.sessionId === sid && task.kind === 'prompt');
+    const turn = active();
+    if (!turn || (control.rejectedTurn === turn.taskId && control.rejectedHead === first.id)) return;
+    const { command, entries, ids, pending } = nextBatch(entry.workState.queue, control);
+    const canSend = () => control.enabled && get(id, sid) === entry && !entry.archivedAt &&
+      !lifecycle.isLocked(id, sid) && active()?.taskId === turn.taskId;
+    const pendingHeadId = pending[0]?.id;
+    control.steering = true;
+    entry.workState.queue = pending;
+    entry.workState.queueSteering = command;
+    let restore = true;
+    try {
+      await persist(id, sid);
+      if (!canSend()) return;
+      let response;
+      try {
+        response = await steer(item, { sessionId: sid, text: command.text }, canSend);
+      } catch (error) {
+        response = { value: { error: error.message } };
+      }
+      if (['steer_rejected', 'attachment_not_ready'].includes(response.value.code)) {
+        control.rejectedTurn = turn.taskId;
+        control.rejectedHead = first.id;
+        return;
+      }
+      restore = false;
+      const work = entry.workState;
+      work.queueConsumed = [...(work.queueConsumed || []), ...ids].slice(-1000);
+      const confirmed = response.status === 200;
+      const error = confirmed ? undefined : '插话接收结果待核实，未自动重发：' + response.value.error;
+      recordResult(work, command, confirmed ? 'succeeded' : 'unconfirmed', error);
+      if (error) publish(id, 'queue-attention', { sessionId: sid, message: error });
+    } catch (error) {
+      control.rejectedTurn = turn.taskId;
+      control.rejectedHead = first.id;
+      publish(id, 'queue-attention', { sessionId: sid, message: error.message });
+    } finally {
+      entry.workState.queueSteering = null;
+      if (restore) {
+        const queue = entry.workState.queue ||= [];
+        // A turn can finish and schedule auto-compaction during the RPC.
+        const priority = queue[0]?.autoCompact && queue[0].id !== pendingHeadId;
+        queue.splice(priority ? 1 : 0, 0, ...entries);
+      }
+      try {
+        if (get(id, sid) === entry) await persist(id, sid);
+      } catch (error) {
+        publish(id, 'queue-attention', { sessionId: sid, message: error.message });
+      }
+      control.steering = false;
+      if (get(id, sid) === entry) {
+        emit(id, sid);
+        if (control.enabled && entry.workState.queue?.length) void drain(id, sid);
+      }
+    }
+  }
   async function drain(id, sid) {
     const control = state(id, sid), item = instances.get(id), entry = get(id, sid);
-    if (control.draining || !control.enabled || runner.busy(id, sid)) return;
+    if (!control.enabled || control.steering) return;
+    // A queued prompt can itself be the active turn. Its drain owns queueRunning
+    // until completion, so steering uses an independent, durable reservation.
+    if (runner.busy(id, sid)) {
+      if (steer && entry?.workState?.queue?.length && item && !entry.archivedAt) {
+        await steerPending(item, sid, entry, control);
+      }
+      return;
+    }
+    if (control.draining) return;
     control.draining = true;
     let unavailable = false;
     try {
-      while (control.enabled && item && entry && !entry.archivedAt && !runner.busy(id, sid)) {
+      while (control.enabled && !control.steering && item && entry && !entry.archivedAt && !runner.busy(id, sid)) {
         if (lifecycle.isLocked(id, sid)) {
           waitForLifecycle(id, sid, control);
           break;
         }
-        const command = entry.workState?.queue?.[0];
-        if (!command) {
+        const first = entry.workState?.queue?.[0];
+        if (!first) {
           if (control.pauseReason === 'attachment') control.pauseReason = null;
           break;
         }
@@ -271,19 +358,20 @@ export function createQueueService({ runner, instances, conversations, lifecycle
           if (!control.pauseReason) control.pauseReason = 'editing';
           break;
         }
-        if (hasPendingAttachments(command.text)) {
+        if (hasPendingAttachments(first.text)) {
           control.pauseReason = 'attachment';
           break;
         }
         if (control.pauseReason === 'attachment') control.pauseReason = null;
         // Reserve before awaiting anything: queue contains pending work only.
-        entry.workState.queue = entry.workState.queue.filter(value => value.id !== command.id);
+        const { command, entries, ids, pending } = nextBatch(entry.workState.queue, control);
+        entry.workState.queue = pending;
         entry.workState.queueRunning = command;
         let consumed = false;
         const accepted = () => {
           if (consumed) return;
           consumed = true;
-          entry.workState.queueConsumed = [...(entry.workState.queueConsumed || []), command.id].slice(-1000);
+          entry.workState.queueConsumed = [...(entry.workState.queueConsumed || []), ...ids].slice(-1000);
         };
         try {
           try { await persist(id, sid); }
@@ -313,7 +401,7 @@ export function createQueueService({ runner, instances, conversations, lifecycle
         } finally {
           entry.workState.queueRunning = null;
           // A user stop before dispatch restores the unsent item.
-          if (!consumed) entry.workState.queue = [command, ...(entry.workState.queue || []).filter(value => value.id !== command.id)];
+          if (!consumed) entry.workState.queue = [...entries, ...(entry.workState.queue || []).filter(value => !ids.includes(value.id))];
         }
       }
     } catch (error) {
@@ -346,8 +434,8 @@ export function createQueueService({ runner, instances, conversations, lifecycle
   }
   function busy(id, sid) {
     const profile = profiles.get(id);
-    if (sid) { const control = profile?.get(sid); return Boolean(control?.draining && !control.lifecycleIntent); }
-    for (const control of profile?.values() || []) if (control.draining && !control.lifecycleIntent) return true;
+    if (sid) { const control = profile?.get(sid); return Boolean((control?.draining || control?.steering) && !control.lifecycleIntent); }
+    for (const control of profile?.values() || []) if ((control.draining || control.steering) && !control.lifecycleIntent) return true;
     return false;
   }
   function forget(id, sid) {
@@ -361,7 +449,7 @@ export function createQueueService({ runner, instances, conversations, lifecycle
     const work = get(profileId, sessionId).workState || {};
     const retained = work.queueResults?.find(result => result.id === taskId);
     const result = retained || (work.lastQueueResult?.id === taskId ? work.lastQueueResult : null);
-    const running = work.queueRunning?.id === taskId ? work.queueRunning : null;
+    const running = [work.queueRunning, work.queueSteering].find(value => value?.id === taskId || value?.batchIds?.includes(taskId));
     const command = result || running || work.queue?.find(command => command.id === taskId);
     if (!command) return null;
     const kind = retained?.kind || commandKind(command);

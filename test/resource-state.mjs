@@ -53,3 +53,18 @@ await new Promise(resolve => setTimeout(resolve, 650));
 assert.equal(attempts, 2, 'retry happens without another user action');
 assert.equal(resources.get('p:s').draft, 'latest edit');
 assert.equal(await resources.flush(), true);
+
+// A failed write plus a concurrent append must retry both new rows.
+let release;
+globalThis.fetch = () => new Promise(resolve => { release = resolve; });
+const first = { id: 'a', text: 'first' }, second = { id: 'b', text: 'second' };
+resources.set('p:s', { queue: [first] });
+const saving = resources.flush();
+await Promise.resolve();
+resources.set('p:s', { queue: [first, second] });
+release({ ok: false, status: 409 });
+await saving;
+resources.accept('p:s', { queue: [] });
+assert.deepEqual(resources.get('p:s').queue, [first, second]);
+globalThis.fetch = async () => ({ ok: true });
+await resources.flush();

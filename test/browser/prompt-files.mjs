@@ -29,6 +29,7 @@ try {
  const { token: noteToken } = await noteUpload;
  assert.ok(noteToken);
  await page.waitForFunction(token=>document.querySelector('#prompt-input').value===`before ${token} after`, noteToken);
+ assert.equal(await input.evaluate(el=>el.selectionStart),7+noteToken.length);
  for(const text of ['@exam','mail@example.com','line\n@exam']) {await input.evaluate((el,text)=>{el.value='';el.focus();el.setSelectionRange(0,0);const data=new DataTransfer();data.setData('text/plain',text);el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));},text);await page.waitForTimeout(200);assert.equal(await page.locator('.file-search').evaluate(el=>el.classList.contains('hidden')),true);assert.equal(await input.evaluate(el=>el.value),text);}
  await input.fill('read @exam');await page.locator('.file-search button').waitFor();await input.press('Enter');
  const workspaceToken = `⟦路径:${encodeURIComponent(path.join(session.session.cwd,'nested','example.txt'))}⟧`;

@@ -34,3 +34,7 @@ assert.deepEqual(
 );
 
 console.log('PASS: new session titles reuse the lowest free number globally without changing session IDs');
+const folder = 'C:\\projects\\视频剪辑\\';
+assert.equal(catalog.rememberSession('profile-a', { sessionId: 'named', cwd: folder }, { folder }).title, '视频剪辑');
+const uuid = '/projects/724317bc-c487-4046-bc74-3dbb2537a8dc';
+assert.equal(catalog.rememberSession('profile-a', { sessionId: 'generated', cwd: uuid }, { folder: uuid }).title, '会话 3');

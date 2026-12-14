@@ -143,7 +143,7 @@ export function createSessionService({ newWorkspace, normalizeDirectory, ensureW
           removed: members.map(([profileId, old]) => ({ profileId, sessionId: old.sessionId })),
         } };
       }
-      const createdEntry = Object.assign(rememberSession(id, created), entry);
+      const createdEntry = Object.assign(rememberSession(id, created, { folder: automatic ? undefined : cwd }), entry);
       await saveConversations();
       publish(id, 'status', { status: 'running', sessionId: created.sessionId, session: created });
       return { sessionId: created.sessionId, session: created, entry: createdEntry };

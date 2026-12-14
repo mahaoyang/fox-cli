@@ -1,4 +1,4 @@
-import { mergeQueue } from '../../shared/policies/queue.js';
+import { mergeQueue, reservedQueueIds } from '../../shared/policies/queue.js';
 // Durable work belongs to profiles/sessions, never to a browser preference.
 export function createResourceState({ instances, report, settled = () => {} }) {
   const records = new Map();
@@ -21,7 +21,7 @@ export function createResourceState({ instances, report, settled = () => {} }) {
     if ((value.revision || 0) < (get(key).revision || 0)) return;
     const patch = pending.get(key);
     if (patch?.queue) {
-      patch.queue = mergeQueue(patch.queueBase, patch.queue, value.queue, [...(value.queueConsumed || []), ...(value.queueRunning ? [value.queueRunning.id] : [])]);
+      patch.queue = mergeQueue(patch.queueBase, patch.queue, value.queue, [...(value.queueConsumed || []), ...reservedQueueIds(value)]);
       patch.queueBase = value.queue || [];
     }
     records.set(key, { ...value, ...patch });
@@ -30,6 +30,12 @@ export function createResourceState({ instances, report, settled = () => {} }) {
   function flush() {
     writes = writes.then(sendPending);
     return writes;
+  }
+  function restorePending(key, value) {
+    const retry = { ...value, ...pending.get(key) };
+    // The newer edit was based on an optimistic write that never landed.
+    if (value.queueBase) retry.queueBase = value.queueBase;
+    pending.set(key, retry);
   }
   async function sendPending() {
     clearTimeout(timer);
@@ -43,7 +49,7 @@ export function createResourceState({ instances, report, settled = () => {} }) {
           // A session reconnect/structural operation temporarily fences storage.
           // Keep the latest local edits and retry after that operation releases it.
           if (records.has(key)) {
-            pending.set(key, { ...value, ...pending.get(key) });
+            restorePending(key, value);
             clearTimeout(timer); timer = setTimeout(flush, 500);
           }
           return;
@@ -62,7 +68,7 @@ export function createResourceState({ instances, report, settled = () => {} }) {
         }
       } catch (error) {
         if (records.has(key)) {
-          pending.set(key, { ...value, ...pending.get(key) });
+          restorePending(key, value);
           report(error.message, key);
         }
       } finally {

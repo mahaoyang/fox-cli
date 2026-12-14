@@ -15,8 +15,10 @@ function nextSessionTitle() {
   while (used.has(String(number))) number++;
   return `会话 ${number}`;
 }
-function rememberSession(id, created, { notify = true } = {}) {
-  const entry = { sessionId: created.sessionId, title: nextSessionTitle(), cwd: created.cwd, createdAt: new Date().toISOString(), lastActivityAt: new Date().toISOString(), session: created, events: [], settings: copySettings(instances.get(id).settings), workState: sessionWorkSettings(instances.get(id).settings) };
+function rememberSession(id, created, { notify = true, folder } = {}) {
+  const name = folder?.replaceAll('\\', '/').split('/').filter(Boolean).at(-1);
+  const generated = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(name);
+  const entry = { sessionId: created.sessionId, title: name && !generated && !/^[a-z]:$/i.test(name) ? name : nextSessionTitle(), cwd: created.cwd, createdAt: new Date().toISOString(), lastActivityAt: new Date().toISOString(), session: created, events: [], settings: copySettings(instances.get(id).settings), workState: sessionWorkSettings(instances.get(id).settings) };
   conversationState.put(id, entry);
   conversationState.select(id, created.sessionId);
   if (notify) changed(id);

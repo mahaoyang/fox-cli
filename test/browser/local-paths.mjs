@@ -50,6 +50,28 @@ try {
    for (let i = 0; i < 40; i++) { if (await fs.stat(opened).catch(() => null)) break; await new Promise(resolve => setTimeout(resolve, 25)); }
    assert.deepEqual(JSON.parse(await fs.readFile(opened)), [folder]);
  }
+ // A duplicate project must wait for an explicit choice. Escape opens nothing.
+ const candidates = ['/a/publish/cover.jpg', '/b/publish/cover.jpg'];
+ const reveals = [];
+ await page.route('**/open-directory', route => {
+   const { path } = route.request().postDataJSON();
+   reveals.push(path);
+   return route.fulfill({ json: candidates.includes(path) ? { ok: true } : { ok: false, candidates } });
+ });
+ const link = page.getByRole('button', { name: '相对文件', exact: true });
+ const chooser = page.getByRole('dialog', { name: '选择视频项目' });
+ await link.click();
+ await chooser.waitFor();
+ await page.keyboard.press('Escape');
+ await chooser.waitFor({ state: 'detached' });
+ assert.equal(reveals.length, 1);
+ await link.click();
+ await chooser.waitFor();
+ const openedChoice = page.waitForResponse('**/open-directory');
+ await chooser.getByRole('button', { name: candidates[1] }).click();
+ await openedChoice;
+ assert.equal(reveals.length, 3);
+ assert.equal(reveals.at(-1), candidates[1]);
  assert.equal(page.url(), initial); assert.equal(popups, 0); assert.deepEqual(errors, []);
  console.log('PASS browser: local/relative/file URI links invoke OS file manager, line suffixes resolve, web links remain external and unsafe links are stripped');
 } finally { await browser?.close(); server.kill(); await once(server, 'exit'); await fs.rm(dir, { recursive: true, force: true }); }

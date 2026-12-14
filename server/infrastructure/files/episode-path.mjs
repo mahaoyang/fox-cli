@@ -36,7 +36,7 @@ export async function findEpisodePath(source, { channelId, selectedTools, listTo
       && (tool.name === 'video-studio' || path.basename(tool.path || '') === 'video-studio'))) return null;
   const root = episodesRoot(env);
   for (const stage of ['active', 'archive']) {
-    let match;
+    const matches = [];
     for (const channel of await directories(path.join(root, stage))) {
       if (channelId && path.basename(channel) !== channelId) continue;
       const groups = stage === 'active' ? [channel] : await directories(channel);
@@ -44,12 +44,14 @@ export async function findEpisodePath(source, { channelId, selectedTools, listTo
         for (const episode of await directories(group)) {
           const file = path.join(episode, relative);
           if (!await exists(file) || !await exists(path.join(episode, 'project.json'))) continue;
-          if (match) throw new Error('多个视频项目存在该路径，请使用完整路径');
-          match = file;
+          matches.push(file);
         }
       }
     }
-    if (match) return match;
+    if (matches.length > 1) {
+      throw Object.assign(new Error('多个视频项目存在该路径'), { candidates: matches.sort() });
+    }
+    if (matches.length) return matches[0];
   }
   return null;
 }

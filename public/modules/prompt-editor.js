@@ -142,7 +142,14 @@ export function initPromptEditor(old = document.querySelector('#prompt-input')) 
     // Keep the native IME text node and selection alive during composition.
     const template = document.createElement('template');
     template.innerHTML = renderAttachment(replacement);
+    // Replacing the chip collapses a DOM range immediately after it to its left.
+    const saved = !composing && document.activeElement === input ? selection() : null;
+    const before = saved && value();
     for (const node of matches) node.replaceWith(template.content.firstElementChild.cloneNode(true));
+    if (saved) {
+      const adjust = pos => pos + (before.slice(0, pos).split(token).length - 1) * (replacement.length - token.length);
+      setSelection(...saved.map(adjust));
+    }
     updateEmptyState();
     return true;
   };
@@ -242,11 +249,18 @@ export function initPromptEditor(old = document.querySelector('#prompt-input')) 
   input.addEventListener('keydown',e=>{if(!e.isComposing && (e.ctrlKey||e.metaKey) && ['z','y'].includes(e.key.toLowerCase())) {e.preventDefault();undo(e.key.toLowerCase()==='y'||e.shiftKey);}},true);
   input.addEventListener('copy',e=>{const [a,b]=selection();if(a!==b){e.preventDefault();writePromptClipboard(e.clipboardData,value().slice(a,b));}});
   input.addEventListener('cut', e => {
-    const [start, end] = selection();
+    let [start, end] = selection();
     if (start === end) return;
     e.preventDefault();
     const text = value();
-    if (splitsTask(text, start, end)) return;
+    // Dragging across a non-selectable bracket can include it in the DOM range.
+    const task = parseBackgrounds(text).find(t => t.closed && start >= t.start && end <= t.end
+      && start < t.to && end > t.from && (start > t.start || end < t.end));
+    if (task) {
+      start = Math.max(start, task.from);
+      end = Math.min(end, task.to);
+    }
+    if (start >= end || splitsTask(text, start, end)) return;
     writePromptClipboard(e.clipboardData, text.slice(start, end));
     input.setRangeText('', start, end);
     changed('deleteByCut');

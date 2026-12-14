@@ -67,8 +67,11 @@ try {
   assert.equal(await reveal(), active);
   await assert.rejects(reveal({ selectedTools: ['other'] }), /不存在/);
   await assert.rejects(reveal({ channelId: undefined }), /多个视频项目/);
-  await createVideo('active/one/duplicate');
-  await assert.rejects(reveal(), /多个视频项目/);
+  const duplicate = await createVideo('active/one/duplicate');
+  await assert.rejects(reveal(), error => {
+    assert.deepEqual(error.candidates, [active, duplicate].map(folder => path.join(folder, path.basename(relative))).sort());
+    return true;
+  });
   const local = await createVideo('.');
   assert.equal(await reveal(), local);
 } finally { await fs.rm(dir, { recursive: true, force: true }); }

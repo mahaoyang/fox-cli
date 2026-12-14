@@ -5,6 +5,15 @@ import { createSessionRunner } from '../server/foundation/task-runner.mjs';
 import { createQueueService } from '../server/application/queues/controller.mjs';
 import { createSessionEditActions } from '../server/application/sessions/edit-actions.mjs';
 import { mergeQueue } from '../shared/policies/queue.js';
+{
+  const [a, b, c, compact] = ['a', 'b', 'c', '/compact'].map(text => ({ id: text, text }));
+  const edited = { ...a, text: 'updated' };
+  assert.deepEqual(mergeQueue([a, b], [edited, b, c], [compact, a, b]), [compact, edited, b, c]);
+  assert.deepEqual(mergeQueue([a, b], [a, b, c], [a, compact, b]), [a, compact, b, c]);
+  assert.deepEqual(mergeQueue([a, b], [b, a], [compact, a, b]), [compact, b, a]);
+  assert.deepEqual(mergeQueue([a, b], [a, b], [b, a]), [b, a]);
+  assert.deepEqual(mergeQueue([], [a, a, c], [compact]), [compact, a, c]);
+}
 const operations = [], events = [];
 let queue, release, cancelled = false, compactError = false, compactStatus = 'completed';
 const runner = createSessionRunner({ onChange: task => queue?.taskChanged(task) });
@@ -23,7 +32,7 @@ queue.resume('p', 's'); queue.resume('p', 's');
 assert.deepEqual(operations, [], 'queue cannot interrupt a running reply');
 release({ stopReason: 'end_turn' }); await active.promise;
 for (let n = 0; n < 30 && entry.workState.queue.length; n++) await setImmediate();
-assert.deepEqual(operations, ['compact', 'first', 'second']);
+assert.deepEqual(operations, ['compact', 'first\nsecond']);
 await setImmediate();
 assert.equal(queue.busy('p'), false);
 assert.deepEqual(entry.workState.queueConsumed, ['c', 'a', 'b']);
@@ -147,7 +156,7 @@ console.log('PASS: automatic compaction throttling skips once; manual throttling
   let service, finish, rejectCurrent;
   const seen = [];
   const profile = { id: 'reserved', provider: 'kiro' };
-  const conversation = { workState: { queue: [{ id: 'running', text: 'current' }, { id: 'later', text: 'later' }] } };
+  const conversation = { workState: { queue: [{ id: 'running', text: 'current' }] } };
   const execution = createSessionRunner({ onChange: task => service?.taskChanged(task) });
   service = createQueueService({ runner: execution, instances: new Map([[profile.id, profile]]), conversations: new Map([[profile.id, new Map([['s', conversation]])]]), lifecycle: { isLocked: () => false }, saveConversations: async () => {}, publish() {},
     compactService: { run: async () => { seen.push('compact'); return { status: 'completed' }; } },
@@ -159,11 +168,12 @@ console.log('PASS: automatic compaction throttling skips once; manual throttling
   });
   service.resume(profile.id, 's');
   for (let n = 0; n < 10 && !finish; n++) await setImmediate();
+  conversation.workState.queue.push({ id: 'later', text: 'later' });
   assert.equal(conversation.workState.queueRunning.id, 'running');
   assert.deepEqual(conversation.workState.queue.map(x => x.id), ['later']);
   const edit = createSessionEditActions({ lifecycle: { isLocked: () => false }, conversations: new Map([[profile.id, new Map([['s', conversation]])]]), saveConversations: async () => {} });
   await edit({ operation: 'work-state', id: profile.id, item: profile, input: { sessionId: 's', value: {
-    queueBase: [{ id: 'running', text: 'current' }, { id: 'later', text: 'later' }],
+    queueBase: [{ id: 'running', text: 'current' }],
     queue: [{ id: 'priority', kind: 'compact', text: '/compact', autoCompact: true }, { id: 'running', text: 'edited while executing' }, { id: 'later', text: 'later' }],
   } } });
   assert.deepEqual(conversation.workState.queue.map(x => x.id), ['priority', 'later'], 'stale save cannot restore the running item');
@@ -174,10 +184,11 @@ console.log('PASS: automatic compaction throttling skips once; manual throttling
   for (let n = 0; n < 30; n++) await setImmediate();
   assert.deepEqual(seen, ['current', 'compact', 'later']);
   assert.equal(conversation.workState.queueRunning, null);
-  conversation.workState.queue = [{ id: 'running', text: 'current' }, { id: 'later', text: 'later' }];
+  conversation.workState.queue = [{ id: 'running', text: 'current' }];
   finish = null;
   service.resume(profile.id, 's');
   for (let n = 0; n < 10 && !finish; n++) await setImmediate();
+  conversation.workState.queue.push({ id: 'later', text: 'later' });
   rejectCurrent(new Error('rate limit'));
   for (let n = 0; n < 20; n++) await setImmediate();
   assert.deepEqual(conversation.workState.queue.map(x => x.id), []);
@@ -200,13 +211,13 @@ console.log('PASS: running reservation is invisible to pending order, priority c
  assert.deepEqual(conversation.workState.queue.map(x=>x.id),['b','c']);
  service.finishEditing('edit','s');
  for(let n=0;n<20;n++) await setImmediate();
- assert.deepEqual(seen,['a','b','c']);
+ assert.deepEqual(seen,['a','b\nc']);
  conversation.workState.queue=[{id:'d',text:'d'}];
  service.pause('edit','s','editing','d');
  service.pause('edit','s');
  service.finishEditing('edit','s');
  for(let n=0;n<10;n++) await setImmediate();
- assert.deepEqual(seen,['a','b','c']);
+ assert.deepEqual(seen,['a','b\nc']);
  assert.equal(service.snapshot('edit','s').pauseReason,'user');
 }
 console.log('PASS: editing waits only at dispatch; terminal stop reasons continue; explicit stop survives edit completion');
@@ -231,7 +242,7 @@ console.log('PASS: stale edit completion cannot release a newer editor or overri
 for (const queued of [false, true]) {
  let service, finish, directReply;
  const seen = [], profile = { id: 'auto-reply', provider: 'kiro' };
- const conversation = { sessionId: 's', workState: { autoCompact: true, threshold: 80, queue: queued ? [{ id:'reply',text:'reply' }, {id:'next',text:'next'}] : [] }, events: [ { update: { sessionUpdate:'usage_update',used:90,size:100 } } ] };
+ const conversation = { sessionId: 's', workState: { autoCompact: true, threshold: 80, queue: queued ? [{ id:'reply',text:'reply' }] : [] }, events: [ { update: { sessionUpdate:'usage_update',used:90,size:100 } } ] };
  const execution = createSessionRunner({onChange: task => service?.taskChanged(task)});
  service = createQueueService({runner:execution,instances:new Map([[profile.id,profile]]), conversations:new Map([[profile.id,new Map([['s',conversation]])]]),lifecycle:{isLocked:()=>false},saveConversations(){},publish(){},
   initializations:new Map([[profile.id,{agentCapabilities:{_meta:{fox:{extensionMethods:['compact']}}}}]]),operation:()=> 'compact',
@@ -245,6 +256,7 @@ for (const queued of [false, true]) {
  if(queued) service.resume(profile.id,'s');
  else directReply = execution.start(profile.id,'s','prompt',async()=>{seen.push('reply');await new Promise(resolve=>{finish=resolve;});return {stopReason:'end_turn'};});
  for(let n=0;n<10&&!finish;n++) await setImmediate();
+ if (queued) conversation.workState.queue.push({id:'next',text:'next'});
  assert.deepEqual(seen,['reply'],'no compaction while reply is running');
  assert.equal(conversation.workState.queue.some(x=>x.autoCompact),false);
  finish();
@@ -308,6 +320,7 @@ console.log('PASS: missing and invalidated usage wait for a fresh snapshot and r
   const profile = { id: 'continuous' }, seen = [];
   const entry = { workState: { queue: [] } };
   const dependencies = {
+    compactService: { run: async () => ({ status: "completed" }) },
     runner: createSessionRunner(), instances: new Map([[profile.id, profile]]),
     conversations: new Map([[profile.id, new Map([['s', entry]])]]),
     lifecycle: { isLocked: () => false }, saveConversations() {}, publish() {},
@@ -324,7 +337,7 @@ console.log('PASS: missing and invalidated usage wait for a fresh snapshot and r
   for(let n=0;n<15;n++) await setImmediate();
   assert.deepEqual(seen,['a']);
   assert.equal(service.snapshot(profile.id, 's').enabled,true,'empty queue keeps run intent');
-  entry.workState.queue = ['cancel','fail','after'].map(text=>({id:text,text}));
+  entry.workState.queue = ['cancel','fail','after'].flatMap(text => [{id:text,text}, {id:'barrier-'+text, text:'/compact'}]);
   service.workChanged(profile.id,'s');
   for(let n=0;n<20;n++) await setImmediate();
   assert.deepEqual(seen,['a','cancel','fail','after'],'terminal results do not stop subsequent work');
@@ -352,7 +365,8 @@ console.log('PASS: continuous run across empty queues and terminal results; expl
 
 {
   const interrupted = { id: 'interrupted', text: 'do not replay after restart' };
-  const restored = { workState: { queueRunning: interrupted, queue: [interrupted], queueEnabled: false } };
+  const queueSteering = { id: 'a', batchIds: ['a', 'b'], text: 'a\nb' };
+  const restored = { workState: { queueRunning: interrupted, queueSteering, queue: [interrupted, { id: 'b', text: 'b' }], queueEnabled: false } };
   const service = createQueueService({
     runner, instances: new Map([['p', item]]), conversations: new Map([['p', new Map([['s', restored]])]]),
     lifecycle: { isLocked: () => false },
@@ -360,6 +374,71 @@ console.log('PASS: continuous run across empty queues and terminal results; expl
   assert.equal(service.getTask('p', 's', interrupted.id).status, 'unconfirmed');
   assert.equal(service.getTask('p', 'another', interrupted.id), null);
   assert.deepEqual(restored.workState.queue, []);
-  assert.deepEqual(restored.workState.queueConsumed, [interrupted.id]);
+  assert.deepEqual(restored.workState.queueConsumed, [interrupted.id, 'a', 'b']);
+  assert.equal(service.getTask('p', 's', 'b').status, 'unconfirmed');
   assert.equal(service.list('p')[0].result.status, 'unconfirmed');
 }
+
+// The active prompt may itself be queue-owned. A wake during steering must
+// neither duplicate delivery nor allow compression to overtake the batch.
+for (const outcome of ['accepted', 'unsupported', 'rejected', 'unknown', 'late-rejection']) {
+  const seen = [], profile = { id: 'batch' };
+  const entry = { workState: { queue: [{ id: 'start', text: 'start' }] } };
+  let service, finish, settle;
+  const execution = createSessionRunner({ onChange: task => service.taskChanged(task) });
+  service = createQueueService({
+    runner: execution, instances: new Map([[profile.id, profile]]),
+    conversations: new Map([[profile.id, new Map([['target', entry]])]]),
+    lifecycle: { isLocked: () => false }, saveConversations() {}, publish() {},
+    operation: (_, name) => name === 'steer' && outcome !== 'unsupported',
+    steer: async (_, data) => {
+      assert.equal(data.sessionId, 'target');
+      seen.push('steer:' + data.text);
+      await new Promise(resolve => { settle = resolve; });
+      if (outcome === 'unknown') throw new Error('connection closed');
+      return ['rejected', 'late-rejection'].includes(outcome) ? { status: 409, value: { code: 'steer_rejected' } } : { status: 200, value: {} };
+    },
+    compactService: { run: async () => { seen.push('compact'); return { status: 'completed' }; } },
+    promptService: { start: (_, sid, data) => execution.start(profile.id, sid, 'prompt', async () => {
+      seen.push(data.text);
+      if (data.text === 'start') await new Promise(resolve => { finish = resolve; });
+      data.onAccepted();
+      return { stopReason: 'end_turn' };
+    }) },
+  });
+  const wake = () => service.workChanged(profile.id, 'target');
+  wake();
+  await setImmediate();
+  entry.workState.queue = ['a', 'b', '/compact', 'c', 'd'].map(text => ({ id: text, text }));
+  wake(); wake();
+  await setImmediate();
+  const before = outcome === 'unsupported' ? ['start'] : ['start', 'steer:a\nb'];
+  assert.deepEqual(seen, before);
+  if (settle) {
+    assert.equal(service.getTask(profile.id, 'target', 'b').status, 'running');
+    if (outcome === 'late-rejection') {
+      finish();
+      await setImmediate();
+      entry.workState.queue.unshift({ id: 'auto', kind: 'compact', text: '压缩', autoCompact: true });
+      settle();
+      await setImmediate();
+      assert.deepEqual(seen, [...before, 'compact', 'a\nb', 'compact', 'c\nd']);
+      continue;
+    }
+    settle();
+    await setImmediate();
+    wake();
+    await setImmediate();
+    assert.deepEqual(seen, before);
+  }
+  finish();
+  await setImmediate();
+  const fallback = ['unsupported', 'rejected'].includes(outcome) ? ['a\nb'] : [];
+  assert.deepEqual(seen, [...before, ...fallback, 'compact', 'c\nd']);
+  for (const id of ['a', 'b', 'c', 'd']) {
+    assert.equal(entry.workState.queueConsumed.filter(value => value === id).length, 1);
+    assert.equal(service.getTask(profile.id, 'target', id).status,
+      outcome === 'unknown' && ['a', 'b'].includes(id) ? 'unconfirmed' : 'succeeded');
+  }
+}
+console.log('PASS: steering and fallback batch by compression, preserve target and avoid duplicate sends');

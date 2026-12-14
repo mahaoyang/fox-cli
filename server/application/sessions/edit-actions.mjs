@@ -1,5 +1,5 @@
 import { normalizeAnnotations } from '../../../shared/contracts/annotation-drafts.js';
-import { mergeQueue } from '../../../shared/policies/queue.js';
+import { mergeQueue, reservedQueueIds } from '../../../shared/policies/queue.js';
 import { liveSettingPatch } from '../../../shared/policies/settings.js';
 import { actionResult } from '../result.mjs';
 import { copySettings } from '../../domain/creation-settings.mjs';
@@ -30,14 +30,15 @@ export function createSessionEditActions({ mountContexts, save, lifecycle, conve
         if (Array.isArray(value.annotations)) clean.annotations = normalizeAnnotations(value.annotations);
         if (typeof value.draft === 'string') clean.draft = value.draft.slice(0, 200000);
         if (Array.isArray(value.queue)) {
-          const normalize = entries => entries.slice(0, 500).filter(e => e && typeof e.id === 'string' && typeof e.text === 'string').map(({ editing, ...entry }) => ({ ...entry, text: entry.text.slice(0, 200000) }));
+          const normalize = entries => entries.slice(0, 500).filter(e => e && typeof e.id === 'string' && typeof e.text === 'string').map(({ editing, batchIds, ...entry }) => ({ ...entry, text: entry.text.slice(0, 200000) }));
           const desired = normalize(value.queue);
           clean.queue = Array.isArray(value.queueBase)
             ? mergeQueue(normalize(value.queueBase), desired, target.workState?.queue, target.workState?.queueConsumed)
             : desired.filter(entry => !target.workState?.queueConsumed?.includes(entry.id));
           // The consumer owns its reservation; stale client saves cannot put it
           // back into pending work, edit it, or move it behind a new compaction.
-          clean.queue = clean.queue.filter(entry => entry.id !== target.workState?.queueRunning?.id).slice(0, 500);
+          const reserved = new Set(reservedQueueIds(target.workState));
+          clean.queue = clean.queue.filter(entry => !reserved.has(entry.id)).slice(0, 500);
         }
         // @new owns content only; its controls preview the current profile template.
         if (sessionId !== '@new') Object.assign(clean, liveSettingPatch(value));

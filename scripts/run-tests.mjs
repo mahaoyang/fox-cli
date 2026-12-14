@@ -20,6 +20,8 @@ const suite = browser ? [
   'browser/context-usage.mjs',
   'browser/sorting.mjs',
   'browser/channel-assets.mjs',
+  'browser/local-paths.mjs',
+  'browser/flow-panel.mjs',
   'browser/prompt-files.mjs',
   'browser/prompt-editor-history.mjs',
 ] : tests;

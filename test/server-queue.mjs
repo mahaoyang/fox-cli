@@ -20,7 +20,7 @@ try {
   const first = await api(route + '/sessions', {});
   const sid = first.sessionId;
   const active = await api(route + '/prompt', { sessionId: sid, text: 'first task', queued: true, async: true, requestId: 'first-request' });
-  await api(route + '/work-state', { sessionId: sid, value: { queue: [{ id: 'next', text: 'runs with no browser' }], queueBase: [] } }, 'PATCH');
+  await api(route + '/work-state', { sessionId: sid, value: { queue: [{ id: 'next', text: 'runs with no browser' }, { id: 'extra', text: 'second instruction' }], queueBase: [] } }, 'PATCH');
   // Saving pending work starts it by default; no browser resume is needed.
   // Creation and selection must not redirect the running queue.
   const second = await api(route + '/sessions', {});
@@ -36,7 +36,9 @@ try {
   assert.ok(row.workState.queueConsumed?.includes('next'), 'server continues queued task without SSE or a browser');
   assert.equal(profile.tasks.length, 0);
   const stored = await api(route + '/select-session', { sessionId: sid, connect: false });
-  assert.ok(stored.events.some(packet => packet.update?.content?.text === 'runs with no browser'));
+  assert.ok(stored.events.some(packet => packet.update?.content?.text === 'runs with no browser\nsecond instruction'));
+  assert.ok(stored.events.some(packet => packet.update?._meta?.kiro?.kind === 'steering_injected'), 'joined batch steered into active prompt');
+  assert.ok(row.workState.queueConsumed.includes('extra'));
   assert.equal(typeof stored.historyVersion, 'string');
   const unchanged = await api(route + '/select-session', { sessionId: sid, connect: false, historyVersion: stored.historyVersion });
   assert.equal(Object.hasOwn(unchanged, 'events'), false, 'matching history version avoids transferring the event list');

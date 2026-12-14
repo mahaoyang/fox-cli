@@ -26,10 +26,15 @@ export function createSessionFileActions({ listTools, openInFileManager, addFile
         if (data.target === 'path') {
           if (!entry) return actionResult( 400, { error: '会话不存在' });
           const { selectedTools, contexts } = readMounts(entry.workState?.mounts);
-          await openInFileManager(data.path, {
-            cwd: entry.cwd,
-            episode: { selectedTools, listTools, channelId: contexts['channel-bridge']?.channelId },
-          });
+          try {
+            await openInFileManager(data.path, {
+              cwd: entry.cwd,
+              episode: { selectedTools, listTools, channelId: contexts['channel-bridge']?.channelId },
+            });
+          } catch (error) {
+            if (!error.candidates) throw error;
+            return actionResult(200, { ok: false, candidates: error.candidates });
+          }
         } else {
           const directory = data.target === 'workspace' ? item.cwd : data.target === 'session' ? entry?.cwd : null;
           if (!directory) return actionResult( 400, { error: '目录不存在或未选择会话' });
