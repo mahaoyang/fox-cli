@@ -10,6 +10,7 @@ import { ApplicationError } from '../../../shared/contracts/errors.js';
 import { lastContextKey, readMounts } from '../../domain/session-mounts.mjs';
 import { sessionTrustAllTools } from '../../../shared/policies/settings.js';
 
+import { backgroundSummary, backgroundTaskName } from '../../../shared/contracts/background-task.js';
 import { parseBackgrounds } from '../../../shared/policies/background-request.js';
 
 function backgroundRequestBlock(client, mode, launch) {
@@ -64,6 +65,9 @@ export function createPromptService({ turnTiming, transferReferences, runner, pr
     const nextInjectedContexts = { ...mounts.injectedContexts };
     if (backgroundLaunch === 'connection' && taskTools.size && durableLaunch?.connectionGuidance) {
       toolLines.push(durableLaunch.connectionGuidance);
+    } else if (backgroundLaunch === 'provider-tool' && taskTools.size && durableLaunch) {
+      // Deferred tools need a discovery cue before the model chooses a shell.
+      toolLines.push(`${backgroundSummary} Use ${backgroundTaskName} for these jobs. Keep quick checks in foreground.`);
     }
     const index = toolLines.join('\n');
     const revisions = mounts.selectedTools.map(id => byId.get(id)?.contractRevision || '');

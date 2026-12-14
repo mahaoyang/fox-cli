@@ -136,7 +136,10 @@ console.log('PASS: Claude streamed blocks, resume without marker, advertised mod
           child.emit('close', 0);
         } else child.messages.push(message);
       });
-      if (!args.includes('--no-session-persistence')) children.push(child);
+      if (!args.includes('--no-session-persistence')) {
+        assert.match(args[args.indexOf('--append-system-prompt') + 1], /background for ASR transcription.*run_in_background: true/);
+        children.push(child);
+      }
       return child;
     },
     resolve: () => 'fixture', defaultModel: () => 'haiku', directory: root, configDirectory: root,

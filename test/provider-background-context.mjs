@@ -234,6 +234,8 @@ try {
   };
   const [taskTool] = (await (await request('tools/list')).json()).result.tools;
   assert.equal(taskTool.name, 'start_background_task');
+  assert.match(taskTool.description, /background for ASR transcription.*asr\.py.*Whisper.*wrappers.*later steps/);
+  assert.match(taskTool.description, /reading existing transcripts.*foreground.*ASR use kind job/);
   assert.match(taskTool.description, /long FFmpeg jobs.*Remotion Studio.*foreground/);
   assert.match(taskTool.description, /noninteractive packaging.*wails build.*electron-builder.*electron-forge.*scripts wrapping/);
   assert.match(taskTool.description, /interactive commands, help, version checks.*foreground/);

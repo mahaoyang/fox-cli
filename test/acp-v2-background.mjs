@@ -26,7 +26,7 @@ rl.on('line', line => {
    return reply({protocolVersion:2, capabilities:{session:{systemPrompt:{}}}});
  }
  if (method === 'session/new') {
-   if (!params.systemPrompt?.content[0]?.text.includes('bounded readiness')) return send({id,error:{code:-32602,message:'missing policy'}});
+   if (!params.systemPrompt?.content[0]?.text.match(/background for ASR transcription.*bounded readiness/)) return send({id,error:{code:-32602,message:'missing policy'}});
    return reply({sessionId:'s'+process.pid, configOptions:[{configId:'model',type:'select'}]});
  }
  if (method === 'session/resume') {

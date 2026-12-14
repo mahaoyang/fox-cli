@@ -213,6 +213,9 @@ assert.equal(emptyEntry.workState.mounts.pendingRefresh, undefined);
 emptyEntry.session = { foxBackgroundTool: true };
 await emptyService.start({ id: 'p', provider: 'codex' }, 'empty', { text: '放后台渲染' }).promise;
 assert.ok(outgoing.every(block => !block.text.includes('[Fox 后台任务]')));
+assert.match(outgoing[0].text, /ASR transcription.*start_background_task.*quick checks/);
+await emptyService.start({ id: 'p', provider: 'codex' }, 'empty', { text: '查看 asr.py --help' }).promise;
+assert.deepEqual(outgoing.map(block => block.text), ['查看 asr.py --help']);
 for (const provider of ['claude', 'kiro', 'antigravity', 'deepseek', 'codex']) {
   emptyEntry.session = { foxBackgroundTool: provider === 'codex' };
   await emptyService.start({ id: 'p', provider }, 'empty', { text: '检查文案【后台执行：渲染【第一集】】再【后台执行：打包】', queued: true }).promise;
