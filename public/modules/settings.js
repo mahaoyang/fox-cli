@@ -178,15 +178,16 @@ export function initSettings({ onProfilesImported = () => {} } = {}) {
     const current = r.systemInstall?.version || null;
     const target = r.latest?.version;
     const order = current && target ? target.localeCompare(current, undefined, { numeric: true }) : null;
-    const status = !installed ? '未安装' : current ? '当前 ' + current : '版本未知';
-    const label = !installed ? (target ? '安装 ' + target : '安装')
+    const status = installed ? (current ? '当前 ' + current : '版本未知')
+      : r.current ? 'Fox 托管 ' + r.current : '未安装';
+    const label = !installed ? (r.current ? '安装到系统' : '安装') + (target ? ' ' + target : '')
       : target && (order === null || order > 0) ? '升级 ' + target
       : order === 0 || order < 0 ? '已是最新' : '升级';
     const download = r.busy && r.phase?.includes('下载') && r.downloaded != null;
     const percent = r.busy ? r.percent ?? (download && r.total > 0 ? Math.min(100, Math.floor(r.downloaded / r.total * 100)) : null) : null;
     const bytes = download && (r.downloaded || r.total) ? ` · ${(r.downloaded / 1048576).toFixed(1)} MB${r.total ? ' / ' + (r.total / 1048576).toFixed(1) + ' MB' : ''}` : '';
-    const detail = r.error || r.cleanupError || r.phase || r.latest?.error ||
-      (installed ? r.systemInstall.path : '未检测到系统安装');
+    const location = [r.systemInstall?.path, r.current && 'Fox 托管版本 ' + r.current].filter(Boolean).join(' · ');
+    const detail = r.error || r.cleanupError || r.phase || r.latest?.error || location || '未检测到安装';
     const progress = percent == null ? '' : ` ${percent}%`;
     return `<div class="runtime-row" data-key="${esc(r.name)}"><div class="runtime-heading"><b>${esc(runtimeNames[r.name] || r.name)}</b>
       <span>${esc(status)}</span>
