@@ -13,6 +13,7 @@ const tests = (await readdir(directory, { withFileTypes: true }))
 const browser = process.argv.includes('--browser');
 const suite = browser ? [
   'browser/optional-components.mjs',
+  'browser/app-update.mjs',
   'browser/first-message.mjs',
   'browser/concurrent-sessions.mjs',
   'browser/navigation-races.mjs',

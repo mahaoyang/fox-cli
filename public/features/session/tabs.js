@@ -1,9 +1,10 @@
 import { $, esc, toast } from '../../modules/ui.js';
-import { browserPreference, rememberBrowserPreference } from '../../modules/preferences.js';
+import { bindSortable } from '../../modules/sortable.js';
+import { tabKey } from './tab-layout.js';
 import { createTabReplies } from './tab-replies.js';
 // Browser-style session tab strip: one ordered list across accounts, kept in a browser preference.
-export function createSessionTabs({ state, selectInstance, loadSession, archiveSessionTab, switchLinkedTab }) {
-  const tabKey = (profileId, sessionId) => `${profileId}:${sessionId}`;
+export function createSessionTabs({ state, tabLayout, selectInstance, loadSession, archiveSessionTab, switchLinkedTab }) {
+  bindSortable('#session-tabs', '.session-tab', tabLayout.reorder, { handle: null, onSettled: renderSessionTabs });
   const replies = createTabReplies({
     tabKey,
     selectedKey: () => tabKey(state.selected, state.instances.find(profile => profile.id === state.selected)?.sessionId),
@@ -21,53 +22,61 @@ export function createSessionTabs({ state, selectInstance, loadSession, archiveS
       dot.title = status === 'running' ? '正在回复' : status === 'unread' ? '有新回复' : '';
     }
   }
-  function tabOrder() { try { const value = JSON.parse(browserPreference('tab-order', '[]')); return Array.isArray(value) ? value : []; } catch { return []; } }
-  const saveTabOrder = keys => rememberBrowserPreference('tab-order', JSON.stringify(keys));
+  function createTab(key) {
+    const tab = document.createElement('div');
+    tab.className = 'session-tab';
+    tab.dataset.key = key;
+    tab.setAttribute('role', 'tab');
+    tab.innerHTML = '<span class="tab-dot"></span><span class="tab-label"></span><button class="tab-close" type="button" aria-label="关闭会话"><svg class="lucide" aria-hidden="true"><use href="/icons.svg#x"></use></svg></button>';
+    tab.onclick = event => {
+      if (!event.target.closest('.tab-close') && !tab.classList.contains('active')) {
+        openSessionTab(tab.dataset.profile, tab.dataset.tabSession);
+      }
+    };
+    const close = event => {
+      event.preventDefault(); event.stopPropagation();
+      void archiveSessionTab(tab.dataset.profile, tab.dataset.tabSession);
+    };
+    tab.querySelector('.tab-close').onclick = close;
+    tab.onauxclick = event => { if (event.button === 1) close(event); };
+    return tab;
+  }
+  let activeKey;
   function renderSessionTabs() {
     const box = $('#session-tabs');
-    if (box.querySelector('input')) { box._html = null; return; } // rename in progress; force a rebuild afterwards
-    const order = tabOrder(), rank = new Map(order.map((key, i) => [key, i]));
-    const groups = new Map();
-    for (const profile of state.instances) {
-      if (profile.archived) continue;
-      for (const session of profile.conversations || []) {
-        const nativeKey = tabKey(profile.id, session.sessionId);
-        const key = session.handoffGroup ? `handoff:${session.handoffGroup}` : nativeKey;
-        const group = groups.get(key) || { rank: order.length };
-        group.rank = Math.min(group.rank, rank.get(key) ?? order.length, rank.get(nativeKey) ?? order.length);
-        groups.set(key, group);
-        const active = profile.id === state.selected && session.sessionId === profile.sessionId;
-        // A late handoff result must not remove the tab the user navigated back to.
-        if (session.handoffBackground && !active) continue;
-        // Older conversations have no foreground marker. Keep a single representative.
-        const priority = Number(active) * 2 + Number(session.handoffBackground === false);
-        const lastActivity = session.lastActivityAt || '';
-        if (!group.tab || priority > group.priority || (priority === group.priority && lastActivity > group.lastActivity)) {
-          Object.assign(group, { tab: { profile, session, key }, priority, lastActivity });
-        }
-      }
+    const tabs = tabLayout.list();
+    if (box.querySelector('.sortable-ghost, input')) return;
+    const nodes = new Map([...box.children].map(node => [node.dataset.key, node]));
+    const keys = new Set(tabs.map(tab => tab.key));
+    let changed = false, activeTab;
+    for (const [key, node] of nodes) {
+      if (!keys.has(key)) { node.remove(); changed = true; }
     }
-    const tabs = [...groups.values()].filter(group => group.tab).sort((a, b) => a.rank - b.rank);
-    const html = tabs.map(({ tab: { profile, session, key } }) => {
-      const active = profile.id === state.selected && session.sessionId === profile.sessionId;
-      const name = esc(session.title || '会话');
-      return `<div class="session-tab ${active ? 'active' : ''}" role="tab" data-key="${esc(key)}" aria-selected="${active}" data-profile="${esc(profile.id)}" data-tab-session="${esc(session.sessionId)}" title="${name} · ${esc(profile.name)}"><span class="tab-dot"></span><span class="tab-label">${name}</span><button class="tab-close" type="button" data-close-session="${esc(session.sessionId)}" aria-label="关闭会话"><svg class="lucide" aria-hidden="true"><use href="/icons.svg#x"></use></svg></button></div>`;
-    }).join('');
-    if (box._html === html) { renderReplyDots(); return; }
-    closeMenu();
-    box._html = html; box.innerHTML = html;
+    for (const [index, { key, profile, session, active }] of tabs.entries()) {
+      const node = nodes.get(key) || createTab(key);
+      const name = session.title || '会话', title = `${name} · ${profile.name}`;
+      if (node.dataset.profile !== profile.id || node.dataset.tabSession !== session.sessionId ||
+          node.title !== title || node.classList.contains('active') !== active) {
+        node.dataset.profile = profile.id;
+        node.dataset.tabSession = session.sessionId;
+        node.title = title;
+        node.classList.toggle('active', active);
+        node.setAttribute('aria-selected', String(active));
+        node.querySelector('.tab-label').textContent = name;
+        node.querySelector('.tab-close').dataset.closeSession = session.sessionId;
+        changed = true;
+      }
+      if (box.children[index] !== node) { box.insertBefore(node, box.children[index] || null); changed = true; }
+      if (active) activeTab = node;
+    }
     renderReplyDots();
-    box.querySelectorAll('.session-tab').forEach(tab => {
-      tab.onclick = event => {
-        if (event.target.closest('.tab-close')) return;
-        if (tab.classList.contains('active')) return;
-        openSessionTab(tab.dataset.profile, tab.dataset.tabSession);
-      };
-      tab.querySelector('.tab-close').onclick = event => { event.stopPropagation(); void archiveSessionTab(tab.dataset.profile, tab.dataset.tabSession); };
-      tab.onauxclick = event => { if (event.button === 1) { event.preventDefault(); void archiveSessionTab(tab.dataset.profile, tab.dataset.tabSession); } };
-    });
+    if (!changed) return;
+    closeMenu();
     bindOverflow(box);
-    box.querySelector('.session-tab.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    if (activeTab && activeTab.dataset.key !== activeKey) {
+      activeTab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+    activeKey = activeTab?.dataset.key;
     updateOverflow(box);
   }
   // Overflowing strips: wheel scrolls sideways, edges fade only where tabs are hidden, and a menu lists every tab.
@@ -119,5 +128,5 @@ export function createSessionTabs({ state, selectInstance, loadSession, archiveS
     }
     loadSession(sessionId).catch(e => toast(e));
   }
-  return { tabKey, tabOrder, saveTabOrder, renderSessionTabs, openSessionTab, connectTabReplies: replies.connect, forgetTabReply: replies.forget };
+  return { renderSessionTabs, openSessionTab, connectTabReplies: replies.connect, forgetTabReply: replies.forget };
 }

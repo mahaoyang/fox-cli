@@ -14,7 +14,7 @@ try {
     }
     if (pathname === '/api/app-update') return route.fulfill({ json: { current: '0.2.0' } });
     if (pathname === '/api/app-update/check') return route.fulfill({ status: mode === 'error' ? 502 : 200, json: mode === 'error' ? { error: '检查更新失败' } : { current: '0.2.0', latest: '0.3.0', available: mode === 'new', published: true, url: 'https://github.com/mahaoyang/fox-cli/releases/tag/v0.3.0' } });
-    try { await route.fulfill({ contentType: pathname.endsWith('.css') ? 'text/css' : 'text/javascript', body: await readPublicAsset(pathname) }); }
+    try { await route.fulfill({ contentType: pathname.endsWith('.svg') ? 'image/svg+xml' : pathname.endsWith('.css') ? 'text/css' : 'text/javascript', body: await readPublicAsset(pathname) }); }
     catch { await route.fulfill({ status: 404, body: '' }); }
   });
   await page.goto('http://fox.test/');
@@ -32,11 +32,15 @@ try {
   await page.waitForFunction(() => document.querySelector('#app-update-note').textContent.includes('失败'));
   assert(await page.locator('#app-update-check').isEnabled());
   assert.equal(await page.locator('#app-update-auto').isVisible(), false);
+  assert(await page.locator('#app-sync-time').isHidden());
   await page.reload();
+  await page.mouse.move(0, 0);
+  await page.addStyleTag({ content: "* { transition: none !important }" });
   await page.evaluate(async () => {
     const state = { current: '1.0.2', installable: true, autoUpdate: true };
     window.installCalls = 0;
-    window.foxDesktop = { update: {
+    window.foxDesktop = { platform: 'win32', update: {
+      syncTime: async () => { window.clockCalls = (window.clockCalls || 0) + 1; return '已校时'; },
       info: async () => state,
       check: async () => ({ latest: '1.0.3', available: true, published: true, installer: {} }),
       setAuto: async autoUpdate => Object.assign(state, { autoUpdate }),
@@ -49,6 +53,18 @@ try {
   });
   const auto = page.getByRole('switch', { name: '自动更新' });
   await auto.waitFor();
+  const clock = page.getByRole('button', { name: '校准时间' });
+  await clock.waitFor();
+  const style = node => {
+    const { height, borderRadius, borderWidth, backgroundColor } = getComputedStyle(node);
+    return { height, borderRadius, borderWidth, backgroundColor };
+  };
+  assert.deepEqual(await clock.evaluate(style), await page.locator('#app-update-check').evaluate(style));
+  const bounds = await clock.evaluate(node => ({ width: node.offsetWidth, height: node.offsetHeight }));
+  assert.equal(bounds.width, bounds.height);
+  await clock.click();
+  assert.equal(await page.evaluate(() => window.clockCalls), 1);
+  assert(await clock.isEnabled());
   assert.equal(await auto.isChecked(), true);
   await page.evaluate(() => window.deliverUpdateStatus({ installable: true, autoUpdate: true, pendingVersion: '1.0.3' }));
   assert.match(await page.locator('#app-update-auto-note').innerText(), /新版本已就绪/);

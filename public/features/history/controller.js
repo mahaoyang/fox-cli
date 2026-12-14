@@ -2,56 +2,63 @@ import { browserPreference, rememberBrowserPreference, rememberSwitch, switchPre
 import { bindSortable } from '../../modules/sortable.js';
 import { reconcileProfiles } from '../../modules/profile-state.js';
 import { initHistoryPreview } from './preview.js';
-import { previousAfterDeletion } from '../../modules/selection.js';
+import { logicalKey } from '../session/tab-layout.js';
 import { $, esc, toast, confirmAction } from '../../modules/ui.js';
 import { api } from '../../modules/api.js';
 import { providerFor } from '../../../shared/policies/providers.js';
 import { enabledCleanupKinds, runCleanup } from '../../modules/cleanup.js';
 
-export function createHistoryController({ openSessionTab, state, selected, conversationScope, historyScope, resources, saveDraft, persistChatWork, renderSessions, renderMessages, loadSession, invalidateSession = () => {}, setConfigOptions, setContextUsage, rememberActiveTab, focusPromptInput, activityFor, releaseActivity, clearChatWork }) {
-  async function archiveCurrentSession() {
-    if (state.busy) return toast('请先停止当前任务');
-    const item = selected(), sessionId = item?.sessionId;
-    if (!sessionId) return;
-    const isCurrent = conversationScope.capture();
-    saveDraft(); persistChatWork();
-    if (!await resources.flush()) return toast('保存中...');
-    if (!isCurrent()) return;
-    try {
-      state.queueMayContinue = false;
-      const result = await api(`/api/instances/${item.id}/archive-session`, 'POST', { sessionId });
-      releaseActivity(`${item.id}:${sessionId}`);
-      item.conversations = item.conversations.filter(e => e.sessionId !== sessionId);
-      if (!isCurrent()) { renderSessions(); return; }
-      conversationScope.invalidate();
-      item.sessionId = result.sessionId;
-      state.messages = []; setConfigOptions([]); setContextUsage(null);
-      rememberActiveTab(); renderSessions(); renderMessages();
-      if (result.sessionId) await loadSession(result.sessionId);
-      toast('会话已关闭', { label: '撤销', run: () => restoreArchivedSession(item.id, sessionId) });
-    } catch (e) { toast(e); }
-  }
+export function createHistoryController({ tabLayout, openSessionTab, state, conversationScope, historyScope, resources, saveDraft, persistChatWork, renderSessions, renderMessages, loadSession, invalidateSession = () => {}, setConfigOptions, setContextUsage, rememberActiveTab, focusPromptInput, activityFor, releaseActivity, clearChatWork }) {
   async function archiveSessionTab(profileId, sessionId) {
-    const profile = state.instances.find(x => x.id === profileId);
-    if (!profile) return;
-    if (profileId === state.selected && sessionId === profile.sessionId) return archiveCurrentSession();
-    if (activityFor(`${profileId}:${sessionId}`).busy || profile.activeSessionIds?.includes(sessionId)) return toast('该会话正在回复，请先停止');
+    const profile = state.instances.find(row => row.id === profileId);
+    const entry = profile?.conversations?.find(row => row.sessionId === sessionId);
+    if (!entry) return;
+    const key = logicalKey(profileId, entry);
+    const active = () => state.selected === profileId && profile.sessionId === sessionId;
+    const foreground = active();
+    if (foreground) {
+      if (state.busy) return toast('请先停止当前任务');
+      const current = conversationScope.capture();
+      saveDraft(); persistChatWork();
+      if (!await resources.flush()) return toast('保存中...');
+      if (!current()) return;
+      state.queueMayContinue = false;
+    } else if (activityFor(`${profileId}:${sessionId}`).busy || profile.activeSessionIds?.includes(sessionId)) {
+      return toast('该会话正在回复，请先停止');
+    }
     try {
       const result = await api(`/api/instances/${profileId}/archive-session`, 'POST', { sessionId });
       releaseActivity(`${profileId}:${sessionId}`);
-      profile.conversations = (profile.conversations || []).filter(e => e.sessionId !== sessionId);
-      if (profile.sessionId === sessionId) profile.sessionId = result.sessionId;
-      renderSessions();
+      profile.conversations = profile.conversations.filter(row => row.sessionId !== sessionId);
+      const { neighbor, before } = tabLayout.close(key);
+      if (!active()) {
+        if (profile.sessionId === sessionId) profile.sessionId = result.sessionId;
+        renderSessions();
+        return;
+      }
+      conversationScope.invalidate();
+      if (neighbor && neighbor.profile.id !== profileId) {
+        profile.sessionId = null; // Don't cache the closed transcript under the fallback.
+        openSessionTab(neighbor.profile.id, neighbor.session.sessionId);
+        profile.sessionId = result.sessionId;
+      } else {
+        profile.sessionId = neighbor?.session.sessionId || null;
+        state.messages = []; setConfigOptions([]); setContextUsage(null);
+        rememberActiveTab(); renderSessions(); renderMessages();
+        if (profile.sessionId) await loadSession(profile.sessionId);
+      }
+      toast('会话已关闭', { label: '撤销', run: () => restoreArchivedSession(profileId, sessionId, { before }) });
     } catch (e) { toast(e); }
   }
-  async function restoreArchivedSession(profileId, sessionId, { activate = true } = {}) {
+  async function restoreArchivedSession(profileId, sessionId, { stillOpen = () => true, before } = {}) {
     const isCurrent = conversationScope.latest('resume');
     const entry = await api(`/api/instances/${profileId}/resume-session`, 'POST', { sessionId, historyPage: true });
     resources.accept(`${profileId}:${entry.sessionId}`, entry.workState || {});
     const snapshot = await api('/api/state');
     state.instances = reconcileProfiles(state.instances, snapshot.instances);
-    if (!isCurrent()) { renderSessions(); return; }
-    if (!activate && profileId !== state.selected) { renderSessions(); return; }
+    const restored = state.instances.find(p => p.id === profileId)?.conversations?.find(row => row.sessionId === entry.sessionId);
+    if (restored) tabLayout.open(logicalKey(profileId, restored), before);
+    if (!isCurrent() || !stillOpen()) { renderSessions(); return; }
     if (profileId !== state.selected) { openSessionTab(profileId, entry.sessionId); return; }
     await loadSession(entry.sessionId, { connect: false, onHistoryReady: focusPromptInput });
   }
@@ -169,7 +176,7 @@ export function createHistoryController({ openSessionTab, state, selected, conve
     const entry = historyEntry(button.dataset.resume); if (!entry) return;
     const isCurrent = historyScope.capture(); button.disabled = true;
     try {
-      await restoreArchivedSession(entry.profileId, entry.sessionId);
+      await restoreArchivedSession(entry.profileId, entry.sessionId, { stillOpen: isCurrent });
       if (isCurrent()) { historyScope.invalidate(); $('#history-modal').classList.add('hidden'); }
     } catch (e) { if (!isCurrent()) return; $('#history-error').textContent = e.message; $('#history-error').classList.remove('hidden'); }
     finally { button.disabled = false; }
@@ -262,23 +269,14 @@ export function createHistoryController({ openSessionTab, state, selected, conve
   $('#delete-session-confirm').onclick = async () => {
     const target = { ...deleteTarget }, activity = activityFor(`${deleteTarget.profileId}:${deleteTarget.sessionId}`);
     if (activity.busy) return; activity.busy = true; $('#delete-session-confirm').disabled = true;
-    const profile = state.instances.find(item => item.id === target.profileId);
-    const previousSessionId = previousAfterDeletion(profile?.conversations || [], target.sessionId, 'sessionId');
-    let selectNext = false;
     try {
       const result = await api(`/api/instances/${target.profileId}/delete-session`, 'POST', { sessionId: target.sessionId, cleanWorkspace: !$('#cleanup-workspace').disabled && $('#cleanup-workspace').checked });
       invalidateSession(target.profileId, target.sessionId);
       clearChatWork(target.profileId, target.sessionId);
       releaseActivity(`${target.profileId}:${target.sessionId}`);
-      if (state.selected === target.profileId) {
-        selected().conversations = (selected().conversations || []).filter(s => s.sessionId !== target.sessionId);
-        if (selected().sessionId === target.sessionId || !selected().sessionId) { selected().sessionId = previousSessionId; state.messages = []; setContextUsage(null); selectNext = !!previousSessionId; }
-        rememberActiveTab();
-        renderSessions(); renderMessages();
-      }
+      // History contains archived records only. Deleting one cannot navigate open tabs.
       $('#delete-session-modal').classList.add('hidden'); if (result.warning && state.selected === target.profileId) toast(result.warning);
       activity.busy = false;
-      if (selectNext) await loadSession(previousSessionId).catch(e => toast(e));
       if (!$('#history-modal').classList.contains('hidden')) await openHistory();
     } catch (e) { $('#delete-session-error').textContent = e.message; $('#delete-session-error').classList.remove('hidden'); }
     finally { activity.busy = false; $('#delete-session-confirm').disabled = false; }

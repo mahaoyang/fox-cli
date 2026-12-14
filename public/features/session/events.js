@@ -5,7 +5,7 @@ import { api } from '../../modules/api.js';
 import { $ } from '../../modules/ui.js';
 
 // The per-account server-sent event stream: tasks, activity, queue, status and ACP updates for the selected account.
-export function createSessionEvents({ bindProfileExtensions, acceptInit, acceptQueueSnapshot, acceptSession, activityFor, applyCreatedSession, composerDefaults, conversationScope, focused, handleUpdate, hasSessionLoad, loginInfo, openModels, queueKey, rebuildCommands, refreshProfileModels, rememberActiveTab, reportQueueAttention, renderCancelReply, renderCreditPlaceholder, renderList, renderMessages, renderQueue, renderSessions, replaceHistory, resetLogin, resources, sessionActivity, setConfigOptions, setContextUsage, setStatus, showExternalUrl, showLogin, showPermission, dismissPermission, state }) {
+export function createSessionEvents({ bindProfileExtensions, acceptInit, acceptQueueSnapshot, acceptSession, activityFor, applyCreatedSession, composerDefaults, conversationScope, focused, handleUpdate, hasSessionLoad, loginInfo, openModels, queueKey, rebuildCommands, refreshProfileModels, reportQueueAttention, renderCancelReply, renderCreditPlaceholder, renderList, renderMessages, renderQueue, renderSessions, replaceHistory, resetLogin, resources, sessionActivity, setConfigOptions, setContextUsage, setStatus, showExternalUrl, showLogin, showPermission, dismissPermission, state }) {
   function connectEvents(item) {
     const { source, on: onEvent } = connectProfileEvents(item.id, source => state.source === source && state.selected === item.id);
     state.source = source;
@@ -94,7 +94,7 @@ export function createSessionEvents({ bindProfileExtensions, acceptInit, acceptQ
         }
         renderCreditPlaceholder(); setContextUsage(null); renderCancelReply();
       }
-      if (state.selected === item.id) rememberActiveTab(); renderSessions();
+      renderSessions();
       if (data.init) acceptInit(data.init); if (data.session && data.sessionId === item.sessionId && !hasSessionLoad(item.id)) acceptSession(data.session); setStatus(data.status); renderList();
     });
     onEvent('conversations', data => {

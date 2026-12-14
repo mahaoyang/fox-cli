@@ -5,7 +5,7 @@ import { toast } from '../../modules/ui.js';
 import { loadFormDefaults } from '../../modules/preferences.js';
 
 // Loading the account list from the server, restoring the last open session and warming CLI processes in the background.
-export function createStartup({ request = api, notifyError = toast, reportWarmupFailure = (id, error) => console.warn('CLI 预热失败', id, error), readAccountUsage = () => undefined, acceptInit, activityFor, conversationScope, loadSession, rememberActiveTab, render, renderAccount, renderList, resources, restoreActiveTab, selected, state, syncFocusEvents }) {
+export function createStartup({ tabLayout, request = api, notifyError = toast, reportWarmupFailure = (id, error) => console.warn('CLI 预热失败', id, error), readAccountUsage = () => undefined, acceptInit, activityFor, conversationScope, loadSession, rememberActiveTab, render, renderAccount, renderList, resources, restoreActiveTab, selected, state, syncFocusEvents }) {
   let refreshRevision = 0;
   async function refresh({ firstState, onHistoryReady } = {}) {
     const revision = ++refreshRevision;
@@ -40,6 +40,7 @@ export function createStartup({ request = api, notifyError = toast, reportWarmup
       }
     }
     if (state.selected && !state.instances.some(x => x.id === state.selected)) state.selected = state.instances[0]?.id || null;
+    tabLayout?.initialize();
     if (state.focus && !state.instances.some(x => x.id === state.focus)) { state.focus = null; syncFocusEvents(); }
     function historyReady() {
       const notify = onHistoryReady;

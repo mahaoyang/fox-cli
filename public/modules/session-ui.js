@@ -16,7 +16,7 @@ export function initSessionRename({ selected, renderSessions, conversationScope 
       if (finished) return; finished = true;
       const value = input.value.trim();
       if (title.contains(input)) title.textContent = entry.title;
-      if (cancel || !value || value === entry.title) return;
+      if (cancel || !value || value === entry.title) { renderSessions(); return; }
       try {
         const data = await api(`/api/instances/${item.id}/session-title`, 'PATCH', { sessionId: entry.sessionId, title: value });
         entry.title = data.title; renderSessions();

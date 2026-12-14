@@ -1,3 +1,4 @@
+import { logicalKey, tabKey } from '../session/tab-layout.js';
 import { hashOrder, exhausted, nextAccount, promote, family, usable } from '../../modules/account-pool.js';
 import { chooseTransferTarget } from '../../modules/session-transfer.js';
 import { providerFor, providers } from '../../../shared/policies/providers.js';
@@ -7,7 +8,7 @@ import { reconcileProfiles } from '../../modules/profile-state.js';
 import { browserPreference, rememberBrowserPreference } from '../../modules/preferences.js';
 
 // Account pool order and cross-agent handoff from the composer and session tabs.
-export function createAccountSwitching({ renderAccountUsage, readAccountUsage = () => undefined, state, selected, activityFor, composerDefaults, conversationScope, resources, focusPromptInput, loadSession, renderList, renderSessions, selectInstance, tabKey, tabOrder, saveTabOrder, carryNewDraft, clearChatWork, resetContext, isClearing }) {
+export function createAccountSwitching({ renderAccountUsage, readAccountUsage = () => undefined, state, selected, activityFor, composerDefaults, conversationScope, resources, focusPromptInput, loadSession, renderList, renderSessions, selectInstance, tabLayout, carryNewDraft, clearChatWork, resetContext, isClearing }) {
   // Pool order is the account list order; promoting persists it like a manual drag.
   let orderSeq = 0, orderInflight = 0, orderConfirmed = [];
   function applyAccountOrder(ids) {
@@ -42,9 +43,12 @@ export function createAccountSwitching({ renderAccountUsage, readAccountUsage = 
       if (!isCurrent()) return false;
       button.textContent = '切换中…';
       const result = await api(`/api/instances/${item.id}/transfer`, 'POST', { sessionId, targetId, mode });
-      if (mode === 'move') {
+      if (mode === 'handoff') {
+        const entry = result.profiles.find(p => p.id === result.targetId)?.conversations?.find(row => row.sessionId === result.sessionId);
+        if (entry) tabLayout.replace(tabKey(item.id, sessionId), logicalKey(result.targetId, entry));
+      } else {
         clearChatWork(item.id, sessionId);
-        saveTabOrder(tabOrder().map(key => key === tabKey(item.id, sessionId) ? tabKey(result.targetId, result.sessionId) : key));
+        tabLayout.replace(tabKey(item.id, sessionId), tabKey(result.targetId, result.sessionId));
       }
       const profiles = mode === 'handoff' ? result.profiles : (await api('/api/state')).instances;
       const activate = isCurrent();

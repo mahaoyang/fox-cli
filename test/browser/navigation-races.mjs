@@ -224,12 +224,16 @@ try {
   await page.locator(`.session-tab.active[data-tab-session="${a.sessionId}"]`).waitFor();
   assert.equal(await targetTab.count(), 0, 'switching back hides the other native session');
   assert.equal(await originalTab.getAttribute('data-key'), groupKey, 'the logical tab keeps its identity');
+  const adjacentId = await originalTab.evaluate(tab => (tab.previousElementSibling || tab.nextElementSibling).dataset.tabSession);
   await originalTab.getByRole('button', { name: '关闭会话' }).click();
   await originalTab.waitFor({ state: 'detached' });
   assert.equal(await targetTab.count(), 0, 'closing the foreground tab does not revive a background tab');
+  await page.locator(`.session-tab.active[data-tab-session="${adjacentId}"]`).waitFor();
   const otherRoute = `instances/${other.id}`;
   const separate = await api(otherRoute + '/sessions', {});
   await page.reload();
+  await page.locator(`.session-tab.active[data-tab-session="${adjacentId}"]`).waitFor();
+  await page.locator(`.session-tab[data-tab-session="${b.sessionId}"]`).click();
   await page.locator(`.session-tab.active[data-tab-session="${b.sessionId}"]`).waitFor();
   const separateTab = page.locator(`[data-tab-session="${separate.sessionId}"]`);
   await separateTab.waitFor();
@@ -242,6 +246,26 @@ try {
   assert.equal(await page.locator('.session-tab.active').getAttribute('data-tab-session'), b.sessionId, 'reply completion keeps the selected tab');
   await separateTab.click();
   await separateTab.locator('.tab-dot[data-state="idle"]').waitFor({ state: 'attached' });
+  const tabOrder = () => page.locator('#session-tabs > .session-tab').evaluateAll(tabs => tabs.map(tab => tab.dataset.key));
+  const beforeCopy = await tabOrder();
+  await page.evaluate(() => {
+    window.tabIO = [];
+    for (const method of ['getItem', 'setItem', 'removeItem']) {
+      const original = Storage.prototype[method];
+      Storage.prototype[method] = function (key, ...rest) {
+        if (key === 'fox:ui:tab-order') window.tabIO.push(method);
+        return original.call(this, key, ...rest);
+      };
+    }
+    window.firstTab = document.querySelector('#session-tabs > .session-tab');
+  });
+  await page.locator('#messages').getByText('另一个账户的回复', { exact: true }).first().selectText();
+  await page.keyboard.press('Control+c');
+  await page.locator(`.session-tab[data-tab-session="${b.sessionId}"]`).click();
+  await page.locator(`.session-tab.active[data-tab-session="${b.sessionId}"]`).waitFor();
+  assert.deepEqual(await tabOrder(), beforeCopy, 'copy and switching accounts keep tab positions');
+  assert.deepEqual(await page.evaluate(() => window.tabIO), [], 'copy and selection perform no order I/O');
+  assert.ok(await page.evaluate(() => window.firstTab === document.querySelector('#session-tabs > .session-tab')));
   assert.deepEqual(errors, []);
   console.log('PASS browser: A → B → A stale responses and rename errors, reopened creation dialog and archive restore selection isolation');
 } finally {

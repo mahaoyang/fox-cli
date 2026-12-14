@@ -19,6 +19,7 @@ try {
   const profiles = [];
   for (const name of ['a', 'b', 'c']) profiles.push((await api('instances', { provider: 'codex', name, codexPath: path.resolve('test/fixtures/codex.mjs') })).instance);
   for (let i = 0; i < 3; i++) await api(`instances/${profiles[0].id}/sessions`, {});
+  await api(`instances/${profiles[1].id}/sessions`, {});
   browser = await chromium.launch({ headless: true, ...(process.env.FOX_CHROMIUM_PATH ? { executablePath: process.env.FOX_CHROMIUM_PATH } : {}), args: ['--no-sandbox'] });
   const page = await browser.newPage({ viewport: { width: 1200, height: 900 } });
   async function openAccounts() {
@@ -28,6 +29,38 @@ try {
     await rows.first().waitFor();
   }
   await page.goto(base);
+  const tabs = page.locator('#session-tabs > .session-tab');
+  const order = () => tabs.evaluateAll(items => items.map(item => item.dataset.key));
+  await tabs.nth(3).waitFor();
+  const initial = await order();
+  await page.locator('#session-tab-new').click();
+  await page.locator('#session-create').click();
+  await tabs.nth(4).waitFor();
+  await page.locator('#session-modal').waitFor({ state: 'hidden' });
+  await page.waitForFunction(() => document.querySelector('#session-tabs > .active') === document.querySelector('#session-tabs').lastElementChild);
+  const created = await page.locator('#session-tabs > .active').getAttribute('data-key');
+  assert.deepEqual(await order(), [...initial, created], 'new tabs append across accounts');
+  const from = await tabs.first().boundingBox(), to = await tabs.nth(2).boundingBox();
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(to.x + to.width * 0.8, to.y + to.height / 2, { steps: 25 });
+  await page.waitForTimeout(300);
+  await page.mouse.up();
+  const dragged = [initial[1], initial[2], initial[0], initial[3], created];
+  assert.deepEqual(await order(), dragged, 'manual drag reorders tabs');
+  const strip = page.locator('#session-tabs');
+  assert.ok(await strip.evaluate(box => {
+    box.style.maxWidth = '150px';
+    box.scrollLeft = 0;
+    return box.scrollWidth > box.clientWidth;
+  }));
+  const renamed = await page.request.patch(base + '/api/instances/' + profiles[0].id + '/session-title', {
+    data: { sessionId: await tabs.first().getAttribute('data-tab-session'), title: '后台改名' },
+  });
+  assert.ok(renamed.ok());
+  await tabs.first().getByText('后台改名').waitFor({ state: 'attached' });
+  assert.equal(await strip.evaluate(box => box.scrollLeft), 0, 'metadata updates preserve manual scroll');
+  await strip.evaluate(box => box.style.removeProperty('max-width'));
   await openAccounts();
   await page.waitForFunction(() => document.querySelector('#status-chip').textContent.includes('已连接'));
   async function reorder(selector, attribute, saveRoute) {
@@ -55,6 +88,7 @@ try {
     assert.deepEqual(await rows.evaluateAll((items, attr) => items.map(item => item.getAttribute(attr)), attribute), expected, 'order survives reload');
   }
   await reorder('#instance-list', 'data-id', '/api/order/instances');
+  assert.deepEqual(await order(), dragged, 'account sorting cannot reorder tabs after reload');
   // The icon still selects normally after a drag and reload.
   await page.locator('#instance-list > .instance-item').last().locator('.profile-select').click();
   await page.waitForFunction(() => document.querySelector('#instance-list > .instance-item:last-child').classList.contains('active'));
@@ -67,7 +101,21 @@ try {
   await page.locator('#copy-cli').click();
   await page.waitForFunction(() => window.copiedCommand?.startsWith('cd -- '));
   assert.match(await page.evaluate(() => window.copiedCommand), /codex\.mjs/);
-  console.log('Account handles reorder with real mouse input and persist after reload');
+  await page.locator('#accounts-close').click();
+  async function closeTab(key, remaining, active) {
+    const tab = page.locator(`#session-tabs > [data-key="${key}"]`);
+    await tab.hover();
+    await tab.locator('.tab-close').click();
+    await tab.waitFor({ state: 'detached' });
+    assert.deepEqual(await order(), remaining, 'closing only removes the requested tab');
+    assert.equal(await page.locator('#session-tabs > .active').getAttribute('data-key'), active);
+  }
+  await closeTab(dragged[1], [dragged[0], ...dragged.slice(2)], created);
+  await closeTab(created, [dragged[0], dragged[2], dragged[3]], dragged[3]);
+  await closeTab(dragged[3], [dragged[0], dragged[2]], dragged[2]);
+  await tabs.first().click();
+  await closeTab(dragged[0], [dragged[2]], dragged[2]);
+  console.log('PASS: tab order across creation, drag, account reorder, reload and closing foreground/background tabs');
 } finally {
   await browser?.close(); server.kill(); await once(server, 'exit'); await fs.rm(dir, { recursive: true, force: true });
 }

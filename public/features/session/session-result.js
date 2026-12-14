@@ -1,5 +1,7 @@
+import { logicalKey, tabKey } from './tab-layout.js';
+
 export function createSessionResultHandler({
-  $, state, resources, saveTabOrder, tabOrder, tabKey, renderSessions,
+  $, state, resources, tabLayout, renderSessions,
   conversationScope, migrateNewDraft, sessionTools, persistChatWork, rememberActiveTab,
   acceptSession, renderMessages, loadSession, invalidateSession, forgetTabReply, clearChatWork, releaseActivity,
 }) {
@@ -32,12 +34,7 @@ export function createSessionResultHandler({
         if (Object.keys(changes).length) resources.set(tabKey(item.id, entry.sessionId), changes);
       }
       const removed = data.removed || [{ profileId: item.id, sessionId: data.previousSessionId }];
-      const retired = new Set(removed.map(row => tabKey(row.profileId, row.sessionId)));
-      const previousKey = tabKey(item.id, data.previousSessionId);
-      const keys = tabOrder().flatMap(key => key === previousKey
-        ? [entry.handoffGroup ? `handoff:${entry.handoffGroup}` : tabKey(item.id, entry.sessionId)]
-        : retired.has(key) ? [] : [key]);
-      saveTabOrder([...new Set(keys)]);
+      tabLayout.replace(tabKey(item.id, data.previousSessionId), logicalKey(item.id, entry));
       for (const { profileId, sessionId } of removed) {
         const profile = state.instances.find(row => row.id === profileId);
         if (!profile) continue;
@@ -49,6 +46,7 @@ export function createSessionResultHandler({
         releaseActivity(tabKey(profileId, sessionId));
       }
     }
+    tabLayout.open(logicalKey(item.id, entry));
     if (!activate) { renderSessions(); return; }
     conversationScope.invalidate();
     if (state.selected === item.id) {
