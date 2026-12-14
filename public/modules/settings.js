@@ -347,9 +347,11 @@ export function initSettings({ onProfilesImported = () => {} } = {}) {
     $('#history-retention-days').value = retention.days;
     $('#history-cleanup-run').disabled = !retention.enabled;
   }
-  async function saveRetention() {
-    await ensureSettingsLoaded();
-    const days = Number($('#history-retention-days').value), enabled = $('#history-retention-enabled').checked;
+  async function saveRetention({ target }) {
+    // A pending settings refresh can repaint the controls before the await resumes.
+    const changed = target.type === 'checkbox' ? { enabled: target.checked } : { days: Number(target.value) };
+    try { await ensureSettingsLoaded(); } catch { renderRetention(); return; }
+    const { days, enabled } = { ...retention, ...changed };
     if (!Number.isInteger(days) || days < 1 || days > 36500) { settingsNotice('保留天数须为 1–36500 的整数'); renderRetention(); return; }
     const controls = ['#history-retention-enabled', '#history-retention-days'];
     controls.forEach(id => $(id).disabled = true);

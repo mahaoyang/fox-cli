@@ -49,9 +49,10 @@ try {
     assert.equal(await page.locator('#prompt-input').evaluate(element => element.value), '自动创建后直接发送');
     await route.fulfill({ response });
   });
+  const firstSent = page.waitForResponse(response => response.url().endsWith('/prompt'));
   await page.locator('#prompt-input').press('Enter');
   await page.waitForFunction(() => document.querySelector('#messages').textContent.includes('自动创建后直接发送'));
-  await page.waitForResponse(response => response.url().endsWith('/prompt'));
+  await firstSent;
   assert.equal(prompts.length, 1);
   assert.equal(creation.settings.model, 'simulation');
   assert.equal(creation.settings.reasoningEffort, 'high');
@@ -76,6 +77,8 @@ try {
   let current = await (await fetch(`${base}/api/state`)).json();
   assert.deepEqual(current.instances[0].conversations[1].settings, entry.settings);
 
+  // Wait for dialog navigation to persist before simulating the next startup.
+  await page.waitForFunction(id => JSON.parse(localStorage.getItem('fox:ui:active-tab'))?.sessionId === id, current.instances[0].conversations[1].sessionId);
   // Empty template choices remain CLI defaults in both paths, rather than
   // automatic creation borrowing model/effort from the connected runtime.
   await page.evaluate(async instanceId => {
