@@ -84,7 +84,7 @@ export function createModelUsage({ modelBlocked = () => false, $, state, selecte
     }
     if (modelLocked) {
       $('#current-model').title = hint;
-      $('#model-modal').classList.add('hidden');
+      document.querySelectorAll('.model-surface').forEach(el => el.classList.add('hidden'));
     }
     $('#current-effort').disabled = locked || (state.busy && !state.replyPending && !state.compacting) || (!hasSession && selected()?.status !== 'running');
     // Without a session the list comes from the profile catalog. A running profile can open the picker, which re-requests the catalog when the list is still empty.

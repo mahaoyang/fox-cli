@@ -35,7 +35,7 @@ export function createTranscriptEventHandler({ state, selected, currentModel, se
       setContextUsage(context, { invalidate: true }); renderUsage();
     }
     if (kind === 'available_commands_update' && !packet.historyOnly && !packet.earlierPage) { state.advertisedCommands = u.availableCommands || []; rebuildCommands(); }
-    if (kind === 'config_option_update' && !packet.historyOnly && !isReplayingHistory() && !packet.earlierPage) { setConfigOptions(u.configOptions || []); const entry = selected()?.conversations?.find(c => c.sessionId === selected()?.sessionId); if (entry) entry.session = { ...entry.session, configOptions: state.configOptions }; rebuildCommands(); if (!$('#model-modal').classList.contains('hidden') && !state.busy) openModels(); }
+    if (kind === 'config_option_update' && !packet.historyOnly && !isReplayingHistory() && !packet.earlierPage) { setConfigOptions(u.configOptions || []); const entry = selected()?.conversations?.find(c => c.sessionId === selected()?.sessionId); if (entry) entry.session = { ...entry.session, configOptions: state.configOptions }; rebuildCommands(); if (document.querySelector('.model-surface:not(.hidden)') && !state.busy) openModels(); }
     if (kind === 'fox_compaction') {
       if (!packet.historyOnly && !isReplayingHistory()) finishCompactionActivity(activityFor());
       state.messages.push({ role: 'status', text: compactionText(u), compaction: true });

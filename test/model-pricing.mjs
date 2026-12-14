@@ -165,17 +165,26 @@ try {
     refreshCredits: () => new Promise(resolve => requests.push(resolve)),
   });
   openModels();
-  document.querySelector('#model-close').onclick();
+  document.querySelector('#model-menu').classList.add('hidden');
   openModels();
   assert.equal(renders, 2);
   requests[0]();
   await Promise.resolve();
-  assert.equal(renders, 2, 'a closed dialog cannot update the reopened dialog');
+  assert.equal(renders, 2, 'a closed menu cannot update the reopened menu');
   requests[1]();
   await Promise.resolve();
-  assert.equal(renders, 3, 'the current dialog can refresh its pricing');
+  assert.equal(renders, 3, 'the current menu can refresh its pricing');
 } finally {
   if (originalDocument === undefined) delete globalThis.document;
   else globalThis.document = originalDocument;
 }
-console.log('PASS: reopening the model dialog isolates delayed pricing feedback');
+console.log('PASS: reopening the model menu isolates delayed pricing feedback');
+
+{
+  const { createPricing } = await import('../public/components/model-pricing/model-pricing.js');
+  const claude = createPricing(), profile = { provider: 'claude' };
+  const models = ['claude-fable-5-2', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-unlisted'].map(value => ({ value }));
+  assert.equal(claude.hasRate(profile), true);
+  assert.deepEqual(models.map(model => claude.modelRate(profile, model, models)), ['1×', '0.5×', '0.3×', '0.01×', '价格未知']);
+  console.log('PASS: Claude rate is derived from the maintained price table relative to the most expensive model');
+}

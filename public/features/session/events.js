@@ -109,7 +109,7 @@ export function createSessionEvents({ bindProfileExtensions, acceptInit, acceptQ
     onEvent('initialized', e => acceptInit(e));
     onEvent('login', e => { const d = e; loginInfo.set(item.id, d); if (focused()?.id === item.id) showLogin(d); });
     onEvent('login-exit', e => { const d = e; item.loginPending = false; loginInfo.delete(item.id); if (focused()?.id !== item.id) return; resetLogin(d.cancelled ? '已取消' : d.code === 0 ? '登录完成' : (d.text || '登录已结束，保留旧登录')); });
-    onEvent('model-options', e => { if (state.selected === item.id && !item.sessionId) { setConfigOptions(e.configOptions || []); rebuildCommands(); if (!$('#model-modal').classList.contains('hidden')) openModels(); } });
+    onEvent('model-options', e => { if (state.selected === item.id && !item.sessionId) { setConfigOptions(e.configOptions || []); rebuildCommands(); if (document.querySelector('.model-surface:not(.hidden)')) openModels(); } });
     onEvent('acp-update', packet => {
       if (recovery?.sessionId === packet.sessionId && recovery.current()) {
         if (recovery.packets.length < 4096) {

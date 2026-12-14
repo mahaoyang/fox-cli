@@ -25,6 +25,8 @@ function nextBatch(queue, control) {
   return { entries, ids, command, pending: queue.filter(value => !seen.has(value.id)) };
 }
 
+const STEER_RETRY_MS = 700, STEER_RETRY_LIMIT = 8;
+
 function recordResult(work, command, status, error, task) {
   const result = { kind: commandKind(command), status, error, startedAt: task?.startedAt, finishedAt: task?.finishedAt ?? Date.now() };
   const previous = work.lastQueueResult;
@@ -275,6 +277,9 @@ export function createQueueService({ steer, runner, instances, conversations, li
         lifecycle.isLocked(id, sid) || !operation(id, 'steer', sid)) return;
     const active = () => runner.list(id).find(task => task.sessionId === sid && task.kind === 'prompt');
     const turn = active();
+    const retry = control.steerRetry;
+    if (retry && (retry.turn !== turn?.taskId || retry.head !== first.id)) control.steerRetry = null;
+    if (control.steerRetry?.until > Date.now()) return;
     if (!turn || (control.rejectedTurn === turn.taskId && control.rejectedHead === first.id)) return;
     const { command, entries, ids, pending } = nextBatch(entry.workState.queue, control);
     const canSend = () => control.enabled && get(id, sid) === entry && !entry.archivedAt &&
@@ -293,12 +298,23 @@ export function createQueueService({ steer, runner, instances, conversations, li
       } catch (error) {
         response = { value: { error: error.message } };
       }
+      // The provider may not be ready right after a turn starts: retry briefly instead of
+      // leaving the message queued for the whole turn.
+      if (response.value.code === 'steer_rejected' && response.value.retryable && canSend()) {
+        const retry = control.steerRetry ??= { turn: turn.taskId, head: first.id, count: 0 };
+        if (++retry.count <= STEER_RETRY_LIMIT) {
+          retry.until = Date.now() + STEER_RETRY_MS;
+          setTimeout(() => { if (controllers.get(keyFor(id, sid)) === control) void drain(id, sid); }, STEER_RETRY_MS).unref();
+          return;
+        }
+      }
       if (['steer_rejected', 'attachment_not_ready'].includes(response.value.code)) {
         control.rejectedTurn = turn.taskId;
         control.rejectedHead = first.id;
         return;
       }
       restore = false;
+      control.steerRetry = null;
       const work = entry.workState;
       work.queueConsumed = [...(work.queueConsumed || []), ...ids].slice(-1000);
       const confirmed = response.status === 200;

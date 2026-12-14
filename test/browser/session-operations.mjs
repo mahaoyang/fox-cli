@@ -115,8 +115,8 @@ try {
   const changing = new Promise(resolve => { modelStarted = resolve; });
   const modelHold = new Promise(resolve => { releaseModel = resolve; });
   await page.route('**/model', async intercepted => { modelStarted(); await modelHold; await intercepted.continue(); });
-  await page.locator('#current-model').click();
-  await page.locator('[data-effort=high]').click();
+  await page.locator('#current-effort').click();
+  await page.locator('[data-depth=high]').click();
   await changing;
   await page.locator('#session-tab-new').click();
   await page.locator('#session-create').click();

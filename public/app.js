@@ -97,7 +97,7 @@ function rememberActiveTab() {
 const { focus: focusPromptInput } = createComposerFocus({
   input: $('#prompt-input'),
   root: $('.composer'),
-  surfaces: ['#model-modal', '#effort-menu', '#target-menu', '#compact-threshold'].map(selector => $(selector)),
+  surfaces: ['#model-menu', '#effort-menu', '#target-menu', '#compact-threshold'].map(selector => $(selector)),
 });
 
 function supports(feature) { return !!agentFeatureMethod(state.initialized, feature, selected()?.provider, currentAgentSession(selected())); }
@@ -218,7 +218,7 @@ function acceptSession(session) {
   if (entry && session) entry.session = session;
   state.advertisedCommands = session?.availableCommands || [];
   state.modes = session?.modes?.availableModes || []; rebuildCommands();
-  $('#model-modal').classList.add('hidden');
+  document.querySelectorAll('.model-surface').forEach(el => el.classList.add('hidden'));
 }
 const { syncSelectedUsage, renderSessionUsage, renderCreditPlaceholder = () => {}, refreshCredits = async () => {}, bindEvents: bindAccountEvents } = components.mountUsage({ state, selected, currentModel: composerModel, activityFor, focused, renderList, renderAccountStats, maybeAutoSwitch: item => maybeAutoSwitch(item) }) ?? {};
 const composerDefaults = createComposerDefaults({ state, selected, resources, render: () => { syncCompressionSettings(); renderUsage(); } });
@@ -237,7 +237,7 @@ const conversationView = createConversationView({
   onModelLock(scope) {
     if ((state.modelLock ?? null) === scope) return;
     state.modelLock = scope;
-    if (selected()?.provider === 'ccr') $('#model-modal').classList.add('hidden');
+    if (selected()?.provider === 'ccr') document.querySelectorAll('.model-surface').forEach(el => el.classList.add('hidden'));
     renderUsage();
   },
   syncConversationExtensions: components.mountConversation({ selected, annotations }),

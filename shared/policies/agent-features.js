@@ -42,7 +42,7 @@ export function agentExecution(provider = 'kiro', session) {
     client,
     attachmentProvider: client,
     awaitCancellation: client === 'codex',
-    steerInput: client === 'codex' ? 'blocks' : 'text',
+    steerInput: client === 'codex' || client === 'claude' ? 'blocks' : 'text',
     nativeCompaction: nativeCompactionClients.has(client),
     backgroundLaunch: client === 'claude' ? 'connection'
       : client === 'deepseek' || session?.foxBackgroundTool === true ? 'provider-tool' : 'inline',
@@ -62,7 +62,7 @@ export function resolveAgentCapabilities(init, provider, session) {
   }
   const operations = {};
   for (const [feature, [standard, legacy]] of Object.entries(methods)) {
-    if (provider === 'ccr' && feature === 'steer' && execution.client !== 'codex') continue;
+    if (provider === 'ccr' && feature === 'steer' && !checkedClients.has(execution.client)) continue;
     operations[feature] = execution.client === 'kiro' && legacy && advertised.includes(legacy)
       ? legacy : [standard, legacy].find(method => method && advertised.includes(method));
   }

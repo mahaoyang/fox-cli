@@ -366,7 +366,8 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
   function beginTurn(id, state, connection, { compact = false, automatic = false, content } = {}) {
     const { child, marker } = connection;
     clearTimeout(connection.idleTimer);
-    const task = { child, cancelled: false, automatic };
+    // steers: IDs of mid-turn user messages Claude has not replayed (consumed) yet.
+    const task = { child, cancelled: false, automatic, compact, steers: new Set() };
     active.set(id, task);
     const promise = new Promise((resolve, reject) => {
       let result, lastUsage, stdoutMessage, activeBlock, settled = false;
@@ -398,6 +399,9 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
         if (task.cancelled && event.type !== 'result') return;
         if ((event.type === 'stream_event' || event.type === 'assistant') ||
           (event.type === 'user' && task.inputId && event.uuid === task.inputId)) task.started = true;
+        if (event.type === 'user' && event.isReplay) task.steers.delete(event.uuid);
+        // A message sent too late for this turn starts its own turn: wait for that result.
+        if (event.type === 'result' && task.steers.size && event.subtype === 'success' && !event.is_error && !task.cancelled) return;
         if (event.type === 'result') {
           result = event;
           if (nativeBackground) task.finish(0);
@@ -553,10 +557,33 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
       connection = openConnection(id, state, resume, marker, launch);
     }
     connection ||= openConnection(id, state, resume, marker);
-    const content = blocks.map(block => block.type === 'image'
-      ? { type: 'image', source: { type: 'base64', media_type: block.mimeType, data: block.data } }
-      : { type: 'text', text: block.type === 'resource' ? block.resource.text : block.text });
-    return beginTurn(id, state, connection, { compact, content });
+    return beginTurn(id, state, connection, { compact, content: promptContent(blocks) });
+  }
+
+  const promptContent = blocks => blocks.map(block => block.type === 'image'
+    ? { type: 'image', source: { type: 'base64', media_type: block.mimeType, data: block.data } }
+    : { type: 'text', text: block.type === 'resource' ? block.resource.text : block.text });
+
+  // Claude Code reads user messages from stdin while a turn runs: it folds them into the
+  // running turn at the next tool boundary, or answers them as the next turn.
+  function steer(id, params) {
+    const task = active.get(id), connection = connections.get(id);
+    if (!nativeBackground || !task || !connection || connection.turn !== task || !task.submitted ||
+        task.automatic || task.compact || task.cancelled || task.interruptId) {
+      return { queued: false, retryable: !task || (!task.submitted && !task.automatic && !task.interruptId), dropped: '当前没有可插话的运行任务' };
+    }
+    const uuid = randomUUID();
+    task.steers.add(uuid);
+    const payload = JSON.stringify({ type: 'user', uuid, message: { role: 'user', content: promptContent(params.prompt) }, parent_tool_use_id: null }) + '\n';
+    return new Promise((resolve, reject) => connection.child.stdin.write(payload, cause => {
+      if (cause) {
+        task.steers.delete(uuid);
+        connection.error ||= cause;
+        return reject(cause);
+      }
+      emit({ sessionId: id, update: { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: String(params.message || '') } } });
+      resolve({ queued: true });
+    }));
   }
 
   const adapter = new EventEmitter();
@@ -650,7 +677,7 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
       protocolVersion: 1, agentInfo: { name: 'Claude Code', protocol: 'Stream JSON' },
       agentCapabilities: {
         loadSession: true, promptCapabilities: { image: true }, sessionCapabilities: { close: {}, delete: {} },
-        _meta: { fox: { extensionMethods: ['session/context', 'session/compact', 'account/usage'] } },
+        _meta: { fox: { extensionMethods: ['session/context', 'session/compact', 'account/usage', ...(nativeBackground ? ['_session/steer'] : [])] } },
       },
     };
     if (defaultModel && method === 'fox/modelOptions') return { configOptions: configOptions(model, params.reasoningEffort) };
@@ -684,9 +711,11 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
       const task = active.get(sessionId);
       if (nativeBackground && task && !task.interruptId) {
         task.interruptId = randomUUID();
+        const cancelQueued = task.steers.size > 0 || connections.get(sessionId)?.waitingTurn;
+        task.steers.clear();
         task.child.stdin.write(JSON.stringify({
           type: 'control_request', request_id: task.interruptId,
-          request: { subtype: 'interrupt', ...(connections.get(sessionId)?.waitingTurn ? { cancel_queued: true } : {}) },
+          request: { subtype: 'interrupt', ...(cancelQueued ? { cancel_queued: true } : {}) },
         }) + '\n', error => { if (error && active.get(sessionId) === task) stop(sessionId); });
       } else stop(sessionId);
       return {};
@@ -716,6 +745,7 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
       closeConnection(sessionId);
       return { configOptions: configOptions(state.model, state.effort) };
     }
+    if (method === '_session/steer') return steer(sessionId, params);
     if (method === 'session/prompt') return prompt(sessionId, state, params.prompt);
     if (method === 'session/compact') return prompt(sessionId, state, [{ type: 'text', text: '/compact' }], true);
     throw new Error(`Claude Code 不支持操作 ${method}`);

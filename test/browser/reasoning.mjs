@@ -26,9 +26,9 @@ try {
  await page.locator('#current-effort').click();
  await page.locator('[data-depth="low"]').click();
  await page.waitForFunction(()=>document.querySelector('#current-effort').textContent.includes('低'));
- // Modal updates must release the inline control without a reload.
- await page.locator('#current-model').click();
- await page.locator('[data-effort="high"]').click();
+ // Menu updates must release the inline control without a reload.
+ await page.locator('#current-effort').click();
+ await page.locator('[data-depth="high"]').click();
  await page.waitForFunction(()=>document.querySelector('#current-effort').textContent.includes('高') && !document.querySelector('#current-effort').disabled);
  await page.locator('#current-effort').click();
  await page.locator('[data-depth="low"]').click();

@@ -26,7 +26,7 @@ export function createProfileModelCatalog({ state, conversationScope, setConfigO
         setConfigOptions(data.configOptions);
       }
       rebuildCommands();
-      if (!$('#model-modal').classList.contains('hidden')) openModels();
+      if (document.querySelector('.model-surface:not(.hidden)')) openModels();
     } catch (error) {
       if (current()) toast(error, { prefix: '模型列表加载失败：', suffix: '' });
     }
@@ -46,7 +46,7 @@ export function createProfileModelCatalog({ state, conversationScope, setConfigO
       const value = configModelChoices(data.configOptions || []).find(o => o.isDefault === true)?.value;
       if (!value || cliDefaultModels.get(item.id) === value) return;
       cliDefaultModels.set(item.id, value);
-      if (state.selected === item.id && !$('#model-modal').classList.contains('hidden')) openModels();
+      if (state.selected === item.id && document.querySelector('.model-surface:not(.hidden)')) openModels();
     } catch {}
   }
   return { modelChoices, refreshProfileModels };

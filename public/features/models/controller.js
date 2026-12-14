@@ -4,10 +4,11 @@ import { api } from '../../modules/api.js';
 import { effortNames, effortChoices, effortOption } from '../../../shared/policies/reasoning.js';
 import { ccrClientFamily } from '../../../shared/policies/providers.js';
 import { bindModelKeyboard } from './keyboard.js';
+import { featuredModels, sortByRelease, recentModels, rememberRecentModel } from './featured.js';
 
 export function createModelsController({ state, selected, conversationScope, resources, queueKey, activityFor, renderUsage, setConfigOptions, rebuildCommands, modelChoices, refreshProfileModels, refreshCredits, pricing, ensureSession, rememberDefaults }) {
-  let modelDialogRevision = 0;
-  bindModelKeyboard($('#model-modal'));
+  bindModelKeyboard($('#model-menu'));
+  const closePickers = () => $('#model-menu').classList.add('hidden');
   const modelRate = model => pricing?.modelRate(selected(), model, modelChoices()) || '';
 
   function blocked(model) {
@@ -76,58 +77,53 @@ export function createModelsController({ state, selected, conversationScope, res
       return `<button type="button" class="command-option effort-option" ${attribute}="${esc(choice.value)}" data-effort-config="${esc(option?.id || '')}" aria-pressed="${active}" title="${esc(choice.description || '')}"><span>${esc(effortNames[choice.value] || choice.name || choice.value)}</span>${marks}</button>`;
     }).join('');
   }
+  // One light popover above the button: featured models first, the rest expand in place. No modal.
+  let menuRevision = 0, expanded = false;
+  const showRateOf = item => !!pricing && pricing.hasRate?.(item) !== false;
+  function renderModelMenu() {
+    const item = selected(), option = state.configOptions.find(o => o.id === 'model'), pending = pendingModelOptions();
+    const currentValue = pending?.model || (!item?.sessionId ? item?.settings?.model : '') || option?.currentValue;
+    const models = modelChoices(), featured = featuredModels(models, currentValue, { recent: recentModels(item?.provider) });
+    const shown = expanded ? sortByRelease(models) : featured, hidden = models.length - shown.length;
+    const showPrices = !!pricing?.hasPrices(item), showRate = showRateOf(item);
+    const caption = showPrices ? `${showRate ? '倍率估算 · ' : ''}官方参考价 · 输入 / 输出 · USD / 百万 token` : showRate ? '倍率为估算' : '';
+    const rows = shown.map(o => {
+      const active = o.value === currentValue;
+      const price = showPrices ? pricing.modelPrice(item, o) : null, rate = showRate ? modelRate(o) : '';
+      const cost = showPrices ? `${pricing.formatPrice(item, price?.[0], o)} / ${pricing.formatPrice(item, price?.[1], o)}` : '';
+      const meta = [rate, cost].filter(Boolean).join(' · ');
+      const detail = showPrices ? `输入 ${pricing.formatPrice(item, price?.[0], o)} · 输出 ${pricing.formatPrice(item, price?.[1], o)} · 缓存输入 ${pricing.formatPrice(item, price?.[2], o)}${rate ? ` · 倍率 ${rate}` : ''}` : rate;
+      const mark = o.isDefault === true ? '<span class="model-default-badge" role="img" aria-label="CLI 默认" title="CLI 默认">◇</span>' : '';
+      return `<button type="button" role="menuitemradio" aria-checked="${active}" class="command-option model-menu-item" data-model-pick="${esc(o.value)}" ${blocked(o.value) ? 'disabled' : ''} aria-pressed="${active}"${detail ? ` title="${esc(detail)}"` : ''}><span>${esc(o.name || o.value)}</span>${mark}${meta ? `<small class="model-menu-meta">${esc(meta)}</small>` : ''}<span class="effort-selected-badge model-menu-check" ${active ? 'role="img" aria-label="已选中"' : 'aria-hidden="true"'}>✓</span></button>`;
+    }).join('');
+    const toggle = hidden > 0 ? `<button type="button" class="command-option model-menu-more" data-model-toggle>更多模型 · ${hidden}<span aria-hidden="true">›</span></button>`
+      : expanded && models.length > featured.length ? '<button type="button" class="command-option model-menu-more" data-model-toggle>收起<span aria-hidden="true">‹</span></button>' : '';
+    const note = item?.provider === 'ccr' && item?.sessionId ? '<p class="model-menu-note">Codex 和 Claude 各自保留对话上下文</p>' : '';
+    $('#model-menu').innerHTML = rows ? `${caption ? `<p class="model-menu-note">${caption}</p>` : ''}${rows}${toggle}${note}` : '<p class="model-menu-empty">当前 CLI 未提供模型列表</p>';
+  }
+  $('#model-menu').onclick = event => {
+    const pick = event.target.closest?.('[data-model-pick]');
+    if (pick) return void changeModel(pick.dataset.modelPick);
+    if (event.target.closest?.('[data-model-toggle]')) { expanded = !expanded; renderModelMenu(); }
+  };
   function openModels() {
     if (blocked() && selected()?.provider !== 'ccr') return;
     if (state.busy && !state.replyPending && !state.compacting) return toast('请等待当前操作完成');
-    const item = selected(), modal = $('#model-modal');
-    const opening = modal.classList.contains('hidden');
-    if (opening) modelDialogRevision++;
-    const revision = modelDialogRevision, conversationCurrent = conversationScope.capture();
-    const dialogCurrent = () => conversationCurrent() && modelDialogRevision === revision && !modal.classList.contains('hidden');
+    const item = selected(), menu = $('#model-menu'), opening = menu.classList.contains('hidden');
+    if (opening) { menuRevision++; expanded = false; }
+    const revision = menuRevision, conversationCurrent = conversationScope.capture();
+    const menuCurrent = () => conversationCurrent() && menuRevision === revision && !menu.classList.contains('hidden');
     if (opening && item) {
       void refreshProfileModels(item);
       if (pricing?.hasReferenceQuota(item) && refreshCredits) void refreshCredits(true, item, true).then(() => {
-        if (dialogCurrent()) openModels();
+        if (menuCurrent()) openModels();
       });
     }
-    const option = state.configOptions.find(o => o.id === 'model');
-    const pending = pendingModelOptions();
-    const showPrices = !!pricing?.hasPrices(item);
-    $('#model-options').classList.add('model-grid');
-    $('#model-options').classList.toggle('model-price-grid', showPrices);
-    const formatPrice = (value, model) => pricing.formatPrice(item, value, model);
-    const showRate = !!pricing && pricing.hasRate?.(item) !== false;
-    $('#model-price-note').classList.toggle('hidden', !showPrices || !showRate);
-    $('#model-options').classList.toggle('model-price-without-rate', showPrices && !showRate);
-    $('#model-options').classList.toggle('model-name-grid', !showRate);
-    const rateHeading = showRate ? '<span>倍率</span>' : '';
-    const priceHeadings = showPrices ? '<span>输入</span><span>输出</span><span>缓存输入</span>' : '';
-    const header = showRate || showPrices ? `<div class="model-grid-row model-grid-head"><span></span>${rateHeading}${priceHeadings}</div>` : '';
-    const rows = modelChoices().map(o => {
-      const current = o.value === (pending?.model || (!selected()?.sessionId ? selected()?.settings?.model : '') || option?.currentValue);
-      const name = `${current ? '<svg class="model-current-dot" viewBox="0 0 8 8" aria-hidden="true"><circle cx="4" cy="4" r="3"/></svg>' : ''}${esc(o.name || o.value)}${o.isDefault === true ? '<span class="model-default-badge" role="img" aria-label="CLI 默认" title="CLI 默认">◇</span>' : ''}`;
-      const cells = showPrices ? `<span class="model-name">${name}</span>${showRate ? `<span>${esc(modelRate(o))}</span>` : ''}${[0, 1, 2].map(i => `<span>${formatPrice(pricing.modelPrice(item, o)?.[i], o)}</span>`).join('')}` : `<span class="model-name">${name}</span>${showRate ? `<span>${esc(modelRate(o))}</span>` : ''}`;
-      return `<button class="command-option model-grid-row" data-model="${esc(o.value)}" ${blocked(o.value) ? 'disabled' : ''} aria-pressed="${current}">${cells}</button>`;
-    }).join('');
-    $('#model-options').innerHTML = rows ? `${showPrices ? '<div class="model-price-unit" title="标准 API 参考价。账户额度另计，长上下文和加速档价格以供应商为准。">官方参考价 · USD / 百万 token</div>' : ''}${header}${rows}` : '<p>当前 CLI 未提供模型列表</p>';
-    const depthOptions = blocked() || (pending?.model && pending.model !== option?.currentValue) ? [] : state.configOptions.filter(o => o.id !== 'model' && o.type === 'select' && (o.category === 'thought_level' || /effort|thinking|reasoning|思考|深度/i.test(o.id + ' ' + o.name)));
-    if (selected()?.provider === 'kiro' && (pending?.model || (!selected()?.sessionId ? selected()?.settings?.model : '') || option?.currentValue) === 'auto') $('#model-options').insertAdjacentHTML('beforeend', '<p class="settings-note">思考强度：自动。Kiro auto 不支持手动设置；请选择具体模型以查看其支持的档位。</p>');
-    $('#model-options').insertAdjacentHTML('beforeend', depthOptions.map(o => `<div class="effort-options"><span>思考程度</span><div>${effortButtons(o, 'data-effort')}</div></div>`).join(''));
-    if (selected()?.provider === 'ccr' && selected()?.sessionId) $('#model-options').insertAdjacentHTML('beforeend', '<p class="settings-note">Codex 和 Claude 各自保留对话上下文。</p>');
-    $('#model-options').insertAdjacentHTML('beforeend', '<p class="settings-note">↑ ↓ 选择模型 · ← → 选择思考强度 · Enter 确认</p>');
-    document.querySelectorAll('[data-effort]').forEach(b => b.onclick = () => changeModel(b.dataset.effort, b.dataset.effortConfig));
-    $('#model-error').classList.add('hidden'); $('#model-modal').classList.remove('hidden');
-    document.querySelectorAll('[data-model]').forEach(b => b.onclick = () => changeModel(b.dataset.model));
-    if (showPrices) void pricing.refresh(item, modelChoices()).then(updated => {
-      if (!updated || !dialogCurrent()) return;
-      const models = new Map(modelChoices().map(model => [model.value, model]));
-      for (const button of $('#model-options').querySelectorAll('[data-model]')) {
-        const model = models.get(button.dataset.model);
-        if (!model) continue;
-        if (showRate) button.children[1].textContent = modelRate(model);
-        const price = pricing.modelPrice(item, model);
-        for (let i = 0; i < 3; i++) button.children[i + (showRate ? 2 : 1)].textContent = formatPrice(price?.[i], model);
-      }
+    $('#effort-menu').classList.add('hidden');
+    renderModelMenu();
+    menu.classList.remove('hidden');
+    if (opening && pricing?.hasPrices(item)) void pricing.refresh(item, modelChoices()).then(updated => {
+      if (updated && menuCurrent()) renderModelMenu();
     });
   }
   async function changeModel(value, configId = 'model') {
@@ -149,6 +145,7 @@ export function createModelsController({ state, selected, conversationScope, res
       }
       if (locked()) return;
       await rememberDefaults(patch);
+      if (configId === 'model') rememberRecentModel(item?.provider, value);
     } catch (error) { if (current()) toast(error, { prefix: '默认值保存失败：', suffix: '' }); return; }
     function pendingSelection(previous = {}) {
       const pending = { ...previous };
@@ -159,19 +156,19 @@ export function createModelsController({ state, selected, conversationScope, res
       return pending;
     }
     if (!current() || locked()) return;
-    if (!sessionId) { $('#model-modal').classList.add('hidden'); await refreshProfileModels(item); if (current()) renderUsage(); return; }
+    if (!sessionId) { closePickers(); await refreshProfileModels(item); if (current()) renderUsage(); return; }
     if (state.busy && (state.replyPending || state.compacting) && !state.applyingModelOptions) {
       const key = queueKey(); if (!key) return;
       const pending = pendingSelection(pendingModelOptions());
       resources.set(key, { pendingModelOptions: pending });
-      $('#model-modal').classList.add('hidden'); renderUsage();
+      closePickers(); renderUsage();
       return;
     }
     if (state.busy) return;
     if (pendingModelOptions()) {
       const pending = pendingSelection(pendingModelOptions());
       resources.set(queueKey(), { pendingModelOptions: pending });
-      $('#model-modal').classList.add('hidden');
+      closePickers();
       await applyPendingModelOptions();
       return;
     }
@@ -179,20 +176,24 @@ export function createModelsController({ state, selected, conversationScope, res
     if (!await ensureSession(item) || !current() || locked() || (targetKey && queueKey() !== targetKey)) return;
     const pending = pendingSelection();
     resources.set(queueKey(), { pendingModelOptions: pending });
-    $('#model-modal').classList.add('hidden');
+    closePickers();
     await applyPendingModelOptions();
   }
-  $('#current-model').onclick = openModels;
+  $('#current-model').onclick = () => {
+    if (!$('#model-menu').classList.contains('hidden')) return closePickers();
+    openModels();
+  };
   $('#current-effort').onclick = () => {
     if (state.busy && !state.replyPending && !state.compacting) return;
     const option = effortOption(state.configOptions);
     if (!effortChoices(option).length) return;
+    $('#model-menu').classList.add('hidden');
     $('#effort-menu').innerHTML = effortButtons(option, 'data-depth');
     $('#effort-menu').classList.toggle('hidden');
     $('#effort-menu').querySelectorAll('[data-depth]').forEach(b => b.onclick = () => { $('#effort-menu').classList.add('hidden'); void changeModel(b.dataset.depth, option.id); });
   };
-  document.addEventListener('click', event => { if (!event.target.closest('.model-controls')) $('#effort-menu').classList.add('hidden'); });
-  $('#model-close').onclick = () => $('#model-modal').classList.add('hidden');
+  document.addEventListener('keydown', event => { if (event.key === 'Escape' && !$('#model-menu').classList.contains('hidden')) closePickers(); }, true);
+  document.addEventListener('click', event => { if (!event.target.closest('.model-controls')) { $('#effort-menu').classList.add('hidden'); $('#model-menu').classList.add('hidden'); } });
 
   return { modelRate, blocked, pendingModelOptions, applyPendingModelOptions, openModels, changeModel };
 }

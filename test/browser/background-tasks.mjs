@@ -61,7 +61,7 @@ try {
     window.renderBackgroundTasks(undefined, 0);
   });
   const dialog = page.getByRole('dialog', { name: '后台任务' });
-  const close = dialog.getByRole('button', { name: '关闭' });
+  const close = { click: () => page.keyboard.press('Escape') }; // The compact popover has no close button.
   await page.getByRole('button', { name: '暂无后台任务' }).click();
   await dialog.getByText('暂无后台任务').waitFor();
   await close.click();
@@ -119,6 +119,12 @@ try {
   tasks = [{ ...tasks[0], owner: { profileId: instance.id, sessionId: 'other' } }];
   await show('render', 2);
   await page.waitForFunction(() => window.modelLock === null);
+  tasks = Array.from({ length: 5 }, (_, i) => ({ toolCallId: `many-${i}`, title: `任务${i}`, actions: ['stop'] }));
+  await show('many', 1);
+  await page.getByRole('button', { name: /后台任务/ }).click();
+  await dialog.getByText('任务4', { exact: true }).waitFor();
+  assert.equal(await page.locator('dialog').count(), 0, 'long lists scroll in the popover instead of opening a modal');
+  await close.click();
   assert.deepEqual(errors, []);
   console.log('PASS browser: task list ignores obsolete sessions and supports output and targeted stop');
 } finally {

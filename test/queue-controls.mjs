@@ -40,8 +40,10 @@ for (const provider of ['kiro', 'codex']) {
   assert.equal((await submit()).value.code, 'steer_rejected');
   supported = true; active = false;
   assert.equal((await submit()).value.code, 'steer_rejected');
-  active = true; outcome = { queued: false };
-  assert.equal((await submit()).value.code, 'steer_rejected');
+  active = true; outcome = { queued: false, retryable: true };
+  assert.equal((await submit()).value.retryable, true);
+  outcome = { queued: false };
+  assert.equal((await submit()).value.retryable, false);
   outcome = Object.assign(new Error('CLI refused'), { rpcRejected: true });
   assert.equal((await submit()).value.code, 'steer_rejected');
   outcome = {};

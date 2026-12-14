@@ -124,16 +124,17 @@ export function createBackgroundTasksView(onModelLock = () => {}) {
     }
   }
 
-  function openDialog(trigger) {
-    if (dialog) return;
+  // A light popover next to the button; the list scrolls when long, so no modal is needed.
+  function openPanel(trigger) {
+    if (dialog) return dialog.close();
     const target = scope;
-    const modal = element('dialog', 'background-task-dialog modal-card');
+    const modal = element('div', 'background-task-popover');
+    modal.setAttribute('role', 'dialog');
     modal.setAttribute('aria-label', '后台任务');
-    const head = element('div', 'modal-head'), content = element('div', 'modal-content');
-    const close = element('button', 'text-button', '关闭');
-    close.type = 'button';
-    head.append(element('h2', '', '后台任务'), close);
-    modal.append(head, content);
+    const content = element('div', 'background-task-list');
+    modal.append(content);
+    const dismissOutside = event => { if (!modal.contains(event.target) && !trigger.contains(event.target)) view.close(); };
+    const dismissKey = event => { if (event.key === 'Escape') { view.close(); trigger.focus(); } };
     const rows = new Map(), controller = new AbortController();
     const status = element('p', 'settings-note');
     status.setAttribute('role', 'status');
@@ -142,7 +143,9 @@ export function createBackgroundTasksView(onModelLock = () => {}) {
       close() {
         dialog = null;
         controller.abort();
-        modal.close();
+        document.removeEventListener('pointerdown', dismissOutside, true);
+        document.removeEventListener('keydown', dismissKey, true);
+        window.removeEventListener('resize', view.close);
         modal.remove();
         scheduleRefresh(trigger);
       },
@@ -150,7 +153,7 @@ export function createBackgroundTasksView(onModelLock = () => {}) {
         const ids = new Set(next.map(taskKey));
         for (const [id, entry] of rows) {
           if (!ids.has(id)) {
-            if (entry.row.contains(document.activeElement)) close.focus();
+            if (entry.row.contains(document.activeElement)) trigger.focus();
             entry.row.remove();
             rows.delete(id);
           }
@@ -165,7 +168,7 @@ export function createBackgroundTasksView(onModelLock = () => {}) {
             return result;
           }, current?.row.querySelector('pre'));
           if (current) {
-            if (current.row.contains(document.activeElement)) close.focus();
+            if (current.row.contains(document.activeElement)) trigger.focus();
             current.row.replaceWith(row);
           }
           else content.append(row);
@@ -177,13 +180,14 @@ export function createBackgroundTasksView(onModelLock = () => {}) {
       },
     };
     dialog = view;
-    close.onclick = view.close;
-    modal.oncancel = event => { event.preventDefault(); view.close(); };
-    modal.onclick = event => { if (event.target === modal) view.close(); };
     document.body.append(modal);
     view.sync(tasks, listStatus);
-    modal.showModal();
-    close.focus();
+    const box = trigger.getBoundingClientRect(), width = modal.offsetWidth;
+    modal.style.left = `${Math.max(12, Math.min(innerWidth - width - 12, box.left + box.width / 2 - width / 2))}px`;
+    modal.style.bottom = `${innerHeight - box.top + 8}px`;
+    document.addEventListener('pointerdown', dismissOutside, true);
+    document.addEventListener('keydown', dismissKey, true);
+    window.addEventListener('resize', view.close);
     if (target && !refreshRequest) void refresh(trigger);
   }
 
@@ -195,7 +199,7 @@ export function createBackgroundTasksView(onModelLock = () => {}) {
     const rebound = trigger !== boundTrigger;
     if (rebound) {
       boundTrigger = trigger;
-      trigger.onclick = () => openDialog(trigger);
+      trigger.onclick = () => openPanel(trigger);
     }
     if (!changed && !rebound && revision === nextRevision && connectionStatus === profile?.status) return;
     revision = nextRevision;

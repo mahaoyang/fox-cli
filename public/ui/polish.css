@@ -355,10 +355,6 @@ html[data-glass="on"] .modal-card {
   background: color-mix(in oklch, var(--green) 6%, transparent);
 }
 
-#model-options .command-option {
-  border-radius: 8px;
-}
-
 .history-row {
   border-bottom: 0;
   border-radius: 9px;

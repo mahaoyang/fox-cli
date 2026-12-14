@@ -34,10 +34,11 @@ try {
   assert.equal(await page.locator('#compact-threshold-display').textContent(), '75%');
   await page.locator('#composer-defaults').click(); await focused();
   await page.locator('#current-model').click();
-  await page.locator('#model-modal').waitFor({ state: 'visible' });
-  await page.locator('[data-model]').first().click(); await focused();
+  await page.locator('#model-menu').waitFor({ state: 'visible' });
+  await page.locator('[data-model-pick]').first().click(); await focused();
   await page.locator('#current-model').click();
-  await page.locator('#model-close').click(); await focused();
+  await page.locator('#model-menu').waitFor({ state: 'visible' });
+  await page.keyboard.press('Escape'); await focused();
   await page.locator('#current-effort').click();
   await page.locator('#effort-menu [data-depth]').first().click(); await focused();
   await page.locator('#account-select').click();

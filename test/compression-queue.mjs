@@ -442,3 +442,45 @@ for (const outcome of ['accepted', 'unsupported', 'rejected', 'unknown', 'late-r
   }
 }
 console.log('PASS: steering and fallback batch by compression, preserve target and avoid duplicate sends');
+
+// A provider that is not ready to take input right after a turn starts rejects once;
+// the message must be steered shortly after instead of waiting for the whole turn.
+{
+  const seen = [], profile = { id: 'transient' };
+  const entry = { workState: { queue: [{ id: 'start', text: 'start' }] } };
+  let service, finish, attempts = 0;
+  const execution = createSessionRunner({ onChange: task => service.taskChanged(task) });
+  service = createQueueService({
+    runner: execution, instances: new Map([[profile.id, profile]]),
+    conversations: new Map([[profile.id, new Map([['target', entry]])]]),
+    lifecycle: { isLocked: () => false }, saveConversations() {}, publish() {},
+    operation: (_, name) => name === 'steer',
+    steer: async (_, data) => {
+      seen.push('steer:' + data.text);
+      return ++attempts === 1 ? { status: 409, value: { retryable: true, code: 'steer_rejected' } } : { status: 200, value: {} };
+    },
+    compactService: { run: async () => ({ status: 'completed' }) },
+    promptService: { start: (_, sid, data) => execution.start(profile.id, sid, 'prompt', async () => {
+      seen.push(data.text);
+      if (data.text === 'start') await new Promise(resolve => { finish = resolve; });
+      data.onAccepted();
+      return { stopReason: 'end_turn' };
+    }) },
+  });
+  service.workChanged(profile.id, 'target');
+  await setImmediate();
+  entry.workState.queue = [{ id: 'a', text: 'a' }];
+  service.workChanged(profile.id, 'target');
+  await setImmediate();
+  assert.deepEqual(seen, ['start', 'steer:a'], 'first attempt happens at once');
+  service.workChanged(profile.id, 'target');
+  await setImmediate();
+  assert.deepEqual(seen, ['start', 'steer:a'], 'no tight retry loop');
+  await new Promise(resolve => setTimeout(resolve, 900));
+  assert.deepEqual(seen, ['start', 'steer:a', 'steer:a'], 'retried during the same turn');
+  assert.deepEqual(entry.workState.queue, []);
+  finish();
+  await setImmediate();
+  assert.deepEqual(seen, ['start', 'steer:a', 'steer:a'], 'steered message is not sent again');
+  console.log('PASS: a transient steering rejection is retried within the turn without duplicate delivery');
+}

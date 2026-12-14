@@ -10,20 +10,16 @@ const root = {
     listener = callback;
   },
 };
-const button = (kind, active = false, disabled = false) => ({
+const button = (_kind, active = false, disabled = false) => ({
   disabled,
-  matches: selector => selector === `[data-${kind}]`,
   getAttribute: () => String(active),
-  closest: () => effortGroup,
   focus() { focused = this; },
   scrollIntoView() { scrolled = this; },
 });
 const models = [button('model'), button('model', true), button('model'), button('model', false, true)];
-const efforts = [button('effort'), button('effort', true), button('effort')];
-const effortGroup = { querySelectorAll: () => efforts };
 const modal = {
   classList: { contains: () => hidden },
-  querySelectorAll: selector => selector === '[data-model]' ? models : efforts,
+  querySelectorAll: selector => selector.includes('[data-model-pick]') && selector.includes('[data-model-toggle]') ? models : [],
 };
 bindModelKeyboard(modal, root);
 function key(key, composing = false) {
@@ -36,16 +32,12 @@ assert.equal(focused, models[2]);
 assert.equal(scrolled, focused);
 key('ArrowDown'); assert.equal(focused, models[2], 'clamp at last enabled model');
 key('ArrowUp'); assert.equal(focused, models[1]);
-key('ArrowRight'); assert.equal(focused, efforts[2]);
-key('ArrowLeft'); assert.equal(focused, efforts[1]);
-key('ArrowLeft'); key('ArrowLeft'); assert.equal(focused, efforts[0]);
-key('ArrowUp'); assert.equal(focused, models[0], 'return to model choices from effort row');
+key('ArrowUp'); assert.equal(focused, models[0]);
+key('ArrowUp'); assert.equal(focused, models[0], 'clamp at first model');
+assert.deepEqual(key('ArrowLeft'), [false, false], 'horizontal arrows are left to the page');
 key('ArrowDown', true); assert.equal(focused, models[0], 'composition must not navigate');
 assert.deepEqual(key('Enter'), [false, false], 'native button confirmation remains available');
 hidden = true;
 assert.deepEqual(key('ArrowDown'), [false, false], 'release arrows after close');
 hidden = false;
-efforts.length = 0;
-assert.deepEqual(key('ArrowRight'), [true, true], 'consume arrows even without effort options');
-assert.equal(focused, models[0]);
-console.log('PASS: model picker arrow capture, navigation, boundaries, missing efforts and close');
+console.log('PASS: model picker arrow capture, navigation, boundaries, and close');

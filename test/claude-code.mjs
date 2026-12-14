@@ -75,7 +75,7 @@ try {
   assert.equal(data.rateLimits.secondary.resetsAt, Date.parse('2026-12-08T21:00:00Z') / 1000);
   emptyUsage = 1;
   assert.match((await adapter.call('account/usage')).message, /额度字段为空/);
-  assert(!extensions(await adapter.call('initialize')).includes('_session/steer'));
+  assert(extensions(await adapter.call('initialize')).includes('_session/steer'), 'the live connection accepts mid-turn input');
   const session = await adapter.call('session/new', { cwd: directory, reasoningEffort: 'xhigh' });
   const { sessionId, nativeSessionId } = session;
   const prompt = { sessionId, prompt: [{ type: 'text', text: 'Hello' }] };
@@ -244,4 +244,75 @@ console.log('PASS: Claude streamed blocks, resume without marker, advertised mod
     await rm(root, { recursive: true, force: true });
   }
   console.log('PASS: Claude keeps background jobs across prompts, tracks native follow-up, and interrupts without closing the stream');
+}
+
+{
+  const root = await mkdtemp(path.join(os.tmpdir(), 'fox-claude-steer-'));
+  const packets = [], children = [];
+  const steerAdapter = createClaudeAdapter({
+    spawn(_binary, args) {
+      const child = Object.assign(new EventEmitter(), {
+        stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(), messages: [],
+        kill() { child.emit('close', 0); },
+      });
+      child.send = packet => child.stdout.write(JSON.stringify(packet) + '\n');
+      child.stdin.on('data', raw => {
+        const message = JSON.parse(raw);
+        if (message.request?.subtype === 'initialize') { child.send({ type: 'control_response', response: { request_id: 'fox', subtype: 'success', response: { models } } }); child.emit('close', 0); }
+        else child.messages.push(message);
+      });
+      if (!args.includes('--no-session-persistence')) children.push(child);
+      return child;
+    },
+    resolve: () => 'fixture', defaultModel: () => 'haiku', directory: root, configDirectory: root,
+    emit: packet => packets.push(packet), redact: value => value,
+  });
+  try {
+    const { sessionId, nativeSessionId } = await steerAdapter.call('session/new', { cwd: root });
+    const steer = text => steerAdapter.call('_session/steer', { sessionId, message: text, prompt: [{ type: 'text', text }] });
+    assert.equal((await steer('没有任务')).queued, false, 'no running turn, nothing to steer');
+    let prompt = steerAdapter.call('session/prompt', { sessionId, prompt: [{ type: 'text', text: '开始' }] });
+    const [child] = children;
+    const send = data => child.send({ session_id: nativeSessionId, ...data });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(await steer('改成英文'), { queued: true });
+    const sent = child.messages.at(-1);
+    assert.equal(sent.type, 'user');
+    assert.equal(sent.message.content[0].text, '改成英文');
+    assert.ok(packets.some(packet => packet.update.sessionUpdate === 'user_message_chunk' && packet.update.content.text === '改成英文'));
+    // Claude folds the message into the running turn: one result settles both.
+    send({ type: 'user', isReplay: true, uuid: sent.uuid, message: { role: 'user', content: [{ type: 'text', text: '改成英文' }] } });
+    send({ type: 'result', subtype: 'success', is_error: false });
+    assert.equal((await prompt).stopReason, 'end_turn');
+    assert.equal(child.stdin.writableEnded, false);
+
+    // A message that arrives too late is answered as the next turn: wait for that result too.
+    prompt = steerAdapter.call('session/prompt', { sessionId, prompt: [{ type: 'text', text: '再来' }] });
+    await new Promise(resolve => setImmediate(resolve));
+    await steer('补一句');
+    const late = child.messages.at(-1);
+    let settled = false;
+    prompt.then(() => { settled = true; });
+    send({ type: 'result', subtype: 'success', is_error: false });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(settled, false, 'the first result does not settle a turn with unanswered steering');
+    send({ type: 'user', isReplay: true, uuid: late.uuid, message: { role: 'user', content: [{ type: 'text', text: '补一句' }] } });
+    send({ type: 'assistant', message: { id: 'answer', content: [{ type: 'text', text: '好的' }] } });
+    send({ type: 'result', subtype: 'success', is_error: false });
+    assert.equal((await prompt).stopReason, 'end_turn');
+    assert.equal((await steer('结束后')).queued, false, 'a finished turn rejects steering');
+    prompt = steerAdapter.call('session/prompt', { sessionId, prompt: [{ type: 'text', text: '开始' }] });
+    await new Promise(resolve => setImmediate(resolve));
+    await steer('待处理');
+    await steerAdapter.call('session/cancel', { sessionId });
+    const interrupt = child.messages.at(-1);
+    assert.equal(interrupt.request.cancel_queued, true);
+    send({ type: 'control_response', response: { request_id: interrupt.request_id, subtype: 'success' } });
+    send({ type: 'result', subtype: 'success' });
+    assert.equal((await prompt).stopReason, 'cancelled');
+  } finally {
+    steerAdapter.kill();
+    await rm(root, { recursive: true, force: true });
+  }
+  console.log('PASS: Claude steering is written to the live connection, folded into the turn or answered as the next result');
 }

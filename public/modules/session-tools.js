@@ -17,7 +17,6 @@ export function createSessionTools({ $, toast, selected, bindMountContext }) {
   const openBtn = $('#session-tools-btn');
   const countEl = $('#session-tools-count');
   const modal = $('#session-tools-modal');
-  const closeBtn = $('#session-tools-close');
   const manageBtn = $('#session-tools-manage');
   const listEl = $('#session-tools-list');
   const globalSection = $('#global-tools-section');
@@ -271,14 +270,29 @@ export function createSessionTools({ $, toast, selected, bindMountContext }) {
     context?.render();
   }
 
+  // A light popover above the button: the list is short, so no modal is needed.
+  const closePopover = () => modal?.classList.add('hidden');
+  function placePopover() {
+    const box = openBtn.getBoundingClientRect(), width = modal.offsetWidth;
+    modal.style.left = `${Math.max(12, Math.min(innerWidth - width - 12, box.left + box.width / 2 - width / 2))}px`;
+    modal.style.bottom = `${innerHeight - box.top + 8}px`;
+  }
   openBtn?.addEventListener('click', async () => {
     if (!modal) return;
+    if (!modal.classList.contains('hidden')) return closePopover();
     modal.classList.remove('hidden');
+    placePopover();
     await loadCatalog(true);
   });
-
-  closeBtn?.addEventListener('click', () => modal?.classList.add('hidden'));
-  modal?.querySelector('.modal-backdrop')?.addEventListener('click', () => modal.classList.add('hidden'));
+  document.addEventListener('pointerdown', event => {
+    if (modal && !modal.classList.contains('hidden') && !modal.contains(event.target) && !openBtn?.contains(event.target)) closePopover();
+  }, true);
+  document.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || !modal || modal.classList.contains('hidden')) return;
+    closePopover();
+    openBtn?.focus();
+  }, true);
+  window.addEventListener('resize', closePopover);
 
   manageBtn?.addEventListener('click', () => {
     modal?.classList.add('hidden');

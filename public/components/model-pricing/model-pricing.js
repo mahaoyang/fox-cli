@@ -5,7 +5,7 @@ export function createPricing(readUsage = () => null) {
   return {
     hasPrices: item => ['codex', 'antigravity', 'ccr', 'claude'].includes(item?.provider),
     hasReferenceQuota: item => item?.provider === 'ccr',
-    hasRate: item => item?.provider !== 'claude',
+    hasRate: () => true,
     formatPrice(item, value, model) {
       if (item?.provider === 'ccr') return Number.isFinite(value) ? String(value) : '—';
       const price = formatDollarPrice(value);
@@ -34,7 +34,8 @@ export function createPricing(readUsage = () => null) {
     if (item?.provider === 'antigravity') return antigravityModelRate(model, choices);
     if (item?.provider === 'codex') return codexModelRate(model, choices);
     if (item?.provider === 'ccr') return codexModelRate(model, choices, model => modelPrice(item, model));
-    if (item?.provider === 'claude') return '';
+    // Relative to the most expensive listed model (1×), from the maintained Claude price table.
+    if (item?.provider === 'claude') return codexModelRate(model, choices, claudeModelPrice);
     if (item?.provider === 'deepseek') return '按 token 计费';
     const rate = model?._meta?.kiro?.rateMultiplier;
     return typeof rate === 'number' && Number.isFinite(rate) && rate >= 0 ? `${rate}×` : '倍率未知';

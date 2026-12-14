@@ -18,6 +18,7 @@ const suite = browser ? [
   'browser/concurrent-sessions.mjs',
   'browser/navigation-races.mjs',
   'browser/session-operations.mjs',
+  'browser/background-tasks.mjs',
   'browser/context-usage.mjs',
   'browser/sorting.mjs',
   'browser/channel-assets.mjs',

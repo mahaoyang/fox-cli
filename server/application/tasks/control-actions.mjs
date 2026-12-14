@@ -8,14 +8,15 @@ export function createSteerAction({ runner, promptBlocks, conversations, provide
   return async (item, data, canSend = () => true) => {
     // Only a definite rejection permits enqueueing. Transport failures leave
     // acceptance unknown and must not cause a second delivery.
-    const rejected = error => actionResult(409, { error, code: 'steer_rejected' });
+    const rejected = (error, retryable = false) => actionResult(409, { error, code: 'steer_rejected', retryable });
     const id = item.id;
     const sessionId = data.sessionId, key = promptKey(id, sessionId), message = String(data.text || '').trim();
     const entry = conversations.get(id)?.get(sessionId);
     const capabilities = resolveAgentCapabilities(initializations.get(id), item.provider, entry?.session);
     const method = capabilities.operations.steer;
     if (!method) return rejected('当前 CLI 未声明支持中途插话');
-    if (!hasActivePrompt(id, sessionId) || cancellingPrompts.has(key)) return rejected('当前没有可插话的运行任务');
+    if (cancellingPrompts.has(key)) return rejected('回复正在停止');
+    if (!hasActivePrompt(id, sessionId)) return rejected('当前没有可插话的运行任务', true);
     if (hasPendingAttachments(message)) return actionResult(409, { error: '附件尚未就绪，请重新上传后发送', code: 'attachment_not_ready' });
     if (!message || message.startsWith('/')) return rejected('插话仅支持普通消息');
     const taskId = runner?.list(id).find(task => task.sessionId === sessionId)?.taskId;
@@ -30,7 +31,7 @@ export function createSteerAction({ runner, promptBlocks, conversations, provide
     let result;
     try { result = await providerTasks.steer(id, method, { ...payload, messageId: randomUUID() }); }
     catch (error) { if (error.rpcRejected) return rejected(error.message); throw error; }
-    if (result?.queued === false || result?.dropped) return rejected(result?.dropped || '插话未被接收');
+    if (result?.queued === false || result?.dropped) return rejected(result?.dropped || '插话未被接收', result.retryable === true);
     if (result?.queued !== true) return actionResult(409, { error: '插话接收结果尚未确认，输入已保留，请检查对话后再试', code: 'steer_unconfirmed' });
     return actionResult( 200, { result });
   };

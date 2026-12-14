@@ -37,8 +37,8 @@ const ccrClaude = withModel('custom-model-name', { executionClient: 'claude', fo
 assert.equal(resolveAgentCapabilities(init, 'ccr', ccrCodex).prompt.provider, 'codex');
 assert.equal(resolveAgentCapabilities(init, 'ccr', ccrCodex).account.usageSource, 'gateway');
 assert.equal(agentFeatureMethod(init, 'steer', 'ccr', ccrCodex), '_session/steer');
-assert.equal(agentFeatureMethod(init, 'steer', 'ccr', ccrClaude), undefined);
-assert.equal(agentFeatureMethod(init, 'steer', 'ccr', withModel('claude-opus')), undefined);
+assert.equal(agentFeatureMethod(init, 'steer', 'ccr', ccrClaude), '_session/steer');
+assert.equal(agentFeatureMethod(init, 'steer', 'ccr', withModel('claude-opus')), '_session/steer');
 assert.equal(agentFeatureMethod(init, 'steer', 'ccr', withModel('gpt-test')), '_session/steer');
 assert.equal(agentFeatureMethod(init, 'steer', 'ccr'), undefined);
 const advertisedAlias = { configOptions: [{ id: 'model', currentValue: 'alias', options: [
