@@ -1,3 +1,4 @@
+import { toolPaths } from '../../../shared/policies/tool-paths.js';
 import { $ } from '../../modules/ui.js';
 import { finishCompactionActivity } from '../../modules/session-activity.js';
 import { compactionText } from '../../../shared/policies/compaction.js';
@@ -75,6 +76,7 @@ export function createTranscriptEventHandler({ state, selected, currentModel, se
     if (kind === 'tool_call' || kind === 'tool_call_update') {
       let card = state.messages.find(m => m.role === 'tool' && m.toolCallId === u.toolCallId && m.historyOrigin === packet.historyOrigin);
       if (!card) { card = { role: 'tool', title: '工具调用', status: 'pending', toolCallId: u.toolCallId, ...(packet.historyOrigin ? { historyOrigin: packet.historyOrigin } : {}) }; state.messages.push(card); }
+      if (u.cwd || u.locations || u.rawInput != null) Object.assign(card, toolPaths(u));
       if (u.title || u.kind) card.title = u.title || u.kind;
       if (u.status) card.status = u.status;
       if (u.outputDelta !== undefined) card.output = (card.output || '') + u.outputDelta;

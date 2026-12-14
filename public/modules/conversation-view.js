@@ -283,7 +283,7 @@ export function createConversationView({ onModelLock, syncConversationExtensions
     const tokensBadge = `<span id="live-tokens">${ticker.text()}</span>`;
     const activity = `<div class="message assistant receiving-preview" data-live-status="${status}" role="status" aria-live="off" aria-label="${label}">${aiMarker('activity')}<div class="reply-activity"><span class="reply-activity-label">${label}${elapsedBadge}${tokensBadge}</span><span class="receiving-text" dir="auto"><span class="reply-tail">${detail}</span></span></div></div>`;
     updateTranscript(box, state.messages, historyStart, {
-      busy: state.busy, owner: currentOwner(), quiet: quiet(),
+      busy: state.busy, owner: currentOwner(), profileId: selected()?.id, sessionId: selected()?.sessionId, quiet: quiet(),
       pending: receiving || pending ? activity : '',
     });
     viewport.end();

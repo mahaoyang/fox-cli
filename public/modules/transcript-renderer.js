@@ -1,3 +1,4 @@
+import { bindMessagePaths } from './local-paths.js';
 import { renderTranscriptMessage, enhanceTranscript } from './transcript.js';
 import { transcriptKey } from './transcript-key.js';
 
@@ -85,7 +86,7 @@ export function createTranscriptRenderer() {
     }
   }
   let lastArgs;
-  return (box, messages, start, { busy = false, pending = '', owner = messages, quiet = false } = {}) => {
+  return (box, messages, start, { busy = false, pending = '', owner = messages, profileId, sessionId, quiet = false } = {}) => {
     lastArgs = [box, messages, start, quiet, busy];
     if (!box.dataset.quietBound) {
       box.dataset.quietBound = '1';
@@ -122,6 +123,7 @@ export function createTranscriptRenderer() {
         if (record) record.node.replaceWith(node);
         record = { node, values }; records.set(key, record);
       }
+      bindMessagePaths(record.node, messages, message, profileId, sessionId);
       visible.add(key);
     }
     for (const [index, record] of records) if (!visible.has(index)) { record.node.remove(); records.delete(index); }

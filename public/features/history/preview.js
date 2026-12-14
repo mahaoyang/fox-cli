@@ -1,3 +1,4 @@
+import { bindMessagePaths } from '../../modules/local-paths.js';
 import { $ } from '../../modules/ui.js';
 import { api } from '../../modules/api.js';
 import { renderTranscriptMessage, enhanceTranscript } from '../../modules/transcript.js';
@@ -29,6 +30,8 @@ export function initHistoryPreview() {
       const start = data.start ?? 0;
       const fragment = document.createElement('div');
       fragment.innerHTML = data.messages.map((m, i) => renderTranscriptMessage(m, start + i)).join('');
+      current.messages.unshift(...data.messages);
+      Array.from(fragment.children).forEach((node, i) => bindMessagePaths(node, current.messages, data.messages[i], current.profileId, current.sessionId));
       enhanceTranscript(fragment, start);
       const height = box.scrollHeight, top = box.scrollTop;
       box.prepend(...fragment.childNodes);
@@ -43,7 +46,7 @@ export function initHistoryPreview() {
   return (profileId, sessionId) => {
     box.dataset.profileContext = profileId; box.dataset.sessionContext = sessionId;
     clearRequest();
-    target = { profileId, sessionId, abort: new AbortController() }; loading = false;
+    target = { profileId, sessionId, messages: [], abort: new AbortController() }; loading = false;
     status.onclick = null; box.replaceChildren(); $('#history-preview-title').textContent = '会话预览';
     modal.classList.remove('hidden'); $('#history-preview-close').focus(); void load(true);
   };

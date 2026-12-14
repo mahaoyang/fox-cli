@@ -1,3 +1,4 @@
+import { toolPaths } from './tool-paths.js';
 import { compactionText } from './compaction.js';
 // Fold persisted ACP updates without touching the live conversation or connecting a CLI.
 import { contentText } from './content.js';
@@ -21,6 +22,7 @@ export function previewMessages(events = []) {
     } else if (kind === 'tool_call' || kind === 'tool_call_update') {
       let card = messages.find(m => m.toolCallId === u.toolCallId && m.role === 'tool' && m.historyOrigin === packet.historyOrigin);
       if (!card) { card = { role: 'tool', ...origin, toolCallId: u.toolCallId, title: '工具调用', status: 'pending' }; messages.push(card); }
+      if (u.cwd || u.locations || u.rawInput != null) Object.assign(card, toolPaths(u));
       if (u.title || u.kind) card.title = u.title || u.kind;
       if (u.status) card.status = u.status;
       if (u.outputDelta !== undefined) card.output = (card.output || '') + u.outputDelta;

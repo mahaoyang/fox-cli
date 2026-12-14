@@ -1,3 +1,6 @@
+import { appendStoredAcpEvent } from '../server/domain/tool-history.mjs';
+import { previewMessages } from '../shared/policies/history-preview.js';
+import { precedingPaths } from '../shared/policies/tool-paths.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -45,6 +48,37 @@ try {
   assert.ok(calls.at(-1).args[0].startsWith('\\\\wsl.localhost\\Ubuntu\\'));
   await assert.rejects(openInFileManager('https://example.com/a', { cwd: dir, launch }), /路径无效/);
   await assert.rejects(openInFileManager('./missing', { cwd: dir, launch }), /不存在/);
+  const project = path.join(dir, 'external');
+  const analysis = path.join(project, 'analysis');
+  const second = path.join(dir, 'other', 'analysis');
+  await fs.mkdir(analysis, { recursive: true });
+  await fs.mkdir(second, { recursive: true });
+  const revealAnalysis = hints => openInFileManager('analysis/', { cwd: dir, launch, platform: 'linux', distro: '', hints });
+  const events = [];
+  const append = update => appendStoredAcpEvent(events, { sessionId: 's', update });
+  append({ sessionUpdate: 'tool_call', toolCallId: 'write', rawInput: { content: 'x'.repeat(10000), file_path: path.join(analysis, 'result.json') } });
+  append({ sessionUpdate: 'tool_call_update', toolCallId: 'write', status: 'completed' });
+  append({ sessionUpdate: 'agent_message_chunk', content: 'analysis/' });
+  append({ sessionUpdate: 'user_message_chunk', content: 'next' });
+  append({ sessionUpdate: 'tool_call', toolCallId: 'read' });
+  append({ sessionUpdate: 'tool_call_update', toolCallId: 'read', locations: [{ path: second }], status: 'completed' });
+  append({ sessionUpdate: 'agent_message_chunk', content: 'analysis/' });
+  const rows = previewMessages(JSON.parse(JSON.stringify(events)));
+  const firstHints = precedingPaths(rows, rows[1]);
+  const nextHints = precedingPaths(rows, rows.at(-1));
+  assert.equal(await revealAnalysis(firstHints), analysis);
+  assert.equal(await revealAnalysis(nextHints), second);
+  assert.equal(await revealAnalysis([{ cwd: project }]), analysis);
+  assert.equal(await revealAnalysis([{ file: 'external/analysis/result.json' }]), analysis);
+  assert.deepEqual(precedingPaths([rows[0], { compaction: true }, rows[1]], rows[1]), []);
+  assert.deepEqual(precedingPaths([{ ...rows[0], historyOrigin: 'other' }, rows[1]], rows[1]), []);
+  await assert.rejects(revealAnalysis([...firstHints, ...nextHints]), error => {
+    assert.deepEqual(error.candidates, [analysis, second].sort());
+    return true;
+  });
+  await assert.rejects(revealAnalysis([{ file: path.join(project, 'notanalysis/result.json') }]), /不存在/);
+  await fs.mkdir(path.join(dir, 'analysis'));
+  assert.equal(await revealAnalysis(nextHints), path.join(dir, 'analysis'));
   const relative = 'publish/01_成片/测试 标题，做了什么？.mp4';
   assert.equal(localPath(relative, { inline: true }), relative);
   const episode = {
@@ -65,6 +99,9 @@ try {
   assert.equal(await reveal(), archived);
   const active = await createVideo('active/one/current');
   assert.equal(await reveal(), active);
+  const projectFolder = path.resolve(active, '../..', 'custom-reports');
+  await fs.mkdir(projectFolder);
+  assert.equal(await openInFileManager('custom-reports/', { cwd: dir, launch, platform: 'linux', distro: '', episode }), projectFolder);
   await assert.rejects(reveal({ selectedTools: ['other'] }), /不存在/);
   await assert.rejects(reveal({ channelId: undefined }), /多个视频项目/);
   const duplicate = await createVideo('active/one/duplicate');

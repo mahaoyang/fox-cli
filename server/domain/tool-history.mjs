@@ -1,3 +1,4 @@
+import { toolPaths } from '../../shared/policies/tool-paths.js';
 import { contentText } from '../../shared/policies/content.js';
 
 // ACP streams can emit one update per output chunk. Persist one bounded card per
@@ -36,6 +37,12 @@ function createCard(packet, update) {
 function absorb(card, update) {
   const u = card.packet.update;
   for (const key of ['title', 'kind', 'status', '_meta']) if (update[key] !== undefined) u[key] = update[key];
+  if (update.locations != null) u.locations = update.locations;
+  if (update.cwd || update.rawInput != null) {
+    const { cwd, paths } = toolPaths(update);
+    if (cwd) u.cwd = cwd;
+    if (!u.locations?.length && paths) u.locations = paths.map(path => ({ path }));
+  }
   if (update.rawInput !== undefined) {
     const input = appendUtf8('', contentText(update.rawInput), TOOL_HISTORY_INPUT_BYTES);
     card.input = input.text; card.inputTruncated ||= input.truncated;

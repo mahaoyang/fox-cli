@@ -29,8 +29,7 @@ async function exists(file) {
 // Only traverse the studio layout, never recursively search project contents.
 export async function findEpisodePath(source, { channelId, selectedTools, listTools, env = process.env }) {
   const relative = source.replaceAll('\\', '/').replace(/^\.\//, '');
-  if (!/^(?:(?:publish|input|data|scenes|tmp|public)(?:\/|$)|(?:project|episode)\.json$)/.test(relative)
-      || relative.split('/').includes('..') || !selectedTools.length || !listTools) return null;
+  if (!relative || relative.startsWith('/') || relative.split('/').includes('..') || !selectedTools.length || !listTools) return null;
   const tools = await listTools(selectedTools);
   if (!tools.some(tool => tool.exists && selectedTools.includes(tool.id)
       && (tool.name === 'video-studio' || path.basename(tool.path || '') === 'video-studio'))) return null;
@@ -44,7 +43,7 @@ export async function findEpisodePath(source, { channelId, selectedTools, listTo
         for (const episode of await directories(group)) {
           const file = path.join(episode, relative);
           if (!await exists(file) || !await exists(path.join(episode, 'project.json'))) continue;
-          matches.push(file);
+          matches.push(path.resolve(file));
         }
       }
     }

@@ -28,7 +28,7 @@ export function createSessionFileActions({ listTools, openInFileManager, addFile
           const { selectedTools, contexts } = readMounts(entry.workState?.mounts);
           try {
             await openInFileManager(data.path, {
-              cwd: entry.cwd,
+              cwd: entry.cwd, hints: data.hints,
               episode: { selectedTools, listTools, channelId: contexts['channel-bridge']?.channelId },
             });
           } catch (error) {

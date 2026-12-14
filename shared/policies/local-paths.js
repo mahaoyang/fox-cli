@@ -51,3 +51,5 @@ export function localPath(value, { inline = false } = {}) {
   return text && !/[\0\r\n]/.test(text) ? text : null;
 }
 
+
+export const absoluteLocalPath = source => /^(?:[a-z]:[\\/]|~[\\/]|[\\/])/i.test(source);

@@ -112,7 +112,10 @@ export function createCodexAdapter(child, { emit, permission, trustSession = () 
     else if (item.type === 'webSearch') { title = '搜索'; output = item.query || JSON.stringify(item.action || {}); }
     else if (item.type === 'dynamicToolCall') { title = item.tool; output = JSON.stringify(item.contentItems || item.arguments || {}, null, 2); }
     else { if (complete) { title = item.type; output = JSON.stringify(item, null, 2); } else return; }
-    update(id, { sessionUpdate: 'tool_call_update', toolCallId: item.id, title, status: ['failed','declined'].includes(item.status) ? 'failed' : complete ? 'completed' : 'in_progress', content: [textContent(output)] });
+    update(id, { sessionUpdate: 'tool_call_update', toolCallId: item.id, title,
+      ...(item.type === 'commandExecution' && item.cwd && { cwd: item.cwd }),
+      ...(item.type === 'fileChange' && { locations: (item.changes || []).map(({ path }) => ({ path })) }),
+      status: ['failed','declined'].includes(item.status) ? 'failed' : complete ? 'completed' : 'in_progress', content: [textContent(output)] });
   }
   function progressFor(id) {
     const task = turns.get(id);

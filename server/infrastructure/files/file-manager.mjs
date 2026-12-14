@@ -1,21 +1,22 @@
+import { findTurnPath } from './turn-path.mjs';
 import { findEpisodePath } from './episode-path.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { normalizeDirectory } from './paths.mjs';
-import { localPath } from '../../../shared/policies/local-paths.js';
+import { absoluteLocalPath, localPath } from '../../../shared/policies/local-paths.js';
 
 // Always reveal a containing directory; never execute a file or pass a shell command.
-export async function openInFileManager(value, { cwd, episode, platform = process.platform, distro = process.env.WSL_DISTRO_NAME, launch = spawn } = {}) {
+export async function openInFileManager(value, { cwd, hints, episode, platform = process.platform, distro = process.env.WSL_DISTRO_NAME, launch = spawn } = {}) {
   const source = localPath(value);
   if (!source) throw new Error('本地路径无效');
-  const absolute = /^(?:[a-z]:[\\/]|~[\\/]|[\\/])/i.test(source);
+  const absolute = absoluteLocalPath(source);
   let file = normalizeDirectory(absolute ? source : path.resolve(cwd, source));
   let stat;
   try { stat = await fs.promises.stat(file); }
   catch (error) {
-    if (!absolute && episode && ['ENOENT', 'ENOTDIR'].includes(error.code)) {
-      file = await findEpisodePath(source, episode);
+    if (!absolute && ['ENOENT', 'ENOTDIR'].includes(error.code)) {
+      file = await findTurnPath(source, cwd, hints) || (episode && await findEpisodePath(source, episode));
       if (file) stat = await fs.promises.stat(file);
     }
     if (!stat) throw new Error('本地路径不存在');

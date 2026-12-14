@@ -50,6 +50,27 @@ try {
    for (let i = 0; i < 40; i++) { if (await fs.stat(opened).catch(() => null)) break; await new Promise(resolve => setTimeout(resolve, 25)); }
    assert.deepEqual(JSON.parse(await fs.readFile(opened)), [folder]);
  }
+ // The tool may be outside the rendered window. Later turns must not retarget an older link.
+ const analysis = path.join(dir, 'project', 'analysis');
+ await fs.mkdir(analysis, { recursive: true });
+ await page.evaluate(async ({ analysis, profileId, sessionId }) => {
+   const { createTranscriptRenderer } = await import('/modules/transcript-renderer.js');
+   const { previewMessages } = await import('/shared/policies/history-preview.js');
+   const box = document.createElement('section');
+   box.className = 'messages';
+   document.body.append(box);
+   const rows = previewMessages([
+     { sessionUpdate: 'tool_call_update', toolCallId: 'write', status: 'completed', rawInput: { file_path: analysis + '/note.md' } },
+     { sessionUpdate: 'agent_message_chunk', content: '`analysis/`' },
+     { sessionUpdate: 'user_message_chunk', content: 'next' },
+     { sessionUpdate: 'tool_call_update', toolCallId: 'later', status: 'completed', cwd: '/other' },
+   ]);
+   createTranscriptRenderer()(box, rows, 1, { profileId, sessionId });
+ }, { analysis, profileId: instance.id, sessionId: session.sessionId });
+ await fs.rm(opened, { force: true });
+ await page.getByRole('button', { name: 'analysis/', exact: true }).click();
+ for (let i = 0; i < 40; i++) { if (await fs.stat(opened).catch(() => null)) break; await new Promise(resolve => setTimeout(resolve, 25)); }
+ assert.deepEqual(JSON.parse(await fs.readFile(opened)), [analysis]);
  // A duplicate project must wait for an explicit choice. Escape opens nothing.
  const candidates = ['/a/publish/cover.jpg', '/b/publish/cover.jpg'];
  const reveals = [];
@@ -59,7 +80,7 @@ try {
    return route.fulfill({ json: candidates.includes(path) ? { ok: true } : { ok: false, candidates } });
  });
  const link = page.getByRole('button', { name: '相对文件', exact: true });
- const chooser = page.getByRole('dialog', { name: '选择视频项目' });
+ const chooser = page.getByRole('dialog', { name: '选择打开位置' });
  await link.click();
  await chooser.waitFor();
  await page.keyboard.press('Escape');
