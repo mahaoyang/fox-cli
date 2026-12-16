@@ -181,6 +181,33 @@ try {
  assert.equal((await state())[0],ready);
  await page.keyboard.press('Control+y');
  assert.equal((await state())[0],ready+'宇');
+ // Clicking an empty background block places the caret inside, and IME clears/restores its placeholder.
+ await select('【后台执行：】',7);
+ const bgCloseBox=await page.locator('#prompt-input .bg-task-close').boundingBox();
+ const bgCloseBracket=await page.locator('#prompt-input .bg-task-close .bg-task-bracket').boundingBox();
+ const bgOpenBox=await page.locator('#prompt-input .bg-task-open').boundingBox();
+ const bgOpenBracket=await page.locator('#prompt-input .bg-task-open .bg-task-bracket').boundingBox();
+ const bgEmpty=()=>page.evaluate(()=>{const c=document.querySelector('#prompt-input .bg-task-close');return [c.classList.contains('is-empty'),c.dataset.placeholder??null];});
+ await page.mouse.click(bgCloseBox.x+20,bgCloseBox.y+bgCloseBox.height/2);
+ assert.deepEqual(await state(),['【后台执行：】',6,6]);
+ await page.mouse.click(bgCloseBracket.x+bgCloseBracket.width*0.8,bgCloseBracket.y+bgCloseBracket.height/2);
+ assert.deepEqual(await state(),['【后台执行：】',7,7]);
+ await page.mouse.click(bgOpenBracket.x+2,bgOpenBracket.y+bgOpenBracket.height/2);
+ assert.deepEqual(await state(),['【后台执行：】',0,0]);
+ await page.mouse.click(bgOpenBox.x+bgOpenBox.width*0.6,bgOpenBox.y+bgOpenBox.height/2);
+ assert.deepEqual(await state(),['【后台执行：】',6,6]);
+ await cdp.send('Input.imeSetComposition',{text:'renwu',selectionStart:5,selectionEnd:5});
+ assert.deepEqual(await bgEmpty(),[false,null]);
+ await cdp.send('Input.imeSetComposition',{text:'',selectionStart:0,selectionEnd:0});
+ assert.deepEqual(await state(),['【后台执行：】',6,6]);
+ assert.deepEqual(await bgEmpty(),[true,'输入后台任务']);
+ await cdp.send('Input.imeSetComposition',{text:'renwu',selectionStart:5,selectionEnd:5});
+ await cdp.send('Input.insertText',{text:'后台渲染'});
+ assert.deepEqual(await state(),['【后台执行：后台渲染】',10,10]);
+ assert.deepEqual(await bgEmpty(),[false,null]);
+ for(let i=0;i<4;i++) await page.keyboard.press('Backspace');
+ assert.deepEqual(await state(),['【后台执行：】',6,6]);
+ assert.deepEqual(await bgEmpty(),[true,'输入后台任务']);
  // Sent messages reuse the editor's attachment UI, including decoded folder paths.
  await page.evaluate(async()=>{
    const {renderUserText}=await import('/modules/attachment-view.js');
@@ -234,5 +261,50 @@ try {
  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
  assert.deepEqual(await state(),[historyText,historyText.length,historyText.length]);
  assert.equal(await page.locator('#prompt-input .prompt-file-name').textContent(),fileName);
+ // Expanding "更多模型" in the real popover must not close the menu via the document click listener.
+ await page.evaluate(async()=>{
+   const {createModelsController}=await import('/features/models/controller.js');
+   const choices=[
+     {value:'MODEL_GEMINI_4_NEON',name:'Gemini 4 Neon'},
+     {value:'MODEL_GEMINI_4_CARBON',name:'Gemini 4 Carbon'},
+     {value:'MODEL_GEMINI_4_HYDROGEN',name:'Gemini 4 Hydrogen'},
+     {value:'MODEL_ORCHESTRATOR_NEON',name:'Orchestrator (Neon)'},
+     {value:'MODEL_ORCHESTRATOR_CARBON',name:'Orchestrator (Carbon)'},
+     {value:'MODEL_ORCHESTRATOR_ARGON',name:'Orchestrator (Argon)'},
+     {value:'claude-opus-5.5',name:'Claude Opus 5.5'},
+     {value:'claude-sonnet-5-5-2026-11-01',name:'Claude Sonnet 5.5'},
+   ];
+   const item={id:'agy-1',provider:'antigravity',sessionId:'s1',status:'running',settings:{}};
+   createModelsController({
+     state:{busy:false,replyPending:false,compacting:false,configOptions:[{id:'model',currentValue:'MODEL_GEMINI_4_NEON',options:choices}]},
+     selected:()=>item,
+     conversationScope:{capture:()=>()=>true,latest:()=>()=>true},
+     resources:{get:()=>({}),set(){},flush:async()=>true},
+     queueKey:()=>'agy-1:s1',
+     activityFor:()=>({}),
+     renderUsage(){},setConfigOptions(){},rebuildCommands(){},
+     modelChoices:()=>choices,
+     refreshProfileModels:async()=>{},
+     refreshCredits:async()=>{},
+     pricing:null,
+     ensureSession:async()=>true,
+     rememberDefaults:async()=>{},
+   });
+ });
+ await page.locator('#current-model').click();
+ await page.locator('#model-menu').waitFor({state:'visible'});
+ assert.equal(await page.locator('#model-menu [data-model-pick]').count(),5);
+ assert.equal(await page.locator('#model-menu [data-model-toggle]').textContent(),'更多模型 · 3›');
+ assert.equal(await page.locator('#model-menu [data-model-pick="MODEL_GEMINI_4_CARBON"]').count(),1);
+ assert.equal(await page.locator('#model-menu [data-model-pick^="MODEL_ORCHESTRATOR_"]').count(),0);
+ await page.locator('#model-menu [data-model-toggle]').click();
+ assert.equal(await page.locator('#model-menu').evaluate(el=>el.classList.contains('hidden')),false,'clicking 更多模型 must keep menu open');
+ assert.equal(await page.locator('#model-menu [data-model-pick]').count(),8);
+ assert.equal(await page.locator('#model-menu [data-model-toggle]').textContent(),'收起‹');
+ await page.locator('#model-menu [data-model-toggle]').click();
+ assert.equal(await page.locator('#model-menu').evaluate(el=>el.classList.contains('hidden')),false,'clicking 收起 must keep menu open');
+ assert.equal(await page.locator('#model-menu [data-model-pick]').count(),5);
+ await page.locator('#prompt-input').click();
+ assert.equal(await page.locator('#model-menu').evaluate(el=>el.classList.contains('hidden')),true,'clicking outside closes menu');
  console.log('prompt editor history browser PASS');
 } finally {await browser.close();}

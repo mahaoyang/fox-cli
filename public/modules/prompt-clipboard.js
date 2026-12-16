@@ -55,14 +55,19 @@ export function readPromptClipboard(data) {
 }
 
 // Copying chips out of the transcript or history preview.
-export function bindTranscriptCopy({ roots = '.messages, #history-preview-messages', doc = document } = {}) {
+export function bindTranscriptCopy({ roots = '.messages, #history-preview-messages', doc = document, includeFolded = () => false } = {}) {
   doc.addEventListener('copy', event => {
     const selection = doc.getSelection?.();
     if (!selection?.rangeCount || selection.isCollapsed) return;
     const range = selection.getRangeAt(0), host = range.commonAncestorContainer;
     if (!(host.nodeType === 1 ? host : host.parentElement)?.closest(roots)) return;
     const fragment = range.cloneContents();
-    if (!fragment.querySelector('.prompt-file[data-token]')) return;
+    // Expand only the selected copy. Live disclosures and scroll position stay untouched.
+    const expand = includeFolded();
+    if (!expand) fragment.querySelectorAll('.quiet-hidden').forEach(node => node.remove());
+    const folded = fragment.querySelectorAll('details:not([open])');
+    if (expand) for (const detail of folded) detail.open = true;
+    if (!(expand && folded.length) && !fragment.querySelector('.prompt-file[data-token]')) return;
     for (const chip of fragment.querySelectorAll('.prompt-file[data-token]')) chip.replaceWith(doc.createTextNode(chip.dataset.token));
     // innerText needs a rendered element to keep the original line breaks.
     const holder = doc.createElement('div');

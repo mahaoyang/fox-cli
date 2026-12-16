@@ -61,10 +61,10 @@ try {
   assert.equal(prompts[0].sessionId, entry.sessionId);
   assert.equal(entry.session.configOptions.find(o => o.id === 'reasoning_effort').currentValue, 'high');
   assert.equal(entry.workState.autoCompact, true);
-  assert.equal(entry.workState.threshold, 67);
+  assert.equal(entry.workState.threshold, undefined);
   assert.equal(entry.trustAllTools, false);
   assert.equal(await page.locator('#compact-threshold-display').getAttribute('aria-pressed'), 'true');
-  assert.equal(await page.locator('#compact-threshold').inputValue(), '67');
+  assert.equal(await page.locator('#compact-threshold').inputValue(), '80');
   assert.equal(await page.locator('#prompt-input').evaluate(element => element.value), '');
   await page.unroute('**/sessions');
   // Dialog creation must submit the same full snapshot as automatic creation.

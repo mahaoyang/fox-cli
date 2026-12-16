@@ -5,10 +5,11 @@
 | 层级 | 所属对象 / 存储 | 入口 | 生效范围 |
 | --- | --- | --- | --- |
 | 全局 | appSettings；外观等浏览器偏好另存浏览器 | 设置页、主题等 | 工具链、清理策略等本身是全局行为，不向配置或会话继承 |
-| CLI 默认 | appSettings.tools[provider] | 设置页“新会话全局默认值” | 只更新使用全局默认的账号之后的新会话；Kiro、Codex 独立 |
+| CLI 实时策略 | appSettings.tools[provider].threshold | 设置页、输入框双击百分比 | 同类 CLI 的全部账号和会话共用，默认 80%，旧快照中的数值忽略 |
+| CLI 默认 | appSettings.tools[provider] 中的创建参数 | 设置页“新会话全局默认值” | 只更新使用全局默认的账号之后的新会话；Kiro、Codex 独立 |
 | 配置 | profile.settings + settingsSource | 输入框手动调整、重置 | 保存整套新会话默认值，不覆盖已有会话 |
 | 会话 | entry.settings | 新建会话选项 | 会话独立快照，重启、恢复、归档保留 |
-| 会话工作状态 | entry.workState | 输入框“自动”及压缩阈值 | 同一会话所有入口共享，服务端同步回 entry.settings |
+| 会话工作状态 | entry.workState | 输入框单击百分比切换自动压缩 | 同一会话所有入口共享，服务端同步回 entry.settings |
 
 不存在把所有开关统一放到全局的规则。全局偏好、清理策略、配置模板、会话状态各有明确所属对象；CLI 默认设置是全局设置中的模板，不是覆盖已有会话的实时总开关。布尔值 false 是有效显式值，禁止用 `||` 继承。
 

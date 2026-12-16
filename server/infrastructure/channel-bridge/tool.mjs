@@ -11,7 +11,9 @@ function buildChannelBridgeContract(entry, documentIndex) {
 
 唯一入口：\`"${entry}" <子命令>\`。不确定参数时查对应的 \`--help\`。入口选择数据目录、在子进程内应用频道代理，并返回 \`{ ok, data, error }\`。勿改动或借用频道代理。
 
-- 用户指定优先，其次用当前挂载。频道不明确时查 \`channel list\`；发布前用 \`playlist list <channel_id>\` 核对列表归属。
+- 查线上视频用 \`video list <channel_id> [--limit 50]\`（0 查全部）。查详情用 \`video get <channel_id> --video-id <id1,id2>\`（最多 50 个，missing_ids 表示未查到）。查字幕轨道用 \`video captions <channel_id> --video-id <id>\`。
+- 用户指定优先，其次用当前挂载。频道不明确时查 \`channel list\`；发布前用 \`playlist list <channel_id>\` 核对列表归属。查实际成员用 \`playlist items <channel_id> <playlist_id>\`，按列表顺序返回全部视频、链接和发布时间。
+- 修改会自动核对线上状态。基于原文改写时，把查询结果的 edit_revision 传给 \`update --if-revision <值>\`。冲突后按最新内容重新合并，结果待核实时只查询。
 - 立即公开或把已有视频改为私享前，说明频道、视频和目标可见性，明确确认后才传 \`--user-confirmed\`。核实上传状态且用户明确要求重传后才用 \`--reupload\`。视频与播放列表由用户本人删除。
 
 ## 按任务读取
@@ -37,7 +39,7 @@ function channelDocuments(homeDir) {
 
 首次授权前在 Fox 中创建频道并配置代理。
 
-发布把成片放在单期目录，用 \`video publish --manifest <manifest.json>\` 或 \`video upload\`，成功后回写视频 ID 并归档。加入列表时，上传用 \`--playlists <id1>,<id2>\`，发布清单用 \`playlists\` 数组。
+发布把成片放在单期目录，用 \`video publish --manifest <manifest.json>\` 或 \`video upload\`，已有视频 ID 时只补做未完成步骤，上传结果待核实时先查线上。加入列表时，上传用 \`--playlists <id1>,<id2>\`，发布清单用 \`playlists\` 数组。
 
 撤下视频可在确认后用 \`video update <channel_id> --video-id <id> --privacy private --user-confirmed\`。
 

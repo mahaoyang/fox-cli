@@ -90,7 +90,7 @@ try {
   assert.equal(await lifecycle.sync('p'), 1);
   assert.ok(lifecycle.history('p').some(e => e.sessionId === 'imported'));
   assert.equal(await lifecycle.sync('p'), 0, 'sync is idempotent');
-  await lifecycle.restore('p', 'imported'); assert.equal(conversations.get('p').get('imported').workState.threshold, 80);
+  await lifecycle.restore('p', 'imported'); assert.equal(conversations.get('p').get('imported').workState.threshold, undefined);
   // Serialize native restore versus archive; a late restoration cannot undo archive.
   let release; reconnectGate = new Promise(resolve => { release = resolve; });
   const select = lifecycle.select('p', 'c', true);

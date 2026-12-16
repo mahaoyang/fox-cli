@@ -2,7 +2,7 @@ import { sessionComponentPreferences } from '../../../shared/policies/session-co
 import { providers } from '../../../shared/policies/providers.js';
 import { actionResult } from '../result.mjs';
 import { refreshSessionDefaults } from '../../domain/session-defaults.mjs';
-import { copySettings } from '../../domain/creation-settings.mjs';
+import { cliSettings } from '../../domain/creation-settings.mjs';
 import { validateRetention } from '../../domain/retention.mjs';
 
 export function createSettingsActions({ writeJson, instances, formDefaults, save, appSettings, SETTINGS_STORE, publish }) {
@@ -24,19 +24,24 @@ export function createSettingsActions({ writeJson, instances, formDefaults, save
         const tools = { ...appSettings.tools };
         if (data.tools) for (const [provider, patch] of Object.entries(data.tools)) {
           if (!providers[provider]) throw new Error('不支持的 CLI 类型');
-          tools[provider] = copySettings(tools[provider], patch);
+          tools[provider] = cliSettings(tools[provider], patch);
         }
         const sessionComponents = sessionComponentPreferences(appSettings.sessionComponents, data.sessionComponents);
         const next = { ...appSettings, tools, cleanup, sessionComponents, ...(historyRetention ? { historyRetention } : {}) };
         writeJson(SETTINGS_STORE, next);
         Object.assign(appSettings, next);
         if (data.tools) {
+          let profilesChanged = false;
           for (const item of instances.values()) {
-            if (item.settingsSource !== 'global' || !data.tools[item.provider || 'kiro']) continue;
+            const provider = item.provider || 'kiro';
+            if (!data.tools[provider]) continue;
+            if ('threshold' in data.tools[provider]) publish(item.id, 'cli-threshold', { cliThreshold: tools[provider].threshold, thresholdRevision: tools[provider].thresholdRevision });
+            if (item.settingsSource !== 'global' || !Object.keys(data.tools[provider]).some(key => key !== 'threshold')) continue;
+            profilesChanged = true;
             refreshSessionDefaults(item, tools);
             publish(item.id, 'session-defaults', { settings: item.settings, settingsSource: item.settingsSource });
           }
-          save();
+          if (profilesChanged) save();
         }
         return actionResult( 200, { settings: appSettings });
       }

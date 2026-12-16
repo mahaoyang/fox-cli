@@ -32,10 +32,45 @@ export function initPromptEditor(old = document.querySelector('#prompt-input')) 
     }
     if (ranges.length) CSS.highlights.set('fox-task-body', new Highlight(...ranges));
   }
+  function syncBackgroundEmptyState() {
+    const sel = composing ? window.getSelection() : null;
+    const children = [...input.childNodes];
+    const anchorIndex = !sel?.rangeCount ? -1
+      : sel.anchorNode === input ? sel.anchorOffset
+      : children.findIndex(child => child === sel.anchorNode || child.contains?.(sel.anchorNode));
+    let open = null, openIndex = -1, hasBody = false;
+    for (let i = 0; i < children.length; i++) {
+      const node = children[i];
+      if (node.nodeType === 1 && node.classList.contains('bg-task-open')) {
+        open = node;
+        openIndex = i;
+        hasBody = false;
+      } else if (node.nodeType === 1 && node.classList.contains('bg-task-close')) {
+        const composingHere = Boolean(
+          sel?.rangeCount && (
+            sel.anchorNode === input
+              ? anchorIndex > openIndex && anchorIndex <= i
+              : anchorIndex > openIndex && anchorIndex < i
+          )
+        );
+        const isEmpty = !hasBody && !composingHere;
+        open?.classList.toggle('is-empty', isEmpty);
+        node.classList.toggle('is-empty', isEmpty);
+        if (isEmpty) node.dataset.placeholder = '输入后台任务';
+        else delete node.dataset.placeholder;
+        open = null;
+      } else if (open) {
+        if (node.nodeType === 3 ? node.data.length > 0 : !(node.dataset?.annotationProjection || node.dataset?.editorEnd)) {
+          hasBody = true;
+        }
+      }
+    }
+  }
   function updateEmptyState() {
     const text = value();
     input.classList.toggle('is-empty', !text && !projection.present);
     input.dataset.inputStatus = userInputStatus(text);
+    syncBackgroundEmptyState();
     paintBackground(text);
   }
   let annotationItems = [], annotationScope, restoreAnnotations, retainAnnotations, restoring = false;
@@ -81,7 +116,7 @@ export function initPromptEditor(old = document.querySelector('#prompt-input')) 
     el.dataset.token = '】';
     el.setAttribute('aria-hidden', 'true');
     if (isEmpty) el.dataset.placeholder = '输入后台任务';
-    el.textContent = '」';
+    el.innerHTML = '<span class="bg-task-bracket">」</span>';
     return el;
   }
   function render(text, caret) {
@@ -111,7 +146,7 @@ export function initPromptEditor(old = document.querySelector('#prompt-input')) 
       layout.revealCaret(text, caret);
     }
   }
-  let disabled = false, composing = false;
+  let disabled = false, composing = false, composingOrigin = null;
   const history = createPromptUndo(ids => retainAnnotations?.(ids));
   // Moving the caret updates the current snapshot without creating an edit.
   function rememberSelection() {
@@ -158,6 +193,31 @@ export function initPromptEditor(old = document.querySelector('#prompt-input')) 
     rememberSelection();
     const before=value(); render(before.slice(0,start)+text+before.slice(end),mode==='select'?[start,start+text.length]:[start+text.length,start+text.length]);
   };
+  input.addEventListener('mousedown', e => {
+    if (disabled || composing || e.button !== 0 || e.shiftKey) return;
+    const openEl = e.target.closest?.('.bg-task-open');
+    const closeEl = e.target.closest?.('.bg-task-close');
+    if (!openEl && !closeEl) return;
+    const children = [...input.childNodes];
+    const targetEl = openEl || closeEl;
+    const nodeIndex = children.indexOf(targetEl);
+    if (nodeIndex < 0) return;
+    const bracket = targetEl.querySelector('.bg-task-bracket')?.getBoundingClientRect();
+    const childOffset = openEl
+      ? (bracket && e.clientX <= bracket.left + bracket.width / 2 ? nodeIndex : nodeIndex + 1)
+      : (bracket && e.clientX >= bracket.left + bracket.width / 2 ? nodeIndex + 1 : nodeIndex);
+    e.preventDefault();
+    input.focus();
+    const range = document.createRange();
+    range.setStart(input, childOffset);
+    range.collapse(true);
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+    const [pos] = selection();
+    setSelection(pos, pos);
+    rememberSelection();
+  });
   input.addEventListener('keydown', e => {
     if (!['ArrowRight', 'Backspace', 'Delete'].includes(e.key)) return;
     if (e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -204,12 +264,31 @@ export function initPromptEditor(old = document.querySelector('#prompt-input')) 
     if (!projection.present) render(text,document.activeElement === input ? caret : null);
     history.record(text, caret, annotationItems);
   });
-  input.addEventListener('compositionstart',()=>{composing=true;rememberSelection();input.classList.remove('is-empty');});
+  input.addEventListener('compositionstart',()=>{
+    composing=true;
+    composingOrigin={text:value(),caret:selection()};
+    rememberSelection();
+    input.classList.remove('is-empty');
+    syncBackgroundEmptyState();
+  });
   input.addEventListener('compositionend',()=>{
     composing=false;
+    const origin=composingOrigin;
+    composingOrigin=null;
     const text=value(), caret=selection();
-    updateEmptyState();
-    history.record(text, caret, annotationItems);
+    const sel=window.getSelection();
+    const anchorEl=sel?.anchorNode?.nodeType===1 ? sel.anchorNode : sel?.anchorNode?.parentElement;
+    const stuckInShell=Boolean(anchorEl?.closest?.('[contenteditable="false"]'));
+    if (!projection.present && parseBackgrounds(text).filter(task => task.closed).length !== input.querySelectorAll('.bg-task-open').length) {
+      render(text, document.activeElement === input ? caret : null);
+    } else {
+      updateEmptyState();
+      if (document.activeElement === input) {
+        if (origin && text === origin.text) setSelection(...origin.caret);
+        else if (stuckInShell) setSelection(...caret);
+      }
+    }
+    history.record(text, selection(), annotationItems);
   });
   function changed(type) {input.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:type || 'insertText'}));}
   // A selection may replace a task body or whole tasks, never half a shell.

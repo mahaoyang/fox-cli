@@ -42,7 +42,6 @@ export function createSessionEditActions({ mountContexts, save, lifecycle, conve
         }
         // @new owns content only; its controls preview the current profile template.
         if (sessionId !== '@new') Object.assign(clean, liveSettingPatch(value));
-        if (sessionId !== '@new' && Number.isFinite(value.threshold)) clean.threshold = Math.min(100, Math.max(1, Math.round(value.threshold)));
         if (typeof value.compactionBlocked === 'boolean') clean.compactionBlocked = value.compactionBlocked;
         if (value.pendingModelOptions === null) clean.pendingModelOptions = null;
         else if (value.pendingModelOptions && typeof value.pendingModelOptions === 'object' && !Array.isArray(value.pendingModelOptions)) {
@@ -67,9 +66,7 @@ export function createSessionEditActions({ mountContexts, save, lifecycle, conve
           }
           if (changedProfiles.size) changedProfiles.add(id);
         }
-        if (sessionId !== '@new') target.settings = copySettings(target.settings, {
-          ...liveSettingPatch(clean),
-          ...(clean.threshold !== undefined ? { threshold: clean.threshold } : {}) });
+        if (sessionId !== '@new') target.settings = copySettings(target.settings, liveSettingPatch(clean));
         if (sessionId === '@new') save(); else await saveConversations();
         for (const profileId of changedProfiles) {
           const profile = instances.get(profileId);

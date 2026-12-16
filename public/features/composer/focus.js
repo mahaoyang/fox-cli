@@ -27,8 +27,9 @@ export function createComposerFocus({ input, root, surfaces = [] }) {
       frame = null;
       if (!pending || surfaces.some(visible) || editing(document.activeElement)) return;
       const active = document.activeElement;
+      if (active === input) { pending = false; return; }
       // A click elsewhere or a new dialog owns focus until the user returns.
-      if (active !== document.body && active !== input && !owns(active)) { pending = false; return; }
+      if (active !== document.body && !owns(active)) { pending = false; return; }
       pending = false;
       focus();
     });

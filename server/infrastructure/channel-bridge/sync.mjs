@@ -1,0 +1,78 @@
+// Only inbound work belongs here. Viewing status, opening memory and publishing
+// a video never schedule a sweep. Interactive catalog reads use the CLI cache.
+const DAY = 86400;
+const HOUR = 3600;
+const due = stamp => !Date.parse(stamp) || Date.now() - Date.parse(stamp) >= DAY * 1000;
+
+export function createChannelSync({ runBridge, installed, avatarUrl, background }) {
+  const active = new Map(), avatarAttempts = new Map();
+  function once(id, area, work) {
+    const key = JSON.stringify([id, area]);
+    if (!active.has(key)) {
+      const task = Promise.resolve().then(work).finally(() => active.delete(key));
+      active.set(key, task);
+    }
+    return active.get(key);
+  }
+
+  // The same operation serves overlapping timer, authorization and manual requests.
+  function history(id, limit, manual) {
+    return once(id, 'history', async () => {
+      const rows = await runBridge(['memory', 'sync', '--max-results', String(limit),
+        '--max-age', String(manual ? 0 : DAY), '--', id], { timeout: 120000, channelId: id });
+      return { rows, limit, manual };
+    }).then(result => {
+      if (manual && (limit > result.limit || (!result.manual && !result.rows?.length))) {
+        return history(id, limit, true);
+      }
+      return result.rows;
+    });
+  }
+
+  async function syncChannel(channelId, { maxResults = 50 } = {}) {
+    const id = String(channelId || '').trim();
+    if (!id) throw Object.assign(new Error('缺少频道标识'), { status: 400 });
+    return history(id, Math.max(1, Math.min(200, Math.trunc(Number(maxResults)) || 50)), true);
+  }
+
+  async function runDue(channel) {
+    if (channel.status !== 'active') return;
+    const id = channel.id;
+    const warn = area => error => console.warn(`频道 ${id} ${area}失败: ${error.message}`);
+    if (channel.youtube_channel_id && due(channel.last_synced_at)) {
+      await history(id, 50, false).catch(warn('往期同步'));
+    }
+    if (!channel.oauth_token_path) return;
+    await once(id, 'avatar', async () => {
+      if (Date.now() - (avatarAttempts.get(id) ?? 0) < DAY * 1000 || await avatarUrl(id)) return;
+      avatarAttempts.set(id, Date.now());
+      await runBridge(['channel', 'verify', '--avatar-only', '--', id], { channelId: id, timeout: 30000 });
+    }).catch(warn('头像获取'));
+    for (const [action, stamp, args, timeout] of [
+      ['sync', channel.last_metrics_at, ['--start-date', '2020-01-01'], 120000],
+      ['sync-reach', channel.last_reach_at, [], 300000],
+    ]) {
+      if (!due(stamp)) continue;
+      await once(id, action, () => runBridge(['analytics', action, ...args, '--max-age', String(DAY), '--', id],
+        { timeout, channelId: id })).catch(warn(action));
+    }
+  }
+
+  function sweep(onlyId) {
+    return once(onlyId, 'sweep', async () => {
+      if (!(await installed())) return;
+      for (const channel of await runBridge(['channel', 'list'])) {
+        if (!onlyId || onlyId === channel.id) await once(channel.id, 'due', () => runDue(channel));
+      }
+    }).catch(error => console.warn(`频道同步失败: ${error.message}`));
+  }
+  if (background) {
+    setTimeout(sweep, 120000).unref();
+    setInterval(sweep, HOUR * 1000).unref();
+  }
+  return {
+    syncChannel, sweep,
+    authorized(id) { avatarAttempts.delete(id); if (background) void sweep(id); },
+    forget(id) { avatarAttempts.delete(id); },
+  };
+}

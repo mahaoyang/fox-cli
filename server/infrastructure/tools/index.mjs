@@ -102,7 +102,14 @@ export function createToolsService({ DATA, components = [], defaultDirectories =
     const defaultTools = Array.isArray(parsed?.defaultTools)
       ? [...new Set(parsed.defaultTools.map(id => String(id || '').trim()).filter(Boolean))]
       : [];
-    return { tools, defaultTools };
+    // Apply newly introduced defaults once, preserving explicit opt-outs across upgrades.
+    const knownDefaults = new Set(Array.isArray(parsed?.knownDefaults) ? parsed.knownDefaults : []);
+    for (const { id, defaultEnabled } of components) {
+      if (!defaultEnabled || knownDefaults.has(id)) continue;
+      knownDefaults.add(id);
+      if (!defaultTools.includes(id)) defaultTools.push(id);
+    }
+    return { tools, defaultTools, knownDefaults: [...knownDefaults] };
   }
 
   const saveStore = store => {
@@ -124,12 +131,12 @@ export function createToolsService({ DATA, components = [], defaultDirectories =
         }
       }
       if (seeded.length) saveStore({ tools: seeded, defaultTools: [] });
-      return { tools: seeded, defaultTools: [] };
+      return normalizeStore({ tools: seeded });
     }
     try {
       return normalizeStore(JSON.parse(fs.readFileSync(storePath, 'utf8')));
     } catch {
-      return { tools: [], defaultTools: [] };
+      return normalizeStore({});
     }
   };
 
@@ -181,7 +188,7 @@ export function createToolsService({ DATA, components = [], defaultDirectories =
       else set.delete(targetId);
       nextDefaults = [...set];
     }
-    saveStore({ tools: store.tools, defaultTools: nextDefaults });
+    saveStore({ ...store, defaultTools: nextDefaults });
     const tools = list();
     return { ok: true, defaultTools: defaultIds(tools), tools };
   };
@@ -199,7 +206,7 @@ export function createToolsService({ DATA, components = [], defaultDirectories =
     if (existing) {
       if (name && String(name).trim()) existing.name = String(name).trim();
       if (description !== undefined) existing.description = String(description).trim();
-      saveStore({ tools: items, defaultTools: store.defaultTools });
+      saveStore(store);
       return { tool: describeLocalTool(existing), tools: list() };
     }
     const entry = {
@@ -209,7 +216,7 @@ export function createToolsService({ DATA, components = [], defaultDirectories =
       description: String(description || '').trim(),
     };
     items.push(entry);
-    saveStore({ tools: items, defaultTools: store.defaultTools });
+    saveStore(store);
     return { tool: describeLocalTool(entry), tools: list() };
   };
 
@@ -221,7 +228,7 @@ export function createToolsService({ DATA, components = [], defaultDirectories =
     const next = store.tools.filter(t => t.id !== id);
     if (next.length === store.tools.length) throw new Error('工具不存在');
     const nextDefaults = store.defaultTools.filter(toolId => toolId !== id);
-    saveStore({ tools: next, defaultTools: nextDefaults });
+    saveStore({ ...store, tools: next, defaultTools: nextDefaults });
     return { ok: true, tools: list() };
   };
 

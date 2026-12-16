@@ -21,12 +21,12 @@ export function liveSettingPatch(value = {}) {
   return Object.fromEntries(SWITCH_KEYS.filter(key => SETTING_SCHEMA[key].live && typeof value[key] === 'boolean').map(key => [key,value[key]]));
 }
 export function sessionWorkSettings(settings) {
-  return { ...liveSettingPatch(persistedSwitches(settings)), threshold: settings?.threshold ?? 80 };
+  return liveSettingPatch(persistedSwitches(settings));
 }
 // A pre-session composer is a view of its current profile template, not a
 // session snapshot. Ignore settings left in older @new work records.
 export function composerWorkSettings(item, work = {}) {
-  return item?.sessionId ? work : { ...work, ...sessionWorkSettings(item?.settings) };
+  return { ...work, ...(!item?.sessionId && sessionWorkSettings(item?.settings)), threshold: item?.cliThreshold ?? 80 };
 }
 // Both automatic first-message creation and the new-session dialog snapshot the
 // profile. Empty model/effort mean CLI default; never fill them from a live session.
@@ -34,6 +34,6 @@ export function sessionCreationSettings(template = {}, overrides = {}) {
   const value = { ...template, ...overrides };
   return {
     model: value.model ?? '', reasoningEffort: value.reasoningEffort ?? '',
-    ...persistedSwitches(value), threshold: value.threshold ?? 80,
+    ...persistedSwitches(value),
   };
 }

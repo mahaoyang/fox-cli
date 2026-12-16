@@ -30,4 +30,49 @@ assert.ok(values(featuredModels([...withDefault, ...make('claude-opus-6')], 'cla
 const next = [...claude, ...make('claude-opus-5-6')];
 assert.equal(values(featuredModels(next, 'claude-sonnet-5-5'))[0], 'claude-opus-5-6');
 assert.deepEqual(values(featuredModels(make('a', 'b'), 'b')), ['a', 'b'], 'short catalogs keep their order');
+
+// Antigravity: Orchestrator modes must not displace versioned Gemini/Claude models.
+const antigravity = [
+  { value: 'MODEL_GEMINI_4_NEON', name: 'Gemini 4 Neon' },
+  { value: 'MODEL_GEMINI_4_CARBON', name: 'Gemini 4 Carbon' },
+  { value: 'MODEL_GEMINI_4_HYDROGEN', name: 'Gemini 4 Hydrogen' },
+  { value: 'MODEL_ORCHESTRATOR_NEON', name: 'Orchestrator (Neon)' },
+  { value: 'MODEL_ORCHESTRATOR_CARBON', name: 'Orchestrator (Carbon)' },
+  { value: 'MODEL_ORCHESTRATOR_ARGON', name: 'Orchestrator (Argon)' },
+  { value: 'claude-opus-5.5', name: 'Claude Opus 5.5' },
+  { value: 'claude-sonnet-5-5-2026-11-01', name: 'Claude Sonnet 5.5' },
+];
+assert.deepEqual(values(featuredModels(antigravity, 'MODEL_GEMINI_4_NEON')), [
+  'claude-opus-5.5',
+  'claude-sonnet-5-5-2026-11-01',
+  'MODEL_GEMINI_4_NEON',
+  'MODEL_GEMINI_4_CARBON',
+  'MODEL_GEMINI_4_HYDROGEN',
+], 'Antigravity shows standalone Gemini/Claude models before Orchestrator modes');
+assert.ok(values(featuredModels(antigravity, 'MODEL_ORCHESTRATOR_NEON')).includes('MODEL_ORCHESTRATOR_NEON'), 'a selected Orchestrator mode still stays visible');
+
+// Codex: unversioned research models must not jump ahead of versioned GPT releases.
+const codex = make('gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna', 'gpt-5.6-cyber', 'gpt-rosalind-research', 'gpt-rosalind-discovery');
+const codexShown = values(featuredModels(codex, 'gpt-6.1-sol'));
+assert.deepEqual(codexShown, ['gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6-astra', 'gpt-6-luna', 'gpt-5.6-cyber']);
+assert.equal(values(sortByRelease(codex)).at(-1), 'gpt-rosalind-discovery');
+
+// Multi-brand catalogs (CCR): higher version numbers in one vendor do not crowd out another vendor.
+const ccr = make('gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6-astra', 'gpt-6-luna', 'gpt-5.6-cyber', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-4-5');
+const ccrShown = values(featuredModels(ccr, 'gpt-6.1-sol'));
+assert.ok(ccrShown.includes('claude-opus-5-5') && ccrShown.includes('claude-sonnet-5-5'), 'CCR keeps newest Claude models alongside GPT-6');
+assert.ok(ccrShown.includes('gpt-6.1-sol') && ccrShown.includes('gpt-6.1-terra'), 'CCR keeps newest GPT models');
+
+// Claude Code aliases resolve their version from resolvedModel while default stays pinned first.
+const claudeAliases = [
+  { value: 'default', name: 'Claude Code 默认 · Opus 5.5', resolvedModel: 'claude-opus-5-5', isDefault: true },
+  { value: 'haiku', name: 'Haiku 5.5', resolvedModel: 'claude-haiku-5-5' },
+  { value: 'claude-opus-5-5', name: 'Claude Opus 5.5' },
+  { value: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5' },
+  { value: 'claude-sonnet-4-5', name: 'Claude Sonnet 4.5' },
+  { value: 'claude-haiku-4-5-20251001', name: 'Claude Haiku 4.5' },
+];
+assert.equal(values(sortByRelease(claudeAliases))[0], 'default');
+assert.equal(modelRelease(claudeAliases[1]).score, 505);
+
 console.log('PASS: featured models rank by release, keep every family, and pin selected, default and recent models');

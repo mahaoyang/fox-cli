@@ -251,7 +251,7 @@ html[data-glass="on"] .scroll-to-bottom {
 }
 .bg-task-close.is-empty::before {
   content: attr(data-placeholder);
-  color: color-mix(in srgb, var(--green) 52%, var(--muted));
+  color: color-mix(in srgb, var(--green) 42%, transparent);
   font-size: 0.94em;
   pointer-events: none;
 }

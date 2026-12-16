@@ -20,6 +20,28 @@ try {
  const page=await browser.newPage({viewport:{width:1200,height:900}}), errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto(base);
  await page.waitForFunction(() => document.querySelector('#status-chip').textContent.includes('已连接'));
+ for (const quiet of [false, true]) {
+   if (quiet) await page.click('#quiet-toggle');
+   const result = await page.evaluate(() => {
+     const box = document.createElement('div');
+     box.className = 'messages';
+     box.innerHTML = 'outside A<details><summary>tool</summary><pre>inside</pre></details>B outside';
+     document.body.append(box);
+     const selection = getSelection();
+     selection.setBaseAndExtent(box.firstChild, 8, box.lastChild, 1);
+     const data = new DataTransfer();
+     const native = box.dispatchEvent(new ClipboardEvent('copy', {clipboardData:data, bubbles:true, cancelable:true}));
+     const text = native ? selection.toString() : data.getData('text/plain');
+     const open = box.querySelector('details').open;
+     selection.removeAllRanges();
+     box.remove();
+     return {text, open};
+   });
+   assert.equal(result.open, false);
+   assert.equal(result.text.includes('inside'), !quiet);
+   assert.match(result.text, /^A.*tool.*B$/s);
+ }
+ await page.click('#quiet-toggle');
  assert.equal(await page.locator('#auto-resize').count(),0);
  const input=page.locator('#prompt-input');await input.fill('before  after');await input.evaluate(el=>el.setSelectionRange(7,7));
  assert.equal(await page.locator('.prompt-attach').count(),0);

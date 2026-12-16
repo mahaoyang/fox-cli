@@ -2,27 +2,58 @@ import { browserPreference, rememberBrowserPreference } from '../../modules/pref
 
 // The compact picker shows a few models; the rest expand in place.
 // Nothing here is a hand-kept list: order and selection come from the catalog itself
-// (newest version first, newest of each family first) plus what this browser actually used.
+// (routing aliases first, then newest versioned releases across brands/families, then other unversioned modes)
+// plus what this browser actually used.
 export const FEATURED_LIMIT = 5;
 const RECENT_LIMIT = 3;
+const ROUTING_ALIAS = /^(?:auto|default)$/i;
 
-// "claude-opus-5-5-20260301" -> { family: 'opus', score: 505 }; models without a version score -1.
-export function modelRelease(model) {
-  const id = String(model?.value ?? '').toLowerCase()
+function isRoutingAlias(model) {
+  return ROUTING_ALIAS.test(String(model?.value ?? '').trim());
+}
+
+function parseRelease(raw) {
+  const id = String(raw ?? '').toLowerCase()
     .replace(/^claude-/, '').replace(/[-_@]?(?:20\d{2}-?\d{2}-?\d{2}|\d{8})\b/g, '');
   const match = /(?:^|[-_/. ])v?(\d{1,2})(?:[-.](\d{1,2}))?(?![\d])/.exec(id);
-  const family = (match ? id.slice(0, match.index) + id.slice(match.index + match[0].length) : id).replace(/[-_. ]+/g, '-').replace(/^-|-$/g, '');
+  const family = (match ? id.slice(0, match.index) + id.slice(match.index + match[0].length) : id)
+    .replace(/[-_. ]+/g, '-').replace(/^-|-$/g, '');
   return { family, score: match ? Number(match[1]) * 100 + Number(match[2] ?? 0) : -1 };
 }
 
-// Unversioned entries (auto, default…) keep the catalog's order at the top; versioned ones follow newest first.
+// "claude-opus-5-5-20260301" -> { family: 'opus', score: 505 }; models without a version score -1.
+export function modelRelease(model) {
+  const primary = parseRelease(model?.value);
+  if (primary.score >= 0 || isRoutingAlias(model)) return primary;
+  for (const fallback of [model?.resolvedModel, model?.name]) {
+    if (!fallback) continue;
+    const parsed = parseRelease(fallback);
+    if (parsed.score >= 0) return parsed;
+  }
+  return primary;
+}
+
+function modelBrand(model) {
+  const raw = String(model?.resolvedModel || model?.value || '').toLowerCase()
+    .replace(/^model[-_.\s]+/, '');
+  return raw.split(/[-_./\s]+/).find(Boolean) || '';
+}
+
+function releaseTier(entry) {
+  if (entry.alias) return 0;
+  return entry.score >= 0 ? 1 : 2;
+}
+
+// Routing aliases (auto, default) stay at the top; versioned models follow newest first;
+// other unversioned entries (e.g. orchestrator/research modes) follow in catalog order.
 export function sortByRelease(models) {
-  return models.map((model, index) => ({ model, index, ...modelRelease(model) }))
-    .sort((a, b) => (a.score < 0) !== (b.score < 0) ? (a.score < 0 ? -1 : 1) : b.score - a.score || a.index - b.index)
+  return models.map((model, index) => ({ model, index, alias: isRoutingAlias(model), ...modelRelease(model) }))
+    .sort((a, b) => releaseTier(a) - releaseTier(b) || b.score - a.score || a.index - b.index)
     .map(entry => entry.model);
 }
 
-// Selected, CLI default and recently used models stay visible; then the newest of each family; then the newest left.
+// Selected, CLI default, routing aliases, newest per brand, and recently used models stay visible;
+// then round-robin newest of each versioned family per brand; then the rest in release order.
 export function featuredModels(models, currentValue, { recent = [], limit = FEATURED_LIMIT } = {}) {
   const ordered = sortByRelease(models);
   if (ordered.length <= limit) return ordered;
@@ -30,12 +61,34 @@ export function featuredModels(models, currentValue, { recent = [], limit = FEAT
   const pin = model => { if (model && picked.size < limit) picked.add(model); };
   pin(ordered.find(model => model.value === currentValue));
   pin(ordered.find(model => model.isDefault === true));
-  pin(ordered.find(model => modelRelease(model).score >= 0));
-  for (const value of recent.slice(0, RECENT_LIMIT)) pin(ordered.find(model => model.value === value));
-  const seen = new Set();
+  for (const model of ordered) if (isRoutingAlias(model)) pin(model);
+  const versionedByBrand = new Map();
   for (const model of ordered) {
-    const { family } = modelRelease(model);
-    if (!seen.has(family)) { seen.add(family); pin(model); }
+    const info = modelRelease(model);
+    if (info.score < 0 || isRoutingAlias(model)) continue;
+    const brand = modelBrand(model);
+    if (!versionedByBrand.has(brand)) versionedByBrand.set(brand, []);
+    versionedByBrand.get(brand).push({ model, family: info.family });
+  }
+  for (const entries of versionedByBrand.values()) pin(entries[0].model);
+  for (const value of recent.slice(0, RECENT_LIMIT)) pin(ordered.find(model => model.value === value));
+  const seenFamilies = new Set();
+  const brandQueues = [...versionedByBrand.values()].map(entries => {
+    const unique = [];
+    for (const entry of entries) {
+      if (!seenFamilies.has(entry.family)) {
+        seenFamilies.add(entry.family);
+        unique.push(entry.model);
+      }
+    }
+    return unique;
+  });
+  for (let round = 0; picked.size < limit; round++) {
+    let added = false;
+    for (const queue of brandQueues) {
+      if (round < queue.length) { pin(queue[round]); added = true; }
+    }
+    if (!added) break;
   }
   for (const model of ordered) pin(model);
   return ordered.filter(model => picked.has(model));

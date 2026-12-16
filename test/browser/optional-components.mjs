@@ -7,7 +7,7 @@ import path from 'node:path';
 
 const { chromium } = await import(process.env.FOX_PLAYWRIGHT_PATH || 'playwright');
 const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'fox-optional-components-'));
-const componentIds = ['channel-bridge', 'compshare', 'xiangongyun', 'fish-audio', 'featurize', 'github-radar', 'local-env', 'media-postprocess', 'fox-live', 'session-panels', 'storybook', 'flow', 'model-pricing', 'account-usage'];
+const componentIds = ['channel-bridge', 'compshare', 'xiangongyun', 'fish-audio', 'featurize', 'github-radar', 'local-env', 'image-cli', 'media-postprocess', 'fox-live', 'session-panels', 'storybook', 'flow', 'model-pricing', 'account-usage'];
 let server, base, browser;
 
 async function start(disabled = []) {
@@ -43,11 +43,17 @@ async function request(route, method = 'GET', body) {
 
 try {
   await start();
+  const imageId = 'builtin:image-cli';
+  const toolCatalog = await request('/api/tools');
+  assert.deepEqual(toolCatalog.tools.slice(0, 2).map(tool => tool.id), ['builtin:local-env', imageId]);
+  assert.ok(toolCatalog.defaultTools.includes(imageId));
   const { instance } = await request('/api/instances', 'POST', { name: '组件隔离', simulation: true });
   const profile = `/api/instances/${instance.id}`;
   const { sessionId } = await request(`${profile}/sessions`, 'POST', {});
   const channel = { channelId: 'test-channel' };
   const initial = await request(`${profile}/work-state`, 'PATCH', { sessionId, value: { mounts: { channel } } });
+  assert.ok(initial.workState.mounts.selectedTools.includes(imageId));
+  await request('/api/tools/defaults', 'PUT', { id: imageId, enabled: false });
   let savedChannel = initial.workState.mounts.contexts['channel-bridge'];
   assert.equal(savedChannel.channelId, channel.channelId);
   await request(`${profile}/prompt`, 'POST', { sessionId, text: '组件开关前的历史' });
@@ -173,6 +179,7 @@ try {
   await stop();
 
   await start();
+  assert.ok(!(await request('/api/tools')).defaultTools.includes(imageId));
   await page.goto(base);
   await page.locator('#messages .message.user').filter({ hasText: '组件关闭后走队列发送' }).waitFor();
   const toolbar = page.locator('#storybook-toggle, #flow-toggle, #fox-live-toggle');

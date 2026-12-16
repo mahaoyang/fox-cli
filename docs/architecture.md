@@ -52,7 +52,7 @@ CLI／账户菜单的「重置当前账户上下文」只替换当前分支的�
 
 会话挂载使用 `contexts[组件 ID]` 保存选择，用 `injectedContexts[组件 ID]` 记录已送达的签名。核心只接收已注册组件的上下文修改，组件负责校验内容、计算签名和生成提示。写入或重置挂载时将历史的 `channel` 和 `injectedChannelSig` 转为统一结构，旧格式的挂载修改仍经兼容入口接收。提交成功后只更新已送达状态，保留提交期间用户重新编辑的选择。工具索引独立记录送达签名，包含当前选中的工具名称、用途摘要和入口路径。索引变化、会话迁移或上下文压缩后重新送达，回复、队列和迁移首轮共用发送入口。曾送达的工具 ID 用于取消挂载提示，当前请求的工具目录始终按本次选择解析。完整业务契约由工具自身维护。
 
-故事板、框图和 Fox Live 默认关闭，可在「设置 → 通用 → 会话扩展」独立启用并重新加载界面。其他组件默认启用。启动时可用 `FOX_DISABLED_COMPONENTS` 指定逗号分隔的组件 ID，重新启动后生效。支持 `channel-bridge`、`compshare`、`xiangongyun`、`featurize`、`local-env`、`media-postprocess`、`session-panels`、`fox-live`、`model-pricing` 和 `account-usage`。后端组装层在加载失败时记录组件 ID，并继续注册其余组件。前端读取本地 `/api/components` 后按可用性加载相应界面。停用期间保存的草稿、队列和历史仍归核心管理，原有组件配置保留供重新启用。
+故事板、框图和 Fox Live 默认关闭，可在「设置 → 通用 → 会话扩展」独立启用并重新加载界面。其他组件默认启用。启动时可用 `FOX_DISABLED_COMPONENTS` 指定逗号分隔的组件 ID，重新启动后生效。支持 `channel-bridge`、`compshare`、`xiangongyun`、`featurize`、`local-env`、`image-cli`、`media-postprocess`、`session-panels`、`fox-live`、`model-pricing` 和 `account-usage`。后端组装层在加载失败时记录组件 ID，并继续注册其余组件。前端读取本地 `/api/components` 后按可用性加载相应界面。停用期间保存的草稿、队列和历史仍归核心管理，原有组件配置保留供重新启用。
 
 故事板、框图和 Fox Live 都是随 Fox 分发的可选组件，也用作复杂组件的接入样例。Fox 核心提供界面插槽、当前会话标识、历史消息快照和事件订阅入口。组件自行处理内容格式、面板状态和业务流程。
 

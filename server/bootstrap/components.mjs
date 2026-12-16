@@ -21,7 +21,7 @@ export async function createComponentAgentEnvironment() {
 }
 
 export async function registerComponents({ ROOT, DATA, runtimes, local }) {
-  const [compshare, xiangongyun, fishAudio, featurize, media, bridge, radar] = await Promise.all([
+  const [compshare, xiangongyun, fishAudio, featurize, media, bridge, radar, imageCli] = await Promise.all([
     loadOptionalComponent('compshare', async () => (await import('../infrastructure/components/compshare-cli.mjs')).createCompshareComponent({ ROOT, DATA })),
     loadOptionalComponent('xiangongyun', async () => (await import('../infrastructure/components/xiangongyun.mjs')).createXiangongyunComponent({ ROOT, DATA })),
     loadOptionalComponent('fish-audio', async () => (await import('../infrastructure/components/fish-audio.mjs')).createFishAudioComponent({ ROOT, DATA })),
@@ -53,13 +53,14 @@ export async function registerComponents({ ROOT, DATA, runtimes, local }) {
       const directory = path.join(realUserHome(), 'workspace', 'github-radar');
       return createGithubRadarComponent({ DATA, directory });
     }),
+    loadOptionalComponent('image-cli', async () => (await import('../infrastructure/components/image-cli.mjs')).createImageCliComponent({ ROOT })),
   ]);
-  const components = [local && { id: local.BUILTIN_LOCAL_ENV_ID, describe: () => local.getBuiltinLocalEnvTool({ ROOT }) }, compshare, xiangongyun, fishAudio, featurize, media, radar].filter(Boolean);
+  const components = [local && { id: local.BUILTIN_LOCAL_ENV_ID, describe: () => local.getBuiltinLocalEnvTool({ ROOT }) }, imageCli, compshare, xiangongyun, fishAudio, featurize, media, radar].filter(Boolean);
   return {
     availability: {
       'channel-bridge': !!bridge, compshare: !!compshare, xiangongyun: !!xiangongyun,
       'fish-audio': !!fishAudio, featurize: !!featurize, 'github-radar': !!radar,
-      'local-env': !!local, 'media-postprocess': !!media,
+      'local-env': !!local, 'image-cli': !!imageCli, 'media-postprocess': !!media,
     },
     componentRoutes: [bridge?.route, fishAudio?.route].filter(Boolean),
     toolsService: createToolsService({

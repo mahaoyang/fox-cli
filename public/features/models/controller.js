@@ -104,7 +104,12 @@ export function createModelsController({ state, selected, conversationScope, res
   $('#model-menu').onclick = event => {
     const pick = event.target.closest?.('[data-model-pick]');
     if (pick) return void changeModel(pick.dataset.modelPick);
-    if (event.target.closest?.('[data-model-toggle]')) { expanded = !expanded; renderModelMenu(); }
+    if (event.target.closest?.('[data-model-toggle]')) {
+      event.stopPropagation();
+      expanded = !expanded;
+      renderModelMenu();
+      if (event.detail === 0) $('#model-menu [data-model-toggle]')?.focus({ preventScroll: true });
+    }
   };
   function openModels() {
     if (blocked() && selected()?.provider !== 'ccr') return;
@@ -193,7 +198,11 @@ export function createModelsController({ state, selected, conversationScope, res
     $('#effort-menu').querySelectorAll('[data-depth]').forEach(b => b.onclick = () => { $('#effort-menu').classList.add('hidden'); void changeModel(b.dataset.depth, option.id); });
   };
   document.addEventListener('keydown', event => { if (event.key === 'Escape' && !$('#model-menu').classList.contains('hidden')) closePickers(); }, true);
-  document.addEventListener('click', event => { if (!event.target.closest('.model-controls')) { $('#effort-menu').classList.add('hidden'); $('#model-menu').classList.add('hidden'); } });
+  document.addEventListener('click', event => {
+    const insideControls = event.target.closest?.('.model-controls')
+      || event.composedPath?.().some(node => node.classList?.contains?.('model-controls'));
+    if (!insideControls) { $('#effort-menu').classList.add('hidden'); $('#model-menu').classList.add('hidden'); }
+  });
 
   return { modelRate, blocked, pendingModelOptions, applyPendingModelOptions, openModels, changeModel };
 }

@@ -63,7 +63,7 @@ initTooltips();
 // applied only after the UI controllers and event listeners are initialized.
 const firstState = api('/api/state').then(data => ({ data }), error => ({ error }));
 const components = await loadComponents();
-$('#session-switches').innerHTML = settingSwitches({}, {level:'session', ids:{trustAllTools:'session-trust-tools',autoCompact:'session-auto'}, threshold:{id:'session-threshold'}});
+$('#session-switches').innerHTML = settingSwitches({}, {level:'session', ids:{trustAllTools:'session-trust-tools',autoCompact:'session-auto'}});
 initPromptEditor();
 const state = { instances: [], selected: null, source: null, messages: [], commands: [], busy: false, replyPending: false, cancelRequested: false, initialized: null, configOptions: [], advertisedCommands: [], modes: [], contextUsage: null, contextDetails: null };
 configureNotifications(() => JSON.stringify([
@@ -119,7 +119,6 @@ function syncFocusEvents() {
   syncFocusedProfileEvents();
 }
 bindLocalPaths({ selected, api, toast });
-bindTranscriptCopy();
 initAttachmentLibrary({ sessionId: () => selected()?.sessionId, legacyFiles: sid => state.instances.flatMap(item => item.conversations || []).find(entry => entry.sessionId === sid)?.files });
 const { disconnectProfile, renderCancelReply, cancelReply, stopGenerations, stoppingProfiles } = createTaskControls({
   state, selected, focused, sessionActivity, activityFor, queueKey: () => queueKey(),
@@ -223,7 +222,7 @@ function acceptSession(session) {
 const { syncSelectedUsage, renderSessionUsage, renderCreditPlaceholder = () => {}, refreshCredits = async () => {}, bindEvents: bindAccountEvents } = components.mountUsage({ state, selected, currentModel: composerModel, activityFor, focused, renderList, renderAccountStats, maybeAutoSwitch: item => maybeAutoSwitch(item) }) ?? {};
 const composerDefaults = createComposerDefaults({ state, selected, resources, render: () => { syncCompressionSettings(); renderUsage(); } });
 const compression = createCompressionSettings({ state, selected, resources, composerDefaults });
-const { compactElapsed, syncCompressionSettings, compressionKey } = compression;
+const { compactElapsed, syncCompressionSettings } = compression;
 const { modelRate, blocked: modelBlocked, pendingModelOptions, applyPendingModelOptions, openModels, changeModel } = createModelsController({ state, selected, conversationScope, resources, queueKey: () => queueKey(), activityFor, renderUsage, setConfigOptions, rebuildCommands, modelChoices, refreshProfileModels, refreshCredits, pricing: components.pricing, ensureSession: (...args) => ensureSession(...args), rememberDefaults: composerDefaults.remember });
 const modelUsage = createModelUsage({
   $, state, selected, modelChoices, supports, modelBlocked, pendingModelOptions: () => pendingModelOptions(),
@@ -233,6 +232,7 @@ const modelUsage = createModelUsage({
 function composerModel() { return modelUsage.composerModel(); }
 function renderUsage() { modelUsage.render(); }
 let quietMode = browserPreference('quiet') === 'true';
+bindTranscriptCopy({ includeFolded: () => !quietMode });
 const conversationView = createConversationView({
   onModelLock(scope) {
     if ((state.modelLock ?? null) === scope) return;

@@ -6,7 +6,7 @@
 
 - `public/app.js`：当前配置与会话的界面编排、状态投影和事件订阅。
 - `features/profiles/`、`features/history/`、`features/models/`：账户配置、历史生命周期和模型选择控制器。
-- `features/composer/prompting.js`：普通消息提交时检查已缓存的上下文比例；超阈值时将一次压缩插到该消息之前。
+- `features/composer/prompting.js`：提交消息、手动压缩和排队意图。自动压缩由服务端 `application/queues/controller.mjs` 在回复结束后判定，缺少用量时等待更新。
 - `features/composer/queue-view.js`：队列展示、编辑及折叠，按 FIFO 展示和拖动排序，不消费任务、不决定工作区布局。
 - `modules/chat-splitter.js`：分栏拖动、比例持久化和可见面板的最小空间约束；`ui/flow.css` 负责左侧 Bento 布局及队列单列宽度，`ui/queue.css` 负责队列内部样式。
 - `core/queue-client.js`：保存编辑缓冲、提交队列意图，接收服务端快照。
@@ -27,6 +27,7 @@
 
 - `public/components/index.js` 加载可选组件，向应用提供回调和视图接口。核心功能通过组装时注入的接口接入。
 - `public/core/component-slots.js` 提供通用 DOM 插槽及样式加载。频道管理和频道会话挂载共用一个组件入口。
+- [频道同步与写入边界](channel-sync.md) 记录触发时机、缓存范围、编辑冲突和上传结果处理。
 - `public/components/session-panels/` 负责故事板、框图和 Fox Live 的前端实现。面板使用 `workspace-panels` 插槽，队列由核心布局和队列控制器管理。
 - `public/components/account-usage/` 持有额度快照。模型价格组件通过注册入口取得可选的额度读取函数。额度组件关闭时，价格组件仍可使用参考价格。
 

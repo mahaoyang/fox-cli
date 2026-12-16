@@ -1,3 +1,6 @@
+import { createChannelAssets } from './assets.mjs';
+import { createChannelAuth } from './auth.mjs';
+import { createChannelSync } from './sync.mjs';
 import fs from 'node:fs/promises';
 import net from 'node:net';
 import os from 'node:os';
@@ -6,7 +9,6 @@ import { execFile, spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { promisify } from 'node:util';
 import { ensureHostEntry } from './entry.mjs';
-import { openInFileManager } from '../files/file-manager.mjs';
 import { normalizeDirectory } from '../files/paths.mjs';
 import { waitForPort } from '../network/proxy.mjs';
 import { parseChannelProxy } from '../../../shared/policies/proxy-config.js';
@@ -52,8 +54,9 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null, backgr
   const wheelDir = path.join(ROOT, 'vendor', 'channel-bridge');
   const stampPath = path.join(venvDir, '.installed-wheel');
 
+  const auth = createChannelAuth({ onAuthorized: id => channelSync.authorized(id), ensureInstalled, getChannelProxy, ensureChannelProxyUrl, bridgeEnv, hasChannelToken });
+  const assets = createChannelAssets({ dataDir, homeDir, runBridge });
   let installPromise = null;
-  const authJobs = new Map(); // channelId -> { status, authUrl, error, child, startedAt, finishedAt }
   const channelProxyProcs = new Map(); // channelId -> { child, url, sig }
   const channelProxyStarts = new Map(); // channelId -> Promise<string>
 
@@ -605,9 +608,9 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null, backgr
     writeChannelToken,
     addChannel: (...args) => addChannel(...args),
     avatarPath: id => avatarPath(id),
-    clearAvatarAttempt: id => avatarRefreshAttempts.delete(id),
+    clearAvatarAttempt: id => channelSync.forget(id),
     refreshMissingAvatar: id => refreshMissingAvatar(id),
-    resolveAssetTreePath: (...args) => resolveAssetTreePath(...args),
+    resolveAssetTreePath: assets.resolveAssetTreePath,
     invalidAssetPath: () => invalidAssetPath(),
   });
 
@@ -792,28 +795,9 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null, backgr
     return exists(path.join(tokensDir, `${channelId}.json`));
   }
 
-  function serializeAuthJob(job) {
-    if (!job) return null;
-    return {
-      status: job.status,
-      authUrl: job.status === 'pending' ? (job.authUrl || '') : '',
-      error: job.error || '',
-      startedAt: job.startedAt,
-      finishedAt: job.finishedAt || null,
-    };
-  }
-
   let cachedManifest = null;
 
   const avatarPath = id => /^[A-Za-z0-9_-]+$/.test(id) ? path.join(dataDir, 'avatars', id) : '';
-  const avatarRefreshAttempts = new Map();
-
-  function refreshMissingAvatar(id) {
-    if (Date.now() - (avatarRefreshAttempts.get(id) ?? 0) < SYNC_MAX_AGE_S * 1000) return;
-    avatarRefreshAttempts.set(id, Date.now());
-    void runBridge(['channel', 'verify', '--avatar-only', '--', id], { channelId: id, timeout: 30000 }).catch(() => {});
-  }
-
   async function avatarUrl(id) {
     try {
       const file = await fs.stat(avatarPath(id));
@@ -861,7 +845,6 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null, backgr
         const id = ch.channel_id || ch.id || '';
         const authorized = id && ch.status === 'active' ? await hasChannelToken(id) : false;
         const avatar = await avatarUrl(id);
-        if (authorized && !avatar) refreshMissingAvatar(id);
         return {
           ...ch,
           channel_id: id,
@@ -870,9 +853,7 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null, backgr
           avatar,
           proxy: id ? sanitizeProxyForUi(channelMeta[id]?.proxy) : null,
           voice: id ? (channelMeta[id]?.voice || null) : null,
-          playlists: id && Array.isArray(channelMeta[id]?.playlists) ? channelMeta[id].playlists : [],
-          playlistsUpdatedAt: id ? (channelMeta[id]?.playlistsUpdatedAt || null) : null,
-          authJob: id ? serializeAuthJob(authJobs.get(id)) : null,
+          authJob: id ? auth.status(id) : null,
         };
       }));
     } catch (error) {
@@ -910,7 +891,7 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null, backgr
   async function deleteChannel(channelId) {
     const id = String(channelId || '').trim();
     if (!id) throw Object.assign(new Error('缺少频道标识'), { status: 400 });
-    cancelAuth(id);
+    auth.cancelAuth(id);
     const res = await runBridge(['channel', 'archive', '--', id]);
     stopChannelProxy(id);
     return { channelId: id, ...res };
@@ -926,7 +907,7 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null, backgr
     const res = await runBridge(['channel', 'purge', ...confirmationArg(confirmation), '--', id]);
     if (confirmation) {
       await updateChannelMeta(meta => { delete meta[id]; });
-      avatarRefreshAttempts.delete(id);
+      channelSync.forget(id);
     }
     return res;
   }
@@ -956,81 +937,11 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null, backgr
     return runBridge(['asset', 'gc', ...confirmationArg(confirmation)]);
   }
 
-  async function syncChannel(channelId, { maxResults = 50 } = {}) {
-    const id = String(channelId || '').trim();
-    if (!id) throw Object.assign(new Error('缺少频道标识'), { status: 400 });
-    const limit = Math.max(1, Math.min(200, Number(maxResults) || 50));
-    const res = await runBridge(['memory', 'sync', id, '--max-results', String(limit)], { timeout: 120000, channelId: id });
-    await listPlaylists(id, { refresh: true }).catch(() => {});
-    // Not awaited: reach reports can take minutes, and unauthorized channels have none.
-    syncMetrics(id, 600).catch(error => console.warn(`频道 ${id} 数据回流失败: ${error.message}`));
-    return res;
-  }
-
-  // Background refresh: at most once a day per channel. The age is checked here
-  // first so that a fresh channel starts neither its proxy nor a network call.
-  const SYNC_MAX_AGE_S = 24 * 60 * 60;
-  const isStale = timestamp => (Date.now() - (Date.parse(timestamp) || 0)) / 1000 >= SYNC_MAX_AGE_S;
-
-  const metricsInFlight = new Map();
-  function syncMetric(action, channelId, maxAge) {
-    const key = JSON.stringify([action, channelId]);
-    const current = metricsInFlight.get(key);
-    if (current) {
-      if (current.maxAge <= maxAge) return current.task;
-      return current.task.then(result => result?.skipped ? syncMetric(action, channelId, maxAge) : result);
-    }
-    const playback = action === 'sync';
-    const args = playback ? ['--start-date', '2020-01-01'] : [];
-    const task = runBridge(['analytics', action, channelId, ...args, '--max-age', String(maxAge)],
-      { timeout: playback ? 120000 : 300000, channelId })
-      .finally(() => metricsInFlight.delete(key));
-    metricsInFlight.set(key, { maxAge, task });
-    return task;
-  }
-
-  async function syncMetrics(channelId, maxAge, { playback = true, reach = true } = {}) {
-    const errors = [];
-    if (playback) await syncMetric('sync', channelId, maxAge).catch(error => errors.push(error));
-    if (reach) await syncMetric('sync-reach', channelId, maxAge).catch(error => errors.push(error));
-    if (errors.length) throw new Error(errors.map(error => error.message).join('；'));
-  }
-
-  async function syncStaleChannels() {
-    // Never install the bridge just to sync in the background.
-    if (!(await exists(venvBin(venvDir, 'channel-bridge')))) return;
-    for (const channel of await runBridge(['channel', 'list'])) {
-      if (channel.status !== 'active') continue;
-      const warn = what => error => console.warn(`频道 ${channel.id} 定期${what}失败: ${error.message}`);
-      if (channel.youtube_channel_id && isStale(channel.last_synced_at)) {
-        await runBridge(['memory', 'sync', channel.id, '--max-age', String(SYNC_MAX_AGE_S)], { timeout: 120000, channelId: channel.id })
-          .catch(warn('同步'));
-      }
-      if (channel.oauth_token_path) {
-        if (Date.now() - (avatarRefreshAttempts.get(channel.id) ?? 0) >= SYNC_MAX_AGE_S * 1000
-            && !(await avatarUrl(channel.id))) {
-          avatarRefreshAttempts.set(channel.id, Date.now());
-          await runBridge(['channel', 'verify', '--avatar-only', '--', channel.id],
-            { channelId: channel.id, timeout: 30000 }).catch(warn('头像获取'));
-        }
-        const playback = isStale(channel.last_metrics_at);
-        const reach = isStale(channel.last_reach_at);
-        if (playback || reach) await syncMetrics(channel.id, SYNC_MAX_AGE_S, { playback, reach }).catch(warn('数据回流'));
-      }
-    }
-  }
-  // Hourly wake-up; the first one waits so it never competes with app startup.
-  let backgroundSyncInFlight;
-  function backgroundSync() {
-    backgroundSyncInFlight ??= syncStaleChannels()
-      .catch(error => console.warn(`频道定期同步失败: ${error.message}`))
-      .finally(() => { backgroundSyncInFlight = null; });
-  }
-  if (background) {
-    ensureHostEntry(DATA);
-    setTimeout(backgroundSync, 2 * 60 * 1000).unref();
-    setInterval(backgroundSync, 60 * 60 * 1000).unref();
-  }
+  if (background) ensureHostEntry(DATA);
+  const channelSync = createChannelSync({
+    runBridge, avatarUrl, background,
+    installed: () => exists(venvBin(venvDir, 'channel-bridge')),
+  });
 
   function listVideoComments(channelId, targetId, { replies = false, pageToken = '' } = {}) {
     return runBridge(['comments', replies ? 'replies' : 'list', `--page-token=${pageToken}`, '--', channelId, targetId], { channelId });
@@ -1048,176 +959,22 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null, backgr
     return runBridge(['memory', 'list', '--limit', String(count), '--offset', String(start), '--', id]);
   }
 
-  async function startAuth(channelId) {
-    const id = String(channelId || '').trim();
-    if (!id) throw Object.assign(new Error('缺少频道标识'), { status: 400 });
-    const existing = authJobs.get(id);
-    if (existing?.child && existing.status === 'pending') {
-      try { existing.child.kill(); } catch {}
-    }
-
-    const bin = await ensureInstalled();
-    const proxy = await getChannelProxy(id);
-    const localProxyUrl = await ensureChannelProxyUrl(id, proxy);
-    const child = spawn(bin, ['--envelope', '--stream-events', 'auth', id, '--no-browser'], {
-      env: bridgeEnv(localProxyUrl, id),
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-
-    const job = {
-      status: 'pending',
-      authUrl: '',
-      error: '',
-      child,
-      startedAt: Date.now(),
-      finishedAt: null,
-    };
-    authJobs.set(id, job);
-
-    return new Promise((resolve, reject) => {
-      let settled = false;
-      let stdoutBuf = '';
-      let stderrBuf = '';
-
-      const finishResolve = () => {
-        if (settled) return;
-        settled = true;
-        resolve({ channelId: id, ...serializeAuthJob(job) });
-      };
-
-      const finishReject = (err) => {
-        if (settled) return;
-        settled = true;
-        reject(err);
-      };
-
-      child.stdout.on('data', (chunk) => {
-        stdoutBuf += chunk.toString('utf8');
-        const lines = stdoutBuf.split(/\r?\n/);
-        stdoutBuf = lines.pop() || '';
-        for (const line of lines) {
-          const trimmed = line.trim();
-          if (!trimmed) continue;
-          try {
-            const msg = JSON.parse(trimmed);
-            if (msg.event === 'auth_url' && msg.url) {
-              job.authUrl = msg.url;
-              finishResolve();
-            } else if ('ok' in msg && !msg.ok) {
-              job.error = msg.error?.message || '授权失败';
-            }
-          } catch {
-            // ignore partial JSON
-          }
-        }
-      });
-
-      child.stderr.on('data', (chunk) => {
-        stderrBuf += chunk.toString('utf8');
-      });
-
-      child.on('error', (err) => {
-        job.status = 'error';
-        job.error = err.message || String(err);
-        job.finishedAt = Date.now();
-        job.child = null;
-        finishReject(Object.assign(new Error(job.error), { status: 500 }));
-      });
-
-      child.on('close', (code) => {
-        job.child = null;
-        job.finishedAt = Date.now();
-        if (stdoutBuf.trim()) {
-          try {
-            const msg = JSON.parse(stdoutBuf.trim());
-            if (msg && 'ok' in msg && !msg.ok) {
-              job.error = msg.error?.message || job.error;
-            }
-          } catch {}
-        }
-        if (code === 0) {
-          job.status = 'done';
-          finishResolve();
-        } else {
-          if (job.status !== 'cancelled') {
-            job.status = 'error';
-            job.error = job.error || stderrBuf.trim() || `授权进程退出 (code ${code})`;
-          }
-          finishReject(Object.assign(new Error(job.error || '授权失败'), { status: 400 }));
-        }
-      });
-
-      setTimeout(() => {
-        if (!settled && job.status === 'pending') {
-          finishResolve();
-        }
-      }, 4000);
-    });
-  }
-
-  async function getAuthStatus(channelId) {
-    const id = String(channelId || '').trim();
-    const job = authJobs.get(id);
-    return {
-      channelId: id,
-      authorized: await hasChannelToken(id),
-      authJob: serializeAuthJob(job),
-    };
-  }
-
-  function cancelAuth(channelId) {
-    const id = String(channelId || '').trim();
-    const job = authJobs.get(id);
-    if (job?.child) {
-      job.status = 'cancelled';
-      job.error = '已取消授权';
-      job.finishedAt = Date.now();
-      try { job.child.kill(); } catch {}
-      job.child = null;
-    }
-    return { channelId: id, ok: true };
-  }
-
-  async function saveChannelPlaylistsCache(channelId, playlists) {
-    const cid = String(channelId || '').trim();
-    if (!cid) return;
-    await updateChannelMeta(meta => {
-      meta[cid] = {
-        ...meta[cid],
-        playlists: Array.isArray(playlists) ? playlists : [],
-        playlistsUpdatedAt: Date.now(),
-      };
-    });
-  }
-
   async function listPlaylists(channelId, { refresh = false } = {}) {
     const cid = String(channelId || '').trim();
     if (!cid) throw Object.assign(new Error('缺少频道标识'), { status: 400 });
-    if (!refresh) {
-      const meta = await readChannelMeta();
-      if (Array.isArray(meta[cid]?.playlists)) {
-        return {
-          channel_id: cid,
-          playlists: meta[cid].playlists,
-          cached: true,
-          updatedAt: meta[cid].playlistsUpdatedAt || null,
-        };
-      }
-    }
-    const res = await runBridge(['playlist', 'list', cid], { channelId: cid, timeout: 60000 });
-    const list = Array.isArray(res?.playlists) ? res.playlists : [];
-    await saveChannelPlaylistsCache(cid, list);
-    return { ...res, playlists: list, cached: false, updatedAt: Date.now() };
+    const args = ['playlist', 'list', cid];
+    if (refresh) args.push('--refresh');
+    return runBridge(args, { channelId: cid, timeout: 60000 });
   }
 
+  // Queue time is unbounded. The bridge applies its own HTTP timeouts after admission.
   async function createPlaylist(channelId, { title, description = '', privacy = 'public' } = {}) {
     const cid = String(channelId || '').trim();
     const t = String(title || '').trim();
     if (!cid || !t) throw Object.assign(new Error('请填写播放列表标题'), { status: 400 });
     const args = ['playlist', 'create', cid, '--title', t, '--privacy', String(privacy || 'public')];
     if (String(description || '').trim()) args.push('--description', String(description).trim());
-    const res = await runBridge(args, { channelId: cid, timeout: 60000 });
-    await listPlaylists(cid, { refresh: true }).catch(() => {});
+    const res = await runBridge(args, { channelId: cid, timeout: 0 });
     return res;
   }
 
@@ -1225,265 +982,8 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null, backgr
     const cid = String(channelId || '').trim();
     const pid = String(playlistId || '').trim();
     if (!cid || !pid) throw Object.assign(new Error('缺少播放列表 ID'), { status: 400 });
-    const res = await runBridge(['playlist', 'delete', cid, pid], { channelId: cid, timeout: 60000 });
-    await listPlaylists(cid, { refresh: true }).catch(() => {});
+    const res = await runBridge(['playlist', 'delete', cid, pid], { channelId: cid, timeout: 0 });
     return res;
-  }
-
-  const assetPathCache = new Map();
-
-  const ASSET_MIME_MAP = {
-    '.png': 'image/png',
-    '.jpg': 'image/jpeg',
-    '.jpeg': 'image/jpeg',
-    '.webp': 'image/webp',
-    '.gif': 'image/gif',
-    '.svg': 'image/svg+xml',
-    '.bmp': 'image/bmp',
-    '.mp4': 'video/mp4',
-    '.webm': 'video/webm',
-    '.mov': 'video/quicktime',
-    '.mkv': 'video/x-matroska',
-    '.avi': 'video/x-msvideo',
-    '.mp3': 'audio/mpeg',
-    '.wav': 'audio/wav',
-    '.ogg': 'audio/ogg',
-    '.m4a': 'audio/mp4',
-    '.flac': 'audio/flac',
-    '.aac': 'audio/aac',
-    '.md': 'text/markdown; charset=utf-8',
-    '.txt': 'text/plain; charset=utf-8',
-    '.json': 'application/json; charset=utf-8',
-    '.yaml': 'text/plain; charset=utf-8',
-    '.yml': 'text/plain; charset=utf-8',
-    '.py': 'text/plain; charset=utf-8',
-    '.sh': 'text/plain; charset=utf-8',
-    '.js': 'text/plain; charset=utf-8',
-    '.mjs': 'text/plain; charset=utf-8',
-    '.ts': 'text/plain; charset=utf-8',
-    '.css': 'text/plain; charset=utf-8',
-    '.html': 'text/plain; charset=utf-8',
-  };
-
-  const ASSET_TREE_IGNORED = new Set(['node_modules', '__pycache__', 'Thumbs.db', 'venv']);
-  const visibleAssetName = name => !name.startsWith('.') && !ASSET_TREE_IGNORED.has(name);
-  const invalidAssetPath = () => Object.assign(new Error('非法素材路径'), { status: 400 });
-
-  async function resolveAssetTreePath(relPath = '', { create = false, fromBackup = false } = {}) {
-    if (typeof relPath !== 'string') throw invalidAssetPath();
-    const parts = relPath ? relPath.split('/') : [];
-    if (parts.some(part => !part || (!fromBackup && (!visibleAssetName(part) || /[. ]$/.test(part))) || part === '.' || part === '..' || /[\\:\x00]/.test(part))) {
-      throw invalidAssetPath();
-    }
-    let target = path.resolve(dataDir, 'assets');
-    // Check each component before descending, including Windows directory junctions.
-    for (const part of ['', ...parts]) {
-      target = path.join(target, part);
-      if (create) await fs.mkdir(target).catch(error => { if (error.code !== 'EEXIST') throw error; });
-      const stat = await fs.lstat(target);
-      if (stat.isSymbolicLink()) throw invalidAssetPath();
-      if (create && !stat.isDirectory()) throw invalidAssetPath();
-    }
-    return target;
-  }
-
-  async function listAssetTree({ scope = '', channel = '', maxDepth = 6 } = {}) {
-    await fs.mkdir(dataDir, { recursive: true });
-    const assetsDir = await resolveAssetTreePath('', { create: true });
-    const safeDepth = Math.max(1, Math.min(8, Number(maxDepth) || 6));
-    const stats = { dirCount: 0, fileCount: 0, truncated: false };
-    const limit = 2000;
-    const atLimit = () => stats.dirCount + stats.fileCount >= limit;
-
-    async function readEntries(target) {
-      const entries = await fs.readdir(target, { withFileTypes: true });
-      return entries.filter(entry => visibleAssetName(entry.name))
-        .sort((a, b) => Number(b.isDirectory()) - Number(a.isDirectory()) || a.name.localeCompare(b.name, 'zh-CN'));
-    }
-
-    async function scan(dir, depth, exclude = new Set()) {
-      const nodes = [];
-      for (const entry of await readEntries(dir)) {
-        if (exclude.has(entry.name) || entry.isSymbolicLink()) continue;
-        if (atLimit()) { stats.truncated = true; break; }
-        const fullPath = path.join(dir, entry.name);
-        const relPath = path.relative(assetsDir, fullPath).split(path.sep).join('/');
-        const stat = await fs.lstat(fullPath).catch(error => {
-          if (error.code !== 'ENOENT') throw error;
-        });
-        if (stat?.isDirectory()) {
-          stats.dirCount++;
-          const truncated = depth >= safeDepth;
-          stats.truncated ||= truncated;
-          nodes.push({ name: entry.name, relPath, type: 'dir', truncated,
-            children: truncated ? [] : await scan(fullPath, depth + 1) });
-        } else if (stat?.isFile()) {
-          stats.fileCount++;
-          const ext = path.extname(entry.name).toLowerCase();
-          nodes.push({ name: entry.name, relPath, type: 'file', size: stat.size, mtimeMs: stat.mtimeMs,
-            ext, mime: ASSET_MIME_MAP[ext] || 'application/octet-stream' });
-        }
-      }
-      return nodes;
-    }
-
-    const roots = [];
-    async function addRoot(label, relPath, scope, channelId) {
-      let exists = false;
-      let children = [];
-      try {
-        const target = await resolveAssetTreePath(relPath);
-        exists = (await fs.lstat(target)).isDirectory();
-        if (exists) children = await scan(target, 1);
-      } catch (error) {
-        if (error.code !== 'ENOENT') throw error;
-      }
-      roots.push({ label, scope, channelId, relPath, exists, children });
-    }
-
-    const channelId = channel || (scope.startsWith('channel:') ? scope.slice(8) : '');
-    if (channelId && !/^[A-Za-z0-9_-]+$/.test(channelId)) throw invalidAssetPath();
-    if (scope === 'shared') {
-      await addRoot('共享目录', 'shared', 'shared');
-    } else if (channelId) {
-      await addRoot(`频道目录 (${channelId})`, `channels/${channelId}`, `channel:${channelId}`, channelId);
-    } else {
-      await addRoot('共享目录', 'shared', 'shared');
-      let channelEntries = [];
-      try {
-        channelEntries = await readEntries(await resolveAssetTreePath('channels'));
-      } catch (error) {
-        if (error.code !== 'ENOENT') throw error;
-      }
-      for (const entry of channelEntries) {
-        if (!entry.isDirectory() || !/^[A-Za-z0-9_-]+$/.test(entry.name)) continue;
-        if (atLimit() || roots.length >= limit) { stats.truncated = true; break; }
-        await addRoot(`频道目录 (${entry.name})`, `channels/${entry.name}`, `channel:${entry.name}`, entry.name);
-      }
-      const children = await scan(assetsDir, 1, new Set(['shared', 'channels']));
-      if (children.length) roots.push({ label: '其他素材目录', scope: 'other', relPath: '', exists: true, children });
-    }
-    return { ok: true, assetsDir, roots, ...stats };
-  }
-
-  async function getAssetTreeFile(relPath) {
-    let target, stat;
-    try {
-      target = await resolveAssetTreePath(relPath);
-      stat = await fs.lstat(target);
-    } catch (error) {
-      if (error.code !== 'ENOENT') throw error;
-      throw Object.assign(new Error('文件不存在'), { status: 404 });
-    }
-    if (!stat.isFile()) throw Object.assign(new Error('目标不是文件'), { status: 400 });
-    const ext = path.extname(target).toLowerCase();
-    const mime = ASSET_MIME_MAP[ext] || 'application/octet-stream';
-    return { filePath: target, size: stat.size, mime };
-  }
-
-  async function listAssets({ channel = '', category = '', scope = '', tag = '', noShared = false, resolveOverrides = false } = {}) {
-    const args = ['asset', 'list'];
-    if (channel) args.push('--channel', String(channel));
-    if (category) args.push('--category', String(category));
-    if (scope) args.push('--scope', String(scope));
-    if (tag) args.push('--tag', String(tag));
-    if (noShared) args.push('--no-shared');
-    if (resolveOverrides) args.push('--resolve-overrides');
-    const res = await runBridge(args, { timeout: 30000 });
-    if (Array.isArray(res?.assets)) {
-      for (const a of res.assets) {
-        if (a?.id && a?.path) assetPathCache.set(String(a.id), String(a.path));
-      }
-    }
-    return res;
-  }
-
-  async function getAssetFile(assetId) {
-    const aid = String(assetId || '').trim();
-    if (!aid) throw Object.assign(new Error('缺少素材 ID'), { status: 400 });
-    let filePath = assetPathCache.get(aid);
-    if (!filePath) {
-      await listAssets({});
-      filePath = assetPathCache.get(aid);
-    }
-    if (!filePath) throw Object.assign(new Error('素材不存在'), { status: 404 });
-    let stat;
-    try {
-      stat = await fs.stat(filePath);
-    } catch {
-      throw Object.assign(new Error('素材文件不存在'), { status: 404 });
-    }
-    if (!stat.isFile()) throw Object.assign(new Error('素材路径不是文件'), { status: 404 });
-    const ext = path.extname(filePath).toLowerCase();
-    const mime = ASSET_MIME_MAP[ext] || 'application/octet-stream';
-    return { filePath, size: stat.size, mime };
-  }
-
-  async function addAsset({ path: assetPath, name = '', category = 'auto', scope = 'shared', channel = '', roleKey = '', tags = '', notes = '', copy = true, autoClassify = false } = {}) {
-    const p = String(assetPath || '').trim();
-    if (!p) throw Object.assign(new Error('请输入素材路径'), { status: 400 });
-    const cat = String(category || 'auto').trim() || 'auto';
-    const args = ['asset', 'add', '--path', p, '--category', cat];
-    if (autoClassify || cat === 'auto') args.push('--auto-classify');
-    if (String(name || '').trim()) args.push('--name', String(name).trim());
-    if (String(channel || '').trim()) args.push('--channel', String(channel).trim());
-    else if (String(scope || '').trim()) args.push('--scope', String(scope).trim());
-    if (String(roleKey || '').trim()) args.push('--role-key', String(roleKey).trim());
-    if (String(tags || '').trim()) args.push('--tags', String(tags).trim());
-    if (String(notes || '').trim()) args.push('--notes', String(notes).trim());
-    if (copy) args.push('--copy');
-    return await runBridge(args, { timeout: 60000 });
-  }
-
-  async function importUploadedAsset({ fileName = 'asset.bin', buffer, category = 'auto', scope = 'shared', channel = '', roleKey = '', notes = '' } = {}) {
-    if (!buffer || !buffer.length) throw Object.assign(new Error('上传文件内容为空'), { status: 400 });
-    const safeName = path.basename(String(fileName || 'asset.bin')).replace(/[\\/:*?"<>|\x00-\x1f]/g, '_') || 'asset.bin';
-    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'fox-cb-asset-'));
-    const tmpFile = path.join(tmpDir, safeName);
-    try {
-      await fs.writeFile(tmpFile, buffer);
-      return await addAsset({
-        path: tmpFile,
-        name: safeName,
-        category: category || 'auto',
-        scope,
-        channel,
-        roleKey,
-        notes,
-        copy: true,
-        autoClassify: !category || category === 'auto',
-      });
-    } finally {
-      await fs.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
-    }
-  }
-
-  async function updateAsset(assetId, { category, name, scope, channel, roleKey, notes } = {}) {
-    const aid = String(assetId || '').trim();
-    if (!aid) throw Object.assign(new Error('缺少素材 ID'), { status: 400 });
-    const args = ['asset', 'update', aid];
-    if (category !== undefined && String(category).trim()) args.push('--category', String(category).trim());
-    if (name !== undefined && String(name).trim()) args.push('--name', String(name).trim());
-    if (channel !== undefined && String(channel).trim()) args.push('--channel', String(channel).trim());
-    else if (scope !== undefined && String(scope).trim()) args.push('--scope', String(scope).trim());
-    if (roleKey !== undefined) args.push('--role-key', String(roleKey).trim());
-    if (notes !== undefined) args.push('--notes', String(notes).trim());
-    return await runBridge(args, { timeout: 30000 });
-  }
-
-  async function deleteAsset(assetId, { deleteFile = true } = {}) {
-    const aid = String(assetId || '').trim();
-    if (!aid) throw Object.assign(new Error('缺少素材 ID'), { status: 400 });
-    const args = ['asset', 'delete', aid];
-    if (deleteFile) args.push('--delete-file');
-    return await runBridge(args, { timeout: 30000 });
-  }
-
-  async function openAssetsDir(relPath = '') {
-    await fs.mkdir(dataDir, { recursive: true });
-    const target = await resolveAssetTreePath(relPath, { create: true });
-    await openInFileManager(target, { cwd: homeDir });
-    return { ok: true, path: target };
   }
 
   return {
@@ -1502,25 +1002,17 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null, backgr
     addChannel,
     renameChannel,
     deleteChannel,
-    syncChannel,
+    syncChannel: channelSync.syncChannel,
     listEpisodes,
     listVideoComments,
     replyToVideoComment,
-    startAuth,
-    getAuthStatus,
-    cancelAuth,
+    startAuth: auth.startAuth,
+    getAuthStatus: auth.getAuthStatus,
+    cancelAuth: auth.cancelAuth,
     listPlaylists,
     createPlaylist,
     deletePlaylist,
-    listAssets,
-    getAssetFile,
-    listAssetTree,
-    getAssetTreeFile,
-    addAsset,
-    importUploadedAsset,
-    updateAsset,
-    deleteAsset,
-    openAssetsDir,
+    ...assets.api,
     purgeChannel,
     auditAssets,
     verifyChannel,

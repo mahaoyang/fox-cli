@@ -186,5 +186,7 @@ console.log('PASS: reopening the model menu isolates delayed pricing feedback');
   const models = ['claude-fable-5-2', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-unlisted'].map(value => ({ value }));
   assert.equal(claude.hasRate(profile), true);
   assert.deepEqual(models.map(model => claude.modelRate(profile, model, models)), ['1×', '0.5×', '0.3×', '0.01×', '价格未知']);
+  assert.equal(claude.hasRate({ provider: 'deepseek' }), false);
+  assert.equal(claude.modelRate({ provider: 'deepseek' }, { value: 'deepseek-chat' }, []), '');
   console.log('PASS: Claude rate is derived from the maintained price table relative to the most expensive model');
 }

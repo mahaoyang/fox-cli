@@ -1,7 +1,7 @@
 import { agentExecution, currentAgentSession } from '../../../shared/policies/agent-features.js';
 import { composerWorkSettings } from '../../../shared/policies/settings.js';
 import { $, toast } from '../../modules/ui.js';
-// Per-session auto-compact and threshold controls in the composer footer, plus the shared compaction clock.
+// Per-session auto-compact and CLI-wide threshold controls in the composer footer, plus the shared compaction clock.
 export function createCompressionSettings({ state, selected, resources, composerDefaults }) {
   function compactElapsed() {
     if (!state.compactStartedAt) state.compactStartedAt = Date.now();
@@ -24,8 +24,8 @@ export function createCompressionSettings({ state, selected, resources, composer
     thresholdDisplay.setAttribute('aria-pressed', String(autoCompactEnabled));
     thresholdDisplay.classList.toggle('is-active', autoCompactEnabled);
     thresholdDisplay.title = nativeCompaction
-      ? `自动压缩（${status}）：CLI 自行管理原生压缩，开启后达到 ${compactThreshold}% 时额外触发 Fox 压缩。单击启停，双击修改阈值`
-      : `自动压缩（${status}）：上下文达到 ${compactThreshold}% 时自动压缩。单击启停，双击修改阈值`;
+      ? `自动压缩（${status}）：CLI 自行管理原生压缩，开启后达到 ${compactThreshold}% 时额外触发 Fox 压缩。单击启停，双击修改该 CLI 所有会话的阈值`
+      : `自动压缩（${status}）：上下文达到 ${compactThreshold}% 时自动压缩。单击启停，双击修改该 CLI 所有会话的阈值`;
   }
   thresholdInput.value = compactThreshold;
   syncThresholdVisual();
@@ -36,7 +36,7 @@ export function createCompressionSettings({ state, selected, resources, composer
     compactThreshold = value.threshold || 80;
     thresholdInput.disabled = !selected();
     thresholdDisplay.disabled = !selected();
-    thresholdInput.value = compactThreshold;
+    if (document.activeElement !== thresholdInput) thresholdInput.value = compactThreshold;
     syncThresholdVisual();
   }
   async function changeComposerSetting(patch) {
@@ -58,14 +58,21 @@ export function createCompressionSettings({ state, selected, resources, composer
   };
   thresholdDisplay.ondblclick = () => {
     if (clickTimer) { clearTimeout(clickTimer); clickTimer = 0; }
+    thresholdInput.dataset.provider = selected().provider;
     thresholdDisplay.classList.add('hidden'); thresholdInput.classList.remove('hidden');
     thresholdInput.value = compactThreshold; thresholdInput.dataset.original = String(compactThreshold); thresholdInput.focus(); thresholdInput.select();
   };
   thresholdInput.onblur = () => {
-    compactThreshold = Math.min(100, Math.max(1, Number(thresholdInput.value) || compactThreshold));
+    compactThreshold = Math.min(100, Math.max(1, Math.round(Number(thresholdInput.value)) || compactThreshold));
     thresholdInput.value = compactThreshold; syncThresholdVisual();
     thresholdInput.classList.add('hidden'); thresholdDisplay.classList.remove('hidden');
-    if (compactThreshold !== Number(thresholdInput.dataset.original)) void changeComposerSetting({ threshold: compactThreshold });
+    const provider = thresholdInput.dataset.provider;
+    if (compactThreshold === Number(thresholdInput.dataset.original)) return syncCompressionSettings();
+    void composerDefaults.saveThreshold(provider, compactThreshold).catch(error => {
+      syncCompressionSettings();
+      toast(error, { prefix: '压缩阈值保存失败：', suffix: '' });
+    });
+    if (selected()?.provider !== provider) syncCompressionSettings();
   };
   thresholdInput.onkeydown = event => {
     if (event.key !== 'Enter' && event.key !== 'Escape') return;
@@ -73,5 +80,5 @@ export function createCompressionSettings({ state, selected, resources, composer
     if (event.key === 'Escape') thresholdInput.value = compactThreshold;
     thresholdInput.blur();
   };
-  return { compactElapsed, syncCompressionSettings, compressionKey, autoCompact: () => autoCompactEnabled, threshold: () => compactThreshold };
+  return { compactElapsed, syncCompressionSettings };
 }

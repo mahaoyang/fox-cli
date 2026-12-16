@@ -1,3 +1,4 @@
+import { createPlaylistPanel } from './playlists.js';
 import { uploadWithProgress } from '../../modules/upload.js';
 import { api } from '../../modules/api.js';
 import { mountChannelDialogs } from './channel-view.js';
@@ -126,7 +127,9 @@ export function setupChannels({ $, toast, fishAudio = false }) {
       hasMore: page.length > episodePageSize,
     };
   }
-  const expandedPlaylists = new Map(); // channelId -> playlists[]
+  const playlistPanel = createPlaylistPanel({
+    api, listEl, render, toast, updated: () => window.dispatchEvent(new CustomEvent('fox:channels-updated')),
+  });
   const expandedProxies = new Set();  // channelId
   const expandedVoices = new Set();   // channelId
   let previewRequest, activePreviewAudio;
@@ -429,7 +432,7 @@ export function setupChannels({ $, toast, fishAudio = false }) {
       const isPending = authJob?.status === 'pending';
       const episodePage = expandedEpisodes.get(id);
       const episodes = episodePage?.rows;
-      const playlists = expandedPlaylists.get(id);
+      const playlists = playlistPanel.get(id);
       const proxyOpen = expandedProxies.has(id);
       const voiceOpen = expandedVoices.has(id);
       const proxy = ch.proxy;
@@ -452,7 +455,7 @@ export function setupChannels({ $, toast, fishAudio = false }) {
             </div>
             <div class="channel-card-actions">
               <button class="compact-action" data-action="rename" data-id="${escapeHtml(id)}" ${isPending ? 'disabled' : ''}>改名</button>
-              ${ch.authorized ? `<button class="compact-action" data-action="sync" data-id="${escapeHtml(id)}" title="同步往期视频">同步</button>` : ''}
+              ${ch.authorized ? `<button class="compact-action" data-action="sync" data-id="${escapeHtml(id)}" title="立即拉取最近 50 条公开视频，只更新本地记忆">同步往期</button>` : ''}
               <button class="compact-action" data-action="episodes" data-id="${escapeHtml(id)}" title="查看已同步的往期视频记忆">${episodes ? '收起' : '记忆'}</button>
               ${ch.authorized ? `<button class="compact-action" data-action="playlists" data-id="${escapeHtml(id)}" title="管理频道播放列表">${playlists ? '收起列表' : '播放列表'}</button>` : ''}
               <button class="compact-action" data-action="goto-assets" data-id="${escapeHtml(id)}" title="查看该频道 IP 素材">素材</button>
@@ -535,7 +538,7 @@ export function setupChannels({ $, toast, fishAudio = false }) {
                 <span>已同步 <b>${episodes.length}</b> 条往期视频</span>
                 ${ch.youtube_channel_id ? `<span>频道 ID: <code>${escapeHtml(ch.youtube_channel_id)}</code></span>` : ''}
                 ${ch.language ? `<span>语言: ${escapeHtml(ch.language)}</span>` : ''}
-                ${ch.updated_at ? `<span>更新: ${escapeHtml(String(ch.updated_at).slice(0, 16).replace('T', ' '))}</span>` : ''}
+                ${ch.last_synced_at ? `<span>往期同步 ${escapeHtml(new Date(ch.last_synced_at).toLocaleString())}</span>` : ''}
               </div>
               ${episodes.length
                 ? episodes.map(ep => {
@@ -559,7 +562,7 @@ export function setupChannels({ $, toast, fishAudio = false }) {
                     </div>
                   `;
                 }).join('')
-                : '<span class="settings-note">暂无已同步的往期视频记录，请点击「同步」拉取。</span>'}
+                : '<span class="settings-note">暂无往期记录，可点击「同步往期」拉取。</span>'}
               ${episodePage.hasMore ? `<button type="button" class="compact-action" data-action="more-episodes" data-id="${escapeHtml(id)}">加载更早视频</button>` : ''}
             </div>
           ` : ''}
@@ -862,7 +865,7 @@ export function setupChannels({ $, toast, fishAudio = false }) {
       try {
         const res = await api(`/api/channels/${encodeURIComponent(id)}/sync`, 'POST', { maxResults: 50 });
         const count = Array.isArray(res) ? res.length : null;
-        toast(count === 0 ? '没有新内容（10 分钟内同步过会跳过）'
+        toast(count === 0 ? '未获取到公开视频'
           : count ? `同步完成，共获取 ${count} 条视频记忆` : '频道往期视频同步完成');
         if (expandedEpisodes.has(id)) {
           const previous = expandedEpisodes.get(id);
@@ -915,7 +918,7 @@ export function setupChannels({ $, toast, fishAudio = false }) {
       btn.disabled = true;
       try {
         const result = await api(`/api/channels/${encodeURIComponent(id)}`, 'DELETE');
-        expandedPlaylists.delete(id);
+        playlistPanel.close(id);
         expandedProxies.delete(id);
         toast(`频道已归档，${result.unassigned_assets || 0} 项素材待认领。${result.warnings?.length ? '有凭据文件未能清理。' : ''}`);
         await refreshStatus();
@@ -948,95 +951,7 @@ export function setupChannels({ $, toast, fishAudio = false }) {
       return;
     }
 
-    if (action === 'playlists') {
-      if (expandedPlaylists.has(id)) {
-        expandedPlaylists.delete(id);
-        render();
-        return;
-      }
-      btn.disabled = true;
-      try {
-        const res = await api(`/api/channels/${encodeURIComponent(id)}/playlists`);
-        expandedPlaylists.set(id, Array.isArray(res?.playlists) ? res.playlists : []);
-        render();
-      } catch (error) {
-        toast(error);
-      } finally {
-        btn.disabled = false;
-      }
-      return;
-    }
-
-    if (action === 'playlist-refresh') {
-      btn.disabled = true;
-      try {
-        const res = await api(`/api/channels/${encodeURIComponent(id)}/playlists?refresh=1`);
-        expandedPlaylists.set(id, Array.isArray(res?.playlists) ? res.playlists : []);
-        window.dispatchEvent(new CustomEvent('fox:channels-updated'));
-        toast('播放列表已刷新并缓存');
-        render();
-      } catch (error) {
-        toast(error);
-      } finally {
-        btn.disabled = false;
-      }
-      return;
-    }
-
-    if (action === 'playlist-create') {
-      const titleInput = listEl.querySelector(`input[data-playlist-title="${CSS.escape(id)}"]`);
-      const privacySelect = listEl.querySelector(`select[data-playlist-privacy="${CSS.escape(id)}"]`);
-      const title = titleInput?.value.trim() || '';
-      if (!title) {
-        toast('请输入播放列表标题');
-        return;
-      }
-      btn.disabled = true;
-      try {
-        await api(`/api/channels/${encodeURIComponent(id)}/playlists`, 'POST', {
-          title,
-          privacy: privacySelect?.value || 'public',
-        });
-        toast(`已创建播放列表：${title}`);
-        const res = await api(`/api/channels/${encodeURIComponent(id)}/playlists`);
-        expandedPlaylists.set(id, Array.isArray(res?.playlists) ? res.playlists : []);
-        window.dispatchEvent(new CustomEvent('fox:channels-updated'));
-        render();
-      } catch (error) {
-        toast(error);
-      } finally {
-        btn.disabled = false;
-      }
-      return;
-    }
-
-    if (action === 'playlist-copy') {
-      const pid = btn.dataset.playlistId || '';
-      if (pid) {
-        await navigator.clipboard?.writeText(pid).catch(() => {});
-        toast(`已复制播放列表 ID：${pid}`);
-      }
-      return;
-    }
-
-    if (action === 'playlist-delete') {
-      const pid = btn.dataset.playlistId || '';
-      if (!pid || !confirm('确定要删除该 YouTube 播放列表吗？')) return;
-      btn.disabled = true;
-      try {
-        await api(`/api/channels/${encodeURIComponent(id)}/playlists/${encodeURIComponent(pid)}`, 'DELETE');
-        toast('播放列表已删除');
-        const res = await api(`/api/channels/${encodeURIComponent(id)}/playlists`);
-        expandedPlaylists.set(id, Array.isArray(res?.playlists) ? res.playlists : []);
-        window.dispatchEvent(new CustomEvent('fox:channels-updated'));
-        render();
-      } catch (error) {
-        toast(error);
-      } finally {
-        btn.disabled = false;
-      }
-      return;
-    }
+    if (action === 'playlists' || action.startsWith('playlist-')) return playlistPanel.handle(btn, id, action);
 
     if (action === 'goto-assets') {
       assetFilterTouched = true;

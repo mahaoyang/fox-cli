@@ -223,7 +223,9 @@ function publish(id, event, data) {
   }
   publishEvent(id, event, data);
 }
-const { profile: sanitize } = createProfileQueries({ runtimes, instanceHome, loginProcesses, acpProcesses, sessions, activeSessionIds, runner, queues: () => queueService, conversations, managedWorkspace });
+const thresholdRevision = provider => appSettings.tools[provider || 'kiro']?.thresholdRevision ?? 0;
+const cliThreshold = provider => appSettings.tools[provider || 'kiro']?.threshold ?? 80;
+const { profile: sanitize } = createProfileQueries({ thresholdRevision, cliThreshold, runtimes, instanceHome, loginProcesses, acpProcesses, sessions, activeSessionIds, runner, queues: () => queueService, conversations, managedWorkspace });
 const promptHistoryStore = createPromptHistoryStore(path.join(DATA, 'prompt-history.json'));
 let sessionComponents;
 const lifecycle = createSessionLifecycle({ durableTasks, projectStorage: createProjectStorage(DATA), adoptAttachmentAliases, listAttachments, readJson, writeJson,
@@ -279,7 +281,7 @@ function cleanDurableOutput() {
 const durableCleanup = durableTasks && setInterval(cleanDurableOutput, 3600000).unref();
 const promptService = createPromptService({ durableLaunch, transferReferences, runner, promptBlocks, conversations, lifecycle, initializations, reconnectSession, rpc, saveConversations, checkpointConversations, cancellingPrompts, publish, listTools: toolsService.listForPrompt, turnTiming, mountContexts });
 const steer = createSteerAction({ runner, promptBlocks, conversations, providerTasks: createProviderTaskProtocol({ rpc, notify }), initializations, hasActivePrompt, promptKey, cancellingPrompts });
-queueService = createQueueService({ steer, runner, instances, conversations, lifecycle, modelService, compactService, promptService, sessionService, modeService, operation, saveConversations, publish, reconnectSession, startAcp });
+queueService = createQueueService({ cliThreshold, steer, runner, instances, conversations, lifecycle, modelService, compactService, promptService, sessionService, modeService, operation, saveConversations, publish, reconnectSession, startAcp });
 const maintenance = createMaintenance({ collectAttachments, DATA, conversations, saveConversations, lifecycle, runtimes, appSettings });
 const cleanupAttachments = maintenance.cleanupAttachments;
 const runtimeResources = createRuntimeResources({
@@ -304,7 +306,7 @@ const backendDependencies = {
 };
 const eventStreams = createEventStreams({ streams, runtimeResources, eventPackets, exists: id => instances.has(id) });
 const actions = createBackendActions({ ...backendDependencies, listTools: toolsService.listForPrompt, readAttachmentReferences: conversationPersistence.readAttachmentReferences, toolSettings, mountContexts, agentEnv, closeStreams: eventStreams.close });
-const queries = createBackendQueries({ ...backendDependencies, defaultImportPath: os.homedir(), machineId: machineSeed() });
+const queries = createBackendQueries({ thresholdRevision, cliThreshold, ...backendDependencies, defaultImportPath: os.homedir(), machineId: machineSeed() });
 const promptHistory = createPromptHistoryActions({ store: promptHistoryStore, instances });
 const httpDrain = createHttpDrain(createHttpHandler({
   componentRoutes: [...componentRoutes, ...sessionComponents.routes],

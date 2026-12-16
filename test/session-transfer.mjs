@@ -129,7 +129,7 @@ try {
   const after=(await api('/api/state',null,'GET')).instances;
   const returned=after.find(item=>item.id===a.id).conversations.find(entry=>entry.sessionId===back.sessionId);
   assert.equal(returned.settings.reasoningEffort,'high','return trip uses current target defaults');
-  assert.equal(returned.settings.threshold,57);assert.equal(returned.workState.draft,'latest B draft');
+  assert.equal(returned.settings.threshold,undefined);assert.equal(returned.workState.draft,'latest B draft');
   assert.equal(returned.workState.pendingModelOptions,null);assert.equal(returned.transferHops,2);
   assert.equal(await fs.readFile(path.join(returned.cwd,'project.txt'),'utf8'),'latest work on B');
   assert.equal(after.find(item=>item.id===b.id).conversations.length,0);

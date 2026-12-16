@@ -66,7 +66,6 @@ export function createSessionService({ newWorkspace, normalizeDirectory, ensureW
         ...previous.settings,
         ...(typeof previous.trustAllTools === 'boolean' ? { trustAllTools: previous.trustAllTools } : {}),
         ...liveSettingPatch(previous.workState),
-        ...(Number.isInteger(previous.workState?.threshold) ? { threshold: previous.workState.threshold } : {}),
       }) : item.settings;
       const sessionSettings = copySettings(inheritedSettings, { ...data.settings, ...(typeof data.trustAllTools === 'boolean' ? { trustAllTools: data.trustAllTools } : {}) });
       // Only an explicit model needs the external catalog before session/new.

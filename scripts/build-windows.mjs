@@ -28,7 +28,7 @@ const quote = value => `'${value.replaceAll("'", "'\\''")}'`;
 
 // The app runs its backend inside WSL, so prepare its Linux Node runtime and
 // Windows icon in WSL, then let native Windows Node build the Electron installer.
-const prepareInWsl = `cd ${quote(wslProject)} && linux_node="$HOME/.local/share/fnm/aliases/default/bin/node"; if [ ! -x "$linux_node" ]; then linux_node="$(command -v node)" || exit 1; fi; "$linux_node" scripts/prepare-desktop.mjs && "$linux_node" scripts/prepare-windows-icon.mjs`;
+const prepareInWsl = `cd ${quote(wslProject)} && linux_node="$HOME/.local/share/fnm/aliases/default/bin/node"; if [ ! -x "$linux_node" ]; then linux_node="$(command -v node)" || exit 1; fi; bash scripts/check-channel-wheel.sh && "$linux_node" scripts/prepare-desktop.mjs && "$linux_node" scripts/prepare-windows-icon.mjs`;
 execFileSync('wsl.exe', ['--exec', 'bash', '-lc', prepareInWsl], {stdio:'inherit', timeout:300000});
 const windowsIcon = path.resolve('build/fox-win.ico');
 const version = require('electron/package.json').version;
@@ -56,11 +56,9 @@ const compressionThreads = Math.min(availableParallelism(), 16);
 process.env.ELECTRON_BUILDER_COMPRESSION_LEVEL ??= '3';
 const finalOutputDir = path.resolve('release/windows');
 const useLocalNtfsBuild = /^\\\\wsl(?:\.localhost|\$)\\/i.test(winRoot);
-const buildOutputDir = useLocalNtfsBuild ? path.join(tmpdir(), 'fox-cli-win-build') : finalOutputDir;
-if (useLocalNtfsBuild) {
-  await fs.rm(buildOutputDir, { recursive: true, force: true });
-  await fs.mkdir(buildOutputDir, { recursive: true });
-}
+const buildOutputDir = useLocalNtfsBuild
+  ? await fs.mkdtemp(path.join(tmpdir(), 'fox-cli-win-build-'))
+  : finalOutputDir;
 // electron-builder has no 7-Zip thread option. Scope the override to its NSIS payload.
 const builderUtil = require('builder-util');
 const builderExec = builderUtil.exec;
@@ -96,11 +94,18 @@ try {
   }
   process.env.FOX_WIN_BUILD_DIR = buildOutputDir;
   await import('./verify-desktop.mjs');
-  if (useLocalNtfsBuild) {
+  {
     const pkgVersion = require('../package.json').version;
     const installerName = `Fox CLI Setup ${pkgVersion}.exe`;
     await fs.mkdir(finalOutputDir, { recursive: true });
-    await fs.copyFile(path.join(buildOutputDir, installerName), path.join(finalOutputDir, installerName));
+    const installer = path.join(finalOutputDir, installerName);
+    if (useLocalNtfsBuild) await fs.copyFile(path.join(buildOutputDir, installerName), installer);
+    if (!(await fs.stat(installer)).size) throw new Error('Windows 安装包为空');
+    for (const file of await fs.readdir(finalOutputDir, { withFileTypes: true })) {
+      if (file.isFile() && file.name !== installerName && /^Fox CLI Setup \d+\.\d+\.\d+\.exe$/.test(file.name)) {
+        await fs.unlink(path.join(finalOutputDir, file.name));
+      }
+    }
   }
 } finally {
   if (useLocalNtfsBuild) {

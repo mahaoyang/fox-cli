@@ -242,7 +242,7 @@ console.log('PASS: stale edit completion cannot release a newer editor or overri
 for (const queued of [false, true]) {
  let service, finish, directReply;
  const seen = [], profile = { id: 'auto-reply', provider: 'kiro' };
- const conversation = { sessionId: 's', workState: { autoCompact: true, threshold: 80, queue: queued ? [{ id:'reply',text:'reply' }] : [] }, events: [ { update: { sessionUpdate:'usage_update',used:90,size:100 } } ] };
+ const conversation = { sessionId: 's', workState: { autoCompact: true, threshold: 99, queue: queued ? [{ id:'reply',text:'reply' }] : [] }, events: [ { update: { sessionUpdate:'usage_update',used:90,size:100 } } ] };
  const execution = createSessionRunner({onChange: task => service?.taskChanged(task)});
  service = createQueueService({runner:execution,instances:new Map([[profile.id,profile]]), conversations:new Map([[profile.id,new Map([['s',conversation]])]]),lifecycle:{isLocked:()=>false},saveConversations(){},publish(){},
   initializations:new Map([[profile.id,{agentCapabilities:{_meta:{fox:{extensionMethods:['compact']}}}}]]),operation:()=> 'compact',
@@ -271,12 +271,12 @@ for (const queued of [false, true]) {
 }
 console.log('PASS: passive context checked after reply only; automatic compaction precedes pending work, retries only after a new reply and runs without a browser');
 
-for (const scenario of ['below','missing','invalidated','blocked','stopped','cancelled','failed','disabled','duplicate','native-compacted']) {
+for (const scenario of ['cli-limit','below','missing','invalidated','blocked','stopped','cancelled','failed','disabled','duplicate','native-compacted']) {
  const profile={id:'guard',provider:'kiro'};
  const conversation={events:scenario==='missing'?[]:[{update:{sessionUpdate:'usage_update',used:scenario==='below'?50:90,size:100}}],workState:{autoCompact:scenario!=='disabled',threshold:80,compactionBlocked:scenario==='blocked',queue:[]}};
  if(scenario==='invalidated') conversation.events.push({update:{sessionUpdate:'session_info_update',_meta:{fox:{contextUsageInvalidated:true}}}});
  let attempts=0;
- const service=createQueueService({runner:createSessionRunner(),instances:new Map([[profile.id,profile]]),conversations:new Map([[profile.id,new Map([['s',conversation]])]]),lifecycle:{isLocked:()=>false},saveConversations(){},publish(){},initializations:new Map([[profile.id,{agentCapabilities:{_meta:{fox:{extensionMethods:['compact']}}}}]]),operation:()=> 'compact', compactService:{run:async()=>{attempts++;return {status:'completed'};}}});
+ const service=createQueueService({cliThreshold:provider=>provider==='kiro'&&scenario==='cli-limit'?95:80,runner:createSessionRunner(),instances:new Map([[profile.id,profile]]),conversations:new Map([[profile.id,new Map([['s',conversation]])]]),lifecycle:{isLocked:()=>false},saveConversations(){},publish(){},initializations:new Map([[profile.id,{agentCapabilities:{_meta:{fox:{extensionMethods:['compact']}}}}]]),operation:()=> 'compact', compactService:{run:async()=>{attempts++;return {status:'completed'};}}});
  if(scenario==='stopped') service.pause(profile.id,'s');
  const task={profileId:profile.id,sessionId:'s',taskId:'reply',kind:'prompt',status:scenario==='failed'?'failed':scenario==='cancelled'?'cancelled':'succeeded',result:{stopReason:'end_turn',compacted:scenario==='native-compacted'}};
  service.taskChanged(task);

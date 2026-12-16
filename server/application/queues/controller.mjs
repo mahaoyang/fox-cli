@@ -37,7 +37,7 @@ function recordResult(work, command, status, error, task) {
 }
 
 // Queue execution has one owner on the server. No browser callback consumes entries.
-export function createQueueService({ steer, runner, instances, conversations, lifecycle, modelService, compactService, promptService, sessionService, rpc, operation = () => undefined, saveConversations, publish, reconnectSession, startAcp, modeService = createModeService({ runner, conversations, lifecycle, reconnectSession, rpc }) }) {
+export function createQueueService({ cliThreshold = () => 80, steer, runner, instances, conversations, lifecycle, modelService, compactService, promptService, sessionService, rpc, operation = () => undefined, saveConversations, publish, reconnectSession, startAcp, modeService = createModeService({ runner, conversations, lifecycle, reconnectSession, rpc }) }) {
   const controllers = new Map(), versions = new Map(), profiles = new Map();
   const generation = randomUUID();
   let revision = 0;
@@ -161,7 +161,7 @@ export function createQueueService({ steer, runner, instances, conversations, li
     control.lastEvaluatedAutoCompactTaskId = task.taskId;
     // This is the only usage-based rejection: the latest context is within
     // the configured limit. Round exactly as the displayed percentage does.
-    if (Math.round(context.percentage * 10) / 10 < (work.threshold ?? 80)) return false;
+    if (Math.round(context.percentage * 10) / 10 < cliThreshold(item.provider)) return false;
     if (work.queueRunning?.kind === 'compact' || work.queue?.some(command => command.kind === 'compact' || command.text === '/compact')) {
       // A manual or automatic compression already owns this decision. Wait for
       // it to finish; that completed compression is then the previous action.

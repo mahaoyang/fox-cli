@@ -30,8 +30,10 @@ try {
   assert.equal(await page.locator('#prompt-input').evaluate(element => element.value), 'draft after toggle');
   await page.locator('#compact-threshold-display').dblclick();
   await page.locator('#compact-threshold').fill('75');
+  const saved = page.waitForResponse(r => r.url().endsWith('/api/settings') && r.request().method() === 'PATCH');
   await page.keyboard.press('Enter'); await focused();
   assert.equal(await page.locator('#compact-threshold-display').textContent(), '75%');
+  assert.equal((await (await saved).json()).settings.tools.kiro.threshold, 75);
   await page.locator('#composer-defaults').click(); await focused();
   await page.locator('#current-model').click();
   await page.locator('#model-menu').waitFor({ state: 'visible' });

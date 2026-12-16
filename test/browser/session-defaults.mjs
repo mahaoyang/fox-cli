@@ -31,6 +31,37 @@ try{
  await page.locator('#modal-cancel').click();
  await page.locator('#accounts-close').click();
  assert.equal(await page.locator('#compact-threshold-display').isEnabled(),true);
+ // Delay the first window's PATCH response until the second window's newer SSE has arrived.
+ const peer=await browser.newPage();
+ await peer.goto(base);
+ await peer.waitForFunction(()=>document.querySelector('#status-chip').textContent.includes('已连接'));
+ const changeThreshold=async (target,value)=>{
+   await target.locator('#compact-threshold-display').dblclick();
+   await target.locator('#compact-threshold').fill(String(value));
+   await target.locator('#compact-threshold').press('Enter');
+ };
+ const displayed=(target,value)=>target.waitForFunction(expected=>document.querySelector('#compact-threshold-display').textContent===expected,value+'%');
+ let release;
+ const hold=new Promise(resolve=>{release=resolve;});
+ await page.route('**/api/settings',async route=>{
+   if(route.request().method()!=='PATCH') return route.continue();
+   const response=await route.fetch();
+   await hold;
+   await route.fulfill({response});
+ });
+ const saved=page.waitForResponse(r=>r.url().endsWith('/api/settings')&&r.request().method()==='PATCH');
+ await changeThreshold(page,67);
+ await displayed(peer,67);
+ await changeThreshold(peer,72);
+ await displayed(page,72);
+ release();
+ await saved;
+ await page.unroute('**/api/settings');
+ await peer.close();
+ await displayed(page,72);
+ await page.reload();
+ await displayed(page,72);
+ await page.waitForFunction(()=>document.querySelector('#status-chip').textContent.includes('已连接'));
  const remember=page.waitForResponse(response=>response.url().endsWith('/session-defaults')&&response.request().method()==='PATCH');
  await page.locator('#compact-threshold-display').click();await remember;
  assert.equal(await page.locator('#composer-defaults').getAttribute('aria-label'),'重置默认');
@@ -38,27 +69,28 @@ try{
  assert.equal(current.conversations.length,0,'adjusting an empty composer must not create a session');
  assert.equal(current.settings.model,'','switching a toggle must not fill runtime model defaults');
  await api('/api/settings',{tools:{kiro:{threshold:93,autoCompact:false}}},'PATCH');
- assert.equal((await api(`/api/instances/${a.id}/session-defaults`)).settings.threshold,80,'remembered full snapshot isolates unedited fields');
+ assert.equal((await api(`/api/instances/${a.id}/session-defaults`)).settings.threshold,undefined,'remembered full snapshot isolates unedited fields');
  const prompt=page.waitForResponse(response=>response.url().endsWith('/prompt'));
  await page.locator('#prompt-input').fill('remember current history');await page.locator('#prompt-input').press('Enter');await prompt;
  await page.waitForFunction(()=>document.querySelector('#status-chip').textContent.includes('已连接')&&!document.querySelector('#cancel-reply').offsetParent);
  current=(await api('/api/state')).instances.find(item=>item.id===a.id);
  const first=current.conversations[0];
- assert.equal(first.settings.autoCompact,true);assert.equal(first.settings.threshold,80);
+ assert.equal(first.settings.autoCompact,true);assert.equal(first.settings.threshold,undefined);
  const reset=page.waitForResponse(response=>response.url().endsWith('/session-defaults')&&response.request().method()==='PATCH');
  await page.locator('#composer-defaults').click();await reset;
  assert.equal(await page.locator('#defaults-menu').count(),0);
  assert.equal(await page.locator('#composer-defaults').getAttribute('aria-label'),'重置默认');
  assert.equal(await page.locator('#compact-threshold-display').getAttribute('aria-pressed'),'true','reset does not change the active session');
- assert.equal(await page.locator('#compact-threshold').inputValue(),'80');
+ assert.equal(await page.locator('#compact-threshold').inputValue(),'93');
  await page.locator('#session-tab-new').click();await page.locator('#session-modal').waitFor({state:'visible'});
- assert.equal(await page.locator('#session-auto').isChecked(),false);assert.equal(await page.locator('#session-threshold').inputValue(),'93');
+ assert.equal(await page.locator('#session-auto').isChecked(),false);assert.equal(await page.locator('#session-threshold').count(),0);
  await page.locator('#session-cancel').click();
  // Handoff uses target parameters, preserves history, and selects the linked
  // session even when the target already has a locally selected unrelated session.
  await page.locator('#cli-select').click();
  await page.locator('#target-menu').getByRole('button',{name:'Codex',exact:true}).click();
  await page.waitForFunction(()=>document.querySelector('#top-instance').textContent==='B'&&document.querySelector('#messages').textContent.includes('remember current history'));
+ assert.equal(await page.locator('#compact-threshold-display').textContent(),'80%');
  const state=(await api('/api/state')).instances;
  const target=state.find(item=>item.id===b.id),moved=target.conversations.find(entry=>entry.sessionId!==unrelated.sessionId);
  assert.ok(moved);assert.equal(target.sessionId,moved.sessionId);assert.equal(moved.workState.pendingModelOptions ?? null,null);

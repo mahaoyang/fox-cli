@@ -34,7 +34,9 @@ if (args.includes('--print')) {
       send({ type: 'result', subtype: 'success', local_command: 'compact', session_id: sessionId });
       continue;
     }
-    if (request.message.content[0]?.text === 'First') {
+    // Session capabilities may precede the user message.
+    const userText = request.message.content.at(-1)?.text?.trimEnd().split('\n').at(-1);
+    if (userText === 'First') {
       assert.equal(model, 'claude-haiku-5-5');
       assert.equal(args[args.indexOf('--effort') + 1], 'high');
     } else {
@@ -47,7 +49,7 @@ if (args.includes('--print')) {
     send({ type: 'stream_event', event: { type: 'message_start', message: { id: 'fixture-message' } } });
     send({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Claude ' } } });
     send({ type: 'assistant', message: { id: 'fixture-message', model, usage: { input_tokens: 3000, cache_read_input_tokens: 5000, cache_creation_input_tokens: 1000, output_tokens: 1000 }, content: [{ type: 'text', text: 'Claude reply' }] } });
-    if (request.message.content[0]?.text === 'Reuse Claude') {
+    if (userText === 'Reuse Claude') {
       send({ type: 'system', subtype: 'background_tasks_changed', session_id: sessionId,
         tasks: [{ task_id: 'ccr-preview', task_type: 'local_bash', description: 'CCR preview' }] });
     }

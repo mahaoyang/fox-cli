@@ -42,10 +42,12 @@ export function createSessionEvents({ bindProfileExtensions, acceptInit, acceptQ
         if (current() && recovery === request) request.packets.forEach(applyUpdate);
       }).finally(() => { if (recovery === request) recovery = null; });
     }
-    onEvent('ready', () => {
+    onEvent('ready', data => {
+      if (Number.isInteger(data.cliThreshold)) composerDefaults.applyThreshold(item.provider, data.cliThreshold, data.thresholdRevision);
       if (connected) recoverTranscript();
       connected = true;
     });
+    onEvent('cli-threshold', data => composerDefaults.applyThreshold(item.provider, data.cliThreshold, data.thresholdRevision));
     onEvent('session-defaults', data => composerDefaults.accept(item, data));
     onEvent('queue', data => acceptQueueSnapshot(item, data));
     onEvent('queue-attention', ({ sessionId, message }) => reportQueueAttention(`${item.id}:${sessionId}`, message));

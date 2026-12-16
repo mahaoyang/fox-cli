@@ -12,7 +12,6 @@ export function createComposerDefaults({ state, selected, resources, render }) {
     return sessionCreationSettings(entry?.settings, {
       ...liveSettingPatch(work),
       trustAllTools: item.settings.trustAllTools,
-      ...(Number.isInteger(work.threshold) ? { threshold: work.threshold } : {}),
       model: pending?.model || options?.find(option => option.id === 'model')?.currentValue || entry?.settings?.model || '',
       reasoningEffort: pending?.effort || effortOption(options)?.currentValue || entry?.settings?.reasoningEffort || '',
     });
@@ -47,5 +46,17 @@ export function createComposerDefaults({ state, selected, resources, render }) {
     accept(item, result);
   }
   function accept(item, result) { if (!pendingWrites.has(item.id)) { Object.assign(item, result); render(); } }
-  return { remember, reset, flush, refresh, accept };
+  function applyThreshold(provider, value, revision = 0) {
+    for (const item of state.instances) {
+      if (item.provider !== provider || revision < (item.thresholdRevision ?? 0)) continue;
+      item.cliThreshold = value;
+      item.thresholdRevision = revision;
+    }
+    if (selected()?.provider === provider) render();
+  }
+  async function saveThreshold(provider, threshold) {
+    const { settings } = await api('/api/settings', 'PATCH', { tools: { [provider]: { threshold } } });
+    applyThreshold(provider, settings.tools[provider].threshold, settings.tools[provider].thresholdRevision);
+  }
+  return { applyThreshold, saveThreshold, remember, reset, flush, refresh, accept };
 }

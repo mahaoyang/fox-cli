@@ -15,7 +15,6 @@ export function bindSessionCreation({ selected, conversationScope, sessionDialog
     }
     if (!isCurrent() || !dialogCurrent()) return;
     $('#session-auto').checked = item.settings.autoCompact;
-    $('#session-threshold').value = item.settings.threshold;
     $('#session-cwd').value = '';
     $('#session-trust-tools').checked = item.settings.trustAllTools;
     $('#session-error').classList.add('hidden');
@@ -58,7 +57,7 @@ export function bindSessionCreation({ selected, conversationScope, sessionDialog
       await sessionTools.flushMounts(item.id, sourceSessionId);
     } catch (error) { failCreation(error); button.disabled = false; return; }
     if (!isCurrent() || !dialogCurrent()) { releaseCreation(); button.disabled = false; return; }
-    const request = { sourceSessionId, settings: sessionCreationSettings(item.settings, { autoCompact: $('#session-auto').checked, threshold: Number($('#session-threshold').value), trustAllTools: $('#session-trust-tools').checked }), cwd: $('#session-cwd').value.trim() };
+    const request = { sourceSessionId, settings: sessionCreationSettings(item.settings, { autoCompact: $('#session-auto').checked, trustAllTools: $('#session-trust-tools').checked }), cwd: $('#session-cwd').value.trim() };
     button.disabled = true; button.textContent = '创建中…'; $('#session-error').classList.add('hidden');
     try {
       if (!await ensureConnected(item)) throw new Error($('#connection-error').textContent || '连接 CLI 失败');

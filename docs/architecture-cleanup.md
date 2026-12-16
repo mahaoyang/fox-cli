@@ -2,6 +2,29 @@
 
 按 [架构原则](architecture.md) 和现有行为验收。每项独立验证，复选框只在验收通过后勾选。
 
+## 1.0.87 工作树审计
+
+本节按修改后的职责和回归用例记录。历史批次记录保留原验收时的范围。
+
+### 修改应落在哪一层
+
+| 业务 | 权威状态与写入 | 客户端或适配层职责 |
+| --- | --- | --- |
+| 会话执行 | `server/application/tasks` 管理在途任务，`application/queues/controller.mjs` 调度、插话、压缩和恢复 | `public/core/queue-client.js` 提交编辑，提供商适配器报告能力和执行结果 |
+| 设置 | `management/settings-actions.mjs` 写 CLI 实时策略，账号模板、会话快照和工作状态按[设置层级](settings-levels.md)区分 | `composer/defaults.js` 和 `session/events.js` 投影 HTTP 与 SSE 数据，界面只提交改动字段 |
+| 频道 | channel-bridge 的 `cli.py` 校验调用上下文并调度，`sync.py` 管 SQLite 快照，`youtube_api.py` 访问远端 | Fox 的 `server/transport/channels.mjs` 接收请求，`infrastructure/channel-bridge` 调用组件，`public/components/channels` 只保留当前展示数据 |
+| 组件 | `server/bootstrap/components.mjs` 注册和排序，`infrastructure/tools` 管启用偏好 | vendor 交付技能说明和 wheel，更新包时应验证既有用户关闭偏好 |
+| 桌面交付 | `scripts/build-windows.mjs` 产出安装包并清理旧版，`release-windows.sh` 校验并发布 | 本地构建与正式发布分别验收 |
+
+### 数据一致性与模块拆分
+
+- [x] 播放列表由 `public/components/channels/playlists.js` 按频道持有在途读取。收起和重读取消旧请求，更新后的读取独立发起。写成功但刷新失败时明确提示。见 `test/channel-playlist-panel.mjs`。
+- [x] CLI 压缩阈值以 `thresholdRevision` 排序。设置写入、账号快照、连接就绪和变更事件使用同一版本。见 `test/threshold-order.mjs` 与 `test/browser/session-defaults.mjs`。
+- [x] channel-bridge 写前失效并登记写入，写入期间绕过缓存，释放失败保留原结果。五个查询复用 60 秒快照，视频详情按 ID 补齐，列表在服务端支持 ETag 时逐页条件读取。指标回流单独调度。见组件仓库 `tests/test_sync.py`。
+- [x] 频道服务拆出 `assets.mjs`、`auth.mjs`、`sync.mjs`，分别管理资产、授权任务、指标及定期同步，入口保留装配与桥接。浏览器回归见 `test/browser/channel-assets.mjs`。
+- [x] 移除旧前端编辑触发器和孤立测试。服务端自动压缩由 `test/compression-queue.mjs` 验证无窗口执行、延迟用量和去重。
+- [x] Windows 构建前运行 `scripts/check-channel-wheel.sh`，临时安装随包 wheel，解析五个查询及强制刷新参数。该检查覆盖命令行契约，线上权限与数据由单独集成验证。
+
 ## 第一批：测试基线与任务一致性
 
 - [x] ~~Fox Live 已标记结果未知的事件不再次发送~~。交付与生命周期测试通过。
