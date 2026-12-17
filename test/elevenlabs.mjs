@@ -23,6 +23,10 @@ import {
   synthesizeSpeech,
 } from '../vendor/elevenlabs/core.mjs';
 
+for (const key of Object.keys(process.env)) {
+  if (key.startsWith('ELEVENLABS_')) delete process.env[key];
+}
+
 const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'fox-elevenlabs-test-'));
 const configPath = path.join(tmpDir, 'config.json');
 
@@ -369,7 +373,9 @@ try {
   const mcpModeCfg = updateElevenLabsSettings({ mode: 'mcp', mcpUrl: 'https://api.elevenlabs.io/v1/mcp-creative' }, { configPath: mcpConfigPath, now: NOW });
   assert.equal(mcpModeCfg.mode, 'mcp');
   assert.equal(mcpModeCfg.mcpUrl, 'https://api.elevenlabs.io/v1/mcp-creative');
-  assert.equal(elevenlabsAgentEnv({ ELEVENLABS_CONFIG_FILE: mcpConfigPath }).ELEVENLABS_MODE, 'mcp');
+  const mcpAgentEnv = elevenlabsAgentEnv({ ELEVENLABS_CONFIG_FILE: mcpConfigPath });
+  assert.equal(mcpAgentEnv.ELEVENLABS_CONFIG_FILE, mcpConfigPath);
+  assert.equal(mcpAgentEnv.ELEVENLABS_MODE, undefined);
 
   // Add an API-only account first -> in MCP mode it should be flagged as missing_oauth!
   await saveElevenLabsConfig({ label: 'MCP-Late-25d', apiKey: 'sk_mcp_late_00000001' }, { configPath: mcpConfigPath, fetchImpl: mcpFetch, now: NOW });
@@ -441,7 +447,164 @@ try {
   assert.equal(mcpReimported.mode, 'mcp');
   assert.equal(mcpReimported.totalCount, 2);
 
-  console.log('PASS: elevenlabs multi-account API + MCP (50% off), OAuth PKCE, token refresh, quota introspection, expiry priority, failover, import/export, and CLI');
+  // 6. Legacy /v1/mcp auto-migrates to /v1/mcp-creative, ELEVENLABS_MCP_URL overrides config,
+  //    paginated tools/list (nextCursor), and async creative_generate_speech flow polling!
+  const creativeConfigPath = path.join(tmpDir, 'creative-mcp-config.json');
+  await fs.writeFile(creativeConfigPath, JSON.stringify({
+    mode: 'mcp',
+    mcp_url: 'https://api.elevenlabs.io/v1/mcp',
+    accounts: [{
+      id: 'el_creative_1',
+      label: 'Cz',
+      oauth: {
+        access_token: 'oauth_creative_tok',
+        refresh_token: 'oauth_creative_ref',
+        expires_at: new Date(NOW + 3600_000).toISOString(),
+      },
+      quota: {
+        checked_at: new Date(NOW).toISOString(),
+        tier: 'creator',
+        status: 'active',
+        character_count: 0,
+        character_limit: 131000,
+        remaining: 131000,
+        next_reset_unix: NOW_UNIX + 30 * DAY,
+      },
+      enabled: true,
+    }],
+  }), 'utf8');
+
+  const migratedCfg = getElevenLabsConfig({ configPath: creativeConfigPath, now: NOW });
+  assert.equal(migratedCfg.mcpUrl, 'https://api.elevenlabs.io/v1/mcp-creative');
+
+  const envOverrideCfg = getElevenLabsConfig({
+    configPath: creativeConfigPath,
+    env: { ELEVENLABS_MCP_URL: 'https://custom.elevenlabs.example/v1/mcp-creative' },
+    now: NOW,
+  });
+  assert.equal(envOverrideCfg.mcpUrl, 'https://custom.elevenlabs.example/v1/mcp-creative');
+
+  let pollCount = 0;
+  let capturedSpeechArgs = null;
+  const creativeFetch = async (url, init = {}) => {
+    const u = String(url);
+    if (u === 'https://api.elevenlabs.io/v1/mcp-creative') {
+      const body = JSON.parse(String(init.body || '{}'));
+      if (body.method === 'initialize') {
+        return makeResponse({
+          status: 200,
+          json: { jsonrpc: '2.0', id: body.id, result: { protocolVersion: '2025-03-26', capabilities: { tools: {} }, serverInfo: { name: 'elevencreative', version: '0.1.0' } } },
+        });
+      }
+      if (body.method === 'notifications/initialized') return makeResponse({ status: 202 });
+      if (body.method === 'tools/list') {
+        if (!body.params?.cursor) {
+          return makeResponse({
+            status: 200,
+            json: {
+              jsonrpc: '2.0',
+              id: body.id,
+              result: {
+                tools: [{ name: 'agents_list', description: 'List agents', inputSchema: { type: 'object', properties: {} } }],
+                nextCursor: 'page2',
+              },
+            },
+          });
+        }
+        return makeResponse({
+          status: 200,
+          json: {
+            jsonrpc: '2.0',
+            id: body.id,
+            result: {
+              tools: [
+                {
+                  name: 'creative_generate_speech',
+                  description: 'Generate speech',
+                  inputSchema: {
+                    type: 'object',
+                    properties: {
+                      prompt: { type: 'string' },
+                      voice_id: { type: 'string' },
+                      model_id: { type: 'string', enum: ['eleven_v4', 'eleven_multilingual_v2', 'eleven_flash_v2_5'] },
+                      generations_count: { type: 'integer' },
+                    },
+                  },
+                },
+                { name: 'creative_get_flow_run_status', description: 'Poll flow', inputSchema: { type: 'object', properties: {} } },
+              ],
+            },
+          },
+        });
+      }
+      if (body.method === 'tools/call') {
+        if (body.params?.name === 'creative_generate_speech') {
+          capturedSpeechArgs = body.params.arguments;
+          return makeResponse({
+            status: 200,
+            json: {
+              jsonrpc: '2.0',
+              id: body.id,
+              result: {
+                isError: false,
+                structuredContent: {
+                  flow_id: 'flow_1',
+                  session_ids: ['sess_1'],
+                  poll_after_seconds: 0.01,
+                },
+              },
+            },
+          });
+        }
+        if (body.params?.name === 'creative_get_flow_run_status') {
+          pollCount++;
+          return makeResponse({
+            status: 200,
+            json: {
+              jsonrpc: '2.0',
+              id: body.id,
+              result: {
+                isError: false,
+                structuredContent: {
+                  all_completed: true,
+                  has_failures: false,
+                  generations: [{ id: 'gen_1', status: 'completed', price: { credits: 4 } }],
+                  generation_links: [{ generation_id: 'gen_1', download_url: 'https://elevenlabsusercontent.com/test/audio.mp3' }],
+                },
+              },
+            },
+          });
+        }
+      }
+    }
+    if (u === 'https://elevenlabsusercontent.com/test/audio.mp3') {
+      return makeResponse({ status: 200, headers: { 'content-type': 'audio/mpeg' }, body: Buffer.from('CREATIVE_FLOW_MP3') });
+    }
+    return makeResponse({ status: 404, json: { detail: 'not found' } });
+  };
+
+  const paginatedTools = await listMcpTools({ configPath: creativeConfigPath, fetchImpl: creativeFetch, now: NOW, refreshStale: false });
+  assert.deepEqual(paginatedTools.tools.map(t => t.name), ['creative_generate_speech', 'creative_get_flow_run_status']);
+
+  const allToolsWithAgents = await listMcpTools({ configPath: creativeConfigPath, includeAgents: true, fetchImpl: creativeFetch, now: NOW, refreshStale: false });
+  assert.deepEqual(allToolsWithAgents.tools.map(t => t.name), ['creative_generate_speech', 'creative_get_flow_run_status', 'agents_list']);
+
+  const creativeTts = await synthesizeSpeech({
+    text: 'Hello Creative',
+    voiceId: 'o8RPwMoeJ5hCQzvR8SAp',
+    modelId: 'eleven_multilingual_v2',
+    configPath: creativeConfigPath,
+    fetchImpl: creativeFetch,
+    now: NOW,
+    refreshStale: false,
+  });
+  assert.equal(capturedSpeechArgs.generations_count, 1);
+  assert.equal(capturedSpeechArgs.voice_id, 'o8RPwMoeJ5hCQzvR8SAp');
+  assert.equal(pollCount, 1);
+  assert.equal(creativeTts.buffer.toString('utf8'), 'CREATIVE_FLOW_MP3');
+  assert.equal(creativeTts.characterCost, 4);
+
+  console.log('PASS: elevenlabs multi-account API + MCP (50% off), OAuth PKCE, token refresh, quota introspection, expiry priority, failover, pagination, async creative flow, import/export, and CLI');
 } finally {
   await fs.rm(tmpDir, { recursive: true, force: true });
 }

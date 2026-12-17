@@ -159,9 +159,15 @@ function formatExpiryMeta(account) {
   if (!account.effectiveExpiresAt) return '到期未知';
   const dateStr = account.effectiveExpiresAt.slice(0, 10);
   const tag = account.effectiveExpiresSource === 'manual' ? '到期' : '重置';
-  if (account.daysUntilExpiry == null) return `${tag} ${dateStr}`;
-  if (account.daysUntilExpiry <= 0) return `${tag} ${dateStr} · 已到期`;
-  return `${tag} ${dateStr} · 剩 ${account.daysUntilExpiry} 天`;
+  if (account.daysUntilExpiry == null) return `${dateStr} ${tag}`;
+  if (account.daysUntilExpiry <= 0) return `${dateStr} 已到期`;
+  return `${dateStr} ${tag} (${account.daysUntilExpiry}天)`;
+}
+
+function formatTierLabel(tier) {
+  const s = String(tier || '').trim();
+  if (!s) return '';
+  return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
 function bindElevenLabsSettings($) {
@@ -172,7 +178,6 @@ function bindElevenLabsSettings($) {
   const listEl = $('#elevenlabs-account-list');
   const modeButtons = Array.from(section.querySelectorAll('button[data-el-mode]'));
   const mcpControls = $('#elevenlabs-mcp-controls');
-  const mcpUrlSelect = $('#elevenlabs-mcp-url');
   const oauthAddBtn = $('#elevenlabs-oauth-add-btn');
   const oauthBox = $('#elevenlabs-oauth-box');
   const oauthTitle = $('#elevenlabs-oauth-title');
@@ -180,6 +185,7 @@ function bindElevenLabsSettings($) {
   const oauthOpenLink = $('#elevenlabs-oauth-open');
   const oauthCopyBtn = $('#elevenlabs-oauth-copy');
   const oauthCancelBtn = $('#elevenlabs-oauth-cancel');
+  const addBar = $('#elevenlabs-add-bar');
   const labelInput = $('#elevenlabs-label');
   const keyInput = $('#elevenlabs-api-key');
   const expiresInput = $('#elevenlabs-expires-at');
@@ -215,7 +221,6 @@ function bindElevenLabsSettings($) {
     for (const btn of [addBtn, refreshBtn, importBtn, exportBtn, clearBtn, oauthAddBtn, ...modeButtons]) {
       if (btn) btn.disabled = next;
     }
-    if (mcpUrlSelect) mcpUrlSelect.disabled = next;
     listEl?.querySelectorAll('button').forEach(btn => { btn.disabled = next; });
   }
 
@@ -232,21 +237,20 @@ function bindElevenLabsSettings($) {
       btn.setAttribute('aria-checked', active ? 'true' : 'false');
     }
     mcpControls?.classList.toggle('hidden', mode !== 'mcp');
-    if (mcpUrlSelect && config?.mcpUrl) {
-      const hasOption = Array.from(mcpUrlSelect.options).some(opt => opt.value === config.mcpUrl);
-      if (hasOption) mcpUrlSelect.value = config.mcpUrl;
-    }
+    addBar?.classList.toggle('hidden', mode === 'mcp');
 
-    const modeTag = mode === 'mcp' ? 'MCP 5折' : 'API';
     if (!config?.configured || totalCount === 0) {
-      statusEl.textContent = `${modeTag} · 未配置`;
+      statusEl.textContent = '未配置';
+      statusEl.title = '';
     } else if (usableCount === 0) {
-      statusEl.textContent = `${modeTag} · 0/${totalCount} 可用`;
+      statusEl.textContent = `0/${totalCount} 可用`;
+      statusEl.title = '';
     } else {
-      const rem = config.totalRemaining != null
-        ? ` · 剩余 ${formatCompactNumber(config.totalRemaining)}${config.totalLimit ? ` / ${formatCompactNumber(config.totalLimit)}` : ''}`
+      const rem = config.totalRemaining != null ? ` · 余 ${formatCompactNumber(config.totalRemaining)}` : '';
+      statusEl.textContent = `${usableCount}/${totalCount} 可用${rem}`;
+      statusEl.title = config.totalRemaining != null && config.totalLimit
+        ? `可用总剩余 ${formatCompactNumber(config.totalRemaining)} / ${formatCompactNumber(config.totalLimit)}`
         : '';
-      statusEl.textContent = `${modeTag} · ${usableCount}/${totalCount} 可用${rem}`;
     }
 
     refreshBtn?.classList.toggle('hidden', totalCount === 0);
@@ -281,7 +285,7 @@ function bindElevenLabsSettings($) {
         badge.textContent = acc.statusText;
       } else if (acc.state === 'exhausted' || acc.state === 'insufficient' || acc.state === 'missing_oauth' || acc.state === 'missing_api_key') {
         badge.classList.add('is-warn');
-        badge.textContent = acc.statusText;
+        badge.textContent = acc.state === 'missing_oauth' ? '待授权' : acc.statusText;
       } else {
         badge.classList.add('is-muted');
         badge.textContent = acc.statusText;
@@ -293,14 +297,14 @@ function bindElevenLabsSettings($) {
       title.textContent = acc.label || '未命名账户';
       top.append(title);
 
-      if (acc.hasOAuth) {
+      if (acc.oauth?.invalid) {
         const mcpTag = document.createElement('span');
-        mcpTag.className = `elevenlabs-cred-tag${acc.oauth?.invalid ? ' is-danger' : ' is-ok'}`;
-        mcpTag.textContent = acc.oauth?.invalid ? 'MCP 失效' : 'MCP';
+        mcpTag.className = 'elevenlabs-cred-tag is-danger';
+        mcpTag.textContent = '授权失效';
         top.append(mcpTag);
       }
 
-      if (acc.apiKeyMasked) {
+      if (mode === 'api' && acc.apiKeyMasked) {
         const keyCode = document.createElement('code');
         keyCode.className = 'elevenlabs-account-key';
         keyCode.textContent = acc.apiKeyMasked;
@@ -310,7 +314,7 @@ function bindElevenLabsSettings($) {
       if (acc.quota?.tier) {
         const tier = document.createElement('span');
         tier.className = 'elevenlabs-tier';
-        tier.textContent = acc.quota.tier;
+        tier.textContent = formatTierLabel(acc.quota.tier);
         top.append(tier);
       }
       main.append(top);
@@ -319,41 +323,35 @@ function bindElevenLabsSettings($) {
       meta.className = 'elevenlabs-account-meta';
       const parts = [];
       if (acc.quota?.remaining != null && acc.quota?.characterLimit != null) {
-        parts.push(`剩余 ${formatCompactNumber(acc.quota.remaining)} / ${formatCompactNumber(acc.quota.characterLimit)}`);
+        parts.push(`余 ${formatCompactNumber(acc.quota.remaining)} / ${formatCompactNumber(acc.quota.characterLimit)}`);
       } else if (acc.quota?.remaining != null) {
-        parts.push(`剩余 ${formatCompactNumber(acc.quota.remaining)}`);
+        parts.push(`余 ${formatCompactNumber(acc.quota.remaining)}`);
       } else {
-        parts.push('额度待自省');
+        parts.push('额度待刷新');
       }
       parts.push(formatExpiryMeta(acc));
-      if (acc.usesOverage) parts.push('将走超额计费');
+      if (acc.usesOverage) parts.push('超额计费');
       if (acc.expiredReason) parts.push(acc.expiredReason);
       else if (acc.quota?.error) parts.push(acc.quota.error);
-      meta.textContent = parts.join(' · ');
+      const metaText = parts.join(' · ');
+      meta.textContent = metaText;
+      meta.title = metaText;
       main.append(meta);
 
       const actions = document.createElement('div');
       actions.className = 'elevenlabs-account-actions';
 
-      if (config.source === 'file' && !acc.expired && (mode === 'mcp' || !acc.hasOAuth || acc.oauth?.invalid)) {
+      if (config.source === 'file' && mode === 'mcp' && acc.enabled && !acc.expired) {
         const oauthBtn = document.createElement('button');
         oauthBtn.type = 'button';
         oauthBtn.className = 'secondary-button small';
-        oauthBtn.textContent = acc.hasOAuth && !acc.oauth?.invalid ? '重授' : '授权';
-        oauthBtn.title = acc.hasOAuth ? '重新进行 ElevenLabs MCP OAuth 授权' : '为该账户绑定 ElevenLabs MCP OAuth 授权';
+        const needAuth = !acc.hasOAuth || acc.oauth?.invalid;
+        oauthBtn.textContent = needAuth ? '授权' : '重授';
+        oauthBtn.title = needAuth ? '为该账户绑定 ElevenLabs MCP OAuth 授权' : '重新进行 ElevenLabs MCP OAuth 授权';
         oauthBtn.dataset.elAction = 'oauth';
         oauthBtn.dataset.id = acc.id;
         actions.append(oauthBtn);
       }
-
-      const singleRefresh = document.createElement('button');
-      singleRefresh.type = 'button';
-      singleRefresh.className = 'secondary-button small';
-      singleRefresh.textContent = '自省';
-      singleRefresh.title = '立即查询该账户最新额度与到期状态';
-      singleRefresh.dataset.elAction = 'refresh';
-      singleRefresh.dataset.id = acc.id;
-      actions.append(singleRefresh);
 
       if (config.source === 'file') {
         const toggleBtn = document.createElement('button');
@@ -367,7 +365,7 @@ function bindElevenLabsSettings($) {
 
         const delBtn = document.createElement('button');
         delBtn.type = 'button';
-        delBtn.className = 'secondary-button small';
+        delBtn.className = 'secondary-button small danger';
         delBtn.textContent = '删除';
         delBtn.dataset.elAction = 'delete';
         delBtn.dataset.id = acc.id;
@@ -454,15 +452,6 @@ function bindElevenLabsSettings($) {
       }, '切换模式失败');
     });
   }
-
-  mcpUrlSelect?.addEventListener('change', () => {
-    const mcpUrl = mcpUrlSelect.value;
-    void run(async () => {
-      const config = await api('/api/elevenlabs/settings', 'PATCH', { mcpUrl });
-      render(config);
-      if (noteEl) noteEl.textContent = `已切换 MCP 端点：${mcpUrl}`;
-    }, '切换 MCP 端点失败');
-  });
 
   oauthAddBtn?.addEventListener('click', () => {
     void startOAuthFlow({
@@ -607,7 +596,7 @@ function bindElevenLabsSettings($) {
 
 export function bindCloudToolSettings($, enabled = () => true) {
   loadComponentStyle(new URL('./cloud-tool-settings.css', import.meta.url));
-  insertComponent('general-settings', `<section class="settings-section" id="cloud-providers-section"><h3>云厂商</h3><div class="cloud-provider-list"><div class="cloud-provider-item" id="compshare-config-section"><div class="cloud-provider-head"><span>优云智算 <span id="compshare-status" class="settings-note">未配置</span></span><div class="settings-action"><button id="compshare-import-btn" class="secondary-button small" type="button">导入</button><button id="compshare-export-btn" class="secondary-button small hidden" type="button">导出</button><button id="compshare-clear-btn" class="secondary-button small hidden" type="button">清除</button></div></div><div class="cloud-provider-bar"><input id="compshare-public-key" autocomplete="off" placeholder="AccessKey ID" /><input id="compshare-private-key" type="password" autocomplete="off" placeholder="AccessKey Secret" /><button id="compshare-save-btn" class="primary-button small" type="button">保存</button></div><input id="compshare-import-file" type="file" accept=".json,.txt,.env" hidden><p id="compshare-note" class="settings-note" role="status"></p></div><div class="cloud-provider-item" id="xiangongyun-config-section"><div class="cloud-provider-head"><span>仙宫云 <span id="xiangongyun-status" class="settings-note">未配置</span></span><div class="settings-action"><button id="xiangongyun-import-btn" class="secondary-button small" type="button">导入</button><button id="xiangongyun-export-btn" class="secondary-button small hidden" type="button">导出</button><button id="xiangongyun-clear-btn" class="secondary-button small hidden" type="button">清除</button></div></div><div class="cloud-provider-bar"><input id="xiangongyun-api-key" type="password" autocomplete="off" placeholder="API Key" /><button id="xiangongyun-save-btn" class="primary-button small" type="button">保存</button></div><input id="xiangongyun-import-file" type="file" accept=".json,.txt,.env" hidden><p id="xiangongyun-note" class="settings-note" role="status"></p></div><div class="cloud-provider-item" id="fish-audio-config-section"><div class="cloud-provider-head"><span>Fish Audio <span id="fish-audio-status" class="settings-note">未配置</span></span><div class="settings-action"><button id="fish-audio-test-btn" class="secondary-button small" type="button">测试</button><button id="fish-audio-import-btn" class="secondary-button small" type="button">导入</button><button id="fish-audio-export-btn" class="secondary-button small hidden" type="button">导出</button><button id="fish-audio-clear-btn" class="secondary-button small hidden" type="button">清除</button></div></div><div class="cloud-provider-bar"><input id="fish-audio-api-key" type="password" autocomplete="off" placeholder="API Key" /><button id="fish-audio-save-btn" class="primary-button small" type="button">保存</button></div><input id="fish-audio-import-file" type="file" accept=".json,.txt,.env" hidden><p id="fish-audio-note" class="settings-note" role="status"></p></div><div class="cloud-provider-item" id="elevenlabs-config-section"><div class="cloud-provider-head"><span>ElevenLabs <span id="elevenlabs-status" class="settings-note">未配置</span></span><div class="settings-action"><button id="elevenlabs-refresh-btn" class="secondary-button small hidden" type="button">刷新额度</button><button id="elevenlabs-import-btn" class="secondary-button small" type="button">导入</button><button id="elevenlabs-export-btn" class="secondary-button small hidden" type="button">导出</button><button id="elevenlabs-clear-btn" class="secondary-button small hidden" type="button">清空</button></div></div><div class="elevenlabs-mode-bar"><div class="elevenlabs-mode-switch" role="radiogroup" aria-label="ElevenLabs 调用方式"><button type="button" role="radio" aria-checked="false" data-el-mode="mcp">MCP 5折</button><button type="button" role="radio" aria-checked="true" class="is-active" data-el-mode="api">API</button></div><div id="elevenlabs-mcp-controls" class="elevenlabs-mcp-controls hidden"><select id="elevenlabs-mcp-url" aria-label="ElevenLabs MCP 端点"><option value="https://api.elevenlabs.io/v1/mcp">全功能 MCP</option><option value="https://api.elevenlabs.io/v1/mcp-creative">创意 MCP</option></select><button id="elevenlabs-oauth-add-btn" class="secondary-button small" type="button">OAuth 授权</button></div></div><div id="elevenlabs-oauth-box" class="elevenlabs-oauth-box hidden"><div id="elevenlabs-oauth-title" class="elevenlabs-oauth-title">请打开链接完成 ElevenLabs MCP OAuth 授权</div><div class="cloud-provider-bar"><input id="elevenlabs-oauth-url" type="text" readonly aria-label="ElevenLabs OAuth 授权链接" /><a id="elevenlabs-oauth-open" class="primary-button small" href="#" target="_blank" rel="noopener noreferrer">打开授权页</a><button id="elevenlabs-oauth-copy" class="secondary-button small" type="button">复制</button><button id="elevenlabs-oauth-cancel" class="secondary-button small" type="button">取消</button></div></div><div class="cloud-provider-bar elevenlabs-add-bar"><input id="elevenlabs-label" autocomplete="off" placeholder="备注名（可选）" /><input id="elevenlabs-api-key" type="password" autocomplete="off" placeholder="API Key (sk_...)" /><input id="elevenlabs-expires-at" type="date" autocomplete="off" aria-label="手动到期日（可选）" title="手动到期日（可选，留空自动读取订阅重置/到期时间）" /><button id="elevenlabs-add-btn" class="primary-button small" type="button">添加</button></div><div id="elevenlabs-account-list" class="elevenlabs-account-list"></div><input id="elevenlabs-import-file" type="file" accept=".json,.txt,.env" hidden><p id="elevenlabs-note" class="settings-note" role="status"></p></div><div class="cloud-provider-item" id="github-radar-config-section"><div class="cloud-provider-head"><span>趋势雷达 <span id="github-radar-status" class="settings-note">未配置</span></span><div class="settings-action"><button id="github-radar-import-btn" class="secondary-button small" type="button">导入</button><button id="github-radar-export-btn" class="secondary-button small hidden" type="button">导出</button><button id="github-radar-clear-btn" class="secondary-button small hidden" type="button">清除</button></div></div><div class="cloud-provider-bar"><input id="github-radar-base-url" autocomplete="off" placeholder="HTTPS 云端地址（必填）" /><input id="github-radar-server-ip" autocomplete="off" placeholder="服务器 IP（可选）" title="填写 IPv4 后通过 HTTPS 直连，仍校验云端域名证书" /><input id="github-radar-username" autocomplete="off" placeholder="账号" /><input id="github-radar-password" type="password" autocomplete="off" placeholder="密码" /><button id="github-radar-save-btn" class="primary-button small" type="button">保存</button></div><input id="github-radar-import-file" type="file" accept=".json,.txt,.env" hidden><p id="github-radar-note" class="settings-note" role="status"></p></div></div></section>`, 'cloud-tool-settings');
+  insertComponent('general-settings', `<section class="settings-section" id="cloud-providers-section"><h3>云厂商</h3><div class="cloud-provider-list"><div class="cloud-provider-item" id="compshare-config-section"><div class="cloud-provider-head"><span>优云智算 <span id="compshare-status" class="settings-note">未配置</span></span><div class="settings-action"><button id="compshare-import-btn" class="secondary-button small" type="button">导入</button><button id="compshare-export-btn" class="secondary-button small hidden" type="button">导出</button><button id="compshare-clear-btn" class="secondary-button small hidden" type="button">清除</button></div></div><div class="cloud-provider-bar"><input id="compshare-public-key" autocomplete="off" placeholder="AccessKey ID" /><input id="compshare-private-key" type="password" autocomplete="off" placeholder="AccessKey Secret" /><button id="compshare-save-btn" class="primary-button small" type="button">保存</button></div><input id="compshare-import-file" type="file" accept=".json,.txt,.env" hidden><p id="compshare-note" class="settings-note" role="status"></p></div><div class="cloud-provider-item" id="xiangongyun-config-section"><div class="cloud-provider-head"><span>仙宫云 <span id="xiangongyun-status" class="settings-note">未配置</span></span><div class="settings-action"><button id="xiangongyun-import-btn" class="secondary-button small" type="button">导入</button><button id="xiangongyun-export-btn" class="secondary-button small hidden" type="button">导出</button><button id="xiangongyun-clear-btn" class="secondary-button small hidden" type="button">清除</button></div></div><div class="cloud-provider-bar"><input id="xiangongyun-api-key" type="password" autocomplete="off" placeholder="API Key" /><button id="xiangongyun-save-btn" class="primary-button small" type="button">保存</button></div><input id="xiangongyun-import-file" type="file" accept=".json,.txt,.env" hidden><p id="xiangongyun-note" class="settings-note" role="status"></p></div><div class="cloud-provider-item" id="fish-audio-config-section"><div class="cloud-provider-head"><span>Fish Audio <span id="fish-audio-status" class="settings-note">未配置</span></span><div class="settings-action"><button id="fish-audio-test-btn" class="secondary-button small" type="button">测试</button><button id="fish-audio-import-btn" class="secondary-button small" type="button">导入</button><button id="fish-audio-export-btn" class="secondary-button small hidden" type="button">导出</button><button id="fish-audio-clear-btn" class="secondary-button small hidden" type="button">清除</button></div></div><div class="cloud-provider-bar"><input id="fish-audio-api-key" type="password" autocomplete="off" placeholder="API Key" /><button id="fish-audio-save-btn" class="primary-button small" type="button">保存</button></div><input id="fish-audio-import-file" type="file" accept=".json,.txt,.env" hidden><p id="fish-audio-note" class="settings-note" role="status"></p></div><div class="cloud-provider-item" id="elevenlabs-config-section"><div class="cloud-provider-head"><span>ElevenLabs <span id="elevenlabs-status" class="settings-note">未配置</span></span><div class="settings-action"><button id="elevenlabs-refresh-btn" class="secondary-button small hidden" type="button" title="刷新全部账户额度与到期状态">刷新</button><button id="elevenlabs-import-btn" class="secondary-button small" type="button">导入</button><button id="elevenlabs-export-btn" class="secondary-button small hidden" type="button">导出</button><button id="elevenlabs-clear-btn" class="secondary-button small hidden" type="button">清空</button></div></div><div class="elevenlabs-mode-bar"><div class="elevenlabs-mode-switch" role="radiogroup" aria-label="ElevenLabs 调用方式"><button type="button" role="radio" aria-checked="false" data-el-mode="mcp">MCP 5折</button><button type="button" role="radio" aria-checked="true" class="is-active" data-el-mode="api">API</button></div><div id="elevenlabs-mcp-controls" class="elevenlabs-mcp-controls hidden"><button id="elevenlabs-oauth-add-btn" class="primary-button small" type="button">OAuth 授权</button></div></div><div id="elevenlabs-oauth-box" class="elevenlabs-oauth-box hidden"><div id="elevenlabs-oauth-title" class="elevenlabs-oauth-title">请打开链接完成 ElevenLabs MCP OAuth 授权</div><div class="cloud-provider-bar"><input id="elevenlabs-oauth-url" type="text" readonly aria-label="ElevenLabs OAuth 授权链接" /><a id="elevenlabs-oauth-open" class="primary-button small" href="#" target="_blank" rel="noopener noreferrer">打开授权页</a><button id="elevenlabs-oauth-copy" class="secondary-button small" type="button">复制</button><button id="elevenlabs-oauth-cancel" class="secondary-button small" type="button">取消</button></div></div><div id="elevenlabs-add-bar" class="cloud-provider-bar elevenlabs-add-bar"><input id="elevenlabs-label" autocomplete="off" placeholder="备注名（可选）" /><input id="elevenlabs-api-key" type="password" autocomplete="off" placeholder="API Key (sk_...)" /><input id="elevenlabs-expires-at" type="date" autocomplete="off" aria-label="手动到期日（可选）" title="手动到期日（可选，留空自动读取订阅重置/到期时间）" /><button id="elevenlabs-add-btn" class="primary-button small" type="button">添加</button></div><div id="elevenlabs-account-list" class="elevenlabs-account-list"></div><input id="elevenlabs-import-file" type="file" accept=".json,.txt,.env" hidden><p id="elevenlabs-note" class="settings-note" role="status"></p></div><div class="cloud-provider-item" id="github-radar-config-section"><div class="cloud-provider-head"><span>趋势雷达 <span id="github-radar-status" class="settings-note">未配置</span></span><div class="settings-action"><button id="github-radar-import-btn" class="secondary-button small" type="button">导入</button><button id="github-radar-export-btn" class="secondary-button small hidden" type="button">导出</button><button id="github-radar-clear-btn" class="secondary-button small hidden" type="button">清除</button></div></div><div class="cloud-provider-bar"><input id="github-radar-base-url" autocomplete="off" placeholder="HTTPS 云端地址（必填）" /><input id="github-radar-server-ip" autocomplete="off" placeholder="服务器 IP（可选）" title="填写 IPv4 后通过 HTTPS 直连，仍校验云端域名证书" /><input id="github-radar-username" autocomplete="off" placeholder="账号" /><input id="github-radar-password" type="password" autocomplete="off" placeholder="密码" /><button id="github-radar-save-btn" class="primary-button small" type="button">保存</button></div><input id="github-radar-import-file" type="file" accept=".json,.txt,.env" hidden><p id="github-radar-note" class="settings-note" role="status"></p></div></div></section>`, 'cloud-tool-settings');
   if (!enabled('compshare')) $('#compshare-config-section')?.remove();
   if (!enabled('xiangongyun')) $('#xiangongyun-config-section')?.remove();
   if (!enabled('fish-audio')) $('#fish-audio-config-section')?.remove();

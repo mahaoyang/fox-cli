@@ -10,7 +10,7 @@ ElevenLabs 提供高质量多语言 TTS、音效生成、音乐、图像/视频�
 
 - 账户在 **Fox CLI 设置 → 云厂商 → ElevenLabs** 中统一管理，保存于 `~/.config/elevenlabs/config.json`（或 `ELEVENLABS_CONFIG_FILE`）。
 - **API 模式**：使用账户的 `api_key`（`xi-api-key`）直连 `https://api.elevenlabs.io/v1/...`。
-- **MCP 模式**：使用 ElevenLabs 官方 Hosted MCP（`https://api.elevenlabs.io/v1/mcp` 或 `/v1/mcp-creative`）与 OAuth 2.1 Bearer 令牌（支持浏览器一键 OAuth 授权与自动 `refresh_token` 续期）；同一账户可同时绑定 API Key 与 MCP OAuth 以便自动读取精确订阅额度。
+- **MCP 模式**：使用 ElevenLabs 官方 ElevenCreative Hosted MCP（`https://api.elevenlabs.io/v1/mcp-creative`）与 OAuth 2.1 Bearer 令牌（支持浏览器一键 OAuth 授权与自动 `refresh_token` 续期）。
 - **严禁**打印、回显或将任何 `api_key` / `access_token` / `refresh_token` 写入仓库或项目文件。
 
 ## CLI 调用方式（推荐）
@@ -44,7 +44,7 @@ node <本文件所在目录>/elevenlabs_cli.mjs models
 
 # 直接列出并调用 ElevenLabs Hosted MCP 的任意工具（语音/音乐/音效/图像/视频/Agents）
 node <本文件所在目录>/elevenlabs_cli.mjs mcp-tools
-node <本文件所在目录>/elevenlabs_cli.mjs mcp-call --tool text_to_speech --args '{"text":"hello","voice_id":"..."}'
+node <本文件所在目录>/elevenlabs_cli.mjs mcp-call --tool creative_generate_speech --args '{"prompt":"hello","voice_id":"...","model_id":"eleven_multilingual_v2","generations_count":1}'
 
 # 启动本地多账户 stdio MCP 代理（对外标准 MCP，对内自动选最早过期账户并故障转移）
 node <本文件所在目录>/elevenlabs_cli.mjs mcp-serve

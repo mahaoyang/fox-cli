@@ -46,9 +46,10 @@ const OAUTH_JOB_TTL_MS = 5 * 60 * 1000;
 export function elevenlabsAgentEnv(base = process.env) {
   const merged = { ...process.env, ...base };
   const store = resolveAccountStore({ env: merged });
+  // Only pin config path (and optional fallback API key for third-party SDKs).
+  // Leaving mode/mcpUrl dynamic ensures Settings toggles take effect immediately in live agent sessions.
   const out = {
     ELEVENLABS_CONFIG_FILE: store.configPath,
-    ELEVENLABS_MODE: store.mode,
   };
   const topApi = rankAccounts(store.accounts, { mode: 'api' }).find(item => item.usable);
   if (topApi?.account?.api_key) {
@@ -56,9 +57,6 @@ export function elevenlabsAgentEnv(base = process.env) {
   }
   if (store.baseUrl && store.baseUrl !== DEFAULT_BASE_URL) {
     out.ELEVENLABS_BASE_URL = store.baseUrl;
-  }
-  if (store.mcpUrl && store.mcpUrl !== DEFAULT_MCP_URL) {
-    out.ELEVENLABS_MCP_URL = store.mcpUrl;
   }
   return out;
 }
@@ -526,6 +524,23 @@ export function createElevenLabsOAuthManager({ env = process.env, configPath, fe
           return;
         }
 
+        let resolvedLabel = String(label || '').trim();
+        if (!resolvedLabel && !job.accountId && oauthPayload.access_token) {
+          try {
+            const userResp = await fetchImpl(`${store.baseUrl}/v1/user`, {
+              method: 'GET',
+              headers: { Authorization: `Bearer ${oauthPayload.access_token}`, Accept: 'application/json' },
+              signal: AbortSignal.timeout(6000),
+            });
+            if (userResp.ok) {
+              const user = await userResp.json();
+              const name = String(user?.first_name || '').trim();
+              const email = String(user?.email || '').trim();
+              resolvedLabel = name || (email ? email.split('@')[0] : '');
+            }
+          } catch { /* ignore best-effort profile lookup */ }
+        }
+
         let updated;
         if (job.accountId) {
           updated = await updateElevenLabsAccount(
@@ -535,7 +550,7 @@ export function createElevenLabsOAuthManager({ env = process.env, configPath, fe
           );
         } else {
           updated = await saveElevenLabsConfig(
-            { label: String(label || '').trim() || 'MCP 账户', oauth: oauthPayload, expiresAt, introspect: true },
+            { label: resolvedLabel || 'ElevenLabs 账户', oauth: oauthPayload, expiresAt, introspect: true },
             { env, configPath: filePath, fetchImpl, now },
           );
           job.accountId = updated.accountId;
@@ -707,7 +722,8 @@ export function createElevenLabsRoutes({ env = process.env, configPath, fetchImp
       }
       if (url.pathname === '/api/elevenlabs/mcp/tools' && req.method === 'GET') {
         const accountId = url.searchParams.get('accountId') || null;
-        return sendJson(res, 200, await listMcpTools({ accountId, ...opts() }));
+        const includeAgents = url.searchParams.get('includeAgents') === '1' || url.searchParams.get('includeAgents') === 'true';
+        return sendJson(res, 200, await listMcpTools({ accountId, includeAgents, ...opts() }));
       }
       if (url.pathname === '/api/elevenlabs/mcp/call' && req.method === 'POST') {
         const payload = await body(req);

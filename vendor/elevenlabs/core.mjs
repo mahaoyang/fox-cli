@@ -4,8 +4,9 @@ import os from 'node:os';
 import path from 'node:path';
 
 export const DEFAULT_BASE_URL = 'https://api.elevenlabs.io';
-export const DEFAULT_MCP_URL = 'https://api.elevenlabs.io/v1/mcp';
 export const CREATIVE_MCP_URL = 'https://api.elevenlabs.io/v1/mcp-creative';
+export const DEFAULT_MCP_URL = CREATIVE_MCP_URL;
+export const LEGACY_MCP_URL = 'https://api.elevenlabs.io/v1/mcp';
 export const DEFAULT_OAUTH_AUTHORIZE_URL = 'https://elevenlabs.io/app/oauth/authorize';
 export const DEFAULT_OAUTH_TOKEN_URL = 'https://api.us.elevenlabs.io/v1/oauth/token';
 export const DEFAULT_MCP_CLIENT_ID = 'https://cdn.jsdelivr.net/gh/mahaoyang/fox-cli@main/docs/elevenlabs-mcp-client.json';
@@ -16,8 +17,6 @@ export const DEFAULT_OAUTH_SCOPES = [
   'speech_history_read',
   'flows',
   'image_video_generation',
-  'convai_read',
-  'convai_write',
 ];
 export const DEFAULT_MODE = 'api';
 export const DEFAULT_MODEL_ID = 'eleven_multilingual_v2';
@@ -71,7 +70,9 @@ export function normalizeBaseUrl(value) {
 }
 
 export function normalizeMcpUrl(value) {
-  return String(value || '').trim().replace(/\/+$/, '') || DEFAULT_MCP_URL;
+  const clean = String(value || '').trim().replace(/\/+$/, '');
+  if (!clean || clean === LEGACY_MCP_URL) return DEFAULT_MCP_URL;
+  return clean;
 }
 
 export function normalizeMode(value) {
@@ -284,9 +285,9 @@ export function resolveAccountStore({ env = process.env, configPath } = {}) {
   const filePath = configPath || getElevenLabsConfigPath(env);
   const fileConfig = readRawConfig(filePath);
   const mode = normalizeMode(env.ELEVENLABS_MODE || fileConfig.mode || DEFAULT_MODE);
-  const baseUrl = normalizeBaseUrl(fileConfig.base_url || env.ELEVENLABS_BASE_URL || DEFAULT_BASE_URL);
-  const mcpUrl = normalizeMcpUrl(fileConfig.mcp_url || env.ELEVENLABS_MCP_URL || DEFAULT_MCP_URL);
-  const mcpClientId = String(fileConfig.mcp_client_id || env.ELEVENLABS_MCP_CLIENT_ID || '').trim();
+  const baseUrl = normalizeBaseUrl(env.ELEVENLABS_BASE_URL || fileConfig.base_url || DEFAULT_BASE_URL);
+  const mcpUrl = normalizeMcpUrl(env.ELEVENLABS_MCP_URL || fileConfig.mcp_url || DEFAULT_MCP_URL);
+  const mcpClientId = String(env.ELEVENLABS_MCP_CLIENT_ID || fileConfig.mcp_client_id || '').trim();
   const oauthTokenUrl = String(env.ELEVENLABS_OAUTH_TOKEN_URL || DEFAULT_OAUTH_TOKEN_URL).trim();
 
   if (fileConfig.accounts.length > 0) {
@@ -1423,27 +1424,249 @@ function extractMcpToolErrorText(result) {
   return '';
 }
 
+async function listAllMcpTools(call, { startId = 2, maxPages = 20 } = {}) {
+  const tools = [];
+  const seenCursors = new Set();
+  let cursor = undefined;
+  let nextId = startId;
+  for (let page = 0; page < maxPages; page++) {
+    const listed = await call('tools/list', cursor ? { cursor } : {}, nextId++);
+    const batch = Array.isArray(listed.result?.tools) ? listed.result.tools : [];
+    tools.push(...batch);
+    const nextCursor = typeof listed.result?.nextCursor === 'string' && listed.result.nextCursor.trim()
+      ? listed.result.nextCursor.trim()
+      : '';
+    if (!nextCursor || seenCursors.has(nextCursor)) break;
+    seenCursors.add(nextCursor);
+    cursor = nextCursor;
+  }
+  return { tools, nextId };
+}
+
+function parseMcpStructuredPayload(toolResult) {
+  if (toolResult?.structuredContent && typeof toolResult.structuredContent === 'object') {
+    return toolResult.structuredContent;
+  }
+  const content = Array.isArray(toolResult?.content) ? toolResult.content : [];
+  for (const block of content) {
+    if (block?.type === 'text' && typeof block.text === 'string' && block.text.trim()) {
+      try {
+        const parsed = JSON.parse(block.text);
+        if (parsed && typeof parsed === 'object') return parsed;
+      } catch { /* ignore non-JSON text */ }
+    }
+  }
+  return null;
+}
+
+function collectCreativeFlowAudioUrls(statusData) {
+  const urls = [];
+  const push = (u) => {
+    const s = String(u || '').trim();
+    if (s && /^https?:\/\//i.test(s) && !urls.includes(s)) urls.push(s);
+  };
+  if (Array.isArray(statusData?.generation_links)) {
+    for (const item of statusData.generation_links) {
+      push(item?.download_url);
+      push(item?.fallback_download_url);
+      push(item?.url);
+    }
+  }
+  if (Array.isArray(statusData?.generations)) {
+    for (const gen of statusData.generations) {
+      push(gen?.content_url);
+      push(gen?.full_res_url);
+      push(gen?.download_url);
+      push(gen?.url);
+    }
+  }
+  if (Array.isArray(statusData?.media)) {
+    for (const m of statusData.media) {
+      push(m?.master_url);
+      push(m?.url);
+      push(m?.download_url);
+    }
+  }
+  return urls;
+}
+
+function extractCreativeFlowCredits(statusData, startPayload = null) {
+  if (Array.isArray(statusData?.generations)) {
+    let total = 0;
+    let found = false;
+    for (const gen of statusData.generations) {
+      const credits = Number(gen?.price?.credits);
+      if (Number.isFinite(credits) && credits >= 0) {
+        total += credits;
+        found = true;
+      }
+    }
+    if (found) return Math.ceil(total);
+  }
+  if (Array.isArray(startPayload?.results)) {
+    let total = 0;
+    let found = false;
+    for (const item of startPayload.results) {
+      if (item?.credit_costs && typeof item.credit_costs === 'object') {
+        for (const val of Object.values(item.credit_costs)) {
+          const credits = Number(val);
+          if (Number.isFinite(credits) && credits >= 0) {
+            total += credits;
+            found = true;
+          }
+        }
+      }
+    }
+    if (found) return Math.ceil(total);
+  }
+  return null;
+}
+
+async function resolveCreativeFlowAudio({
+  call,
+  startPayload,
+  accessToken,
+  fetchImpl = fetch,
+  timeoutMs = 90000,
+  startId = 10,
+  sleepImpl = (ms) => new Promise(resolve => setTimeout(resolve, ms)),
+}) {
+  const flowId = String(startPayload?.flow_id || '').trim();
+  const sessionIds = Array.isArray(startPayload?.session_ids)
+    ? startPayload.session_ids.filter(Boolean).map(String)
+    : (startPayload?.session_id ? [String(startPayload.session_id)] : []);
+  if (!flowId || sessionIds.length === 0) return null;
+
+  const deadline = Date.now() + Math.max(timeoutMs || 60000, 90000);
+  let nextId = startId;
+  let waitMs = Math.min(5000, Math.max(1000, Math.round((Number(startPayload?.poll_after_seconds) || 2) * 1000)));
+  let lastStatus = null;
+
+  while (Date.now() < deadline) {
+    await sleepImpl(waitMs);
+    const polled = await call('tools/call', {
+      name: 'creative_get_flow_run_status',
+      arguments: { flow_id: flowId, session_ids: sessionIds },
+    }, nextId++);
+    const pollResult = polled.result;
+    if (pollResult?.isError) {
+      const errText = extractMcpToolErrorText(pollResult) || 'ElevenLabs MCP 查询生成状态失败';
+      const classified = classifyApiError(0, { code: '', message: errText });
+      throw new ElevenLabsError(errText, {
+        status: classified.kind === 'quota_exceeded' ? 402 : 400,
+        code: classified.kind,
+        retryable: classified.retryable,
+        accountFault: classified.accountFault,
+        detail: pollResult,
+      });
+    }
+    const statusData = parseMcpStructuredPayload(pollResult);
+    lastStatus = statusData;
+    const urls = collectCreativeFlowAudioUrls(statusData);
+    if (urls.length > 0 && (statusData?.all_completed || statusData?.generations?.some(g => g?.status === 'completed'))) {
+      for (const mediaUrl of urls) {
+        const dl = await downloadMcpMedia(mediaUrl, { accessToken, fetchImpl, timeoutMs: 30000 });
+        if (dl) {
+          return {
+            buffer: dl.buffer,
+            contentType: dl.contentType,
+            credits: extractCreativeFlowCredits(statusData, startPayload),
+            statusData,
+          };
+        }
+      }
+      throw new ElevenLabsError('ElevenLabs MCP 音频已生成但下载失败', {
+        status: 502,
+        code: 'mcp_download_failed',
+        detail: statusData,
+      });
+    }
+    if (statusData?.has_failures) {
+      const failedGen = Array.isArray(statusData.generations)
+        ? statusData.generations.find(g => g?.status === 'failed' || g?.error)
+        : null;
+      const errMsg = String(failedGen?.error || statusData?.error || 'ElevenLabs MCP 音频生成失败');
+      const classified = classifyApiError(0, { code: '', message: errMsg });
+      throw new ElevenLabsError(errMsg, {
+        status: classified.kind === 'quota_exceeded' ? 402 : 502,
+        code: classified.kind,
+        retryable: classified.retryable,
+        accountFault: classified.accountFault,
+        detail: statusData,
+      });
+    }
+    if (statusData?.all_completed) break;
+    const nextPoll = Number(statusData?.poll_after_seconds);
+    if (Number.isFinite(nextPoll) && nextPoll > 0) {
+      waitMs = Math.min(5000, Math.max(1000, Math.round(nextPoll * 1000)));
+    }
+  }
+
+  throw new ElevenLabsError('ElevenLabs MCP 等待音频生成超时', {
+    status: 504,
+    code: 'mcp_generation_timeout',
+    detail: lastStatus,
+  });
+}
+
+const FEATURED_CREATIVE_TOOLS = [
+  'creative_generate_speech',
+  'creative_list_voices',
+  'creative_get_flow_run_status',
+  'creative_get_generations',
+  'creative_generate_in_flow',
+  'creative_transcribe_audio',
+  'creative_design_voice',
+  'creative_save_designed_voice',
+  'creative_generate_image',
+  'creative_generate_video',
+  'account_get_usage',
+  'text_to_speech',
+  'text_to_sound_effects',
+];
+
+function mcpToolPriority(tool) {
+  const name = String(tool?.name || '').toLowerCase();
+  const featuredIdx = FEATURED_CREATIVE_TOOLS.indexOf(name);
+  if (featuredIdx >= 0) return featuredIdx;
+  if (name.startsWith('creative_')) return 100;
+  if (name.startsWith('agents_')) return 300;
+  return 200;
+}
+
+export function prioritizeMcpTools(tools, { includeAgents = false } = {}) {
+  const list = Array.isArray(tools) ? tools : [];
+  const filtered = includeAgents
+    ? list.slice()
+    : list.filter(tool => !String(tool?.name || '').toLowerCase().startsWith('agents_'));
+  return filtered
+    .map((tool, index) => ({ tool, index, rank: mcpToolPriority(tool) }))
+    .sort((a, b) => (a.rank - b.rank) || (a.index - b.index))
+    .map(item => item.tool);
+}
+
 export async function listMcpTools({
   accountId = null,
+  includeAgents = undefined,
   refreshStale = true,
   env = process.env,
   configPath,
   fetchImpl = fetch,
   now = Date.now(),
 } = {}) {
+  const withAgents = includeAgents !== undefined ? Boolean(includeAgents) : String(env.ELEVENLABS_INCLUDE_AGENTS || '') === '1';
   const { result, account, attempted } = await callMcpWithFailover({
     requiredChars: 0,
     accountId,
     refreshStale,
-    timeoutMs: 25000,
+    timeoutMs: 30000,
     env,
     configPath,
     fetchImpl,
     now,
     run: async ({ call, serverInfo }) => {
-      const listed = await call('tools/list', {}, 2);
-      const tools = Array.isArray(listed.result?.tools) ? listed.result.tools : [];
-      return { tools, serverInfo };
+      const { tools } = await listAllMcpTools(call, { startId: 2 });
+      return { tools: prioritizeMcpTools(tools, { includeAgents: withAgents }), serverInfo };
     },
   });
   return {
@@ -1739,36 +1962,59 @@ export async function synthesizeSpeech({
       deductChars: true,
       accountId,
       refreshStale,
-      timeoutMs,
+      timeoutMs: Math.max(timeoutMs || 60000, 90000),
       env,
       configPath,
       fetchImpl,
       now,
       run: async ({ call, accessToken }) => {
-        const listed = await call('tools/list', {}, 2);
-        const tools = Array.isArray(listed.result?.tools) ? listed.result.tools : [];
+        const { tools, nextId } = await listAllMcpTools(call, { startId: 2 });
         const ttsTool = pickToolByNames(tools, [
+          /^creative_generate_speech$/,
           /^text_to_speech$/,
           /^generate_speech$/,
+          /generate.*speech/,
           /text.*speech/,
           /speech/,
         ]);
         if (!ttsTool) {
           throw new ElevenLabsError('ElevenLabs MCP 未暴露语音合成（TTS）工具', { status: 502, code: 'mcp_tool_missing' });
         }
-        const toolArgs = mapArgsToSchema(ttsTool.inputSchema, [
-          [['text', 'prompt'], cleanText],
-          [['voice_id', 'voiceId', 'voice'], cleanVoice],
-          [['model_id', 'modelId', 'model'], cleanModel],
-          [['output_format', 'outputFormat', 'format'], cleanFormat],
-          [['language_code', 'languageCode', 'language'], languageCode],
-          [['stability'], voiceSettings?.stability],
-          [['similarity_boost'], voiceSettings?.similarity_boost],
-          [['style'], voiceSettings?.style],
-          [['speed'], voiceSettings?.speed],
-          [['voice_settings'], voiceSettings],
-        ]);
-        const called = await call('tools/call', { name: ttsTool.name, arguments: toolArgs }, 3);
+        let toolArgs;
+        if (ttsTool.name === 'creative_generate_speech') {
+          const allowedModels = ttsTool.inputSchema?.properties?.model_id?.enum;
+          const effectiveModel = Array.isArray(allowedModels) && allowedModels.length > 0 && !allowedModels.includes(cleanModel)
+            ? (allowedModels.includes(DEFAULT_MODEL_ID) ? DEFAULT_MODEL_ID : allowedModels[0])
+            : cleanModel;
+          toolArgs = {
+            prompt: cleanText,
+            voice_id: cleanVoice,
+            model_id: effectiveModel,
+            generations_count: 1,
+          };
+          const modelParams = {};
+          if (languageCode) modelParams.language_code = String(languageCode).trim();
+          if (voiceSettings && typeof voiceSettings === 'object' && Object.keys(voiceSettings).length > 0) {
+            modelParams.voice_settings = voiceSettings;
+          }
+          if (Object.keys(modelParams).length > 0) {
+            toolArgs.model_parameters = modelParams;
+          }
+        } else {
+          toolArgs = mapArgsToSchema(ttsTool.inputSchema, [
+            [['text', 'prompt'], cleanText],
+            [['voice_id', 'voiceId', 'voice'], cleanVoice],
+            [['model_id', 'modelId', 'model'], cleanModel],
+            [['output_format', 'outputFormat', 'format'], cleanFormat],
+            [['language_code', 'languageCode', 'language'], languageCode],
+            [['stability'], voiceSettings?.stability],
+            [['similarity_boost'], voiceSettings?.similarity_boost],
+            [['style'], voiceSettings?.style],
+            [['speed'], voiceSettings?.speed],
+            [['voice_settings'], voiceSettings],
+          ]);
+        }
+        const called = await call('tools/call', { name: ttsTool.name, arguments: toolArgs }, nextId);
         const toolResult = called.result;
         if (toolResult?.isError) {
           const errText = extractMcpToolErrorText(toolResult) || 'ElevenLabs MCP 合成失败';
@@ -1780,6 +2026,26 @@ export async function synthesizeSpeech({
             accountFault: classified.accountFault,
             detail: toolResult,
           });
+        }
+        const structured = parseMcpStructuredPayload(toolResult);
+        if (structured?.flow_id && (Array.isArray(structured.session_ids) || structured.session_id)) {
+          const flowMedia = await resolveCreativeFlowAudio({
+            call,
+            startPayload: structured,
+            accessToken,
+            fetchImpl,
+            timeoutMs,
+            startId: nextId + 1,
+          });
+          if (flowMedia) {
+            return {
+              buffer: flowMedia.buffer,
+              contentType: flowMedia.contentType,
+              characterCost: flowMedia.credits ?? requiredChars,
+              toolName: ttsTool.name,
+              mcpResult: flowMedia.statusData || toolResult,
+            };
+          }
         }
         const media = await extractAudioFromMcpResult(toolResult, { accessToken, fetchImpl, timeoutMs: 30000 });
         if (!media) {
@@ -1885,29 +2151,49 @@ export async function generateSoundEffect({
       deductChars: true,
       accountId,
       refreshStale,
-      timeoutMs,
+      timeoutMs: Math.max(timeoutMs || 60000, 90000),
       env,
       configPath,
       fetchImpl,
       now,
       run: async ({ call, accessToken }) => {
-        const listed = await call('tools/list', {}, 2);
-        const tools = Array.isArray(listed.result?.tools) ? listed.result.tools : [];
+        const { tools, nextId } = await listAllMcpTools(call, { startId: 2 });
         const sfxTool = pickToolByNames(tools, [
           /^text_to_sound_effects$/,
           /sound_effect/,
           /sound.*gen/,
+          /^creative_generate_in_flow$/,
           /sfx/,
         ]);
         if (!sfxTool) {
           throw new ElevenLabsError('ElevenLabs MCP 未暴露音效生成工具', { status: 502, code: 'mcp_tool_missing' });
         }
-        const toolArgs = mapArgsToSchema(sfxTool.inputSchema, [
-          [['text', 'prompt', 'description'], cleanText],
-          [['duration_seconds', 'duration'], durationSeconds !== undefined ? Number(durationSeconds) : undefined],
-          [['prompt_influence'], promptInfluence !== undefined ? Number(promptInfluence) : undefined],
-        ]);
-        const called = await call('tools/call', { name: sfxTool.name, arguments: toolArgs }, 3);
+        let toolArgs;
+        if (sfxTool.name === 'creative_generate_in_flow') {
+          toolArgs = {
+            node_type: 'sfx',
+            model_id: 'eleven_text_to_sound_v3',
+            prompt: cleanText,
+            generations_count: 1,
+          };
+          const modelParams = {};
+          if (durationSeconds !== undefined && durationSeconds !== null && Number.isFinite(Number(durationSeconds))) {
+            modelParams.duration_secs = Number(durationSeconds);
+          }
+          if (promptInfluence !== undefined && promptInfluence !== null && Number.isFinite(Number(promptInfluence))) {
+            modelParams.prompt_influence = Number(promptInfluence);
+          }
+          if (Object.keys(modelParams).length > 0) {
+            toolArgs.model_parameters = modelParams;
+          }
+        } else {
+          toolArgs = mapArgsToSchema(sfxTool.inputSchema, [
+            [['text', 'prompt', 'description'], cleanText],
+            [['duration_seconds', 'duration'], durationSeconds !== undefined ? Number(durationSeconds) : undefined],
+            [['prompt_influence'], promptInfluence !== undefined ? Number(promptInfluence) : undefined],
+          ]);
+        }
+        const called = await call('tools/call', { name: sfxTool.name, arguments: toolArgs }, nextId);
         const toolResult = called.result;
         if (toolResult?.isError) {
           const errText = extractMcpToolErrorText(toolResult) || 'ElevenLabs MCP 音效生成失败';
@@ -1919,6 +2205,25 @@ export async function generateSoundEffect({
             accountFault: classified.accountFault,
             detail: toolResult,
           });
+        }
+        const structured = parseMcpStructuredPayload(toolResult);
+        if (structured?.flow_id && (Array.isArray(structured.session_ids) || structured.session_id)) {
+          const flowMedia = await resolveCreativeFlowAudio({
+            call,
+            startPayload: structured,
+            accessToken,
+            fetchImpl,
+            timeoutMs,
+            startId: nextId + 1,
+          });
+          if (flowMedia) {
+            return {
+              buffer: flowMedia.buffer,
+              contentType: flowMedia.contentType,
+              characterCost: flowMedia.credits ?? requiredChars,
+              toolName: sfxTool.name,
+            };
+          }
         }
         const media = await extractAudioFromMcpResult(toolResult, { accessToken, fetchImpl, timeoutMs: 30000 });
         if (!media) {
@@ -2002,16 +2307,13 @@ export async function listVoices({
       fetchImpl,
       now,
       run: async ({ call }) => {
-        const listed = await call('tools/list', {}, 2);
-        const tools = Array.isArray(listed.result?.tools) ? listed.result.tools : [];
-        const voiceTool = pickToolByNames(tools, [/^search_voices$/, /^list_voices$/, /^get_voices$/, /voices/]);
+        const { tools, nextId } = await listAllMcpTools(call, { startId: 2 });
+        const voiceTool = pickToolByNames(tools, [/^creative_list_voices$/, /^search_voices$/, /^list_voices$/, /^get_voices$/, /voices/]);
         if (!voiceTool) {
           throw new ElevenLabsError('ElevenLabs MCP 未暴露音色查询工具', { status: 502, code: 'mcp_tool_missing' });
         }
-        const called = await call('tools/call', { name: voiceTool.name, arguments: {} }, 3);
-        const rawText = extractMcpToolErrorText(called.result);
-        let parsed = null;
-        try { parsed = rawText ? JSON.parse(rawText) : null; } catch { parsed = null; }
+        const called = await call('tools/call', { name: voiceTool.name, arguments: {} }, nextId);
+        const parsed = parseMcpStructuredPayload(called.result);
         const list = Array.isArray(parsed?.voices) ? parsed.voices : (Array.isArray(parsed) ? parsed : []);
         return {
           voices: list.map(v => ({

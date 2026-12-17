@@ -252,7 +252,11 @@ async function cmdSfx(args) {
 }
 
 async function cmdMcpTools(args) {
-  const res = await listMcpTools({ accountId: args.account || null, refreshStale: !args['no-refresh'] });
+  const res = await listMcpTools({
+    accountId: args.account || null,
+    includeAgents: Boolean(args['include-agents'] || args.all),
+    refreshStale: !args['no-refresh'],
+  });
   console.log(JSON.stringify(res, null, 2));
 }
 
