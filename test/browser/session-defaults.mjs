@@ -36,7 +36,7 @@ try{
  await peer.goto(base);
  await peer.waitForFunction(()=>document.querySelector('#status-chip').textContent.includes('已连接'));
  const changeThreshold=async (target,value)=>{
-   await target.locator('#compact-threshold-display').dblclick();
+   await target.locator('#compact-threshold-display').click();
    await target.locator('#compact-threshold').fill(String(value));
    await target.locator('#compact-threshold').press('Enter');
  };
@@ -63,7 +63,7 @@ try{
  await displayed(page,72);
  await page.waitForFunction(()=>document.querySelector('#status-chip').textContent.includes('已连接'));
  const remember=page.waitForResponse(response=>response.url().endsWith('/session-defaults')&&response.request().method()==='PATCH');
- await page.locator('#compact-threshold-display').click();await remember;
+ await page.locator('#compact-threshold-display').dblclick();await remember;
  assert.equal(await page.locator('#composer-defaults').getAttribute('aria-label'),'重置默认');
  let current=(await api('/api/state')).instances.find(item=>item.id===a.id);
  assert.equal(current.conversations.length,0,'adjusting an empty composer must not create a session');

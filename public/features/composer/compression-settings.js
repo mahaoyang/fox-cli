@@ -24,8 +24,8 @@ export function createCompressionSettings({ state, selected, resources, composer
     thresholdDisplay.setAttribute('aria-pressed', String(autoCompactEnabled));
     thresholdDisplay.classList.toggle('is-active', autoCompactEnabled);
     thresholdDisplay.title = nativeCompaction
-      ? `自动压缩（${status}）：CLI 自行管理原生压缩，开启后达到 ${compactThreshold}% 时额外触发 Fox 压缩。单击启停，双击修改该 CLI 所有会话的阈值`
-      : `自动压缩（${status}）：上下文达到 ${compactThreshold}% 时自动压缩。单击启停，双击修改该 CLI 所有会话的阈值`;
+      ? `自动压缩（${status}）：CLI 自行管理原生压缩，开启后达到 ${compactThreshold}% 时额外触发 Fox 压缩。单击修改该 CLI 所有会话的阈值，双击启停`
+      : `自动压缩（${status}）：上下文达到 ${compactThreshold}% 时自动压缩。单击修改该 CLI 所有会话的阈值，双击启停`;
   }
   thresholdInput.value = compactThreshold;
   syncThresholdVisual();
@@ -45,22 +45,31 @@ export function createCompressionSettings({ state, selected, resources, composer
     try { await composerDefaults.remember(patch); } catch (error) { toast(error, { prefix: '默认值保存失败：', suffix: '' }); }
   }
   let clickTimer = 0;
+  function cancelPendingClick() {
+    if (!clickTimer) return;
+    clearTimeout(clickTimer);
+    clickTimer = 0;
+  }
+  document.addEventListener('pointerdown', event => {
+    if (clickTimer && !thresholdDisplay.contains(event.target)) cancelPendingClick();
+  }, true);
   thresholdDisplay.onclick = () => {
-    if (clickTimer) { clearTimeout(clickTimer); clickTimer = 0; return; }
+    if (clickTimer) { cancelPendingClick(); return; }
     const profile = state.selected, key = compressionKey();
     clickTimer = setTimeout(() => {
       clickTimer = 0;
-      if (profile !== state.selected || key !== compressionKey()) return;
-      autoCompactEnabled = !autoCompactEnabled;
-      syncThresholdVisual();
-      void changeComposerSetting({ autoCompact: autoCompactEnabled });
+      if (profile !== state.selected || key !== compressionKey() || !selected()) return;
+      thresholdInput.dataset.provider = selected().provider;
+      thresholdDisplay.classList.add('hidden'); thresholdInput.classList.remove('hidden');
+      thresholdInput.value = compactThreshold; thresholdInput.dataset.original = String(compactThreshold); thresholdInput.focus(); thresholdInput.select();
     }, 220);
   };
   thresholdDisplay.ondblclick = () => {
-    if (clickTimer) { clearTimeout(clickTimer); clickTimer = 0; }
-    thresholdInput.dataset.provider = selected().provider;
-    thresholdDisplay.classList.add('hidden'); thresholdInput.classList.remove('hidden');
-    thresholdInput.value = compactThreshold; thresholdInput.dataset.original = String(compactThreshold); thresholdInput.focus(); thresholdInput.select();
+    cancelPendingClick();
+    if (!selected()) return;
+    autoCompactEnabled = !autoCompactEnabled;
+    syncThresholdVisual();
+    void changeComposerSetting({ autoCompact: autoCompactEnabled });
   };
   thresholdInput.onblur = () => {
     compactThreshold = Math.min(100, Math.max(1, Math.round(Number(thresholdInput.value)) || compactThreshold));

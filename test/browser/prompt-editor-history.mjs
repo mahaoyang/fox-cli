@@ -294,13 +294,15 @@ try {
  await page.locator('#current-model').click();
  await page.locator('#model-menu').waitFor({state:'visible'});
  assert.equal(await page.locator('#model-menu [data-model-pick]').count(),5);
- assert.equal(await page.locator('#model-menu [data-model-toggle]').textContent(),'更多模型 · 3›');
+ assert.equal(await page.locator('#model-menu [data-model-toggle]').textContent(),'更多模型 · 3');
+ assert.equal(await page.locator('#model-menu [data-model-toggle]').getAttribute('aria-expanded'),'false');
  assert.equal(await page.locator('#model-menu [data-model-pick="MODEL_GEMINI_4_CARBON"]').count(),1);
  assert.equal(await page.locator('#model-menu [data-model-pick^="MODEL_ORCHESTRATOR_"]').count(),0);
  await page.locator('#model-menu [data-model-toggle]').click();
  assert.equal(await page.locator('#model-menu').evaluate(el=>el.classList.contains('hidden')),false,'clicking 更多模型 must keep menu open');
  assert.equal(await page.locator('#model-menu [data-model-pick]').count(),8);
- assert.equal(await page.locator('#model-menu [data-model-toggle]').textContent(),'收起‹');
+ assert.equal(await page.locator('#model-menu [data-model-toggle]').textContent(),'收起');
+ assert.equal(await page.locator('#model-menu [data-model-toggle]').getAttribute('aria-expanded'),'true');
  await page.locator('#model-menu [data-model-toggle]').click();
  assert.equal(await page.locator('#model-menu').evaluate(el=>el.classList.contains('hidden')),false,'clicking 收起 must keep menu open');
  assert.equal(await page.locator('#model-menu [data-model-pick]').count(),5);

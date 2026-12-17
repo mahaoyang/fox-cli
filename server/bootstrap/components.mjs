@@ -4,27 +4,30 @@ import { createToolsService } from '../infrastructure/tools/index.mjs';
 import { loadOptionalComponent } from './optional-component.mjs';
 
 export async function createComponentAgentEnvironment() {
-  const [local, compshare, xiangongyun, fishAudio] = await Promise.all([
+  const [local, compshare, xiangongyun, fishAudio, elevenLabs] = await Promise.all([
     loadOptionalComponent('local-env', () => import('../infrastructure/components/local-env.mjs')),
     loadOptionalComponent('compshare', () => import('../infrastructure/components/compshare-cli.mjs')),
     loadOptionalComponent('xiangongyun', () => import('../infrastructure/components/xiangongyun.mjs')),
     loadOptionalComponent('fish-audio', () => import('../infrastructure/components/fish-audio.mjs')),
+    loadOptionalComponent('elevenlabs', () => import('../infrastructure/components/elevenlabs.mjs')),
   ]);
   const extenders = [
     local?.sharedToolchainEnv,
     compshare?.compshareAgentEnv,
     xiangongyun?.xiangongyunAgentEnv,
     fishAudio?.fishAudioAgentEnv,
+    elevenLabs?.elevenlabsAgentEnv,
   ].filter(Boolean);
   const extend = (base, context) => Object.assign({}, ...extenders.map(fn => fn(base, context)));
   return { ...createAgentEnvironment(extend), local };
 }
 
 export async function registerComponents({ ROOT, DATA, runtimes, local }) {
-  const [compshare, xiangongyun, fishAudio, featurize, media, bridge, radar, imageCli] = await Promise.all([
+  const [compshare, xiangongyun, fishAudio, elevenLabs, featurize, media, bridge, radar, imageCli] = await Promise.all([
     loadOptionalComponent('compshare', async () => (await import('../infrastructure/components/compshare-cli.mjs')).createCompshareComponent({ ROOT, DATA })),
     loadOptionalComponent('xiangongyun', async () => (await import('../infrastructure/components/xiangongyun.mjs')).createXiangongyunComponent({ ROOT, DATA })),
     loadOptionalComponent('fish-audio', async () => (await import('../infrastructure/components/fish-audio.mjs')).createFishAudioComponent({ ROOT, DATA })),
+    loadOptionalComponent('elevenlabs', async () => (await import('../infrastructure/components/elevenlabs.mjs')).createElevenLabsComponent({ ROOT, DATA })),
     loadOptionalComponent('featurize', async () => (await import('../infrastructure/components/featurize.mjs')).createFeaturizeComponent({ ROOT })),
     loadOptionalComponent('media-postprocess', async () => (await import('../infrastructure/components/media-postprocess.mjs')).createMediaPostprocessComponent({ ROOT, DATA })),
     loadOptionalComponent('channel-bridge', async () => {
@@ -55,14 +58,14 @@ export async function registerComponents({ ROOT, DATA, runtimes, local }) {
     }),
     loadOptionalComponent('image-cli', async () => (await import('../infrastructure/components/image-cli.mjs')).createImageCliComponent({ ROOT })),
   ]);
-  const components = [local && { id: local.BUILTIN_LOCAL_ENV_ID, describe: () => local.getBuiltinLocalEnvTool({ ROOT }) }, imageCli, compshare, xiangongyun, fishAudio, featurize, media, radar].filter(Boolean);
+  const components = [local && { id: local.BUILTIN_LOCAL_ENV_ID, describe: () => local.getBuiltinLocalEnvTool({ ROOT }) }, imageCli, compshare, xiangongyun, fishAudio, elevenLabs, featurize, media, radar].filter(Boolean);
   return {
     availability: {
       'channel-bridge': !!bridge, compshare: !!compshare, xiangongyun: !!xiangongyun,
-      'fish-audio': !!fishAudio, featurize: !!featurize, 'github-radar': !!radar,
+      'fish-audio': !!fishAudio, elevenlabs: !!elevenLabs, featurize: !!featurize, 'github-radar': !!radar,
       'local-env': !!local, 'image-cli': !!imageCli, 'media-postprocess': !!media,
     },
-    componentRoutes: [bridge?.route, fishAudio?.route].filter(Boolean),
+    componentRoutes: [bridge?.route, fishAudio?.route, elevenLabs?.route].filter(Boolean),
     toolsService: createToolsService({
       DATA,
       components,

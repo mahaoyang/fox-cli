@@ -24,11 +24,11 @@ try {
   await page.waitForFunction(() => !document.querySelector('#compact-threshold-display').disabled && document.querySelector('#current-model').textContent !== '—');
   const focused = () => page.waitForFunction(() => document.activeElement.id === 'prompt-input');
   await page.locator('#prompt-input').fill('draft');
-  await page.locator('#compact-threshold-display').click(); await focused();
+  await page.locator('#compact-threshold-display').dblclick(); await focused();
   await page.waitForFunction(() => document.querySelector('#compact-threshold-display').getAttribute('aria-pressed') === 'true');
   await page.keyboard.type(' after toggle');
   assert.equal(await page.locator('#prompt-input').evaluate(element => element.value), 'draft after toggle');
-  await page.locator('#compact-threshold-display').dblclick();
+  await page.locator('#compact-threshold-display').click();
   await page.locator('#compact-threshold').fill('75');
   const saved = page.waitForResponse(r => r.url().endsWith('/api/settings') && r.request().method() === 'PATCH');
   await page.keyboard.press('Enter'); await focused();

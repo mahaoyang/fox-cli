@@ -42,7 +42,7 @@ const ASSET_CATEGORY_LABELS = {
   other: '其他',
 };
 
-export function setupChannels({ $, toast, fishAudio = false }) {
+export function setupChannels({ $, toast, fishAudio = false, elevenLabs = false }) {
   mountChannelDialogs();
   const modal = $('#channels-modal');
   const openBtn = $('#channels-open');
@@ -450,7 +450,7 @@ export function setupChannels({ $, toast, fishAudio = false }) {
                 <span class="status-badge">${escapeHtml(PLATFORM_LABELS[ch.platform] || ch.platform || 'YouTube')}</span>
                 <span class="status-badge ${ch.authorized ? 'ok' : 'warn'}">${ch.status === 'archived' ? '已归档' : ch.status === 'disconnected' ? '已失联' : ch.authorized ? '已授权' : '未授权'}</span>
                 ${proxy?.configured ? `<span class="status-badge ${proxy.enabled ? 'ok' : 'warn'}" title="${escapeHtml(proxy.label || '')}">代理${proxy.enabled ? '已开' : '已停'}</span>` : ''}
-                ${voice?.referenceId ? `<span class="status-badge ok" title="Fish Audio: ${escapeHtml(voice.referenceId)}">音色</span>` : ''}
+                ${(voice?.voiceId || voice?.referenceId) ? `<span class="status-badge ok" title="${escapeHtml(voice.provider === 'elevenlabs' ? 'ElevenLabs' : 'Fish Audio')}: ${escapeHtml(voice.voiceId || voice.referenceId)}">音色</span>` : ''}
               </div>
             </div>
             <div class="channel-card-actions">
@@ -459,7 +459,7 @@ export function setupChannels({ $, toast, fishAudio = false }) {
               <button class="compact-action" data-action="episodes" data-id="${escapeHtml(id)}" title="查看已同步的往期视频记忆">${episodes ? '收起' : '记忆'}</button>
               ${ch.authorized ? `<button class="compact-action" data-action="playlists" data-id="${escapeHtml(id)}" title="管理频道播放列表">${playlists ? '收起列表' : '播放列表'}</button>` : ''}
               <button class="compact-action" data-action="goto-assets" data-id="${escapeHtml(id)}" title="查看该频道 IP 素材">素材</button>
-              ${fishAudio ? `<button class="compact-action" data-action="voice-toggle" data-id="${escapeHtml(id)}" title="配置频道 Fish Audio 音色">音色</button>` : ''}
+              ${(fishAudio || elevenLabs) ? `<button class="compact-action" data-action="voice-toggle" data-id="${escapeHtml(id)}" title="配置频道配音音色">音色</button>` : ''}
               <button class="compact-action" data-action="proxy-toggle" data-id="${escapeHtml(id)}" title="配置频道代理">${needsProxy ? '先配置代理' : '代理'}</button>
               ${needsProxy || isPending ? '' : `<button class="compact-action" data-action="auth" data-id="${escapeHtml(id)}" title="${ch.authorized ? '重新进行 OAuth 授权' : '进行 OAuth 授权登录'}">${ch.authorized ? '重授' : '授权'}</button>`}
               ${ch.authorized ? `<button class="compact-action" data-action="verify" data-id="${escapeHtml(id)}">检查授权</button>` : ''}
@@ -491,21 +491,32 @@ export function setupChannels({ $, toast, fishAudio = false }) {
               `).join('') : '<p class="settings-note" style="margin:4px 0">该频道还没有播放列表。</p>'}
             </div>
           ` : ''}
-          ${voiceOpen ? `
+          ${voiceOpen ? (() => {
+            const voiceProvider = (voice?.provider === 'elevenlabs' && elevenLabs) || (!fishAudio && elevenLabs) ? 'elevenlabs' : 'fish-audio';
+            const voiceRef = voice?.voiceId || voice?.referenceId || '';
+            const voiceModels = voiceProvider === 'elevenlabs'
+              ? ['eleven_multilingual_v2', 'eleven_flash_v2_5', 'eleven_turbo_v2_5']
+              : ['s1', 'speech-1.6'];
+            const currentModel = voiceModels.includes(voice?.model) ? voice.model : voiceModels[0];
+            return `
             <div class="channel-proxy-box">
-              <p class="settings-note">配置该频道的 Fish Audio 默认音色 ID（<code>reference_id</code>），随频道备份迁移；API Key 在设置 → 云厂商中统一管理。</p>
+              <p class="settings-note">配置该频道的默认配音音色 ID，随频道备份迁移；API Key 在设置 → 云厂商中统一管理。</p>
               <div class="channel-proxy-row" style="margin-top:6px">
-                <input type="text" data-voice-ref="${escapeHtml(id)}" value="${escapeHtml(voice?.referenceId || '')}" placeholder="Fish Audio 音色 ID（reference_id）" style="flex:1;min-width:180px" />
-                <select data-voice-model="${escapeHtml(id)}" class="channel-inline-select" aria-label="Fish Audio 模型">
-                  <option value="s1" ${(voice?.model || 's1') === 's1' ? 'selected' : ''}>s1</option>
-                  <option value="speech-1.6" ${voice?.model === 'speech-1.6' ? 'selected' : ''}>speech-1.6</option>
+                <select data-voice-provider="${escapeHtml(id)}" class="channel-inline-select" aria-label="配音引擎">
+                  ${fishAudio ? `<option value="fish-audio" ${voiceProvider === 'fish-audio' ? 'selected' : ''}>Fish Audio</option>` : ''}
+                  ${elevenLabs ? `<option value="elevenlabs" ${voiceProvider === 'elevenlabs' ? 'selected' : ''}>ElevenLabs</option>` : ''}
+                </select>
+                <input type="text" data-voice-ref="${escapeHtml(id)}" value="${escapeHtml(voiceRef)}" placeholder="${voiceProvider === 'elevenlabs' ? 'ElevenLabs 音色 ID（voice_id）' : 'Fish Audio 音色 ID（reference_id）'}" style="flex:1;min-width:180px" />
+                <select data-voice-model="${escapeHtml(id)}" class="channel-inline-select" aria-label="配音模型">
+                  ${voiceModels.map(m => `<option value="${m}" ${currentModel === m ? 'selected' : ''}>${m}</option>`).join('')}
                 </select>
                 <button type="button" class="outline-button small" data-action="voice-preview" data-id="${escapeHtml(id)}">试听</button>
                 <button type="button" class="primary-button small" data-action="voice-save" data-id="${escapeHtml(id)}">保存</button>
-                ${voice?.referenceId ? `<button type="button" class="outline-button small" data-action="voice-clear" data-id="${escapeHtml(id)}">清除</button>` : ''}
+                ${voiceRef ? `<button type="button" class="outline-button small" data-action="voice-clear" data-id="${escapeHtml(id)}">清除</button>` : ''}
               </div>
             </div>
-          ` : ''}
+          `;
+          })() : ''}
           ${proxyOpen ? `
             <div class="channel-proxy-box" data-proxy-drop="${escapeHtml(id)}">
               <p class="settings-note">此代理仅用于该频道访问 YouTube，不影响 Agent 的网络。</p>
@@ -708,12 +719,13 @@ export function setupChannels({ $, toast, fishAudio = false }) {
 
     if (action === 'voice-save') {
       const card = btn.closest('.channel-card');
+      const provider = card?.querySelector(`select[data-voice-provider="${CSS.escape(id)}"]`)?.value || 'fish-audio';
       const referenceId = card?.querySelector(`input[data-voice-ref="${CSS.escape(id)}"]`)?.value?.trim() || '';
-      const model = card?.querySelector(`select[data-voice-model="${CSS.escape(id)}"]`)?.value || 's1';
-      if (!referenceId) { toast('请填写 Fish Audio 音色 ID'); return; }
+      const model = card?.querySelector(`select[data-voice-model="${CSS.escape(id)}"]`)?.value || (provider === 'elevenlabs' ? 'eleven_multilingual_v2' : 's1');
+      if (!referenceId) { toast(provider === 'elevenlabs' ? '请填写 ElevenLabs 音色 ID' : '请填写 Fish Audio 音色 ID'); return; }
       btn.disabled = true;
       try {
-        await api(`/api/channels/${encodeURIComponent(id)}/voice`, 'PUT', { referenceId, model });
+        await api(`/api/channels/${encodeURIComponent(id)}/voice`, 'PUT', { provider, referenceId, voiceId: referenceId, model });
         toast('频道音色已保存');
         await refreshStatus();
       } catch (error) {
@@ -740,19 +752,21 @@ export function setupChannels({ $, toast, fishAudio = false }) {
 
     if (action === 'voice-preview') {
       const card = btn.closest('.channel-card');
+      const provider = card?.querySelector(`select[data-voice-provider="${CSS.escape(id)}"]`)?.value || 'fish-audio';
       const referenceId = card?.querySelector(`input[data-voice-ref="${CSS.escape(id)}"]`)?.value?.trim() || '';
-      const model = card?.querySelector(`select[data-voice-model="${CSS.escape(id)}"]`)?.value || 's1';
+      const model = card?.querySelector(`select[data-voice-model="${CSS.escape(id)}"]`)?.value || (provider === 'elevenlabs' ? 'eleven_multilingual_v2' : 's1');
       const prevText = btn.textContent;
       btn.disabled = true;
       btn.textContent = '生成中…';
       stopPreview();
       const request = previewRequest = new AbortController();
       try {
-        const resp = await fetch('/api/fish-audio/preview', {
+        const endpoint = provider === 'elevenlabs' ? '/api/elevenlabs/preview' : '/api/fish-audio/preview';
+        const resp = await fetch(endpoint, {
           signal: request.signal,
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ referenceId, model }),
+          body: JSON.stringify({ referenceId, voiceId: referenceId, model, modelId: model }),
         });
         if (!resp.ok) {
           let errMsg = `试听失败（HTTP ${resp.status}）`;
@@ -1685,6 +1699,20 @@ export function setupChannels({ $, toast, fishAudio = false }) {
         applyChannelProxyJson(fileInput.closest('[data-proxy-drop]'), await file.text());
       } catch (error) {
         toast(error);
+      }
+      return;
+    }
+    const voiceProviderSelect = e.target.closest?.('select[data-voice-provider]');
+    if (voiceProviderSelect) {
+      const id = voiceProviderSelect.dataset.voiceProvider;
+      const card = voiceProviderSelect.closest('.channel-card');
+      const isEl = voiceProviderSelect.value === 'elevenlabs';
+      const refInput = id ? card?.querySelector(`input[data-voice-ref="${CSS.escape(id)}"]`) : null;
+      const modelSelect = id ? card?.querySelector(`select[data-voice-model="${CSS.escape(id)}"]`) : null;
+      if (refInput) refInput.placeholder = isEl ? 'ElevenLabs 音色 ID（voice_id）' : 'Fish Audio 音色 ID（reference_id）';
+      if (modelSelect) {
+        const models = isEl ? ['eleven_multilingual_v2', 'eleven_flash_v2_5', 'eleven_turbo_v2_5'] : ['s1', 'speech-1.6'];
+        modelSelect.innerHTML = models.map(m => `<option value="${m}">${m}</option>`).join('');
       }
       return;
     }

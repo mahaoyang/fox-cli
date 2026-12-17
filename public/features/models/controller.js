@@ -96,8 +96,11 @@ export function createModelsController({ state, selected, conversationScope, res
       const mark = o.isDefault === true ? '<span class="model-default-badge" role="img" aria-label="CLI 默认" title="CLI 默认">◇</span>' : '';
       return `<button type="button" role="menuitemradio" aria-checked="${active}" class="command-option model-menu-item" data-model-pick="${esc(o.value)}" ${blocked(o.value) ? 'disabled' : ''} aria-pressed="${active}"${detail ? ` title="${esc(detail)}"` : ''}><span>${esc(o.name || o.value)}</span>${mark}${meta ? `<small class="model-menu-meta">${esc(meta)}</small>` : ''}<span class="effort-selected-badge model-menu-check" ${active ? 'role="img" aria-label="已选中"' : 'aria-hidden="true"'}>✓</span></button>`;
     }).join('');
-    const toggle = hidden > 0 ? `<button type="button" class="command-option model-menu-more" data-model-toggle>更多模型 · ${hidden}<span aria-hidden="true">›</span></button>`
-      : expanded && models.length > featured.length ? '<button type="button" class="command-option model-menu-more" data-model-toggle>收起<span aria-hidden="true">‹</span></button>' : '';
+    const toggle = hidden > 0
+      ? `<div class="model-menu-divider" role="separator"></div><button type="button" class="command-option model-menu-more" data-model-toggle aria-expanded="false"><span class="model-menu-more-label">更多模型 · ${hidden}</span><svg class="lucide model-menu-chevron" aria-hidden="true"><use href="/icons.svg#chevron-down"></use></svg></button>`
+      : expanded && models.length > featured.length
+        ? '<div class="model-menu-divider" role="separator"></div><button type="button" class="command-option model-menu-more is-expanded" data-model-toggle aria-expanded="true"><span class="model-menu-more-label">收起</span><svg class="lucide model-menu-chevron" aria-hidden="true"><use href="/icons.svg#chevron-down"></use></svg></button>'
+        : '';
     const note = item?.provider === 'ccr' && item?.sessionId ? '<p class="model-menu-note">Codex 和 Claude 各自保留对话上下文</p>' : '';
     $('#model-menu').innerHTML = rows ? `${caption ? `<p class="model-menu-note">${caption}</p>` : ''}${rows}${toggle}${note}` : '<p class="model-menu-empty">当前 CLI 未提供模型列表</p>';
   }

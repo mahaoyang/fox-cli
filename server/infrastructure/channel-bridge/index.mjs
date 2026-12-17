@@ -433,19 +433,26 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null, backgr
     return { channelId: id, proxy: sanitizeProxyForUi(proxy) };
   }
 
-  async function saveChannelVoice(channelId, { referenceId, model = 's1', clear = false } = {}) {
+  async function saveChannelVoice(channelId, { provider = 'fish-audio', referenceId, voiceId, model, clear = false } = {}) {
     const id = String(channelId || '').trim();
     if (!id) throw Object.assign(new Error('缺少频道标识'), { status: 400 });
-    const ref = String(referenceId || '').trim();
-    const cleanModel = String(model || 's1').trim() || 's1';
+    const cleanProvider = String(provider || 'fish-audio').trim().toLowerCase() === 'elevenlabs' ? 'elevenlabs' : 'fish-audio';
+    const ref = String(voiceId || referenceId || '').trim();
+    const defaultModel = cleanProvider === 'elevenlabs' ? 'eleven_multilingual_v2' : 's1';
+    const cleanModel = String(model || defaultModel).trim() || defaultModel;
     if (!clear && !ref) {
-      throw Object.assign(new Error('请填写 Fish Audio 音色 ID（reference_id）'), { status: 400 });
+      throw Object.assign(new Error(cleanProvider === 'elevenlabs' ? '请填写 ElevenLabs 音色 ID（voice_id）' : '请填写 Fish Audio 音色 ID（reference_id）'), { status: 400 });
     }
     const voice = await updateChannelMeta(meta => {
       if (clear) {
         if (meta[id]) delete meta[id].voice;
       } else {
-        meta[id] = { ...meta[id], voice: { provider: 'fish-audio', referenceId: ref, model: cleanModel } };
+        meta[id] = {
+          ...meta[id],
+          voice: cleanProvider === 'elevenlabs'
+            ? { provider: 'elevenlabs', voiceId: ref, referenceId: ref, model: cleanModel }
+            : { provider: 'fish-audio', referenceId: ref, model: cleanModel },
+        };
       }
       return meta[id]?.voice || null;
     });

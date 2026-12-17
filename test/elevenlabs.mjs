@@ -1,0 +1,447 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import {
+  clearElevenLabsConfig,
+  createElevenLabsOAuthManager,
+  deleteElevenLabsAccount,
+  elevenlabsAgentEnv,
+  exportElevenLabsConfig,
+  getElevenLabsConfig,
+  importElevenLabsConfig,
+  refreshElevenLabsAccounts,
+  saveElevenLabsConfig,
+  selectNextElevenLabsAccount,
+  updateElevenLabsAccount,
+  updateElevenLabsSettings,
+} from '../server/infrastructure/components/elevenlabs.mjs';
+import {
+  callMcpTool,
+  listMcpTools,
+  synthesizeSpeech,
+} from '../vendor/elevenlabs/core.mjs';
+
+const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'fox-elevenlabs-test-'));
+const configPath = path.join(tmpDir, 'config.json');
+
+function makeResponse({ status = 200, json = null, body = null, headers = {} } = {}) {
+  const hdrs = new Headers(headers);
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    headers: hdrs,
+    async json() { return json; },
+    async text() { return json !== null ? JSON.stringify(json) : String(body ?? ''); },
+    async arrayBuffer() {
+      const buf = Buffer.isBuffer(body) ? body : Buffer.from(body ?? '');
+      return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
+    },
+  };
+}
+
+const NOW = Date.parse('2026-12-17T12:00:00.000Z');
+const DAY = 24 * 60 * 60;
+const NOW_UNIX = Math.floor(NOW / 1000);
+
+try {
+  // 1. Add multiple accounts with subscription introspection & earliest-expiry priority
+  const subMocks = new Map([
+    ['sk_late_000000000001', {
+      tier: 'creator',
+      status: 'active',
+      character_count: 10000,
+      character_limit: 121000,
+      next_character_count_reset_unix: NOW_UNIX + 20 * DAY,
+      allowed_to_extend_character_limit: false,
+    }],
+    ['sk_soon_000000000002', {
+      tier: 'creator',
+      status: 'canceled', // canceled but still valid until reset_unix!
+      character_count: 21000,
+      character_limit: 121000,
+      next_character_count_reset_unix: NOW_UNIX + 3 * DAY,
+      allowed_to_extend_character_limit: false,
+    }],
+    ['sk_expired_000000003', {
+      tier: 'creator',
+      status: 'canceled',
+      character_count: 5000,
+      character_limit: 121000,
+      next_character_count_reset_unix: NOW_UNIX - 2 * DAY, // already past!
+      allowed_to_extend_character_limit: false,
+    }],
+    ['sk_exhausted_0000004', {
+      tier: 'creator',
+      status: 'active',
+      character_count: 121000,
+      character_limit: 121000,
+      next_character_count_reset_unix: NOW_UNIX + 1 * DAY, // expires soonest, but 0 credits!
+      allowed_to_extend_character_limit: false,
+    }],
+    ['sk_overage_000000005', {
+      tier: 'creator',
+      status: 'active',
+      character_count: 121000,
+      character_limit: 121000,
+      next_character_count_reset_unix: NOW_UNIX + 1 * DAY,
+      allowed_to_extend_character_limit: true, // PAYG overage should rank AFTER included credits!
+    }],
+  ]);
+
+  const mockFetch = async (url, init = {}) => {
+    const key = init.headers?.['xi-api-key'];
+    if (String(url).endsWith('/v1/user/subscription')) {
+      if (key === 'sk_invalid_000000006') {
+        return makeResponse({ status: 401, json: { detail: { status: 'invalid_api_key', message: 'Invalid API key' } } });
+      }
+      if (key === 'sk_scoped_0000000007') {
+        return makeResponse({ status: 401, json: { detail: { status: 'missing_permissions', message: 'missing user_read' } } });
+      }
+      const data = subMocks.get(key);
+      if (data) return makeResponse({ status: 200, json: data });
+      return makeResponse({ status: 401, json: { detail: { status: 'invalid_api_key', message: 'Unknown key' } } });
+    }
+    if (String(url).endsWith('/v1/models')) {
+      if (key === 'sk_scoped_0000000007') {
+        return makeResponse({ status: 200, json: [{ model_id: 'eleven_multilingual_v2', name: 'Multilingual v2', can_do_text_to_speech: true }] });
+      }
+      return makeResponse({ status: 401, json: { detail: { status: 'invalid_api_key' } } });
+    }
+    return makeResponse({ status: 404, json: { detail: { status: 'not_found' } } });
+  };
+
+  const opts = { configPath, fetchImpl: mockFetch, now: NOW };
+  await saveElevenLabsConfig({ label: 'Late-20d', apiKey: 'sk_late_000000000001' }, opts);
+  await saveElevenLabsConfig({ label: 'Soon-3d', apiKey: 'sk_soon_000000000002' }, opts);
+  await saveElevenLabsConfig({ label: 'Expired-Canceled', apiKey: 'sk_expired_000000003' }, opts);
+  await saveElevenLabsConfig({ label: 'Exhausted-1d', apiKey: 'sk_exhausted_0000004' }, opts);
+  await saveElevenLabsConfig({ label: 'Overage-1d', apiKey: 'sk_overage_000000005' }, opts);
+  await saveElevenLabsConfig({ label: 'Invalid-Key', apiKey: 'sk_invalid_000000006' }, opts);
+  await saveElevenLabsConfig({ label: 'Scoped-NoRead', apiKey: 'sk_scoped_0000000007' }, opts);
+
+  const summary = getElevenLabsConfig({ configPath, now: NOW });
+  assert.equal(summary.totalCount, 7);
+  assert.equal(summary.usableCount, 4); // Soon-3d, Late-20d, Scoped-NoRead, Overage-1d
+  assert.equal(summary.expiredCount, 2); // Expired-Canceled, Invalid-Key
+  assert.equal(summary.exhaustedCount, 1); // Exhausted-1d
+  assert.equal(summary.totalRemaining, 111000 + 100000); // excludes expired!
+
+  // Priority check: earliest expiry with included credits first -> later expiry -> unknown expiry -> overage
+  const usableLabels = summary.accounts.filter(a => a.usable).map(a => a.label);
+  assert.deepEqual(usableLabels, ['Soon-3d', 'Late-20d', 'Scoped-NoRead', 'Overage-1d']);
+  assert.equal(summary.accounts[0].priorityRank, 1);
+  assert.equal(summary.accounts[0].apiKeyMasked.includes('sk_so'), true);
+  assert.equal(JSON.stringify(summary).includes('sk_soon_000000000002'), false, 'raw API keys must never appear in config summary');
+
+  // Agent env injects config file and highest-priority usable key
+  const agentEnv = elevenlabsAgentEnv({ ELEVENLABS_CONFIG_FILE: configPath });
+  assert.equal(agentEnv.ELEVENLABS_CONFIG_FILE, configPath);
+  assert.equal(agentEnv.ELEVENLABS_API_KEY, 'sk_soon_000000000002');
+
+  // Manual earlier expiry date on Late-20d should promote it ahead of Soon-3d!
+  const lateAcc = summary.accounts.find(a => a.label === 'Late-20d');
+  await updateElevenLabsAccount(lateAcc.id, { expiresAt: '2026-12-18' }, opts); // 1 day left < 3 days
+  let selected = await selectNextElevenLabsAccount({ requiredChars: 500 }, opts);
+  assert.equal(selected.selected.label, 'Late-20d');
+  assert.equal(selected.selected.effectiveExpiresSource, 'manual');
+
+  // Manual expiry in the past marks account expired and skips it!
+  await updateElevenLabsAccount(lateAcc.id, { expiresAt: '2026-12-16' }, opts);
+  selected = await selectNextElevenLabsAccount({ requiredChars: 500 }, opts);
+  assert.equal(selected.selected.label, 'Soon-3d');
+  const lateAfterPast = selected.summary.accounts.find(a => a.id === lateAcc.id);
+  assert.equal(lateAfterPast.expired, true);
+  assert.equal(lateAfterPast.usable, false);
+
+  // Restore Late-20d manual expiry to null (reverts to subscription 20d reset)
+  await updateElevenLabsAccount(lateAcc.id, { expiresAt: null }, opts);
+
+  // 2. TTS call with automatic failover + credit deduction
+  // Make Soon-3d fail with HTTP 401 quota_exceeded -> should automatically failover to Late-20d!
+  const ttsCalls = [];
+  const failoverFetch = async (url, init = {}) => {
+    const key = init.headers?.['xi-api-key'];
+    if (String(url).includes('/v1/text-to-speech/')) {
+      ttsCalls.push(key);
+      if (key === 'sk_soon_000000000002') {
+        return makeResponse({
+          status: 401,
+          json: { detail: { status: 'quota_exceeded', message: 'This request exceeds your quota limit' } },
+        });
+      }
+      if (key === 'sk_late_000000000001') {
+        return makeResponse({
+          status: 200,
+          body: Buffer.from('FAKE_MP3_AUDIO'),
+          headers: { 'content-type': 'audio/mpeg', 'character-cost': '120', 'request-id': 'req_123' },
+        });
+      }
+    }
+    return mockFetch(url, init);
+  };
+
+  const ttsResult = await synthesizeSpeech({
+    text: '测试多账户自动切换和额度扣减',
+    voiceId: 'voice_abc',
+    configPath,
+    fetchImpl: failoverFetch,
+    now: NOW,
+    refreshStale: false,
+  });
+
+  assert.deepEqual(ttsCalls, ['sk_soon_000000000002', 'sk_late_000000000001']);
+  assert.equal(ttsResult.account.label, 'Late-20d');
+  assert.equal(ttsResult.buffer.toString('utf8'), 'FAKE_MP3_AUDIO');
+  assert.equal(ttsResult.characterCost, 120);
+
+  // Verify persisted credit deduction on Late-20d and quota clamp on Soon-3d (NOT marked auth_invalid!)
+  const afterTts = getElevenLabsConfig({ configPath, now: NOW });
+  const lateUpdated = afterTts.accounts.find(a => a.label === 'Late-20d');
+  const soonUpdated = afterTts.accounts.find(a => a.label === 'Soon-3d');
+  assert.equal(lateUpdated.quota.remaining, 111000 - 120);
+  assert.equal(soonUpdated.authInvalid, false, 'quota_exceeded must NOT mark API key invalid');
+  assert.ok(soonUpdated.quota.remaining < 14, 'quota_exceeded clamps remaining below failed request cost');
+
+  // 3. Stale reset-boundary auto-refresh: advance clock past Soon-3d's reset_unix -> refreshes automatically!
+  const AFTER_RESET = NOW + 4 * DAY * 1000;
+  let refreshedKeys = [];
+  const resetFetch = async (url, init = {}) => {
+    const key = init.headers?.['xi-api-key'];
+    if (String(url).endsWith('/v1/user/subscription')) {
+      refreshedKeys.push(key);
+      if (key === 'sk_soon_000000000002') {
+        return makeResponse({
+          status: 200,
+          json: {
+            tier: 'creator',
+            status: 'active',
+            character_count: 0,
+            character_limit: 121000,
+            next_character_count_reset_unix: Math.floor(AFTER_RESET / 1000) + 30 * DAY,
+          },
+        });
+      }
+      return mockFetch(url, init);
+    }
+    return mockFetch(url, init);
+  };
+  const refreshed = await refreshElevenLabsAccounts({ onlyStale: true }, { configPath, fetchImpl: resetFetch, now: AFTER_RESET });
+  assert.ok(refreshedKeys.includes('sk_soon_000000000002'));
+  assert.equal(refreshed.accounts.find(a => a.label === 'Soon-3d').quota.remaining, 121000);
+
+  // 4. Export, clear, import round-trip + delete + CLI status smoke test
+  const exported = exportElevenLabsConfig({ configPath });
+  assert.equal(exported.accounts.length, 7);
+  clearElevenLabsConfig({ configPath });
+  assert.equal(getElevenLabsConfig({ configPath, now: NOW }).totalCount, 0);
+
+  const imported = importElevenLabsConfig({ text: JSON.stringify(exported) }, { configPath, now: NOW });
+  assert.equal(imported.totalCount, 7);
+
+  // Multi-line text import deduplicates and appends
+  const lineImported = importElevenLabsConfig({
+    text: 'ExtraAccount=sk_extra_000000000008\nsk_late_000000000001\n',
+  }, { configPath, now: NOW });
+  assert.equal(lineImported.totalCount, 8);
+  assert.equal(lineImported.added, 1);
+
+  const extraAcc = lineImported.accounts.find(a => a.label === 'ExtraAccount');
+  assert.ok(extraAcc);
+  const afterDel = deleteElevenLabsAccount(extraAcc.id, { configPath, now: NOW });
+  assert.equal(afterDel.totalCount, 7);
+
+  // CLI status smoke test
+  const cliOut = execFileSync(process.execPath, ['vendor/elevenlabs/elevenlabs_cli.mjs', 'status', '--json'], {
+    env: { ...process.env, ELEVENLABS_CONFIG_FILE: configPath },
+    encoding: 'utf8',
+  });
+  const cliJson = JSON.parse(cliOut);
+  assert.equal(cliJson.totalCount, 7);
+
+  // 5. MCP Mode + OAuth 2.1 PKCE + Token Refresh + Earliest-Expiry MCP Failover
+  const mcpConfigPath = path.join(tmpDir, 'mcp-config.json');
+  const mcpCalls = [];
+  const tokenRefreshCalls = [];
+  const mcpFetch = async (url, init = {}) => {
+    const u = String(url);
+    if (u.endsWith('/v1/oauth/token')) {
+      const form = new URLSearchParams(String(init.body || ''));
+      const grant = form.get('grant_type');
+      if (grant === 'authorization_code') {
+        assert.ok(form.get('code_verifier'), 'PKCE code_verifier required');
+        return makeResponse({
+          status: 200,
+          json: {
+            access_token: 'oauth_acc_soon_fresh',
+            refresh_token: 'oauth_ref_soon',
+            expires_in: 3600,
+            token_type: 'Bearer',
+            scope: 'user_read text_to_speech',
+          },
+        });
+      }
+      if (grant === 'refresh_token') {
+        tokenRefreshCalls.push(form.get('refresh_token'));
+        return makeResponse({
+          status: 200,
+          json: {
+            access_token: 'oauth_acc_late_refreshed',
+            refresh_token: 'oauth_ref_late_v2',
+            expires_in: 3600,
+            token_type: 'Bearer',
+          },
+        });
+      }
+    }
+    if (u.endsWith('/v1/user/subscription')) {
+      const auth = init.headers?.Authorization || '';
+      const key = init.headers?.['xi-api-key'] || '';
+      if (auth === 'Bearer oauth_acc_soon_fresh') {
+        return makeResponse({
+          status: 200,
+          json: { tier: 'creator', status: 'canceled', character_count: 20000, character_limit: 121000, next_character_count_reset_unix: NOW_UNIX + 2 * DAY },
+        });
+      }
+      if (auth === 'Bearer oauth_acc_late_refreshed' || key === 'sk_mcp_late_00000001') {
+        return makeResponse({
+          status: 200,
+          json: { tier: 'creator', status: 'active', character_count: 10000, character_limit: 121000, next_character_count_reset_unix: NOW_UNIX + 25 * DAY },
+        });
+      }
+      return makeResponse({ status: 401, json: { detail: { status: 'invalid_api_key' } } });
+    }
+    if (u.endsWith('/v1/mcp') || u.endsWith('/v1/mcp-creative')) {
+      const auth = init.headers?.Authorization || '';
+      const body = JSON.parse(String(init.body || '{}'));
+      mcpCalls.push({ auth, method: body.method, tool: body.params?.name });
+      if (body.method === 'initialize') {
+        return makeResponse({
+          status: 200,
+          headers: { 'content-type': 'application/json', 'mcp-session-id': 'sess_1' },
+          json: { jsonrpc: '2.0', id: body.id, result: { protocolVersion: '2025-03-26', capabilities: { tools: {} }, serverInfo: { name: 'elevenlabs-mcp', version: '1.0' } } },
+        });
+      }
+      if (body.method === 'notifications/initialized') {
+        return makeResponse({ status: 202 });
+      }
+      if (body.method === 'tools/list') {
+        // Return SSE response to verify Streamable HTTP text/event-stream parsing!
+        const sse = `event: message\ndata: ${JSON.stringify({
+          jsonrpc: '2.0',
+          id: body.id,
+          result: {
+            tools: [
+              { name: 'text_to_speech', description: 'TTS', inputSchema: { type: 'object', properties: { text: { type: 'string' }, voice_id: { type: 'string' }, model_id: { type: 'string' } } } },
+              { name: 'generate_music', description: 'Music', inputSchema: { type: 'object', properties: { prompt: { type: 'string' } } } },
+            ],
+          },
+        })}\n\n`;
+        return makeResponse({ status: 200, headers: { 'content-type': 'text/event-stream' }, body: sse });
+      }
+      if (body.method === 'tools/call') {
+        if (auth === 'Bearer oauth_acc_soon_fresh' && body.params?.name === 'text_to_speech') {
+          // Simulate MCP quota_exceeded tool error -> should failover to Late account (and refresh its expired access token!)
+          return makeResponse({
+            status: 200,
+            json: { jsonrpc: '2.0', id: body.id, result: { isError: true, content: [{ type: 'text', text: 'quota_exceeded: insufficient credits' }] } },
+          });
+        }
+        if (auth === 'Bearer oauth_acc_late_refreshed' && body.params?.name === 'text_to_speech') {
+          return makeResponse({
+            status: 200,
+            json: { jsonrpc: '2.0', id: body.id, result: { content: [{ type: 'audio', mimeType: 'audio/mpeg', data: Buffer.from('MCP_MP3_50_OFF').toString('base64') }] } },
+          });
+        }
+        if (body.params?.name === 'generate_music') {
+          return makeResponse({
+            status: 200,
+            json: { jsonrpc: '2.0', id: body.id, result: { content: [{ type: 'text', text: '{"flow_url":"https://elevenlabs.io/flow/1"}' }] } },
+          });
+        }
+      }
+    }
+    return makeResponse({ status: 404, json: { detail: 'not found' } });
+  };
+
+  // Switch to MCP mode
+  const mcpModeCfg = updateElevenLabsSettings({ mode: 'mcp', mcpUrl: 'https://api.elevenlabs.io/v1/mcp-creative' }, { configPath: mcpConfigPath, now: NOW });
+  assert.equal(mcpModeCfg.mode, 'mcp');
+  assert.equal(mcpModeCfg.mcpUrl, 'https://api.elevenlabs.io/v1/mcp-creative');
+  assert.equal(elevenlabsAgentEnv({ ELEVENLABS_CONFIG_FILE: mcpConfigPath }).ELEVENLABS_MODE, 'mcp');
+
+  // Add an API-only account first -> in MCP mode it should be flagged as missing_oauth!
+  await saveElevenLabsConfig({ label: 'MCP-Late-25d', apiKey: 'sk_mcp_late_00000001' }, { configPath: mcpConfigPath, fetchImpl: mcpFetch, now: NOW });
+  let mcpSummary = getElevenLabsConfig({ configPath: mcpConfigPath, now: NOW });
+  assert.equal(mcpSummary.usableCount, 0);
+  assert.equal(mcpSummary.accounts[0].state, 'missing_oauth');
+
+  // Attach an expired access_token + valid refresh_token to MCP-Late-25d
+  await updateElevenLabsAccount(mcpSummary.accounts[0].id, {
+    oauth: {
+      access_token: 'oauth_acc_late_expired',
+      refresh_token: 'oauth_ref_late_v1',
+      expires_at: new Date(NOW - 60_000).toISOString(),
+    },
+    introspect: false,
+  }, { configPath: mcpConfigPath, fetchImpl: mcpFetch, now: NOW });
+
+  // Complete full OAuth 2.1 PKCE browser callback flow for a second account (Soon-2d)
+  const oauthMgr = createElevenLabsOAuthManager({
+    configPath: mcpConfigPath,
+    fetchImpl: mcpFetch,
+    callbackPorts: [29765, 29766, 29767],
+  });
+  const job = await oauthMgr.start({ label: 'MCP-Soon-2d' });
+  assert.equal(job.status, 'pending');
+  const authUrl = new URL(job.authUrl);
+  assert.equal(authUrl.searchParams.get('code_challenge_method'), 'S256');
+  const cbState = authUrl.searchParams.get('state');
+  const cbResp = await fetch(`${job.redirectUri}?code=test_code_123&state=${encodeURIComponent(cbState)}`);
+  assert.equal(cbResp.status, 200);
+  const doneJob = oauthMgr.get(job.jobId);
+  assert.equal(doneJob.status, 'completed');
+
+  // Earliest-expiring MCP account (MCP-Soon-2d, 2 days left) should be ranked #1 ahead of MCP-Late-25d (25 days left)!
+  const mcpSelected = await selectNextElevenLabsAccount({ requiredChars: 10 }, { configPath: mcpConfigPath, now: NOW });
+  assert.equal(mcpSelected.selected.label, 'MCP-Soon-2d');
+
+  // List MCP tools via SSE response
+  const toolsRes = await listMcpTools({ configPath: mcpConfigPath, fetchImpl: mcpFetch, now: NOW, refreshStale: false });
+  assert.equal(toolsRes.account.label, 'MCP-Soon-2d');
+  assert.deepEqual(toolsRes.tools.map(t => t.name), ['text_to_speech', 'generate_music']);
+
+  // Generic MCP tool call works
+  const musicRes = await callMcpTool({ name: 'generate_music', arguments: { prompt: 'lo-fi' }, configPath: mcpConfigPath, fetchImpl: mcpFetch, now: NOW, refreshStale: false });
+  assert.equal(musicRes.account.label, 'MCP-Soon-2d');
+
+  // Synthesize speech in MCP mode: tries MCP-Soon-2d first -> hits MCP quota_exceeded -> auto-refreshes MCP-Late-25d's expired token -> succeeds with 50%-off cost!
+  const mcpTts = await synthesizeSpeech({
+    text: '1234567890', // 10 chars -> 5 credits in MCP 50%-off mode
+    voiceId: 'voice_xyz',
+    configPath: mcpConfigPath,
+    fetchImpl: mcpFetch,
+    now: NOW,
+    refreshStale: false,
+  });
+  assert.equal(mcpTts.mode, 'mcp');
+  assert.equal(mcpTts.account.label, 'MCP-Late-25d');
+  assert.equal(mcpTts.buffer.toString('utf8'), 'MCP_MP3_50_OFF');
+  assert.equal(mcpTts.characterCost, 5);
+  assert.deepEqual(tokenRefreshCalls, ['oauth_ref_late_v1']);
+
+  // Export/import preserves mode, mcp_url, and oauth credentials
+  const mcpExported = exportElevenLabsConfig({ configPath: mcpConfigPath });
+  assert.equal(mcpExported.mode, 'mcp');
+  assert.equal(mcpExported.mcp_url, 'https://api.elevenlabs.io/v1/mcp-creative');
+  assert.ok(mcpExported.accounts.every(a => a.oauth?.refresh_token));
+  clearElevenLabsConfig({ configPath: mcpConfigPath });
+  const mcpReimported = importElevenLabsConfig({ text: JSON.stringify(mcpExported) }, { configPath: mcpConfigPath, now: NOW });
+  assert.equal(mcpReimported.mode, 'mcp');
+  assert.equal(mcpReimported.totalCount, 2);
+
+  console.log('PASS: elevenlabs multi-account API + MCP (50% off), OAuth PKCE, token refresh, quota introspection, expiry priority, failover, import/export, and CLI');
+} finally {
+  await fs.rm(tmpDir, { recursive: true, force: true });
+}

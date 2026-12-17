@@ -1,0 +1,25 @@
+{
+  "client_id": "https://cdn.jsdelivr.net/gh/mahaoyang/fox-cli@main/docs/elevenlabs-mcp-client.json",
+  "client_name": "Fox CLI",
+  "client_uri": "https://github.com/mahaoyang/fox-cli",
+  "redirect_uris": [
+    "http://127.0.0.1:18765/callback",
+    "http://localhost:18765/callback",
+    "http://127.0.0.1:18766/callback",
+    "http://localhost:18766/callback",
+    "http://127.0.0.1:18767/callback",
+    "http://localhost:18767/callback",
+    "http://127.0.0.1:18768/callback",
+    "http://localhost:18768/callback",
+    "http://127.0.0.1:18769/callback",
+    "http://localhost:18769/callback"
+  ],
+  "grant_types": [
+    "authorization_code",
+    "refresh_token"
+  ],
+  "response_types": [
+    "code"
+  ],
+  "token_endpoint_auth_method": "none"
+}

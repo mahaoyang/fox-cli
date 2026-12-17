@@ -33,12 +33,18 @@
 
 /* Unlayered: must outrank the generic .command-option span treatment. */
 .model-menu { min-width: 220px; max-width: min(380px, 100vw - 32px); max-height: min(60vh, 420px); overflow-y: auto; }
+.model-menu .model-menu-item { border-radius: var(--radius-6); }
 .model-menu .model-menu-item > span:first-child { margin: 0; font: inherit; color: inherit; flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .model-menu .model-menu-item:disabled { opacity: .45; cursor: not-allowed; }
-.model-menu .model-menu-more { display: flex; align-items: center; justify-content: space-between; gap: var(--space-8); width: 100%; margin-top: var(--space-4); padding: 9px var(--space-8) 7px; border: 0; border-top: 1px solid var(--line); border-radius: 0 0 var(--radius-2) var(--radius-2); box-shadow: none; color: var(--muted); font-size: var(--font-size-12); text-align: start; }
-.model-menu .model-menu-more:hover { color: var(--text); }
+.model-menu-divider { height: 1px; margin: var(--space-4) var(--space-6); background: color-mix(in srgb, var(--line) 80%, transparent); }
+.model-menu .model-menu-more { display: flex; align-items: center; justify-content: space-between; gap: var(--space-8); width: 100%; margin: 0; padding: 8px var(--space-8); border: 0; border-radius: var(--radius-6); box-shadow: none; color: var(--muted); font: var(--font-size-12)/1.3 var(--sans); text-align: start; transition: background var(--motion-fast) ease, color var(--motion-fast) ease; }
+.model-menu .model-menu-more > .model-menu-more-label { margin: 0; font: inherit; color: inherit; }
+.model-menu .model-menu-more:is(:hover, :focus-visible) { color: var(--text); }
+.model-menu .model-menu-chevron { width: 14px; height: 14px; flex: 0 0 14px; display: block; color: currentColor; opacity: .72; transition: transform var(--motion-fast) ease, opacity var(--motion-fast) ease; }
+.model-menu .model-menu-more:is(:hover, :focus-visible) .model-menu-chevron { opacity: 1; }
+.model-menu .model-menu-more.is-expanded .model-menu-chevron { transform: rotate(180deg); }
 .model-menu .model-menu-meta { flex: 0 0 auto; margin: 0; color: var(--muted); font-size: var(--font-size-11); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.model-menu .model-menu-check { margin-inline-start: 0; }
+.model-menu .model-menu-check { margin-inline-start: 0; width: 14px; flex: 0 0 14px; display: inline-flex; align-items: center; justify-content: center; }
 .model-menu .model-menu-check[aria-hidden="true"] { visibility: hidden; }
 .model-menu-note { margin: 0; padding: 6px var(--space-8) 4px; color: var(--muted); font-size: var(--font-size-11); }
 .model-menu-empty { margin: 0; padding: var(--space-8); color: var(--muted); font-size: var(--font-size-12); white-space: nowrap; }
