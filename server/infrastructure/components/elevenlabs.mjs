@@ -1006,7 +1006,7 @@ export function getBuiltinElevenLabsTool({ ROOT = '', DATA }) {
     name: 'elevenlabs',
     displayName: 'ElevenLabs',
     path: fs.existsSync(homeDir) ? homeDir : path.dirname(effectiveSkillPath || homeDir),
-    description: 'ElevenLabs 多账户 MCP（5折积分）与 API 双模式语音合成、音效与创意工具，支持自动自省额度/过期并优先消耗过期最早的账户',
+    description: 'ElevenLabs 多账户 MCP与 API 双模式语音合成、音效与创意工具，支持自动自省额度/过期并优先消耗过期最早的账户',
     contractPath: effectiveSkillPath,
     exists: Boolean(effectiveSkillPath),
     builtin: true,

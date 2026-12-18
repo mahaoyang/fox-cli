@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * ElevenLabs multi-account CLI tool (supports both MCP 50%-off mode and direct REST API mode).
+ * ElevenLabs multi-account CLI tool (supports both MCP and direct REST API mode).
  *
  * Features:
  *   - Respects configured mode (mcp | api) from Fox Settings (~/.config/elevenlabs/config.json)
@@ -68,7 +68,7 @@ function buildVoiceSettings(args) {
 }
 
 function printHelp() {
-  console.log(`ElevenLabs 多账户 CLI 工具（支持 MCP 5折积分 / 直连 API 双模式，优先消耗过期最早的可用账户）
+  console.log(`ElevenLabs 多账户 CLI 工具（支持 MCP / 直连 API 双模式，优先消耗过期最早的可用账户）
 
 用法:
   node elevenlabs_cli.mjs status [--refresh] [--mode mcp|api] [--json]

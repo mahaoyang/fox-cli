@@ -23,6 +23,7 @@ import {
   callMcpTool,
   createHttpProxyFetch,
   createSingboxProxyPool,
+  estimateCharacterCost,
   extractHy2ProxyNodes as extractCoreHy2Nodes,
   listMcpTools,
   synthesizeSpeech,
@@ -361,7 +362,7 @@ try {
         if (auth === 'Bearer oauth_acc_late_refreshed' && body.params?.name === 'text_to_speech') {
           return makeResponse({
             status: 200,
-            json: { jsonrpc: '2.0', id: body.id, result: { content: [{ type: 'audio', mimeType: 'audio/mpeg', data: Buffer.from('MCP_MP3_50_OFF').toString('base64') }] } },
+            json: { jsonrpc: '2.0', id: body.id, result: { content: [{ type: 'audio', mimeType: 'audio/mpeg', data: Buffer.from('MCP_MP3').toString('base64') }] } },
           });
         }
         if (body.params?.name === 'generate_music') {
@@ -428,9 +429,9 @@ try {
   const musicRes = await callMcpTool({ name: 'generate_music', arguments: { prompt: 'lo-fi' }, configPath: mcpConfigPath, fetchImpl: mcpFetch, now: NOW, refreshStale: false });
   assert.equal(musicRes.account.label, 'MCP-Soon-2d');
 
-  // Synthesize speech in MCP mode: tries MCP-Soon-2d first -> hits MCP quota_exceeded -> auto-refreshes MCP-Late-25d's expired token -> succeeds with 50%-off cost!
+  // Synthesize speech in MCP mode: tries MCP-Soon-2d first -> hits MCP quota_exceeded -> auto-refreshes MCP-Late-25d's expired token -> succeeds without a reported cost.
   const mcpTts = await synthesizeSpeech({
-    text: '1234567890', // 10 chars -> 5 credits in MCP 50%-off mode
+    text: '1234567890',
     voiceId: 'voice_xyz',
     configPath: mcpConfigPath,
     fetchImpl: mcpFetch,
@@ -439,8 +440,9 @@ try {
   });
   assert.equal(mcpTts.mode, 'mcp');
   assert.equal(mcpTts.account.label, 'MCP-Late-25d');
-  assert.equal(mcpTts.buffer.toString('utf8'), 'MCP_MP3_50_OFF');
-  assert.equal(mcpTts.characterCost, 5);
+  assert.equal(mcpTts.buffer.toString('utf8'), 'MCP_MP3');
+  assert.equal(mcpTts.characterCost, null);
+  assert.equal(mcpTts.account.remaining, 111000);
   assert.deepEqual(tokenRefreshCalls, ['oauth_ref_late_v1']);
 
   // Export/import preserves mode, mcp_url, and oauth credentials
@@ -492,8 +494,16 @@ try {
 
   let pollCount = 0;
   let capturedSpeechArgs = null;
+  let serverCount = 4;
+  let paidCalls = 0;
+  const balanceHeaders = [];
   const creativeFetch = async (url, init = {}) => {
     const u = String(url);
+    if (u.endsWith('/v1/user/subscription')) {
+      balanceHeaders.push(init.headers.Authorization);
+      if (serverCount === null) throw new Error('offline');
+      return makeResponse({ status: 200, json: { character_count: serverCount, character_limit: 131000 } });
+    }
     if (u === 'https://api.elevenlabs.io/v1/mcp-creative') {
       const body = JSON.parse(String(init.body || '{}'));
       if (body.method === 'initialize') {
@@ -545,6 +555,7 @@ try {
       }
       if (body.method === 'tools/call') {
         if (body.params?.name === 'creative_generate_speech') {
+          paidCalls++;
           capturedSpeechArgs = body.params.arguments;
           return makeResponse({
             status: 200,
@@ -609,6 +620,32 @@ try {
   assert.equal(pollCount, 1);
   assert.equal(creativeTts.buffer.toString('utf8'), 'CREATIVE_FLOW_MP3');
   assert.equal(creativeTts.characterCost, 4);
+
+  assert.equal(creativeTts.account.remaining, 130996);
+  assert.deepEqual(balanceHeaders, ['Bearer oauth_creative_tok']);
+  assert.equal(estimateCharacterCost('1234567890', 'eleven_v4', 'mcp'), 10);
+  assert.equal(estimateCharacterCost('1234567890', 'eleven_flash_v2_5', 'mcp'), 10);
+
+  // Reproduce mcp-call --chars followed by repeated async status polls.
+  const invoke = (name, requiredChars = 0) => callMcpTool({
+    name, requiredChars, deductChars: requiredChars > 0, arguments: {},
+    configPath: creativeConfigPath, fetchImpl: creativeFetch, now: NOW, refreshStale: false,
+  });
+  const submitted = await invoke('creative_generate_speech', 3266);
+  assert.equal(submitted.account.remaining, 130996);
+  serverCount += 1627;
+  for (let i = 0; i < 2; i++) {
+    const done = await invoke('creative_get_flow_run_status');
+    assert.equal(done.account.remaining, 129369);
+  }
+  assert.equal(JSON.parse(await fs.readFile(creativeConfigPath)).accounts[0].quota.remaining, 129369);
+  serverCount = null;
+  const offline = await invoke('creative_generate_speech', 100);
+  assert.equal(offline.account.remaining, null);
+  assert.equal(paidCalls, 3, 'a failed balance lookup must not replay a paid call');
+  assert.equal(JSON.parse(await fs.readFile(creativeConfigPath)).accounts[0].quota.checked_at, null);
+  serverCount = 1731;
+  assert.equal((await invoke('creative_get_flow_run_status')).account.remaining, 129269);
 
   // 10. Strict HY2 JSON parsing (both shared policy and vendor/elevenlabs/core.mjs)
   const fullSingboxJson = JSON.stringify({
@@ -827,7 +864,7 @@ try {
     localHttpProxy.close();
   }
 
-  console.log('PASS: elevenlabs multi-account API + MCP (50% off), OAuth PKCE, token refresh, quota introspection, expiry priority, failover, pagination, async creative flow, per-account HY2 proxy, import/export, and CLI');
+  console.log('PASS: elevenlabs multi-account API + MCP, OAuth PKCE, token refresh, quota introspection, expiry priority, failover, pagination, async creative flow, per-account HY2 proxy, import/export, and CLI');
 } finally {
   await fs.rm(tmpDir, { recursive: true, force: true });
 }

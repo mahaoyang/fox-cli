@@ -1918,8 +1918,8 @@ export function estimateCharacterCost(text, modelId = DEFAULT_MODEL_ID, mode = D
   const len = Array.from(String(text || '')).length;
   if (len <= 0) return 1;
   const m = String(modelId || '').toLowerCase();
-  let factor = (m.includes('flash') || m.includes('turbo')) ? 0.5 : 1;
-  if (normalizeMode(mode) === 'mcp') factor *= 0.5;
+  if (normalizeMode(mode) === 'mcp') return len;
+  const factor = (m.includes('flash') || m.includes('turbo')) ? 0.5 : 1;
   return Math.max(1, Math.ceil(len * factor));
 }
 
@@ -1932,6 +1932,29 @@ function persistStore(store) {
     mcp_client_id: store.mcpClientId,
     accounts: store.accounts,
   });
+}
+
+async function readMcpBalance(account, baseUrl, accountFetch, now) {
+  try {
+    const response = await accountFetch(`${normalizeBaseUrl(baseUrl)}/v1/user/subscription`, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${account.oauth.access_token}`, Accept: 'application/json' },
+      signal: AbortSignal.timeout(5000),
+    });
+    if (response.ok) {
+      const data = await response.json();
+      const count = finiteNonNeg(data?.character_count);
+      const limit = finiteNonNeg(data?.character_limit);
+      if (count !== null && limit !== null) {
+        return normalizeQuota({
+          ...account.quota, checked_at: new Date(now).toISOString(),
+          character_count: count, character_limit: limit, remaining: Math.max(0, limit - count),
+          error: null,
+        });
+      }
+    }
+  } catch { /* Retry on the next quota refresh, never replay the generation. */ }
+  return normalizeQuota({ ...account.quota, checked_at: null, character_count: null, remaining: null });
 }
 
 export async function callWithFailover({
@@ -2029,18 +2052,24 @@ export async function callWithFailover({
         markDirty: () => { dirty = true; },
       });
 
-      const cost = Number.isFinite(Number(response?.characterCost))
-        ? Math.max(0, Number(response.characterCost))
-        : (response?.deductChars ? requiredChars : 0);
-
-      if (cost > 0 && acc.quota && Number.isFinite(acc.quota.character_limit)) {
-        const nextCount = (acc.quota.character_count || 0) + cost;
-        acc.quota = {
-          ...acc.quota,
-          character_count: nextCount,
-          remaining: Math.max(0, acc.quota.character_limit - nextCount),
-        };
+      if (effectiveMode === 'mcp' && (response?.deductChars || response?.syncQuota)) {
+        // A flow can settle after submission. Read the absolute balance so repeated
+        // polls never debit it twice. A failed read must never retry a paid call.
+        acc.quota = await readMcpBalance(acc, store.baseUrl, accountFetch, now);
         dirty = true;
+      } else if (effectiveMode === 'api') {
+        const cost = Number.isFinite(Number(response?.characterCost))
+          ? Math.max(0, Number(response.characterCost))
+          : (response?.deductChars ? requiredChars : 0);
+        if (Number.isFinite(cost) && cost > 0 && Number.isFinite(acc.quota?.character_limit)) {
+          const nextCount = (acc.quota.character_count || 0) + cost;
+          acc.quota = {
+            ...acc.quota,
+            character_count: nextCount,
+            remaining: Math.max(0, acc.quota.character_limit - nextCount),
+          };
+          dirty = true;
+        }
       }
 
       if (dirty) persistStore(store);
@@ -2263,7 +2292,7 @@ function extractCreativeFlowCredits(statusData, startPayload = null) {
     let total = 0;
     let found = false;
     for (const gen of statusData.generations) {
-      const credits = Number(gen?.price?.credits);
+      const credits = finiteNonNeg(gen?.price?.credits);
       if (Number.isFinite(credits) && credits >= 0) {
         total += credits;
         found = true;
@@ -2277,7 +2306,7 @@ function extractCreativeFlowCredits(statusData, startPayload = null) {
     for (const item of startPayload.results) {
       if (item?.credit_costs && typeof item.credit_costs === 'object') {
         for (const val of Object.values(item.credit_costs)) {
-          const credits = Number(val);
+          const credits = finiteNonNeg(val);
           if (Number.isFinite(credits) && credits >= 0) {
             total += credits;
             found = true;
@@ -2498,7 +2527,13 @@ export async function callMcpTool({
           detail: toolResult,
         });
       }
-      return { toolResult };
+      const payload = parseMcpStructuredPayload(toolResult);
+      const completed = toolName === 'creative_get_flow_run_status' &&
+        Boolean(payload?.all_completed || payload?.generation_links?.length || payload?.has_failures);
+      const syncQuota = completed || Boolean(payload?.flow_id && toolName !== 'creative_get_flow_run_status' &&
+        (payload.session_ids?.length || payload.session_id)) ||
+        /^(creative_generate_|generate_|text_to_)/.test(toolName);
+      return { toolResult, syncQuota };
     },
   });
   return {
@@ -2833,7 +2868,7 @@ export async function synthesizeSpeech({
             return {
               buffer: flowMedia.buffer,
               contentType: flowMedia.contentType,
-              characterCost: flowMedia.credits ?? requiredChars,
+              characterCost: flowMedia.credits,
               toolName: ttsTool.name,
               mcpResult: flowMedia.statusData || toolResult,
             };
@@ -2849,7 +2884,7 @@ export async function synthesizeSpeech({
         return {
           buffer: media.buffer,
           contentType: media.contentType,
-          characterCost: requiredChars,
+          characterCost: null,
           toolName: ttsTool.name,
           mcpResult: toolResult,
         };
@@ -2858,7 +2893,7 @@ export async function synthesizeSpeech({
     return {
       buffer: result.buffer,
       contentType: result.contentType || 'audio/mpeg',
-      characterCost: result.characterCost ?? requiredChars,
+      characterCost: result.characterCost,
       mode: 'mcp',
       toolName: result.toolName,
       account: {
@@ -2940,8 +2975,7 @@ export async function generateSoundEffect({
   }
   const store = resolveAccountStore({ env, configPath });
   const effectiveMode = normalizeMode(mode || store.mode || DEFAULT_MODE);
-  const baseChars = Math.max(100, Math.round((Number(durationSeconds) || 5) * 40));
-  const requiredChars = effectiveMode === 'mcp' ? Math.max(50, Math.ceil(baseChars * 0.5)) : baseChars;
+  const requiredChars = Math.max(100, Math.round((Number(durationSeconds) || 5) * 40));
 
   if (effectiveMode === 'mcp') {
     const { result, account, attempted } = await callMcpWithFailover({
@@ -3021,7 +3055,7 @@ export async function generateSoundEffect({
             return {
               buffer: flowMedia.buffer,
               contentType: flowMedia.contentType,
-              characterCost: flowMedia.credits ?? requiredChars,
+              characterCost: flowMedia.credits,
               toolName: sfxTool.name,
             };
           }
@@ -3030,13 +3064,13 @@ export async function generateSoundEffect({
         if (!media) {
           throw new ElevenLabsError(`ElevenLabs MCP 工具「${sfxTool.name}」未返回可下载音频数据`, { status: 502, code: 'mcp_no_audio', detail: toolResult });
         }
-        return { buffer: media.buffer, contentType: media.contentType, characterCost: requiredChars, toolName: sfxTool.name };
+        return { buffer: media.buffer, contentType: media.contentType, characterCost: null, toolName: sfxTool.name };
       },
     });
     return {
       buffer: result.buffer,
       contentType: result.contentType || 'audio/mpeg',
-      characterCost: result.characterCost ?? requiredChars,
+      characterCost: result.characterCost,
       mode: 'mcp',
       toolName: result.toolName,
       account: {

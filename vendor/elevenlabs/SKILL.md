@@ -1,7 +1,7 @@
 # ElevenLabs 多账户语音合成与音频 API / MCP
 
-ElevenLabs 提供高质量多语言 TTS、音效生成、音乐、图像/视频与声音克隆，本工具内置**MCP（5折积分）与直连 API 双模式 + 多账户池调度**：
-- 在 **Fox CLI 设置 → 云厂商 → ElevenLabs** 可一键切换 **MCP（5折积分）** 或 **API（直连）** 模式；
+ElevenLabs 提供高质量多语言 TTS、音效生成、音乐、图像/视频与声音克隆，本工具内置**MCP与直连 API 双模式 + 多账户池调度**：
+- 在 **Fox CLI 设置 → 云厂商 → ElevenLabs** 可一键切换 **MCP** 或 **API（直连）** 模式；
 - 自动通过 `GET /v1/user/subscription` **自省每个账户的剩余额度、订阅状态与重置/到期时间**；
 - 自动跳过已停用、凭证无效、已过期、未完成当前模式授权或额度不足的账户；
 - **优先消耗过期/重置最早的可用账户**，单账户额度耗尽、OAuth 过期或限流时自动刷新令牌并故障转移到下一个账户。
@@ -10,6 +10,7 @@ ElevenLabs 提供高质量多语言 TTS、音效生成、音乐、图像/视频�
 
 - 账户在 **Fox CLI 设置 → 云厂商 → ElevenLabs** 中统一管理，保存于 `~/.config/elevenlabs/config.json`（或 `ELEVENLABS_CONFIG_FILE`）。
 - **API 模式**：使用账户的 `api_key`（`xi-api-key`）访问 `https://api.elevenlabs.io/v1/...`。
+- MCP 积分以服务端结算为准。`mcp-call --chars` 仅用于选择账户，不能据此推算实际扣费。异步生成完成后可用 `status --refresh` 核对余额。
 - **MCP 模式**：使用 ElevenLabs 官方 ElevenCreative Hosted MCP（`https://api.elevenlabs.io/v1/mcp-creative`）与 OAuth 2.1 Bearer 令牌（支持浏览器一键 OAuth 授权与自动 `refresh_token` 续期）。
 - **账户独立代理**：每个账户均可独立挂载 HY2 JSON 代理（通过 `sing-box` 运行，暂停或失败时自动阻止直连，不会回退直连）。
 - **严禁**打印、回显或将任何 `api_key` / `access_token` / `refresh_token` / 代理密码写入仓库或项目文件。
@@ -54,5 +55,5 @@ node <本文件所在目录>/elevenlabs_cli.mjs mcp-serve
 ## 常用模型与音质提示
 
 - `eleven_multilingual_v2`：多语言主力模型（中文/英文自然度高）。
-- `eleven_flash_v2_5` / `eleven_turbo_v2_5`：低延迟轻量模型（约 0.5x 消耗）。
+- `eleven_flash_v2_5` / `eleven_turbo_v2_5`：低延迟轻量模型。
 - Creator 套餐 API 最高支持 `mp3_44100_192`；`pcm_44100` 需 Pro 及以上套餐。
