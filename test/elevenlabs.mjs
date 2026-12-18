@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs/promises';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import {
@@ -15,13 +16,18 @@ import {
   saveElevenLabsConfig,
   selectNextElevenLabsAccount,
   updateElevenLabsAccount,
+  updateElevenLabsAccountProxy,
   updateElevenLabsSettings,
 } from '../server/infrastructure/components/elevenlabs.mjs';
 import {
   callMcpTool,
+  createHttpProxyFetch,
+  createSingboxProxyPool,
+  extractHy2ProxyNodes as extractCoreHy2Nodes,
   listMcpTools,
   synthesizeSpeech,
 } from '../vendor/elevenlabs/core.mjs';
+import { extractHy2ProxyNodes as extractSharedHy2Nodes } from '../shared/policies/proxy-config.js';
 
 for (const key of Object.keys(process.env)) {
   if (key.startsWith('ELEVENLABS_')) delete process.env[key];
@@ -604,7 +610,224 @@ try {
   assert.equal(creativeTts.buffer.toString('utf8'), 'CREATIVE_FLOW_MP3');
   assert.equal(creativeTts.characterCost, 4);
 
-  console.log('PASS: elevenlabs multi-account API + MCP (50% off), OAuth PKCE, token refresh, quota introspection, expiry priority, failover, pagination, async creative flow, import/export, and CLI');
+  // 10. Strict HY2 JSON parsing (both shared policy and vendor/elevenlabs/core.mjs)
+  const fullSingboxJson = JSON.stringify({
+    outbounds: [
+      { type: 'selector', tag: 'proxy', outbounds: ['ss-ignored', 'hy2-us', 'hy2-jp'], default: 'hy2-jp' },
+      { type: 'shadowsocks', tag: 'ss-ignored', server: '1.1.1.1', server_port: 8388, method: 'aes-128-gcm', password: 'ss_secret_password' },
+      { type: 'hysteria2', tag: 'hy2-us', server: 'us.example.com', server_port: 8443, password: 'secret_us_password', tls: { enabled: true, server_name: 'us.example.com' } },
+      { type: 'hysteria2', tag: 'hy2-jp', server: 'jp.example.com', server_port: 443, password: 'secret_jp_password', tls: { enabled: true, server_name: 'jp.example.com' } },
+      { type: 'direct', tag: 'direct' },
+    ],
+  });
+  for (const parseFn of [extractSharedHy2Nodes, extractCoreHy2Nodes]) {
+    const parsedNodes = parseFn(fullSingboxJson);
+    assert.equal(parsedNodes.length, 2, 'must extract only hysteria2 nodes and ignore shadowsocks/direct');
+    assert.equal(parsedNodes[0].label, 'hy2-jp', 'selector default HY2 node should come first');
+    assert.equal(parsedNodes[0].outbound.tag, 'proxy-out');
+    assert.equal(parsedNodes[1].label, 'hy2-us');
+    assert.throws(() => parseFn('hy2://pass@host:443'), /仅支持导入 HY2 JSON/);
+    assert.throws(() => parseFn(JSON.stringify({ type: 'shadowsocks', server: '1.1.1.1', server_port: 8388, method: 'aes-128-gcm', password: 'pw' })), /HY2/);
+  }
+
+  // 11. MCP workflow: shell -> attach HY2 proxy -> pause blocks direct -> OAuth callback & introspection go through account proxy & sync real name
+  const proxyConfigPath = path.join(tmpDir, 'proxy-flow-config.json');
+  updateElevenLabsSettings({ mode: 'mcp' }, { configPath: proxyConfigPath, now: NOW });
+
+  const shellCreated = await saveElevenLabsConfig({ shell: true }, { configPath: proxyConfigPath, now: NOW });
+  assert.equal(shellCreated.totalCount, 1);
+  assert.equal(shellCreated.usableCount, 0);
+  const shellId = shellCreated.accountId;
+  assert.equal(shellCreated.accounts[0].label, '待授权账户');
+  assert.equal(shellCreated.accounts[0].state, 'missing_oauth');
+  assert.equal(shellCreated.accounts[0].statusText, '待配代理');
+  assert.equal(shellCreated.accounts[0].proxy.configured, false);
+
+  const hy2Outbound = {
+    type: 'hysteria2',
+    tag: 'us-hy2',
+    server: 'us-proxy.example.com',
+    server_port: 8443,
+    password: 'super_secret_hy2_password',
+    tls: { enabled: true, server_name: 'us-proxy.example.com' },
+  };
+  let checkedOutbounds = [];
+  const mockCheckProxy = async (ob) => { checkedOutbounds.push(ob); };
+
+  const afterProxy = await updateElevenLabsAccountProxy(
+    shellId,
+    { json: JSON.stringify(hy2Outbound) },
+    { configPath: proxyConfigPath, checkProxy: mockCheckProxy, now: NOW },
+  );
+  assert.equal(checkedOutbounds.length, 1);
+  assert.equal(afterProxy.accounts[0].proxy.configured, true);
+  assert.equal(afterProxy.accounts[0].proxy.enabled, true);
+  assert.equal(afterProxy.accounts[0].proxy.label, 'us-hy2');
+  assert.equal(afterProxy.accounts[0].statusText, '待授权');
+  assert.equal(JSON.stringify(afterProxy).includes('super_secret_hy2_password'), false, 'proxy password must never leak to UI view');
+
+  // Pausing proxy must block OAuth start and mark account proxy_disabled (no direct fallback!)
+  const afterPause = await updateElevenLabsAccountProxy(shellId, { enabled: false }, { configPath: proxyConfigPath, now: NOW });
+  assert.equal(afterPause.accounts[0].state, 'proxy_disabled');
+  assert.equal(afterPause.accounts[0].usable, false);
+
+  const directLeakCalls = [];
+  const proxiedCalls = [];
+  const directForbiddenFetch = async (url) => {
+    directLeakCalls.push(String(url));
+    throw new Error(`Direct connection leaked to ${url}`);
+  };
+  const proxiedOAuthFetch = async (url, init = {}) => {
+    const u = String(url);
+    proxiedCalls.push(u);
+    if (u.includes('/oauth/token')) {
+      return makeResponse({ status: 200, json: { access_token: 'el_proxied_tok', refresh_token: 'el_proxied_ref', expires_in: 3600 } });
+    }
+    if (u.endsWith('/v1/user')) {
+      return makeResponse({ status: 200, json: { first_name: 'Alice', email: 'alice@example.com' } });
+    }
+    if (u.endsWith('/v1/user/subscription')) {
+      return makeResponse({
+        status: 200,
+        json: { tier: 'creator', status: 'active', character_count: 500, character_limit: 100000, next_character_count_reset_unix: NOW_UNIX + 12 * DAY },
+      });
+    }
+    return makeResponse({ status: 404, json: { detail: 'not found' } });
+  };
+
+  const proxiedOAuthMgr = createElevenLabsOAuthManager({
+    configPath: proxyConfigPath,
+    fetchImpl: directForbiddenFetch,
+    proxyResolver: async (acc) => {
+      assert.equal(acc.id, shellId);
+      assert.equal(acc.proxy.outbound.server, 'us-proxy.example.com');
+      return proxiedOAuthFetch;
+    },
+    callbackPorts: [29876, 29877],
+  });
+
+  await assert.rejects(() => proxiedOAuthMgr.start({ accountId: shellId }), /代理已暂停/);
+
+  // Re-enable proxy and run OAuth -> token exchange, /v1/user auto-name sync, and /v1/user/subscription must all go through account proxy
+  await updateElevenLabsAccountProxy(shellId, { enabled: true }, { configPath: proxyConfigPath, now: NOW });
+  const oauthJob = await proxiedOAuthMgr.start({ accountId: shellId });
+  const authUrlObj = new URL(oauthJob.authUrl);
+  const proxiedCbResp = await fetch(`${oauthJob.redirectUri}?code=proxied_code&state=${encodeURIComponent(authUrlObj.searchParams.get('state'))}`);
+  assert.equal(proxiedCbResp.status, 200);
+  const proxiedDoneJob = proxiedOAuthMgr.get(oauthJob.jobId);
+  assert.equal(proxiedDoneJob.status, 'completed');
+  assert.equal(directLeakCalls.length, 0, 'zero direct requests allowed when account has HY2 proxy');
+  assert.equal(proxiedCalls.some(u => u.includes('/oauth/token')), true);
+  assert.equal(proxiedCalls.some(u => u.endsWith('/v1/user')), true);
+  assert.equal(proxiedCalls.some(u => u.endsWith('/v1/user/subscription')), true);
+  const syncedAcc = proxiedDoneJob.config.accounts.find(a => a.id === shellId);
+  assert.equal(syncedAcc.label, 'Alice', 'shell account default label must sync to real user name on OAuth');
+  assert.equal(syncedAcc.usable, true);
+  assert.equal(syncedAcc.quota.remaining, 99500);
+
+  const brokenPath = path.join(tmpDir, 'broken-proxy.json');
+  await fs.writeFile(brokenPath, JSON.stringify({ accounts: [{ api_key: 'test', proxy: { outbound: {} } }] }));
+  assert.throws(() => getElevenLabsConfig({ configPath: brokenPath }), /HY2|hysteria2/i);
+
+  const pool = createSingboxProxyPool({ resolveBinary: async () => process.execPath });
+  const pendingAccount = { id: 'cancel', proxy: { outbound: hy2Outbound } };
+  const first = pool.ensureProxyUrl(pendingAccount);
+  const second = pool.ensureProxyUrl(pendingAccount);
+  pool.stopAccount(pendingAccount.id);
+  await Promise.all([first, second].map(task => assert.rejects(task, /启动已取消/)));
+
+  // 12. API mode direct add with HY2 proxy (no shell required) + real local HTTP proxy forwarding check
+  const targetServer = http.createServer((req, res) => {
+    if (req.url === '/v1/user/subscription') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({
+        tier: 'creator',
+        status: 'active',
+        character_count: 1000,
+        character_limit: 50000,
+        next_character_count_reset_unix: NOW_UNIX + 5 * DAY,
+      }));
+      return;
+    }
+    if (req.url?.startsWith('/v1/text-to-speech/')) {
+      res.writeHead(200, { 'Content-Type': 'audio/mpeg', 'character-cost': '5' });
+      res.end(Buffer.from('PROXIED_API_MP3'));
+      return;
+    }
+    res.writeHead(404).end();
+  });
+  await new Promise(resolve => targetServer.listen(0, '127.0.0.1', resolve));
+  const targetPort = targetServer.address().port;
+
+  let proxyHits = 0;
+  const localHttpProxy = http.createServer((req, res) => {
+    proxyHits++;
+    const upstream = new URL(req.url);
+    const fwd = http.request({
+      hostname: upstream.hostname,
+      port: upstream.port,
+      path: `${upstream.pathname}${upstream.search}`,
+      method: req.method,
+      headers: req.headers,
+    }, upRes => {
+      res.writeHead(upRes.statusCode || 502, upRes.headers);
+      upRes.pipe(res);
+    });
+    req.pipe(fwd);
+  });
+  await new Promise(resolve => localHttpProxy.listen(0, '127.0.0.1', resolve));
+  const proxyPort = localHttpProxy.address().port;
+
+  try {
+    const apiProxyCfgPath = path.join(tmpDir, 'api-proxy-config.json');
+    const localProxyResolver = async () => createHttpProxyFetch(`http://127.0.0.1:${proxyPort}`);
+    const apiAdded = await saveElevenLabsConfig(
+      {
+        label: 'API-HY2',
+        apiKey: 'sk_api_hy2_000000001',
+        mode: 'api',
+        baseUrl: `http://127.0.0.1:${targetPort}`,
+        proxy: { label: 'jp-hy2', outbound: hy2Outbound, enabled: true },
+      },
+      {
+        configPath: apiProxyCfgPath,
+        fetchImpl: directForbiddenFetch,
+        proxyResolver: localProxyResolver,
+        checkProxy: mockCheckProxy,
+        now: NOW,
+      },
+    );
+    assert.equal(apiAdded.accounts[0].proxy.configured, true);
+    assert.equal(elevenlabsAgentEnv({ ELEVENLABS_CONFIG_FILE: apiProxyCfgPath }).ELEVENLABS_API_KEY, undefined);
+    assert.equal(apiAdded.accounts[0].quota.remaining, 49000);
+    assert.equal(proxyHits, 1);
+
+    const apiProxiedTts = await synthesizeSpeech({
+      text: 'Hello',
+      mode: 'api',
+      configPath: apiProxyCfgPath,
+      fetchImpl: directForbiddenFetch,
+      proxyResolver: localProxyResolver,
+      refreshStale: false,
+      now: NOW,
+    });
+    assert.equal(apiProxiedTts.buffer.toString('utf8'), 'PROXIED_API_MP3');
+    assert.equal(proxyHits, 2);
+    assert.equal(directLeakCalls.length, 0);
+
+    // Export & import preserves account HY2 proxy
+    const exportedProxyCfg = exportElevenLabsConfig({ configPath: apiProxyCfgPath });
+    assert.equal(exportedProxyCfg.accounts[0].proxy.outbound.server, 'us-proxy.example.com');
+    const reimportedPath = path.join(tmpDir, 'api-proxy-reimport.json');
+    const reimported = importElevenLabsConfig({ text: JSON.stringify(exportedProxyCfg) }, { configPath: reimportedPath, now: NOW });
+    assert.equal(reimported.accounts[0].proxy.configured, true);
+    assert.equal(reimported.accounts[0].proxy.label, 'jp-hy2');
+  } finally {
+    targetServer.close();
+    localHttpProxy.close();
+  }
+
+  console.log('PASS: elevenlabs multi-account API + MCP (50% off), OAuth PKCE, token refresh, quota introspection, expiry priority, failover, pagination, async creative flow, per-account HY2 proxy, import/export, and CLI');
 } finally {
   await fs.rm(tmpDir, { recursive: true, force: true });
 }

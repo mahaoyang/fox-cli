@@ -194,3 +194,90 @@ export function parseChannelProxy(input) {
   }
   fail('请粘贴 hy2://、ss://、http(s)://、socks5:// 链接，或拖入 sing-box JSON 配置');
 }
+
+export function extractHy2ProxyNodes(input) {
+  let text = String(input ?? '').replace(/^\uFEFF/, '').trim();
+  if (!text) fail('请拖入或选择 HY2 JSON 配置文件');
+  if (text.length > 900000) fail('代理配置过大');
+  if (!text.startsWith('{') && !text.startsWith('[')) {
+    fail('仅支持导入 HY2 JSON 配置（.json 文件）');
+  }
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch (e) {
+    fail(e instanceof SyntaxError ? 'JSON 格式不完整或有语法错误' : e.message);
+  }
+  const nodes = Array.isArray(data) ? data : (Array.isArray(data?.outbounds) ? data.outbounds : [data]);
+  const byTag = new Map(nodes.filter(n => typeof n?.tag === 'string').map(n => [n.tag, n]));
+  const isHy2 = n => n && n.type === 'hysteria2';
+  const selectors = nodes.filter(n => n && ['selector', 'urltest'].includes(n.type) && Array.isArray(n.outbounds));
+
+  const expand = (tag, seen = new Set()) => {
+    if (seen.has(tag)) return [];
+    const node = byTag.get(tag);
+    if (!node) return [];
+    if (isHy2(node)) return [{ node, path: [node.tag || tag] }];
+    if (!['selector', 'urltest'].includes(node.type) || !Array.isArray(node.outbounds)) return [];
+    const nextSeen = new Set(seen);
+    nextSeen.add(tag);
+    return node.outbounds.flatMap(child => expand(child, nextSeen).map(entry => ({ ...entry, path: [node.tag || tag, ...entry.path] })));
+  };
+
+  let candidates;
+  if (selectors.length) {
+    candidates = selectors.flatMap(group => {
+      const entries = group.outbounds.flatMap(tag => expand(tag).map(entry => ({ ...entry, group })));
+      const defaultTag = typeof group.default === 'string' ? group.default : '';
+      if (defaultTag) {
+        entries.sort((a, b) => Number(b.path.includes(defaultTag) || b.node.tag === defaultTag) - Number(a.path.includes(defaultTag) || a.node.tag === defaultTag));
+      }
+      return entries;
+    });
+    if (!candidates.length) {
+      candidates = nodes.filter(isHy2).map(node => ({ node, path: [node.tag || `${node.server}:${node.server_port}`] }));
+    }
+  } else {
+    candidates = nodes.filter(isHy2).map(node => ({ node, path: [node.tag || `${node.server}:${node.server_port}`] }));
+  }
+
+  const seenKey = new Set();
+  const deduped = [];
+  for (const entry of candidates) {
+    const n = entry.node;
+    const key = `${n.server || ''}|${n.server_port || ''}|${n.tag || ''}`;
+    if (seenKey.has(key)) continue;
+    seenKey.add(key);
+    deduped.push(entry);
+  }
+  if (!deduped.length) fail('JSON 中未找到可用的 HY2（hysteria2）节点');
+
+  return deduped.map(({ node: n }, index) => {
+    const outbound = validateOutbound(n);
+    const rawTag = String(n.tag || '').trim();
+    const endpoint = `${outbound.server}:${outbound.server_port}`;
+    const label = rawTag && rawTag !== 'proxy-out' ? rawTag : endpoint;
+    const name = rawTag && rawTag !== 'proxy-out' && !rawTag.includes(outbound.server)
+      ? `${rawTag} (${endpoint})`
+      : endpoint;
+    return {
+      name,
+      label,
+      server: outbound.server,
+      serverPort: outbound.server_port,
+      outbound,
+      value: JSON.stringify(outbound),
+      default: index === 0,
+    };
+  });
+}
+
+export function parseHy2ProxyJson(input) {
+  const nodes = extractHy2ProxyNodes(input);
+  return {
+    label: nodes[0].label,
+    name: nodes[0].name,
+    outbound: nodes[0].outbound,
+    nodes,
+  };
+}

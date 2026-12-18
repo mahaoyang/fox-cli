@@ -27,7 +27,7 @@ export async function registerComponents({ ROOT, DATA, runtimes, local }) {
     loadOptionalComponent('compshare', async () => (await import('../infrastructure/components/compshare-cli.mjs')).createCompshareComponent({ ROOT, DATA })),
     loadOptionalComponent('xiangongyun', async () => (await import('../infrastructure/components/xiangongyun.mjs')).createXiangongyunComponent({ ROOT, DATA })),
     loadOptionalComponent('fish-audio', async () => (await import('../infrastructure/components/fish-audio.mjs')).createFishAudioComponent({ ROOT, DATA })),
-    loadOptionalComponent('elevenlabs', async () => (await import('../infrastructure/components/elevenlabs.mjs')).createElevenLabsComponent({ ROOT, DATA })),
+    loadOptionalComponent('elevenlabs', async () => (await import('../infrastructure/components/elevenlabs.mjs')).createElevenLabsComponent({ ROOT, DATA, runtimes })),
     loadOptionalComponent('featurize', async () => (await import('../infrastructure/components/featurize.mjs')).createFeaturizeComponent({ ROOT })),
     loadOptionalComponent('media-postprocess', async () => (await import('../infrastructure/components/media-postprocess.mjs')).createMediaPostprocessComponent({ ROOT, DATA })),
     loadOptionalComponent('channel-bridge', async () => {

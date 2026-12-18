@@ -21,6 +21,7 @@ import {
   MCP_PROTOCOL_VERSION,
   buildConfigSummary,
   callMcpTool,
+  closeDefaultProxyPool,
   generateSoundEffect,
   listMcpTools,
   listModels,
@@ -101,11 +102,12 @@ async function cmdStatus(args) {
   for (const acc of summary.accounts) {
     const rank = acc.priorityRank ? `#${acc.priorityRank}` : ' -';
     const creds = [acc.hasOAuth && 'MCP', acc.hasApiKey && 'API'].filter(Boolean).join('+') || '无凭证';
+    const proxyTag = acc.proxy?.configured ? (acc.proxy.enabled ? ` [HY2:${acc.proxy.label}]` : ' [HY2已停]') : '';
     const rem = acc.quota?.remaining != null ? `${acc.quota.remaining.toLocaleString()}/${(acc.quota.characterLimit ?? 0).toLocaleString()}` : '未知额度';
     const exp = acc.effectiveExpiresAt ? `${acc.effectiveExpiresAt.slice(0, 10)}${acc.daysUntilExpiry != null ? ` (${acc.daysUntilExpiry}天)` : ''}` : '未知到期';
     const tier = acc.quota?.tier ? `[${acc.quota.tier}]` : '';
     const extra = acc.expiredReason || acc.quota?.error || '';
-    console.log(`  ${rank} ${acc.label} (${creds}${acc.apiKeyMasked ? ` ${acc.apiKeyMasked}` : ''}) ${tier} | ${acc.statusText} | 剩余 ${rem} | 到期/重置 ${exp}${extra ? ` | ${extra}` : ''}`);
+    console.log(`  ${rank} ${acc.label} (${creds}${acc.apiKeyMasked ? ` ${acc.apiKeyMasked}` : ''})${proxyTag} ${tier} | ${acc.statusText} | 剩余 ${rem} | 到期/重置 ${exp}${extra ? ` | ${extra}` : ''}`);
   }
 }
 
@@ -384,7 +386,11 @@ async function main() {
   throw new Error(`未知子命令：${cmd}（运行 --help 查看用法）`);
 }
 
-main().catch(error => {
-  console.error(error?.message || String(error));
-  process.exit(1);
-});
+main()
+  .catch(error => {
+    console.error(error?.message || String(error));
+    process.exitCode = 1;
+  })
+  .finally(() => {
+    closeDefaultProxyPool();
+  });

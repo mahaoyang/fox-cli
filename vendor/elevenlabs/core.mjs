@@ -1,7 +1,12 @@
+import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import http from 'node:http';
+import https from 'node:https';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import tls from 'node:tls';
 
 export const DEFAULT_BASE_URL = 'https://api.elevenlabs.io';
 export const CREATIVE_MCP_URL = 'https://api.elevenlabs.io/v1/mcp-creative';
@@ -196,13 +201,201 @@ export function normalizeOAuth(raw) {
   };
 }
 
+export function isDefaultAccountLabel(value) {
+  const s = String(value || '').trim();
+  if (!s) return true;
+  return /^(待授权账户|未命名账户|ElevenLabs 账户|MCP 账户|默认账户|账户)(\s*\d+)?$/i.test(s);
+}
+
+export function validateHy2Outbound(n) {
+  if (!n || typeof n !== 'object' || n.type !== 'hysteria2') {
+    throw new Error('仅支持 HY2（hysteria2）节点');
+  }
+  if (typeof n.server !== 'string' || !n.server.trim() || /[\s/@?#]/.test(n.server)) {
+    throw new Error('HY2 服务器地址无效，请只填写主机名或 IP');
+  }
+  if (!Number.isInteger(n.server_port) || n.server_port < 1 || n.server_port > 65535) {
+    throw new Error('HY2 端口必须为 1–65535');
+  }
+  if (typeof n.password !== 'string' || !n.password) {
+    throw new Error('HY2 密码不能为空');
+  }
+  if (n.detour) {
+    throw new Error('暂不支持依赖其他出站的链式节点');
+  }
+  if (!n.tls || n.tls.enabled !== true) {
+    throw new Error('HY2 必须启用 TLS');
+  }
+  if (n.tls.insecure !== undefined && typeof n.tls.insecure !== 'boolean') {
+    throw new Error('TLS insecure 必须是 true 或 false');
+  }
+  if (n.obfs && (n.obfs.type !== 'salamander' || typeof n.obfs.password !== 'string' || !n.obfs.password)) {
+    throw new Error('HY2 混淆需要 salamander 和非空密码');
+  }
+  return { ...n, tag: 'proxy-out' };
+}
+
+export function extractHy2ProxyNodes(input) {
+  const text = String(input ?? '').replace(/^\uFEFF/, '').trim();
+  if (!text) throw new Error('请拖入或选择 HY2 JSON 配置文件');
+  if (text.length > 900000) throw new Error('代理配置过大');
+  if (!text.startsWith('{') && !text.startsWith('[')) {
+    throw new Error('仅支持导入 HY2 JSON 配置（.json 文件）');
+  }
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch (e) {
+    throw new Error(e instanceof SyntaxError ? 'JSON 格式不完整或有语法错误' : e.message);
+  }
+  const nodes = Array.isArray(data) ? data : (Array.isArray(data?.outbounds) ? data.outbounds : [data]);
+  const byTag = new Map(nodes.filter(n => typeof n?.tag === 'string').map(n => [n.tag, n]));
+  const isHy2 = n => n && n.type === 'hysteria2';
+  const selectors = nodes.filter(n => n && ['selector', 'urltest'].includes(n.type) && Array.isArray(n.outbounds));
+
+  const expand = (tag, seen = new Set()) => {
+    if (seen.has(tag)) return [];
+    const node = byTag.get(tag);
+    if (!node) return [];
+    if (isHy2(node)) return [{ node, path: [node.tag || tag] }];
+    if (!['selector', 'urltest'].includes(node.type) || !Array.isArray(node.outbounds)) return [];
+    const nextSeen = new Set(seen);
+    nextSeen.add(tag);
+    return node.outbounds.flatMap(child => expand(child, nextSeen).map(entry => ({ ...entry, path: [node.tag || tag, ...entry.path] })));
+  };
+
+  let candidates;
+  if (selectors.length) {
+    candidates = selectors.flatMap(group => {
+      const entries = group.outbounds.flatMap(tag => expand(tag).map(entry => ({ ...entry, group })));
+      const defaultTag = typeof group.default === 'string' ? group.default : '';
+      if (defaultTag) {
+        entries.sort((a, b) => Number(b.path.includes(defaultTag) || b.node.tag === defaultTag) - Number(a.path.includes(defaultTag) || a.node.tag === defaultTag));
+      }
+      return entries;
+    });
+    if (!candidates.length) {
+      candidates = nodes.filter(isHy2).map(node => ({ node, path: [node.tag || `${node.server}:${node.server_port}`] }));
+    }
+  } else {
+    candidates = nodes.filter(isHy2).map(node => ({ node, path: [node.tag || `${node.server}:${node.server_port}`] }));
+  }
+
+  const seenKey = new Set();
+  const deduped = [];
+  for (const entry of candidates) {
+    const n = entry.node;
+    const key = `${n.server || ''}|${n.server_port || ''}|${n.tag || ''}`;
+    if (seenKey.has(key)) continue;
+    seenKey.add(key);
+    deduped.push(entry);
+  }
+  if (!deduped.length) throw new Error('JSON 中未找到可用的 HY2（hysteria2）节点');
+
+  return deduped.map(({ node: n }, index) => {
+    const outbound = validateHy2Outbound(n);
+    const rawTag = String(n.tag || '').trim();
+    const endpoint = `${outbound.server}:${outbound.server_port}`;
+    const label = rawTag && rawTag !== 'proxy-out' ? rawTag : endpoint;
+    const name = rawTag && rawTag !== 'proxy-out' && !rawTag.includes(outbound.server)
+      ? `${rawTag} (${endpoint})`
+      : endpoint;
+    return {
+      name,
+      label,
+      server: outbound.server,
+      serverPort: outbound.server_port,
+      outbound,
+      value: JSON.stringify(outbound),
+      default: index === 0,
+    };
+  });
+}
+
+export function normalizeAccountProxy(raw, { strict = true } = {}) {
+  if (raw === undefined || raw === null || raw === '') return null;
+  try {
+    if (typeof raw === 'string') {
+      const nodes = extractHy2ProxyNodes(raw);
+      return {
+        label: nodes[0].label,
+        enabled: true,
+        outbound: nodes[0].outbound,
+      };
+    }
+    if (typeof raw !== 'object' || Array.isArray(raw)) {
+      if (strict) throw new Error('代理配置格式无效，请导入 HY2 JSON');
+      return null;
+    }
+    if (raw.json && typeof raw.json === 'string') {
+      const nodes = extractHy2ProxyNodes(raw.json);
+      return {
+        label: String(raw.label || nodes[0].label).trim() || nodes[0].label,
+        enabled: raw.enabled !== false,
+        outbound: nodes[0].outbound,
+      };
+    }
+    if (raw.outbound && typeof raw.outbound === 'object') {
+      const outbound = validateHy2Outbound(raw.outbound);
+      const endpoint = `${outbound.server}:${outbound.server_port}`;
+      const rawTag = String(raw.outbound.tag || '').trim();
+      const fallbackLabel = rawTag && rawTag !== 'proxy-out' ? rawTag : endpoint;
+      return {
+        label: String(raw.label || fallbackLabel).trim() || fallbackLabel,
+        enabled: raw.enabled !== false,
+        outbound,
+      };
+    }
+    if (raw.type === 'hysteria2' || Array.isArray(raw.outbounds)) {
+      const nodes = extractHy2ProxyNodes(JSON.stringify(raw));
+      return {
+        label: String(raw.label || nodes[0].label).trim() || nodes[0].label,
+        enabled: raw.enabled !== false,
+        outbound: nodes[0].outbound,
+      };
+    }
+    if (strict) throw new Error('仅支持 HY2 JSON 代理配置');
+    return null;
+  } catch (error) {
+    if (strict) throw error;
+    return null;
+  }
+}
+
+export function sanitizeProxyView(proxy) {
+  if (!proxy?.outbound) {
+    return {
+      configured: false,
+      enabled: true,
+      type: '',
+      label: '',
+      server: '',
+      serverPort: null,
+    };
+  }
+  const ob = proxy.outbound;
+  const endpoint = `${ob.server}:${ob.server_port}`;
+  return {
+    configured: true,
+    enabled: proxy.enabled !== false,
+    type: 'hysteria2',
+    label: String(proxy.label || endpoint),
+    server: ob.server,
+    serverPort: ob.server_port,
+  };
+}
+
 function normalizeAccount(raw, index = 0) {
   if (!raw || typeof raw !== 'object') return null;
   const apiKey = String(raw.api_key ?? raw.apiKey ?? raw.key ?? '').trim();
   const oauth = normalizeOAuth(raw.oauth);
-  if (!apiKey && !oauth) return null;
+  const proxy = normalizeAccountProxy(raw.proxy, { strict: true });
+  const hasId = Boolean(String(raw.id || '').trim());
+  const isShell = !apiKey && !oauth;
+  if (isShell && !hasId && !proxy && !raw.label && !raw.name) return null;
   const id = String(raw.id || '').trim() || `el_${crypto.randomBytes(4).toString('hex')}`;
-  const label = String(raw.label ?? raw.name ?? '').trim() || `账户 ${index + 1}`;
+  const defaultLabel = isShell ? (index > 0 ? `待授权账户 ${index + 1}` : '待授权账户') : `账户 ${index + 1}`;
+  const label = String(raw.label ?? raw.name ?? '').trim() || defaultLabel;
   let expiresAt = null;
   try { expiresAt = parseExpiresAt(raw.expires_at ?? raw.expiresAt ?? null); } catch { expiresAt = null; }
   return {
@@ -210,6 +403,7 @@ function normalizeAccount(raw, index = 0) {
     label,
     api_key: apiKey,
     oauth,
+    proxy,
     enabled: raw.enabled !== false,
     expires_at: expiresAt,
     quota: normalizeQuota(raw.quota),
@@ -260,6 +454,7 @@ export function readRawConfig(filePath) {
       label: parsed.label || '默认账户',
       api_key: parsed.api_key || parsed.apiKey,
       oauth: parsed.oauth,
+      proxy: parsed.proxy,
       enabled: parsed.enabled !== false,
       expires_at: parsed.expires_at ?? parsed.expiresAt ?? null,
       quota: parsed.quota,
@@ -341,6 +536,10 @@ export function evaluateAccount(account, { mode = DEFAULT_MODE, now = Date.now()
   const quota = account?.quota || null;
   const oauth = account?.oauth || null;
   const enabled = account?.enabled !== false;
+  const proxy = account?.proxy?.outbound ? account.proxy : null;
+  const hasProxy = Boolean(proxy);
+  const proxyEnabled = hasProxy ? proxy.enabled !== false : true;
+  const proxyDisabled = hasProxy && !proxyEnabled;
   const hasApiKey = Boolean(String(account?.api_key || '').trim());
   const hasOAuth = Boolean(oauth && (oauth.access_token || oauth.refresh_token));
   const oauthAccessExpMs = parseExpiresAtMs(oauth?.expires_at);
@@ -403,7 +602,7 @@ export function evaluateAccount(account, { mode = DEFAULT_MODE, now = Date.now()
   const insufficient = remaining !== null && remaining < requiredChars && !allowedToExtend;
   const usesOverage = remaining !== null && remaining < requiredChars && allowedToExtend;
 
-  const usable = enabled && !missingCredential && !expired && !insufficient;
+  const usable = enabled && !proxyDisabled && !missingCredential && !expired && !insufficient;
   const daysUntilExpiry = effectiveExpiresMs !== null
     ? Math.ceil((effectiveExpiresMs - now) / (24 * 60 * 60 * 1000))
     : null;
@@ -414,12 +613,15 @@ export function evaluateAccount(account, { mode = DEFAULT_MODE, now = Date.now()
   if (!enabled) {
     state = 'disabled';
     statusText = '已停用';
+  } else if (proxyDisabled) {
+    state = 'proxy_disabled';
+    statusText = '代理已停';
   } else if (subscriptionExpired) {
     state = 'expired';
     statusText = '已过期';
   } else if (missingCredential) {
     state = effectiveMode === 'mcp' ? 'missing_oauth' : 'missing_api_key';
-    statusText = effectiveMode === 'mcp' ? '待 MCP 授权' : '未配 API Key';
+    statusText = effectiveMode === 'mcp' ? (!hasProxy && !hasApiKey ? '待配代理' : '待授权') : '未配 API Key';
   } else if (authInvalid) {
     state = 'invalid';
     statusText = effectiveMode === 'mcp' ? 'MCP 授权失效' : 'Key 无效';
@@ -444,6 +646,9 @@ export function evaluateAccount(account, { mode = DEFAULT_MODE, now = Date.now()
     account,
     mode: effectiveMode,
     enabled,
+    hasProxy,
+    proxyEnabled,
+    proxyDisabled,
     hasApiKey,
     hasOAuth,
     missingCredential,
@@ -865,12 +1070,533 @@ export async function openMcpSession({ mcpUrl = DEFAULT_MCP_URL, accessToken, fe
   return { sessionId: init.sessionId, serverInfo: init.result?.serverInfo || null, capabilities: init.result?.capabilities || {} };
 }
 
+function getFreeLoopbackPort() {
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.unref();
+    srv.once('error', reject);
+    srv.listen(0, '127.0.0.1', () => {
+      const addr = srv.address();
+      const port = typeof addr === 'object' && addr ? addr.port : 0;
+      srv.close(err => (err ? reject(err) : resolve(port)));
+    });
+  });
+}
+
+function waitForLoopbackPort(port, timeoutMs = 5000) {
+  return new Promise((resolve, reject) => {
+    const deadline = Date.now() + timeoutMs;
+    let timer = null;
+    let socket = null;
+    let settled = false;
+    const finish = (err) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      socket?.destroy();
+      if (err) reject(err);
+      else resolve();
+    };
+    const probe = () => {
+      if (settled) return;
+      socket = net.connect({ host: '127.0.0.1', port });
+      socket.once('connect', () => finish());
+      socket.once('error', () => {
+        socket.destroy();
+        if (settled) return;
+        if (Date.now() >= deadline) finish(new Error('sing-box 本地代理启动超时'));
+        else timer = setTimeout(probe, 120);
+      });
+    };
+    probe();
+  });
+}
+
+function readManagedSingboxPath(dataDir) {
+  if (!dataDir) return '';
+  try {
+    const versionsFile = path.join(dataDir, 'runtimes', 'versions.json');
+    if (!fs.existsSync(versionsFile)) return '';
+    const records = JSON.parse(fs.readFileSync(versionsFile, 'utf8'));
+    const rec = records?.['sing-box'];
+    const current = String(rec?.current || '').trim();
+    if (!current) return '';
+    const exeName = process.platform === 'win32' ? 'sing-box.exe' : 'sing-box';
+    const candidate = path.join(dataDir, 'runtimes', 'sing-box', current, exeName);
+    if (fs.existsSync(candidate)) return candidate;
+  } catch { /* ignore */ }
+  return '';
+}
+
+export function resolveSingboxBinary({ singboxPath = '', env = process.env } = {}) {
+  const direct = String(singboxPath || env?.ELEVENLABS_SINGBOX_BIN || '').trim();
+  if (direct && fs.existsSync(direct)) return direct;
+
+  const dataDirs = [];
+  if (env?.FOX_CLI_DATA_DIR) dataDirs.push(String(env.FOX_CLI_DATA_DIR));
+  const home = os.homedir();
+  dataDirs.push(path.join(home, '.fox-cli-manager'));
+  // When running inside a Fox profile HOME (e.g. ~/.fox-cli-manager/profiles/<id>), walk up to .fox-cli-manager.
+  const profileMarker = `${path.sep}.fox-cli-manager${path.sep}profiles${path.sep}`;
+  const markerIdx = home.indexOf(profileMarker);
+  if (markerIdx >= 0) {
+    dataDirs.push(home.slice(0, markerIdx + `${path.sep}.fox-cli-manager`.length));
+  }
+  if (env?.USERPROFILE) {
+    dataDirs.push(path.join(env.USERPROFILE, '.fox-cli-manager'));
+  }
+  for (const dir of dataDirs) {
+    const managed = readManagedSingboxPath(dir);
+    if (managed) return managed;
+  }
+
+  const exeNames = process.platform === 'win32' ? ['sing-box.exe', 'sing-box'] : ['sing-box'];
+  const pathEnv = String(env?.PATH || process.env.PATH || '');
+  for (const dir of pathEnv.split(path.delimiter).filter(Boolean)) {
+    for (const exe of exeNames) {
+      const full = path.join(dir, exe);
+      try {
+        if (fs.existsSync(full) && fs.statSync(full).isFile()) return full;
+      } catch { /* ignore */ }
+    }
+  }
+  return '';
+}
+
+function sanitizeSingboxError(stderr, outbound) {
+  let msg = String(stderr || '').trim();
+  if (outbound?.password) msg = msg.replaceAll(outbound.password, '***');
+  if (outbound?.obfs?.password) msg = msg.replaceAll(outbound.obfs.password, '***');
+  return msg;
+}
+
+export async function checkHy2ProxyConfig(outbound, { singboxPath = '', env = process.env, tempDir = '' } = {}) {
+  const valid = validateHy2Outbound(outbound);
+  const binary = resolveSingboxBinary({ singboxPath, env });
+  if (!binary) {
+    throw new Error('未找到 sing-box，无法校验和启用代理（已阻止直连）');
+  }
+  const dir = tempDir || path.join(os.tmpdir(), 'fox-elevenlabs-proxies');
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const cfgPath = path.join(dir, `check.${process.pid}.${crypto.randomBytes(4).toString('hex')}.json`);
+  const cfg = { outbounds: [valid], route: { final: 'proxy-out' } };
+  fs.writeFileSync(cfgPath, JSON.stringify(cfg), { encoding: 'utf8', mode: 0o600 });
+  try {
+    await new Promise((resolve, reject) => {
+      const child = spawn(binary, ['check', '-c', cfgPath], {
+        stdio: ['ignore', 'ignore', 'pipe'],
+        windowsHide: true,
+      });
+      let stderr = '';
+      const timer = setTimeout(() => {
+        try { child.kill('SIGKILL'); } catch { /* ignore */ }
+        reject(new Error('sing-box 代理配置校验超时'));
+      }, 15000);
+      child.stderr.on('data', chunk => { stderr = (stderr + chunk.toString()).slice(-2000); });
+      child.once('error', err => {
+        clearTimeout(timer);
+        reject(new Error(`无法运行 sing-box 校验代理：${err.message}`));
+      });
+      child.once('exit', code => {
+        clearTimeout(timer);
+        if (code === 0) resolve();
+        else reject(new Error(`sing-box 配置校验失败：${sanitizeSingboxError(stderr, valid) || `退出码 ${code}`}`));
+      });
+    });
+  } finally {
+    try { fs.unlinkSync(cfgPath); } catch { /* ignore */ }
+  }
+  return valid;
+}
+
+function serializeRequestBody(body) {
+  if (body === undefined || body === null) return null;
+  if (Buffer.isBuffer(body)) return body;
+  if (body instanceof Uint8Array) return Buffer.from(body.buffer, body.byteOffset, body.byteLength);
+  if (body instanceof ArrayBuffer) return Buffer.from(body);
+  if (typeof body === 'string') return Buffer.from(body, 'utf8');
+  if (body instanceof URLSearchParams) return Buffer.from(body.toString(), 'utf8');
+  return Buffer.from(String(body), 'utf8');
+}
+
+function normalizeRequestHeaders(rawHeaders) {
+  const out = {};
+  if (!rawHeaders) return out;
+  if (typeof rawHeaders.forEach === 'function') {
+    rawHeaders.forEach((value, key) => { out[key] = value; });
+    return out;
+  }
+  if (Array.isArray(rawHeaders)) {
+    for (const [k, v] of rawHeaders) {
+      if (k !== undefined && v !== undefined) out[k] = String(v);
+    }
+    return out;
+  }
+  for (const [k, v] of Object.entries(rawHeaders)) {
+    if (v !== undefined && v !== null) out[k] = String(v);
+  }
+  return out;
+}
+
+export function createHttpProxyFetch(proxyUrl) {
+  const proxy = new URL(proxyUrl);
+  const proxyHost = proxy.hostname.replace(/^\[|\]$/g, '');
+  const proxyPort = Number(proxy.port || (proxy.protocol === 'https:' ? 443 : 80));
+  const proxyAuth = proxy.username || proxy.password
+    ? `Basic ${Buffer.from(`${decodeURIComponent(proxy.username)}:${decodeURIComponent(proxy.password)}`).toString('base64')}`
+    : '';
+
+  async function doFetch(urlInput, init = {}, redirects = 0) {
+    const target = new URL(String(urlInput));
+    const method = String(init.method || 'GET').toUpperCase();
+    const headers = normalizeRequestHeaders(init.headers);
+    const bodyBuf = serializeRequestBody(init.body);
+    const signal = init.signal || null;
+
+    if (signal?.aborted) {
+      throw signal.reason || new DOMException('The operation was aborted.', 'AbortError');
+    }
+
+    if (bodyBuf && !Object.keys(headers).some(k => k.toLowerCase() === 'content-length')) {
+      headers['Content-Length'] = String(bodyBuf.length);
+    }
+    if (!Object.keys(headers).some(k => k.toLowerCase() === 'host')) {
+      headers.Host = target.host;
+    }
+
+    const rawRes = await new Promise((resolve, reject) => {
+      let settled = false;
+      let tunnel = null;
+      let req = null;
+      let sock = null;
+      const done = (err, val) => {
+        if (settled) return;
+        settled = true;
+        signal?.removeEventListener('abort', onAbort);
+        if (err) {
+          req?.destroy();
+          sock?.destroy();
+          tunnel?.destroy();
+          reject(err);
+        } else {
+          resolve(val);
+        }
+      };
+      const onAbort = () => {
+        done(signal?.reason || new DOMException('The operation was aborted.', 'AbortError'));
+      };
+      signal?.addEventListener('abort', onAbort, { once: true });
+
+      const onResponse = (response) => {
+        const chunks = [];
+        response.on('data', chunk => chunks.push(chunk));
+        response.once('error', err => done(err));
+        response.once('end', () => {
+          done(null, {
+            status: response.statusCode || 502,
+            statusText: response.statusMessage || '',
+            headers: response.headers || {},
+            body: Buffer.concat(chunks),
+          });
+        });
+      };
+
+      if (target.protocol === 'http:') {
+        const reqHeaders = { ...headers };
+        if (proxyAuth) reqHeaders['Proxy-Authorization'] = proxyAuth;
+        req = http.request({
+          hostname: proxyHost,
+          port: proxyPort,
+          method,
+          path: target.href,
+          headers: reqHeaders,
+        }, onResponse);
+        req.once('error', err => done(err));
+        if (bodyBuf) req.write(bodyBuf);
+        req.end();
+        return;
+      }
+
+      if (target.protocol !== 'https:') {
+        done(new Error(`代理不支持协议：${target.protocol}`));
+        return;
+      }
+
+      const rawHost = target.hostname.replace(/^\[|\]$/g, '');
+      const targetPort = Number(target.port || 443);
+      const connectAuthority = rawHost.includes(':') ? `[${rawHost}]:${targetPort}` : `${rawHost}:${targetPort}`;
+      const connectHeaders = { Host: connectAuthority };
+      if (proxyAuth) connectHeaders['Proxy-Authorization'] = proxyAuth;
+
+      tunnel = http.request({
+        hostname: proxyHost,
+        port: proxyPort,
+        method: 'CONNECT',
+        path: connectAuthority,
+        headers: connectHeaders,
+      });
+      tunnel.once('error', err => done(err));
+      tunnel.once('connect', (connectRes, connection, head) => {
+        sock = connection;
+        if (connectRes.statusCode !== 200) {
+          done(new Error(`代理 CONNECT 隧道建立失败（HTTP ${connectRes.statusCode}）`));
+          return;
+        }
+        if (head && head.length) connection.unshift(head);
+        const tlsOpts = { socket: connection };
+        if (!net.isIP(rawHost)) tlsOpts.servername = rawHost;
+        const secure = tls.connect(tlsOpts);
+        sock = secure;
+        secure.once('error', err => done(err));
+        const agent = new https.Agent({ keepAlive: false });
+        agent.createConnection = () => secure;
+        req = https.request({
+          hostname: rawHost,
+          port: targetPort,
+          path: `${target.pathname}${target.search}`,
+          method,
+          headers,
+          agent,
+        }, onResponse);
+        req.once('error', err => done(err));
+        if (bodyBuf) req.write(bodyBuf);
+        req.end();
+      });
+      tunnel.end();
+    });
+
+    if ([301, 302, 303, 307, 308].includes(rawRes.status) && rawRes.headers.location && redirects < 8) {
+      const nextUrl = new URL(rawRes.headers.location, target);
+      const nextHeaders = { ...headers };
+      delete nextHeaders.Host;
+      delete nextHeaders.host;
+      if (nextUrl.origin !== target.origin) {
+        for (const k of Object.keys(nextHeaders)) {
+          if (k.toLowerCase() === 'authorization' || k.toLowerCase() === 'xi-api-key') {
+            delete nextHeaders[k];
+          }
+        }
+      }
+      const nextMethod = (rawRes.status === 303 || ((rawRes.status === 301 || rawRes.status === 302) && method === 'POST')) ? 'GET' : method;
+      if (nextMethod === 'GET' && method !== 'GET') {
+        for (const k of Object.keys(nextHeaders)) {
+          if (/^content-(length|type)$/i.test(k)) delete nextHeaders[k];
+        }
+      }
+      const nextBody = nextMethod === 'GET' ? undefined : init.body;
+      return doFetch(nextUrl.toString(), { ...init, method: nextMethod, headers: nextHeaders, body: nextBody }, redirects + 1);
+    }
+
+    const respHeaders = new Headers();
+    for (const [key, value] of Object.entries(rawRes.headers)) {
+      if (value === undefined) continue;
+      if (Array.isArray(value)) {
+        for (const v of value) respHeaders.append(key, String(v));
+      } else {
+        respHeaders.set(key, String(value));
+      }
+    }
+    const noBody = [204, 205, 304].includes(rawRes.status);
+    return new Response(noBody ? null : rawRes.body, {
+      status: rawRes.status,
+      statusText: rawRes.statusText,
+      headers: respHeaders,
+    });
+  }
+
+  return (urlInput, init = {}) => doFetch(urlInput, init, 0);
+}
+
+export function createSingboxProxyPool({ singboxPath = '', env = process.env, tempDir = '', resolveBinary = null } = {}) {
+  const entries = new Map();
+  const pending = new Map();
+
+  function stopAccount(accountId) {
+    const key = String(accountId || '').trim();
+    if (!key) return;
+    pending.delete(key);
+    const entry = entries.get(key);
+    entries.delete(key);
+    if (!entry) return;
+    try { entry.child.kill('SIGTERM'); } catch { /* ignore */ }
+    setTimeout(() => {
+      try {
+        if (entry.child.exitCode == null && entry.child.signalCode == null) entry.child.kill('SIGKILL');
+      } catch { /* ignore */ }
+    }, 800).unref?.();
+  }
+
+  function closeAll() {
+    pending.clear();
+    for (const key of [...entries.keys()]) stopAccount(key);
+  }
+
+  async function ensureProxyUrl(account, { singboxPath: overrideBin = '', env: overrideEnv = env } = {}) {
+    const proxy = account?.proxy;
+    if (!proxy?.outbound) return null;
+    if (proxy.enabled === false) {
+      throw new ElevenLabsError(`ElevenLabs 账户「${account.label || account.id}」代理已暂停，已阻止直连；请先启用代理或清除代理`, {
+        status: 400,
+        code: 'proxy_disabled',
+        accountId: account.id || '',
+        accountLabel: account.label || '',
+        accountFault: true,
+        retryable: true,
+      });
+    }
+    const outbound = validateHy2Outbound(proxy.outbound);
+    const key = String(account.id || 'default');
+    const sig = JSON.stringify(outbound);
+    const starting = pending.get(key);
+    if (starting?.sig === sig) return starting.task;
+    if (starting) stopAccount(key);
+    const existing = entries.get(key);
+    if (existing && existing.sig === sig && existing.child.exitCode == null && existing.child.signalCode == null) {
+      return existing.url;
+    }
+    if (existing) stopAccount(key);
+
+
+    const task = (async () => {
+      let binary = '';
+      if (typeof resolveBinary === 'function') {
+        try { binary = await resolveBinary(); } catch { binary = ''; }
+      }
+      if (!binary) binary = resolveSingboxBinary({ singboxPath: overrideBin || singboxPath, env: overrideEnv });
+      if (!binary) {
+        throw new ElevenLabsError('未找到 sing-box，无法启用账户 HY2 代理（已阻止直连）', {
+          status: 502,
+          code: 'proxy_error',
+          accountId: account.id || '',
+          accountLabel: account.label || '',
+          accountFault: true,
+          retryable: true,
+        });
+      }
+      const listenPort = await getFreeLoopbackPort();
+      if (pending.get(key)?.task !== task) throw new Error('账户代理启动已取消');
+      const dir = tempDir || path.join(os.tmpdir(), 'fox-elevenlabs-proxies');
+      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+      const safeId = key.replace(/[^a-zA-Z0-9._-]/g, '_');
+      const cfgPath = path.join(dir, `${safeId}.${process.pid}.${listenPort}.sing-box.json`);
+      const cfg = {
+        log: { level: 'warn', disabled: false, timestamp: false },
+        inbounds: [{ type: 'mixed', tag: 'local-in', listen: '127.0.0.1', listen_port: listenPort }],
+        outbounds: [outbound],
+        route: { final: 'proxy-out' },
+      };
+      fs.writeFileSync(cfgPath, JSON.stringify(cfg), { encoding: 'utf8', mode: 0o600 });
+      const removeConfig = () => { try { fs.unlinkSync(cfgPath); } catch { /* ignore */ } };
+
+      const child = spawn(binary, ['run', '-c', cfgPath], {
+        stdio: ['ignore', 'ignore', 'pipe'],
+        windowsHide: true,
+      });
+      child.unref?.();
+      let stderr = '';
+      child.stderr.on('data', chunk => { stderr = (stderr + chunk.toString()).slice(-1000); });
+      const url = `http://127.0.0.1:${listenPort}`;
+      const entry = { child, url, sig };
+      entries.set(key, entry);
+      child.once('exit', () => { if (entries.get(key) === entry) entries.delete(key); });
+      child.once('error', () => { if (entries.get(key) === entry) entries.delete(key); });
+
+      try {
+        await waitForLoopbackPort(listenPort, 5000).finally(removeConfig);
+        if (entries.get(key) !== entry || child.exitCode != null || child.signalCode != null) {
+          throw new Error('sing-box 代理进程异常退出');
+        }
+        return url;
+      } catch (err) {
+        if (entries.get(key) === entry) stopAccount(key);
+        const detail = sanitizeSingboxError(stderr, outbound);
+        throw new ElevenLabsError(`账户 HY2 代理启动失败，已阻止直连：${err.message}${detail ? ` (${detail})` : ''}`, {
+          status: 502,
+          code: 'proxy_error',
+          accountId: account.id || '',
+          accountLabel: account.label || '',
+          accountFault: true,
+          retryable: true,
+        });
+      }
+    })().finally(() => {
+      if (pending.get(key)?.task === task) pending.delete(key);
+    });
+    pending.set(key, { sig, task });
+    return task;
+  }
+
+  return { ensureProxyUrl, stopAccount, closeAll };
+}
+
+let defaultProxyPool = null;
+let defaultProxyExitHookInstalled = false;
+
+export function getDefaultProxyPool() {
+  if (!defaultProxyPool) {
+    defaultProxyPool = createSingboxProxyPool();
+    if (!defaultProxyExitHookInstalled) {
+      defaultProxyExitHookInstalled = true;
+      process.once('exit', () => {
+        try { defaultProxyPool?.closeAll(); } catch { /* ignore */ }
+      });
+    }
+  }
+  return defaultProxyPool;
+}
+
+export function closeDefaultProxyPool() {
+  try { defaultProxyPool?.closeAll(); } catch { /* ignore */ }
+}
+
+export async function resolveAccountFetch(account, {
+  fetchImpl = fetch,
+  proxyPool = null,
+  proxyResolver = null,
+  env = process.env,
+  singboxPath = '',
+} = {}) {
+  const proxy = account?.proxy;
+  if (!proxy?.outbound) return fetchImpl;
+  if (proxy.enabled === false) {
+    throw new ElevenLabsError(`ElevenLabs 账户「${account.label || account.id}」代理已暂停，已阻止直连；请先启用代理或清除代理`, {
+      status: 400,
+      code: 'proxy_disabled',
+      accountId: account.id || '',
+      accountLabel: account.label || '',
+      accountFault: true,
+      retryable: true,
+    });
+  }
+  if (typeof proxyResolver === 'function') {
+    const resolved = await proxyResolver(account);
+    if (typeof resolved === 'function') return resolved;
+    if (typeof resolved === 'string' && resolved.trim()) return createHttpProxyFetch(resolved.trim());
+    throw new ElevenLabsError(`账户「${account.label || account.id}」代理不可用，已阻止直连`, {
+      status: 502,
+      code: 'proxy_error',
+      accountId: account.id || '',
+      accountLabel: account.label || '',
+      accountFault: true,
+      retryable: true,
+    });
+  }
+  const pool = proxyPool || getDefaultProxyPool();
+  const localProxyUrl = await pool.ensureProxyUrl(account, { env, singboxPath });
+  if (!localProxyUrl) return fetchImpl;
+  return createHttpProxyFetch(localProxyUrl);
+}
+
 export async function introspectAccount(account, {
   baseUrl = DEFAULT_BASE_URL,
   mcpUrl = DEFAULT_MCP_URL,
   oauthTokenUrl = DEFAULT_OAUTH_TOKEN_URL,
   defaultClientId = DEFAULT_MCP_CLIENT_ID,
   fetchImpl = fetch,
+  proxyPool = null,
+  proxyResolver = null,
+  env = process.env,
+  singboxPath = '',
   now = Date.now(),
   timeoutMs = 15000,
 } = {}) {
@@ -878,13 +1604,24 @@ export async function introspectAccount(account, {
   const hasOAuth = Boolean(account?.oauth && (account.oauth.access_token || account.oauth.refresh_token));
   const checkedAt = new Date(now).toISOString();
   if (!apiKey && !hasOAuth) {
-    return {
+    return account?.quota || null;
+  }
+  if (account?.proxy?.outbound && account.proxy.enabled === false) {
+    return normalizeQuota({
       ...(account?.quota || {}),
-      checked_at: checkedAt,
-      status: 'invalid',
-      auth_invalid: true,
-      error: '缺少 API Key 与 MCP OAuth 凭证',
-    };
+      error: '代理已暂停，已阻止直连',
+    });
+  }
+
+  let effectiveFetch;
+  try {
+    effectiveFetch = await resolveAccountFetch(account, { fetchImpl, proxyPool, proxyResolver, env, singboxPath });
+  } catch (error) {
+    return normalizeQuota({
+      ...(account?.quota || {}),
+      checked_at: account?.quota?.checked_at || null,
+      error: error?.message || '账户代理启动失败，已阻止直连',
+    });
   }
 
   const root = normalizeBaseUrl(baseUrl);
@@ -892,7 +1629,7 @@ export async function introspectAccount(account, {
   let oauthErr = '';
   if (hasOAuth) {
     try {
-      const ensured = await ensureFreshOAuthToken(account, { tokenUrl: oauthTokenUrl, defaultClientId, fetchImpl, now });
+      const ensured = await ensureFreshOAuthToken(account, { tokenUrl: oauthTokenUrl, defaultClientId, fetchImpl: effectiveFetch, now });
       oauthToken = ensured.token;
     } catch (error) {
       oauthErr = error?.message || String(error);
@@ -912,7 +1649,7 @@ export async function introspectAccount(account, {
 
   let resp;
   try {
-    resp = await fetchImpl(`${root}/v1/user/subscription`, {
+    resp = await effectiveFetch(`${root}/v1/user/subscription`, {
       method: 'GET',
       headers: { ...authHeader, Accept: 'application/json' },
       signal: AbortSignal.timeout(timeoutMs),
@@ -957,7 +1694,7 @@ export async function introspectAccount(account, {
   // If this was an OAuth-only account and /v1/user/subscription rejected Bearer, verify directly against MCP endpoint!
   if (!apiKey && oauthToken) {
     try {
-      await openMcpSession({ mcpUrl, accessToken: oauthToken, fetchImpl, timeoutMs });
+      await openMcpSession({ mcpUrl, accessToken: oauthToken, fetchImpl: effectiveFetch, timeoutMs });
       account.oauth = { ...account.oauth, invalid: false, error: null };
       return normalizeQuota({
         ...(account?.quota || {}),
@@ -981,7 +1718,7 @@ export async function introspectAccount(account, {
 
   if (classified.kind === 'missing_permissions' || (resp.status === 403 && !parsed.code.includes('invalid'))) {
     try {
-      const modelsResp = await fetchImpl(`${root}/v1/models`, {
+      const modelsResp = await effectiveFetch(`${root}/v1/models`, {
         method: 'GET',
         headers: { 'xi-api-key': apiKey, Accept: 'application/json' },
         signal: AbortSignal.timeout(timeoutMs),
@@ -1047,6 +1784,9 @@ export function sanitizeAccountView(rankedItem) {
       error: oauth.error,
     } : null,
     enabled: rankedItem.enabled,
+    proxy: sanitizeProxyView(account.proxy),
+    hasProxy: rankedItem.hasProxy,
+    proxyDisabled: rankedItem.proxyDisabled,
     expiresAt: account.expires_at,
     effectiveExpiresAt: rankedItem.effectiveExpiresAt,
     effectiveExpiresSource: rankedItem.effectiveExpiresSource,
@@ -1092,11 +1832,11 @@ export function buildConfigSummary(store, { mode, now = Date.now(), requiredChar
     if (item.usable) usableCount++;
     if (item.expired) expiredCount++;
     else if (item.exhausted) exhaustedCount++;
-    if (item.enabled && !item.expired && !item.missingCredential && item.remaining !== null) {
+    if (item.enabled && !item.proxyDisabled && !item.expired && !item.missingCredential && item.remaining !== null) {
       totalRemaining += item.remaining;
       knownQuotaCount++;
     }
-    if (item.enabled && !item.expired && !item.missingCredential && item.limit !== null) {
+    if (item.enabled && !item.proxyDisabled && !item.expired && !item.missingCredential && item.limit !== null) {
       totalLimit += item.limit;
     }
   }
@@ -1126,11 +1866,17 @@ export async function refreshAccounts({
   env = process.env,
   configPath,
   fetchImpl = fetch,
+  proxyPool = null,
+  proxyResolver = null,
+  singboxPath = '',
   now = Date.now(),
 } = {}) {
   const store = resolveAccountStore({ env, configPath });
   const targets = store.accounts.filter(acc => {
     if (id && acc.id !== id) return false;
+    const hasCred = Boolean(String(acc.api_key || '').trim() || (acc.oauth && (acc.oauth.access_token || acc.oauth.refresh_token)));
+    if (!hasCred) return false;
+    if (acc.proxy?.outbound && acc.proxy.enabled === false) return false;
     if (onlyStale) return needsQuotaRefresh(acc, { now, staleMs });
     return acc.enabled !== false || Boolean(id);
   });
@@ -1144,6 +1890,10 @@ export async function refreshAccounts({
         oauthTokenUrl: store.oauthTokenUrl,
         defaultClientId: store.mcpClientId || DEFAULT_MCP_CLIENT_ID,
         fetchImpl,
+        proxyPool,
+        proxyResolver,
+        env,
+        singboxPath,
         now,
       }),
     })));
@@ -1193,6 +1943,9 @@ export async function callWithFailover({
   env = process.env,
   configPath,
   fetchImpl = fetch,
+  proxyPool = null,
+  proxyResolver = null,
+  singboxPath = '',
   now = Date.now(),
   execute,
 }) {
@@ -1213,6 +1966,9 @@ export async function callWithFailover({
       env,
       configPath: store.configPath,
       fetchImpl,
+      proxyPool,
+      proxyResolver,
+      singboxPath,
       now,
     });
   }
@@ -1226,6 +1982,9 @@ export async function callWithFailover({
     }
     if (!picked.enabled) {
       throw new ElevenLabsError(`ElevenLabs 账户「${picked.account.label}」已停用`, { status: 400, code: 'account_disabled' });
+    }
+    if (picked.proxyDisabled) {
+      throw new ElevenLabsError(`ElevenLabs 账户「${picked.account.label}」代理已暂停，已阻止直连；请先启用代理或清除代理`, { status: 400, code: 'proxy_disabled' });
     }
     if (picked.missingCredential) {
       throw new ElevenLabsError(
@@ -1257,6 +2016,7 @@ export async function callWithFailover({
   for (const candidate of candidates) {
     const acc = candidate.account;
     try {
+      const accountFetch = await resolveAccountFetch(acc, { fetchImpl, proxyPool, proxyResolver, env, singboxPath });
       const response = await execute({
         account: acc,
         baseUrl: store.baseUrl,
@@ -1265,6 +2025,7 @@ export async function callWithFailover({
         defaultClientId: store.mcpClientId || DEFAULT_MCP_CLIENT_ID,
         mode: effectiveMode,
         ranked: candidate,
+        fetchImpl: accountFetch,
         markDirty: () => { dirty = true; },
       });
 
@@ -1355,6 +2116,9 @@ export async function callMcpWithFailover({
   env = process.env,
   configPath,
   fetchImpl = fetch,
+  proxyPool = null,
+  proxyResolver = null,
+  singboxPath = '',
   now = Date.now(),
   run,
 }) {
@@ -1366,24 +2130,28 @@ export async function callMcpWithFailover({
     env,
     configPath,
     fetchImpl,
+    proxyPool,
+    proxyResolver,
+    singboxPath,
     now,
-    execute: async ({ account, mcpUrl, oauthTokenUrl, defaultClientId, markDirty }) => {
+    execute: async ({ account, mcpUrl, oauthTokenUrl, defaultClientId, fetchImpl: accountFetch, markDirty }) => {
       const attemptWithToken = async (forceRefresh) => {
         const ensured = await ensureFreshOAuthToken(account, {
           tokenUrl: oauthTokenUrl,
           defaultClientId,
-          fetchImpl,
+          fetchImpl: accountFetch,
           now,
           forceRefresh,
         });
         if (ensured.refreshed) markDirty();
-        const session = await openMcpSession({ mcpUrl, accessToken: ensured.token, fetchImpl, timeoutMs: Math.min(timeoutMs, 20000) });
+        const session = await openMcpSession({ mcpUrl, accessToken: ensured.token, fetchImpl: accountFetch, timeoutMs: Math.min(timeoutMs, 20000) });
         return run({
           account,
           mcpUrl,
           accessToken: ensured.token,
           sessionId: session.sessionId,
           serverInfo: session.serverInfo,
+          fetchImpl: accountFetch,
           call: (method, params, id = 2) => mcpSessionRequest({
             mcpUrl,
             accessToken: ensured.token,
@@ -1391,7 +2159,7 @@ export async function callMcpWithFailover({
             method,
             params,
             id,
-            fetchImpl,
+            fetchImpl: accountFetch,
             timeoutMs,
           }),
         });
@@ -1652,6 +2420,9 @@ export async function listMcpTools({
   env = process.env,
   configPath,
   fetchImpl = fetch,
+  proxyPool = null,
+  proxyResolver = null,
+  singboxPath = '',
   now = Date.now(),
 } = {}) {
   const withAgents = includeAgents !== undefined ? Boolean(includeAgents) : String(env.ELEVENLABS_INCLUDE_AGENTS || '') === '1';
@@ -1663,6 +2434,9 @@ export async function listMcpTools({
     env,
     configPath,
     fetchImpl,
+    proxyPool,
+    proxyResolver,
+    singboxPath,
     now,
     run: async ({ call, serverInfo }) => {
       const { tools } = await listAllMcpTools(call, { startId: 2 });
@@ -1688,6 +2462,9 @@ export async function callMcpTool({
   env = process.env,
   configPath,
   fetchImpl = fetch,
+  proxyPool = null,
+  proxyResolver = null,
+  singboxPath = '',
   now = Date.now(),
 }) {
   const toolName = String(name || '').trim();
@@ -1703,6 +2480,9 @@ export async function callMcpTool({
     env,
     configPath,
     fetchImpl,
+    proxyPool,
+    proxyResolver,
+    singboxPath,
     now,
     run: async ({ call }) => {
       const called = await call('tools/call', { name: toolName, arguments: toolArgs || {} }, 2);
@@ -1842,6 +2622,9 @@ export async function performElevenLabsRequest({
   env = process.env,
   configPath,
   fetchImpl = fetch,
+  proxyPool = null,
+  proxyResolver = null,
+  singboxPath = '',
   now = Date.now(),
 }) {
   const normalizedPath = String(apiPath || '').startsWith('/') ? String(apiPath) : `/${String(apiPath || '')}`;
@@ -1854,8 +2637,11 @@ export async function performElevenLabsRequest({
     env,
     configPath,
     fetchImpl,
+    proxyPool,
+    proxyResolver,
+    singboxPath,
     now,
-    execute: async ({ account, baseUrl }) => {
+    execute: async ({ account, baseUrl, fetchImpl: accountFetch }) => {
       const url = new URL(`${baseUrl}${normalizedPath}`);
       if (query && typeof query === 'object') {
         for (const [k, v] of Object.entries(query)) {
@@ -1873,7 +2659,7 @@ export async function performElevenLabsRequest({
         reqBody = JSON.stringify(body);
       }
 
-      const resp = await fetchImpl(url.toString(), {
+      const resp = await accountFetch(url.toString(), {
         method,
         headers: reqHeaders,
         body: reqBody,
@@ -1942,6 +2728,9 @@ export async function synthesizeSpeech({
   env = process.env,
   configPath,
   fetchImpl = fetch,
+  proxyPool = null,
+  proxyResolver = null,
+  singboxPath = '',
   now = Date.now(),
 }) {
   const cleanText = String(text || '').trim();
@@ -1966,8 +2755,11 @@ export async function synthesizeSpeech({
       env,
       configPath,
       fetchImpl,
+      proxyPool,
+      proxyResolver,
+      singboxPath,
       now,
-      run: async ({ call, accessToken }) => {
+      run: async ({ call, accessToken, fetchImpl: accountFetch }) => {
         const { tools, nextId } = await listAllMcpTools(call, { startId: 2 });
         const ttsTool = pickToolByNames(tools, [
           /^creative_generate_speech$/,
@@ -2033,7 +2825,7 @@ export async function synthesizeSpeech({
             call,
             startPayload: structured,
             accessToken,
-            fetchImpl,
+            fetchImpl: accountFetch,
             timeoutMs,
             startId: nextId + 1,
           });
@@ -2047,7 +2839,7 @@ export async function synthesizeSpeech({
             };
           }
         }
-        const media = await extractAudioFromMcpResult(toolResult, { accessToken, fetchImpl, timeoutMs: 30000 });
+        const media = await extractAudioFromMcpResult(toolResult, { accessToken, fetchImpl: accountFetch, timeoutMs: 30000 });
         if (!media) {
           throw new ElevenLabsError(
             `ElevenLabs MCP 工具「${ttsTool.name}」未返回可下载音频数据：${extractMcpToolErrorText(toolResult).slice(0, 160)}`,
@@ -2105,6 +2897,9 @@ export async function synthesizeSpeech({
     env,
     configPath,
     fetchImpl,
+    proxyPool,
+    proxyResolver,
+    singboxPath,
     now,
   });
 
@@ -2134,6 +2929,9 @@ export async function generateSoundEffect({
   env = process.env,
   configPath,
   fetchImpl = fetch,
+  proxyPool = null,
+  proxyResolver = null,
+  singboxPath = '',
   now = Date.now(),
 }) {
   const cleanText = String(text || '').trim();
@@ -2155,8 +2953,11 @@ export async function generateSoundEffect({
       env,
       configPath,
       fetchImpl,
+      proxyPool,
+      proxyResolver,
+      singboxPath,
       now,
-      run: async ({ call, accessToken }) => {
+      run: async ({ call, accessToken, fetchImpl: accountFetch }) => {
         const { tools, nextId } = await listAllMcpTools(call, { startId: 2 });
         const sfxTool = pickToolByNames(tools, [
           /^text_to_sound_effects$/,
@@ -2212,7 +3013,7 @@ export async function generateSoundEffect({
             call,
             startPayload: structured,
             accessToken,
-            fetchImpl,
+            fetchImpl: accountFetch,
             timeoutMs,
             startId: nextId + 1,
           });
@@ -2225,7 +3026,7 @@ export async function generateSoundEffect({
             };
           }
         }
-        const media = await extractAudioFromMcpResult(toolResult, { accessToken, fetchImpl, timeoutMs: 30000 });
+        const media = await extractAudioFromMcpResult(toolResult, { accessToken, fetchImpl: accountFetch, timeoutMs: 30000 });
         if (!media) {
           throw new ElevenLabsError(`ElevenLabs MCP 工具「${sfxTool.name}」未返回可下载音频数据`, { status: 502, code: 'mcp_no_audio', detail: toolResult });
         }
@@ -2268,6 +3069,9 @@ export async function generateSoundEffect({
     env,
     configPath,
     fetchImpl,
+    proxyPool,
+    proxyResolver,
+    singboxPath,
     now,
   });
   return {
@@ -2291,6 +3095,9 @@ export async function listVoices({
   env = process.env,
   configPath,
   fetchImpl = fetch,
+  proxyPool = null,
+  proxyResolver = null,
+  singboxPath = '',
   now = Date.now(),
 } = {}) {
   const store = resolveAccountStore({ env, configPath });
@@ -2305,6 +3112,9 @@ export async function listVoices({
       env,
       configPath,
       fetchImpl,
+      proxyPool,
+      proxyResolver,
+      singboxPath,
       now,
       run: async ({ call }) => {
         const { tools, nextId } = await listAllMcpTools(call, { startId: 2 });
@@ -2347,6 +3157,9 @@ export async function listVoices({
     env,
     configPath,
     fetchImpl,
+    proxyPool,
+    proxyResolver,
+    singboxPath,
     now,
   });
   const voices = Array.isArray(result.data?.voices)
@@ -2372,6 +3185,9 @@ export async function listModels({
   env = process.env,
   configPath,
   fetchImpl = fetch,
+  proxyPool = null,
+  proxyResolver = null,
+  singboxPath = '',
   now = Date.now(),
 } = {}) {
   const { result, account, attempted } = await performElevenLabsRequest({
@@ -2385,6 +3201,9 @@ export async function listModels({
     env,
     configPath,
     fetchImpl,
+    proxyPool,
+    proxyResolver,
+    singboxPath,
     now,
   });
   const raw = Array.isArray(result.data) ? result.data : [];
@@ -2418,10 +3237,11 @@ export function parseImportText(rawText) {
             label: item?.label ?? item?.name,
             apiKey: String(item?.api_key ?? item?.apiKey ?? item?.key ?? '').trim(),
             oauth: normalizeOAuth(item?.oauth),
+            proxy: normalizeAccountProxy(item?.proxy),
             enabled: item?.enabled !== false,
             expiresAt: item?.expires_at ?? item?.expiresAt ?? null,
           })
-        .filter(item => item.apiKey || item.oauth);
+        .filter(item => item.apiKey || item.oauth || item.proxy);
       if (accounts.length) return { accounts };
     } else if (parsed && typeof parsed === 'object') {
       const mode = parsed.mode ? normalizeMode(parsed.mode) : undefined;
@@ -2435,14 +3255,16 @@ export function parseImportText(rawText) {
             label: item?.label ?? item?.name ?? `导入账户 ${idx + 1}`,
             apiKey: String(item?.api_key ?? item?.apiKey ?? item?.key ?? '').trim(),
             oauth: normalizeOAuth(item?.oauth),
+            proxy: normalizeAccountProxy(item?.proxy),
             enabled: item?.enabled !== false,
             expiresAt: item?.expires_at ?? item?.expiresAt ?? null,
           }))
-          .filter(item => item.apiKey || item.oauth);
+          .filter(item => item.apiKey || item.oauth || item.proxy);
         if (accounts.length) return { mode, baseUrl, mcpUrl, mcpClientId, accounts };
       }
       const key = parsed.api_key ?? parsed.apiKey ?? parsed.xi_api_key ?? parsed.ELEVENLABS_API_KEY;
       const oauth = normalizeOAuth(parsed.oauth || (parsed.access_token || parsed.refresh_token ? parsed : null));
+      const proxy = normalizeAccountProxy(parsed.proxy);
       if (key || oauth) {
         return {
           mode,
@@ -2453,14 +3275,16 @@ export function parseImportText(rawText) {
             label: parsed.label ?? parsed.name ?? '',
             apiKey: key ? String(key).trim() : '',
             oauth,
+            proxy,
             enabled: parsed.enabled !== false,
             expiresAt: parsed.expires_at ?? parsed.expiresAt ?? null,
           }],
         };
       }
     }
-  } catch {
-    // not JSON, continue
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+    if (/^[{\[]/.test(text)) throw new Error("ElevenLabs 配置 JSON 格式无效");
   }
 
   // 2. .env / key=value / multi-line raw keys

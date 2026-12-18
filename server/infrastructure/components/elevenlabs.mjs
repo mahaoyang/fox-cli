@@ -15,12 +15,16 @@ import {
   MCP_PROTOCOL_VERSION,
   buildConfigSummary,
   callMcpTool,
+  checkHy2ProxyConfig,
+  createSingboxProxyPool,
   generateSoundEffect,
   getElevenLabsConfigPath,
   introspectAccount,
+  isDefaultAccountLabel,
   listMcpTools,
   listModels,
   listVoices,
+  normalizeAccountProxy,
   normalizeBaseUrl,
   normalizeMcpUrl,
   normalizeMode,
@@ -31,7 +35,9 @@ import {
   rankAccounts,
   readRawConfig,
   refreshAccounts,
+  resolveAccountFetch,
   resolveAccountStore,
+  resolveSingboxBinary,
   sanitizeAccountView,
   synthesizeSpeech,
   writeRawConfig,
@@ -52,13 +58,35 @@ export function elevenlabsAgentEnv(base = process.env) {
     ELEVENLABS_CONFIG_FILE: store.configPath,
   };
   const topApi = rankAccounts(store.accounts, { mode: 'api' }).find(item => item.usable);
-  if (topApi?.account?.api_key) {
+  if (topApi?.account?.api_key && !topApi.account.proxy) {
     out.ELEVENLABS_API_KEY = topApi.account.api_key;
   }
   if (store.baseUrl && store.baseUrl !== DEFAULT_BASE_URL) {
     out.ELEVENLABS_BASE_URL = store.baseUrl;
   }
+  const singboxBin = resolveSingboxBinary({ env: merged });
+  if (singboxBin) {
+    out.ELEVENLABS_SINGBOX_BIN = singboxBin;
+  }
   return out;
+}
+
+function nextShellLabel(accounts) {
+  const existing = new Set((accounts || []).map(a => String(a?.label || '').trim()));
+  if (!existing.has('待授权账户')) return '待授权账户';
+  for (let i = 2; i < 1000; i++) {
+    const candidate = `待授权账户 ${i}`;
+    if (!existing.has(candidate)) return candidate;
+  }
+  return `待授权账户 ${Date.now()}`;
+}
+
+async function verifyOutboundWithSingbox(outbound, { checkProxy = null, singboxPath = '', env = process.env, tempDir = '' } = {}) {
+  if (typeof checkProxy === 'function') {
+    await checkProxy(outbound);
+    return;
+  }
+  await checkHy2ProxyConfig(outbound, { singboxPath, env, tempDir });
 }
 
 export function getElevenLabsConfig({ env = process.env, configPath, now = Date.now() } = {}) {
@@ -91,6 +119,13 @@ export function exportElevenLabsConfig({ env = process.env, configPath } = {}) {
           obtained_at: acc.oauth.obtained_at || null,
         },
       } : {}),
+      ...(acc.proxy?.outbound ? {
+        proxy: {
+          label: acc.proxy.label || `${acc.proxy.outbound.server}:${acc.proxy.outbound.server_port}`,
+          enabled: acc.proxy.enabled !== false,
+          outbound: acc.proxy.outbound,
+        },
+      } : {}),
       enabled: acc.enabled !== false,
       expires_at: acc.expires_at || null,
     })),
@@ -112,8 +147,8 @@ export function updateElevenLabsSettings(
 }
 
 export async function saveElevenLabsConfig(
-  { id, label, apiKey, oauth, expiresAt, enabled, mode, baseUrl, mcpUrl, mcpClientId, accounts: bulkAccounts, introspect = true } = {},
-  { env = process.env, configPath, fetchImpl = fetch, now = Date.now() } = {},
+  { id, label, apiKey, oauth, proxy, shell = false, expiresAt, enabled, mode, baseUrl, mcpUrl, mcpClientId, accounts: bulkAccounts, introspect = true } = {},
+  { env = process.env, configPath, fetchImpl = fetch, proxyPool = null, proxyResolver = null, checkProxy = null, singboxPath = '', tempDir = '', now = Date.now() } = {},
 ) {
   const filePath = configPath || getElevenLabsConfigPath(env);
   const current = readRawConfig(filePath);
@@ -129,7 +164,8 @@ export async function saveElevenLabsConfig(
       const item = bulkAccounts[i];
       const key = String(item?.api_key ?? item?.apiKey ?? '').trim();
       const normOAuth = normalizeOAuth(item?.oauth);
-      if (!key && !normOAuth) continue;
+      const normProxy = normalizeAccountProxy(item?.proxy);
+      if (!key && !normOAuth && !normProxy) continue;
       if (key && seen.has(key)) continue;
       if (key) seen.add(key);
       const existing = current.accounts.find(a => (key && a.api_key === key) || (item.id && a.id === item.id));
@@ -138,6 +174,7 @@ export async function saveElevenLabsConfig(
         label: String(item?.label ?? item?.name ?? existing?.label ?? '').trim() || `账户 ${merged.length + 1}`,
         api_key: key,
         oauth: normOAuth || existing?.oauth || null,
+        proxy: normProxy || existing?.proxy || null,
         enabled: item?.enabled !== undefined ? Boolean(item.enabled) : (existing ? existing.enabled !== false : true),
         expires_at: item?.expiresAt !== undefined || item?.expires_at !== undefined
           ? parseExpiresAt(item.expiresAt ?? item.expires_at)
@@ -151,6 +188,29 @@ export async function saveElevenLabsConfig(
 
   const key = String(apiKey || '').trim();
   const normOAuth = normalizeOAuth(oauth);
+  const hasProxyInput = proxy !== undefined && proxy !== null && proxy !== '';
+  const normProxy = hasProxyInput ? normalizeAccountProxy(proxy, { strict: true }) : null;
+  if (normProxy) {
+    await verifyOutboundWithSingbox(normProxy.outbound, { checkProxy, singboxPath, env, tempDir });
+  }
+
+  if (shell && !key && !normOAuth) {
+    const target = {
+      id: String(id || '').trim() || `el_${crypto.randomBytes(4).toString('hex')}`,
+      label: String(label || '').trim() || nextShellLabel(current.accounts),
+      api_key: '',
+      oauth: null,
+      proxy: normProxy,
+      enabled: enabled !== undefined ? Boolean(enabled) : true,
+      expires_at: expiresAt !== undefined ? parseExpiresAt(expiresAt) : null,
+      quota: null,
+    };
+    current.accounts.push(target);
+    writeRawConfig(filePath, current);
+    const summary = getElevenLabsConfig({ env, configPath: filePath, now });
+    return { ...summary, accountId: target.id };
+  }
+
   if (!key && !normOAuth) {
     throw new Error('请填写 ElevenLabs API Key 或提供 MCP OAuth 凭证');
   }
@@ -163,6 +223,10 @@ export async function saveElevenLabsConfig(
     if (label !== undefined && String(label).trim()) existing.label = String(label).trim();
     if (key) existing.api_key = key;
     if (normOAuth) existing.oauth = normOAuth;
+    if (normProxy) {
+      proxyPool?.stopAccount(existing.id);
+      existing.proxy = normProxy;
+    }
     if (enabled !== undefined) existing.enabled = Boolean(enabled);
     if (parsedExpiry !== undefined) existing.expires_at = parsedExpiry;
     if (keyChanged) existing.quota = null;
@@ -173,6 +237,7 @@ export async function saveElevenLabsConfig(
       label: String(label || '').trim() || `账户 ${current.accounts.length + 1}`,
       api_key: key,
       oauth: normOAuth,
+      proxy: normProxy,
       enabled: enabled !== undefined ? Boolean(enabled) : true,
       expires_at: parsedExpiry ?? null,
       quota: null,
@@ -189,6 +254,10 @@ export async function saveElevenLabsConfig(
       oauthTokenUrl: String(env.ELEVENLABS_OAUTH_TOKEN_URL || DEFAULT_OAUTH_TOKEN_URL).trim(),
       defaultClientId: current.mcp_client_id || DEFAULT_MCP_CLIENT_ID,
       fetchImpl,
+      proxyPool,
+      proxyResolver,
+      env,
+      singboxPath,
       now,
     });
     writeRawConfig(filePath, current);
@@ -198,10 +267,57 @@ export async function saveElevenLabsConfig(
   return { ...summary, accountId: target.id };
 }
 
+export async function updateElevenLabsAccountProxy(
+  id,
+  { proxy, json, outbound, label, enabled, clear = false } = {},
+  { env = process.env, configPath, proxyPool = null, checkProxy = null, singboxPath = '', tempDir = '', now = Date.now() } = {},
+) {
+  const targetId = String(id || '').trim();
+  if (!targetId) throw new Error('缺少账户 ID');
+  const filePath = configPath || getElevenLabsConfigPath(env);
+  const current = readRawConfig(filePath);
+  const target = current.accounts.find(acc => acc.id === targetId);
+  if (!target) throw new Error('未找到指定的 ElevenLabs 账户');
+
+  if (clear) {
+    proxyPool?.stopAccount(targetId);
+    target.proxy = null;
+    writeRawConfig(filePath, current);
+    return getElevenLabsConfig({ env, configPath: filePath, now });
+  }
+
+  const hasNewProxy = proxy !== undefined || json !== undefined || outbound !== undefined;
+  if (hasNewProxy) {
+    const rawProxy = proxy !== undefined
+      ? proxy
+      : (json !== undefined ? { json, label, enabled } : { outbound, label, enabled });
+    const normalized = normalizeAccountProxy(rawProxy, { strict: true });
+    if (enabled !== undefined) normalized.enabled = Boolean(enabled);
+    if (label !== undefined && String(label).trim()) normalized.label = String(label).trim();
+    await verifyOutboundWithSingbox(normalized.outbound, { checkProxy, singboxPath, env, tempDir });
+    proxyPool?.stopAccount(targetId);
+    target.proxy = normalized;
+    writeRawConfig(filePath, current);
+    return getElevenLabsConfig({ env, configPath: filePath, now });
+  }
+
+  if (enabled !== undefined) {
+    if (!target.proxy?.outbound) {
+      throw new Error('该账户尚未配置 HY2 代理');
+    }
+    target.proxy = { ...target.proxy, enabled: Boolean(enabled) };
+    if (!target.proxy.enabled) proxyPool?.stopAccount(targetId);
+    writeRawConfig(filePath, current);
+    return getElevenLabsConfig({ env, configPath: filePath, now });
+  }
+
+  throw new Error('请拖入 HY2 JSON 代理配置');
+}
+
 export async function updateElevenLabsAccount(
   id,
   { label, apiKey, oauth, clearOAuth = false, enabled, expiresAt, introspect = true } = {},
-  { env = process.env, configPath, fetchImpl = fetch, now = Date.now() } = {},
+  { env = process.env, configPath, fetchImpl = fetch, proxyPool = null, proxyResolver = null, singboxPath = '', now = Date.now() } = {},
 ) {
   const targetId = String(id || '').trim();
   if (!targetId) throw new Error('缺少账户 ID');
@@ -216,6 +332,7 @@ export async function updateElevenLabsAccount(
   }
   if (enabled !== undefined) {
     target.enabled = Boolean(enabled);
+    if (!target.enabled) proxyPool?.stopAccount(targetId);
   }
   if (expiresAt !== undefined) {
     target.expires_at = parseExpiresAt(expiresAt);
@@ -236,10 +353,6 @@ export async function updateElevenLabsAccount(
     if (keyChanged) target.quota = null;
   }
 
-  if (!target.api_key && !target.oauth) {
-    throw new Error('账户至少需要保留 API Key 或 MCP OAuth 授权之一');
-  }
-
   writeRawConfig(filePath, current);
 
   if ((keyChanged || oauth) && introspect) {
@@ -249,6 +362,10 @@ export async function updateElevenLabsAccount(
       oauthTokenUrl: String(env.ELEVENLABS_OAUTH_TOKEN_URL || DEFAULT_OAUTH_TOKEN_URL).trim(),
       defaultClientId: current.mcp_client_id || DEFAULT_MCP_CLIENT_ID,
       fetchImpl,
+      proxyPool,
+      proxyResolver,
+      env,
+      singboxPath,
       now,
     });
     writeRawConfig(filePath, current);
@@ -257,7 +374,7 @@ export async function updateElevenLabsAccount(
   return getElevenLabsConfig({ env, configPath: filePath, now });
 }
 
-export function deleteElevenLabsAccount(id, { env = process.env, configPath, now = Date.now() } = {}) {
+export function deleteElevenLabsAccount(id, { env = process.env, configPath, proxyPool = null, now = Date.now() } = {}) {
   const targetId = String(id || '').trim();
   if (!targetId) throw new Error('缺少账户 ID');
   const filePath = configPath || getElevenLabsConfigPath(env);
@@ -266,6 +383,7 @@ export function deleteElevenLabsAccount(id, { env = process.env, configPath, now
   if (next.length === current.accounts.length) {
     throw new Error('未找到指定的 ElevenLabs 账户');
   }
+  proxyPool?.stopAccount(targetId);
   writeRawConfig(filePath, { ...current, accounts: next });
   return getElevenLabsConfig({ env, configPath: filePath, now });
 }
@@ -284,7 +402,8 @@ export function importElevenLabsConfig({ text } = {}, { env = process.env, confi
   for (const item of parsed.accounts) {
     const key = String(item.apiKey || '').trim();
     const normOAuth = normalizeOAuth(item.oauth);
-    if (!key && !normOAuth) continue;
+    const normProxy = normalizeAccountProxy(item.proxy);
+    if (!key && !normOAuth && !normProxy) continue;
     const expiry = item.expiresAt !== undefined ? parseExpiresAt(item.expiresAt) : undefined;
     const existing = current.accounts.find(acc =>
       (item.id && acc.id === item.id)
@@ -295,6 +414,7 @@ export function importElevenLabsConfig({ text } = {}, { env = process.env, confi
       if (item.label) existing.label = String(item.label).trim();
       if (key) existing.api_key = key;
       if (normOAuth) existing.oauth = normOAuth;
+      if (normProxy) existing.proxy = normProxy;
       if (item.enabled !== undefined) existing.enabled = Boolean(item.enabled);
       if (expiry !== undefined) existing.expires_at = expiry;
       updated++;
@@ -304,6 +424,7 @@ export function importElevenLabsConfig({ text } = {}, { env = process.env, confi
         label: String(item.label || '').trim() || `账户 ${current.accounts.length + 1}`,
         api_key: key,
         oauth: normOAuth,
+        proxy: normProxy,
         enabled: item.enabled !== false,
         expires_at: expiry ?? null,
         quota: null,
@@ -316,8 +437,9 @@ export function importElevenLabsConfig({ text } = {}, { env = process.env, confi
   return { ...getElevenLabsConfig({ env, configPath: filePath, now }), importedCount: added + updated, added, updated };
 }
 
-export function clearElevenLabsConfig({ env = process.env, configPath, now = Date.now() } = {}) {
+export function clearElevenLabsConfig({ env = process.env, configPath, proxyPool = null, now = Date.now() } = {}) {
   const filePath = configPath || getElevenLabsConfigPath(env);
+  proxyPool?.closeAll();
   if (!fs.existsSync(filePath)) return getElevenLabsConfig({ env, configPath: filePath, now });
   const current = readRawConfig(filePath);
   writeRawConfig(filePath, { ...current, accounts: [] });
@@ -326,18 +448,18 @@ export function clearElevenLabsConfig({ env = process.env, configPath, now = Dat
 
 export async function refreshElevenLabsAccounts(
   { id = null, onlyStale = false } = {},
-  { env = process.env, configPath, fetchImpl = fetch, now = Date.now() } = {},
+  { env = process.env, configPath, fetchImpl = fetch, proxyPool = null, proxyResolver = null, singboxPath = '', now = Date.now() } = {},
 ) {
-  const store = await refreshAccounts({ id, onlyStale, env, configPath, fetchImpl, now });
+  const store = await refreshAccounts({ id, onlyStale, env, configPath, fetchImpl, proxyPool, proxyResolver, singboxPath, now });
   return buildConfigSummary(store, { now });
 }
 
 export async function selectNextElevenLabsAccount(
   { mode = null, requiredChars = 1, refreshStale = false } = {},
-  { env = process.env, configPath, fetchImpl = fetch, now = Date.now() } = {},
+  { env = process.env, configPath, fetchImpl = fetch, proxyPool = null, proxyResolver = null, singboxPath = '', now = Date.now() } = {},
 ) {
   const store = refreshStale
-    ? await refreshAccounts({ onlyStale: true, env, configPath, fetchImpl, now })
+    ? await refreshAccounts({ onlyStale: true, env, configPath, fetchImpl, proxyPool, proxyResolver, singboxPath, now })
     : resolveAccountStore({ env, configPath });
   const effectiveMode = normalizeMode(mode || store.mode);
   const chars = Math.max(1, Number(requiredChars) || 1);
@@ -399,7 +521,15 @@ h1{font-size:18px;margin:0 0 10px;color:${ok ? '#a8d17f' : '#f08a80'}}p{font-siz
 <body><div class="card"><h1>${title}</h1><p>${safeMsg}</p></div></body></html>`;
 }
 
-export function createElevenLabsOAuthManager({ env = process.env, configPath, fetchImpl = fetch, callbackPorts = OAUTH_CALLBACK_PORTS } = {}) {
+export function createElevenLabsOAuthManager({
+  env = process.env,
+  configPath,
+  fetchImpl = fetch,
+  proxyPool = null,
+  proxyResolver = null,
+  singboxPath = '',
+  callbackPorts = OAUTH_CALLBACK_PORTS,
+} = {}) {
   const jobs = new Map();
 
   function cleanupJob(jobId) {
@@ -429,6 +559,16 @@ export function createElevenLabsOAuthManager({ env = process.env, configPath, fe
   async function start({ accountId = null, label = '', expiresAt = undefined, scopes = DEFAULT_OAUTH_SCOPES, clientId: customClientId } = {}) {
     const filePath = configPath || getElevenLabsConfigPath(env);
     const store = resolveAccountStore({ env, configPath: filePath });
+    const targetAccountId = accountId ? String(accountId).trim() : null;
+    if (targetAccountId) {
+      const targetAcc = store.accounts.find(acc => acc.id === targetAccountId);
+      if (!targetAcc) {
+        throw new Error('未找到指定的 ElevenLabs 账户');
+      }
+      if (targetAcc.proxy?.outbound && targetAcc.proxy.enabled === false) {
+        throw new Error('该账户代理已暂停，已阻止直连；请先启用代理或清除代理');
+      }
+    }
     const authorizeUrl = String(env.ELEVENLABS_OAUTH_AUTHORIZE_URL || DEFAULT_OAUTH_AUTHORIZE_URL).trim();
     const tokenUrl = store.oauthTokenUrl || DEFAULT_OAUTH_TOKEN_URL;
     const clientId = String(customClientId || store.mcpClientId || DEFAULT_MCP_CLIENT_ID).trim();
@@ -443,7 +583,7 @@ export function createElevenLabsOAuthManager({ env = process.env, configPath, fe
       authUrl: '',
       redirectUri: '',
       clientId,
-      accountId: accountId ? String(accountId).trim() : null,
+      accountId: targetAccountId,
       error: null,
       config: null,
       server: null,
@@ -477,6 +617,23 @@ export function createElevenLabsOAuthManager({ env = process.env, configPath, fe
           return;
         }
 
+        const latestStore = resolveAccountStore({ env, configPath: filePath });
+        const targetAcc = job.accountId ? latestStore.accounts.find(acc => acc.id === job.accountId) : null;
+        if (job.accountId && !targetAcc) {
+          job.status = 'error';
+          job.error = '目标 ElevenLabs 账户已不存在';
+          res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(oauthResultHtml(false, job.error));
+          cleanupJob(jobId);
+          return;
+        }
+        const accountFetch = await resolveAccountFetch(targetAcc, {
+          fetchImpl,
+          proxyPool,
+          proxyResolver,
+          env,
+          singboxPath,
+        });
+
         const form = new URLSearchParams({
           grant_type: 'authorization_code',
           code,
@@ -486,7 +643,7 @@ export function createElevenLabsOAuthManager({ env = process.env, configPath, fe
           resource: store.mcpUrl || DEFAULT_MCP_URL,
         });
 
-        const tokenResp = await fetchImpl(tokenUrl, {
+        const tokenResp = await accountFetch(tokenUrl, {
           method: 'POST',
           headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
           body: form.toString(),
@@ -525,12 +682,13 @@ export function createElevenLabsOAuthManager({ env = process.env, configPath, fe
         }
 
         let resolvedLabel = String(label || '').trim();
-        if (!resolvedLabel && !job.accountId && oauthPayload.access_token) {
+        const shouldSyncLabel = !resolvedLabel && (!targetAcc || isDefaultAccountLabel(targetAcc.label));
+        if (shouldSyncLabel && oauthPayload.access_token) {
           try {
-            const userResp = await fetchImpl(`${store.baseUrl}/v1/user`, {
+            const userResp = await accountFetch(`${store.baseUrl}/v1/user`, {
               method: 'GET',
               headers: { Authorization: `Bearer ${oauthPayload.access_token}`, Accept: 'application/json' },
-              signal: AbortSignal.timeout(6000),
+              signal: AbortSignal.timeout(8000),
             });
             if (userResp.ok) {
               const user = await userResp.json();
@@ -545,13 +703,17 @@ export function createElevenLabsOAuthManager({ env = process.env, configPath, fe
         if (job.accountId) {
           updated = await updateElevenLabsAccount(
             job.accountId,
-            { oauth: oauthPayload, introspect: true },
-            { env, configPath: filePath, fetchImpl, now },
+            {
+              ...(resolvedLabel ? { label: resolvedLabel } : {}),
+              oauth: oauthPayload,
+              introspect: true,
+            },
+            { env, configPath: filePath, fetchImpl, proxyPool, proxyResolver, singboxPath, now },
           );
         } else {
           updated = await saveElevenLabsConfig(
             { label: resolvedLabel || 'ElevenLabs 账户', oauth: oauthPayload, expiresAt, introspect: true },
-            { env, configPath: filePath, fetchImpl, now },
+            { env, configPath: filePath, fetchImpl, proxyPool, proxyResolver, singboxPath, now },
           );
           job.accountId = updated.accountId;
         }
@@ -634,9 +796,19 @@ function writeAudioResponse(res, audio) {
   return true;
 }
 
-export function createElevenLabsRoutes({ env = process.env, configPath, fetchImpl = fetch, callbackPorts } = {}) {
-  const opts = () => ({ env, configPath, fetchImpl, now: Date.now() });
-  const oauthManager = createElevenLabsOAuthManager({ env, configPath, fetchImpl, callbackPorts });
+export function createElevenLabsRoutes({
+  env = process.env,
+  configPath,
+  fetchImpl = fetch,
+  proxyPool = null,
+  proxyResolver = null,
+  checkProxy = null,
+  singboxPath = '',
+  tempDir = '',
+  callbackPorts,
+} = {}) {
+  const opts = () => ({ env, configPath, fetchImpl, proxyPool, proxyResolver, checkProxy, singboxPath, tempDir, now: Date.now() });
+  const oauthManager = createElevenLabsOAuthManager({ env, configPath, fetchImpl, proxyPool, proxyResolver, singboxPath, callbackPorts });
 
   return async ({ req, res, url, body, sendJson }) => {
     if (!url.pathname.startsWith('/api/elevenlabs')) return undefined;
@@ -652,6 +824,12 @@ export function createElevenLabsRoutes({ env = process.env, configPath, fetchImp
       if (url.pathname === '/api/elevenlabs/accounts' && req.method === 'POST') {
         const payload = await body(req);
         return sendJson(res, 200, await saveElevenLabsConfig(payload || {}, opts()));
+      }
+      const proxyMatch = /^\/api\/elevenlabs\/accounts\/([^/]+)\/proxy$/.exec(url.pathname);
+      if (proxyMatch && (req.method === 'PUT' || req.method === 'PATCH')) {
+        const id = decodeURIComponent(proxyMatch[1]);
+        const payload = await body(req);
+        return sendJson(res, 200, await updateElevenLabsAccountProxy(id, payload || {}, opts()));
       }
       const accountMatch = /^\/api\/elevenlabs\/accounts\/([^/]+)$/.exec(url.pathname);
       if (accountMatch) {
@@ -835,19 +1013,35 @@ export function getBuiltinElevenLabsTool({ ROOT = '', DATA }) {
   };
 }
 
-export function createElevenLabsComponent(paths) {
-  publishFiles(paths);
+export function createElevenLabsComponent({ ROOT = '', DATA, runtimes = null } = {}) {
+  publishFiles({ ROOT, DATA });
+  const proxyTempDir = DATA ? path.join(DATA, 'elevenlabs', 'proxies') : '';
+  const resolveBinary = async () => {
+    if (runtimes?.resolve) {
+      try {
+        const resolved = await runtimes.resolve('sing-box');
+        if (resolved) return resolved;
+      } catch { /* fallback to PATH / managed versions.json */ }
+    }
+    return resolveSingboxBinary();
+  };
+  const proxyPool = createSingboxProxyPool({ tempDir: proxyTempDir, resolveBinary });
+  process.once('exit', () => proxyPool.closeAll());
+  const checkProxy = async (outbound) => {
+    const bin = await resolveBinary();
+    return checkHy2ProxyConfig(outbound, { singboxPath: bin, tempDir: proxyTempDir });
+  };
   return {
     id: BUILTIN_ELEVENLABS_ID,
-    route: createElevenLabsRoutes(),
-    describe: () => getBuiltinElevenLabsTool(paths),
+    route: createElevenLabsRoutes({ proxyPool, checkProxy, tempDir: proxyTempDir }),
+    describe: () => getBuiltinElevenLabsTool({ ROOT, DATA }),
     settings: {
       key: 'elevenlabs-config',
       read: getElevenLabsConfig,
-      save: saveElevenLabsConfig,
+      save: (payload, options) => saveElevenLabsConfig(payload, { ...(options || {}), proxyPool, checkProxy, tempDir: proxyTempDir }),
       import: importElevenLabsConfig,
       export: exportElevenLabsConfig,
-      clear: clearElevenLabsConfig,
+      clear: (options) => clearElevenLabsConfig({ ...(options || {}), proxyPool }),
     },
   };
 }
