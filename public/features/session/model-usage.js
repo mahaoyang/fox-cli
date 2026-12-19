@@ -66,7 +66,8 @@ export function createModelUsage({ modelBlocked = () => false, $, state, selecte
     const modelName = model?.name || value || '模型待确认';
     const modelLabel = barModelName(modelName);
     const rate = value ? modelRate(model) : '';
-    $('#current-model').textContent = `${modelLabel}${rate ? ` · ${rate}` : ''}`;
+    $('#model-label').textContent = modelLabel;
+    $('#model-rate').textContent = rate ? `· ${rate}` : '';
     $('#current-model').title = value ? `${value}${rate ? ` · ${selected()?.provider === 'codex' ? '价格估算' : '积分倍率'} ${rate}` : ''} · ${pending?.model ? '待当前任务结束后生效' : '点击切换模型'}` : '切换模型';
     const depth = effortOption(state.configOptions);
     $('#current-effort').classList.toggle('hidden', !effortChoices(depth).length || !!(pending?.model && pending.model !== option?.currentValue));

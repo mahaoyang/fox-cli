@@ -44,7 +44,7 @@ function initComposerFooter() {
   const footer = $('.composer-bottom');
   const status = footer.querySelector('.usage-status');
   const hint = footer.querySelector('.composer-hint');
-  const names = status.querySelectorAll('#account-select, #current-model, #effort-label');
+  const names = status.querySelectorAll('#account-select, #model-label, #effort-label');
   const updateFades = () => {
     for (const name of names) name.classList.toggle('is-overflowing', name.scrollWidth > name.clientWidth);
   };

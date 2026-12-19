@@ -26,7 +26,10 @@ try {
  for (const width of [1920, 1200]) {
   await page.setViewportSize({ width, height: 900 });
   const labels = await page.evaluate(async () => {
-    const buttons = ['account-select', 'current-model', 'effort-label'].map(id => document.getElementById(id));
+    const buttons = ['account-select', 'model-label', 'effort-label'].map(id => document.getElementById(id));
+    const rate = document.getElementById('model-rate');
+    const originalRate = rate.textContent;
+    rate.textContent = '· 0.3×';
     const original = buttons.map(button => button.innerHTML);
     const measure = async values => {
       buttons.forEach((button, i) => { button.textContent = values[i]; });
@@ -34,11 +37,28 @@ try {
       return buttons.map(button => [button.offsetWidth, getComputedStyle(button).maskImage !== 'none']);
     };
     const long = await measure(buttons.map(() => '长'.repeat(40)));
-    const example = await measure(['Claude Code Local', 'Sonnet 5.5 · 0.3×', '中']);
+    const example = await measure(['Claude Code Local', 'Sonnet 5.5', '中']);
+    const fade = getComputedStyle(buttons[1]).maskImage;
+    const rateBox = rate.getBoundingClientRect();
+    const rateGap = rateBox.left - buttons[1].getBoundingClientRect().right;
+    const rateVisible = rateBox.width > 0 && rateGap >= 0
+      && rateBox.right <= rate.parentElement.getBoundingClientRect().right && getComputedStyle(rate).maskImage === 'none';
+    rate.textContent = '';
+    const emptyWidth = rate.offsetWidth;
+    const effortGap = document.getElementById('current-effort').getBoundingClientRect().left
+      - buttons[1].getBoundingClientRect().right;
     const short = await measure(['本地', 'Sonnet', '持久']);
+    const shortGap = document.getElementById('current-effort').getBoundingClientRect().left
+      - buttons[1].getBoundingClientRect().right;
     buttons.forEach((button, i) => { button.innerHTML = original[i]; });
-    return { long, example, short, accountFont: parseFloat(getComputedStyle(buttons[0]).fontSize) };
+    rate.textContent = originalRate;
+    return { fade, shortGap, rateGap, long, example, short, rateVisible, emptyWidth, effortGap, accountFont: parseFloat(getComputedStyle(buttons[0]).fontSize) };
   });
+  assert.match(labels.fade, /rgba\(0, 0, 0, 0\)\)$/);
+  assert.ok(labels.rateVisible);
+  assert.equal(labels.emptyWidth, 0);
+  assert.ok(labels.effortGap > 0 && labels.effortGap < labels.shortGap);
+  assert.equal(labels.rateGap, labels.effortGap);
   assert.ok(labels.example[0][0] <= Math.ceil(4.5 * labels.accountFont));
   assert.equal(labels.example[1][0], labels.example[0][0]);
   assert.equal(labels.long[2][0], Math.round(labels.accountFont));

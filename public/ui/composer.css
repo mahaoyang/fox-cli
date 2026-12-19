@@ -152,7 +152,7 @@ html[data-glass="on"] .scroll-to-bottom {
   white-space: nowrap;
   mask-image: linear-gradient(to right, var(--mask-opaque) calc(var(--name-max) - 1.5em), transparent var(--name-max));
 }
-#account-select, #current-model, #effort-label {
+#account-select, #model-label, #effort-label {
   flex: none;
   max-inline-size: var(--name-max);
   text-align: start;
@@ -162,7 +162,7 @@ html[data-glass="on"] .scroll-to-bottom {
 .model-controls .is-overflowing {
   mask-image: linear-gradient(to right, var(--mask-opaque) calc(100% - var(--fade-width, 1.5em)), transparent);
 }
-#account-select, #current-model { --name-max: 4.5em; }
+#account-select, #model-label { --name-max: 4.5em; }
 #effort-label { display: inline-block; vertical-align: bottom; --name-max: 1em; --fade-width: .4em; }
 :root #current-model:disabled, :root #current-effort:disabled { color: var(--muted); cursor: not-allowed; }
 /* Both groups are 20px tall rows on the same bottom edge, so their text sits level. */
@@ -180,7 +180,14 @@ html[data-glass="on"] .scroll-to-bottom {
 :root .composer-input .prompt-placeholder { color: var(--hint-text); }
 :root .composer textarea::placeholder { color: var(--hint-text); }
 .usage-status { font-variant-numeric: tabular-nums; }
-#current-model { min-block-size: 20px; line-height: 20px; }
+/* Count the faint end of the fade as part of the separator gap. */
+#model-label.is-overflowing {
+  --fade-width: .75em;
+  margin-inline-end: max(calc(var(--fade-width) / -3), calc(1px - var(--space-4)));
+}
+#current-model { display: inline-flex; gap: var(--space-4); min-block-size: 20px; line-height: 20px; }
+#model-rate { flex: none; white-space: nowrap; }
+#model-rate:empty { display: none; }
 #credit-usage { min-block-size: 20px; line-height: 20px; }
 #context-usage { min-block-size: 20px; line-height: 20px; }
 #credit-usage[aria-busy="true"] { opacity: 1; }
