@@ -110,7 +110,7 @@ for (const [value, effort, label, disabled] of [['auto', '', null, null], ['reas
   // auto has no manual effort levels, so the composer effort control is hidden. Its explanation appears in the model dialog.
   assert.equal($('#current-effort').classList.hidden, label === null);
   if (label) {
-    assert.match($('#current-effort').textContent, label);
+    assert.match($('#effort-label').textContent, label);
     assert.equal($('#current-effort').disabled, disabled);
   }
 }
