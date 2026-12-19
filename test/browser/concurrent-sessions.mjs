@@ -1,25 +1,12 @@
 import { waitForAsync } from './wait-for-async.mjs';
 import assert from 'node:assert/strict';
-import fs from 'node:fs/promises';
-import os from 'node:os';
-import path from 'node:path';
-import { spawn } from 'node:child_process';
-import { once } from 'node:events';
-const { chromium } = await import(process.env.FOX_PLAYWRIGHT_PATH || 'playwright');
-const data = await fs.mkdtemp(path.join(os.tmpdir(), 'fox-concurrent-ui-'));
-const base = 'http://127.0.0.1:14219';
-const server = spawn(process.execPath, ['server.mjs'], { env: { ...process.env, FOX_DATA_DIR: data, PORT: '14219', HOST: '127.0.0.1', FOX_IDLE_MS: '700', FOX_GRACE_MS: '700' }, stdio: ['ignore', 'pipe', 'pipe'] });
-let browser;
-async function api(route, body, method = body ? 'POST' : 'GET') {
-  const res = await fetch(base + '/api/' + route, { method, headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
-  const value = await res.json(); assert.ok(res.ok, JSON.stringify(value)); return value;
-}
+import { startFox } from './fox-fixture.mjs';
+
+const { browser, base, api, close } = await startFox({ FOX_IDLE_MS: '700', FOX_GRACE_MS: '700' });
 try {
-  await once(server.stdout, 'data');
   const { instance } = await api('instances', { name: '并发测试', simulation: true });
   const route = `instances/${instance.id}`;
   const first = await api(route + '/sessions', {});
-  browser = await chromium.launch({ ...(process.env.FOX_CHROMIUM_PATH ? { executablePath: process.env.FOX_CHROMIUM_PATH } : {}), headless: true, args: ['--no-sandbox'] });
   const page = await browser.newPage();
   await page.addInitScript(() => {
     const NativeEventSource = window.EventSource;
@@ -274,5 +261,5 @@ try {
   assert.equal((await api('state')).instances[0].status, 'stopped');
   console.log('PASS browser: create during reply, parallel turns, isolated cancellation/history, reload recovery and idle process recycling');
 } finally {
-  await browser?.close(); server.kill(); await once(server, 'exit'); await fs.rm(data, { recursive: true, force: true });
+  await close();
 }

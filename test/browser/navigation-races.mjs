@@ -1,34 +1,15 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs/promises';
-import os from 'node:os';
-import path from 'node:path';
-import { spawn } from 'node:child_process';
-import { once } from 'node:events';
-const { chromium } = await import(process.env.FOX_PLAYWRIGHT_PATH || 'playwright');
-const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'fox-navigation-'));
-const server = spawn(process.execPath, ['server.mjs'], { env: { ...process.env, FOX_DATA_DIR: dir, PORT: '0', HOST: '127.0.0.1' }, stdio: ['ignore', 'pipe', 'inherit'] });
-const exited = once(server, 'exit');
-let base, browser, release;
-async function api(route, body) {
-  const response = await fetch(`${base}/api/${route}`, { method: body ? 'POST' : 'GET', headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
-  const data = await response.json(); assert.ok(response.ok, JSON.stringify(data)); return data;
-}
+import { startFox } from './fox-fixture.mjs';
+
+const { browser, base, api, close } = await startFox();
+let release;
 try {
-  for await (const chunk of server.stdout.iterator({ destroyOnReturn: false })) {
-    const port = String(chunk).match(/FOX_READY:(\d+)/)?.[1];
-    if (port) {
-      base = `http://127.0.0.1:${port}`;
-      break;
-    }
-  }
-  assert.ok(base, 'backend starts before navigation tests');
   const { instance } = await api('instances', { name: '导航竞态', simulation: true });
   const { instance: other } = await api('instances', { name: '迁移目标', simulation: true });
   const route = `instances/${instance.id}`;
   const a = await api(route + '/sessions', {});
   await api(route + '/prompt', { sessionId: a.sessionId, text: 'session A history' });
   const b = await api(route + '/sessions', {});
-  browser = await chromium.launch({ ...(process.env.FOX_CHROMIUM_PATH ? { executablePath: process.env.FOX_CHROMIUM_PATH } : {}), headless: true, args: ['--no-sandbox'] });
   const page = await browser.newPage(), errors = [];
   page.on('pageerror', e => errors.push(e.message));
   await api(route + '/select-session', { sessionId: a.sessionId, connect: false });
@@ -269,5 +250,5 @@ try {
   assert.deepEqual(errors, []);
   console.log('PASS browser: A → B → A stale responses and rename errors, reopened creation dialog and archive restore selection isolation');
 } finally {
-  release?.(); await browser?.close(); server.kill(); await exited; await fs.rm(dir, { recursive: true, force: true });
+  release?.(); await close();
 }

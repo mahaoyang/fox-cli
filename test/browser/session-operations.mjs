@@ -1,25 +1,13 @@
 import { waitForAsync } from './wait-for-async.mjs';
 import assert from 'node:assert/strict';
-import fs from 'node:fs/promises';
-import os from 'node:os';
-import path from 'node:path';
-import { spawn } from 'node:child_process';
-import { once } from 'node:events';
-const { chromium } = await import(process.env.FOX_PLAYWRIGHT_PATH || 'playwright');
-const data = await fs.mkdtemp(path.join(os.tmpdir(), 'fox-operation-ui-'));
-const base = 'http://127.0.0.1:14227';
-const server = spawn(process.execPath, ['server.mjs'], { env: { ...process.env, FOX_DATA_DIR: data, FOX_DESKTOP: '0', FOX_HOME_MODE: 'isolated', PORT: '14227', HOST: '127.0.0.1' }, stdio: ['ignore', 'pipe', 'pipe'] });
-let browser, releaseCompact, releaseReply, releaseModel;
-async function api(route, body) {
-  const res = await fetch(base + '/api/' + route, { method: body ? 'POST' : 'GET', headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
-  const value = await res.json(); assert.ok(res.ok, JSON.stringify(value)); return value;
-}
+import { startFox } from './fox-fixture.mjs';
+
+const { browser, base, api, close } = await startFox();
+let releaseCompact, releaseReply, releaseModel;
 try {
-  await once(server.stdout, 'data');
   const { instance } = await api('instances', { name: '操作隔离', simulation: true });
   const route = `instances/${instance.id}`;
   const first = await api(route + '/sessions', {});
-  browser = await chromium.launch({ executablePath: process.env.FOX_CHROMIUM_PATH, headless: true, args: ['--no-sandbox'] });
   const page = await browser.newPage(), errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(base);
@@ -131,5 +119,5 @@ try {
   assert.deepEqual(errors, []);
   console.log('PASS browser: background queue continues, creation/navigation during compression, isolated transcript and selection');
 } finally {
-  releaseCompact?.(); releaseReply?.(); releaseModel?.(); await browser?.close(); server.kill(); await once(server, 'exit'); await fs.rm(data, { recursive: true, force: true });
+  releaseCompact?.(); releaseReply?.(); releaseModel?.(); await close();
 }

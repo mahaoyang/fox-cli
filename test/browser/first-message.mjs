@@ -1,20 +1,10 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs/promises';
-import os from 'node:os';
-import path from 'node:path';
-import { spawn } from 'node:child_process';
-import { once } from 'node:events';
-const { chromium } = await import(process.env.FOX_PLAYWRIGHT_PATH || 'playwright');
-const data = await fs.mkdtemp(path.join(os.tmpdir(), 'fox-first-message-'));
-let base;
-const server = spawn(process.execPath, ['server.mjs'], { env: { ...process.env, FOX_DATA_DIR: data, PORT: '0', HOST: '127.0.0.1' }, stdio: ['ignore', 'pipe', 'pipe'] });
-let browser;
+import { startFox } from './fox-fixture.mjs';
+
+const { browser, base, close } = await startFox();
 try {
-  const [ready] = await once(server.stdout, 'data');
-  base = 'http://127.0.0.1:' + String(ready).match(/FOX_READY:(\d+)/)[1];
   const response = await fetch(`${base}/api/instances`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: '首条消息', simulation: true, settings: { model: 'simulation', reasoningEffort: 'high', autoCompact: true, threshold: 67, trustAllTools: false } }) });
   assert.ok(response.ok);
-  browser = await chromium.launch({ executablePath: process.env.FOX_CHROMIUM_PATH, headless: true, args: ['--no-sandbox'] });
   const page = await browser.newPage(), errors = [], prompts = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.route('**/prompt', async route => { prompts.push(route.request().postDataJSON()); await route.continue(); });
@@ -117,5 +107,5 @@ try {
   assert.deepEqual(errors, []);
   console.log('PASS browser: empty profiles connect on selection without creating sessions; failed creation preserves draft; SSE before acknowledgement still sends first message once with displayed settings; automatic and dialog creation agree for explicit and CLI-default templates');
 } finally {
-  await browser?.close(); server.kill(); await once(server, 'exit'); await fs.rm(data, { recursive: true, force: true });
+  await close();
 }
