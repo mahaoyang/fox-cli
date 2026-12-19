@@ -75,6 +75,18 @@
 .ai-marker.streaming { animation: auto ease 0s 1 normal none running none; filter: drop-shadow(0 0 3px color-mix(in oklch, var(--dot-selected-connected) 65%, transparent)); }
 }
 .messages .markdown-output { white-space: normal; }
+/* Align the body with the left edge of the 6px dot centered in the rail. */
+.messages .assistant > .markdown-output {
+  --marker-offset: calc(var(--transcript-rail) / 2 + 3px + var(--transcript-gap));
+  margin-inline-start: calc(-1 * var(--marker-offset));
+}
+.messages .assistant > .markdown-output > :first-child {
+  margin-inline-start: var(--marker-offset);
+}
+.messages .assistant > .markdown-output > :is(p, h1, h2, h3, h4, h5, h6):first-child {
+  margin-inline-start: 0;
+  text-indent: var(--marker-offset);
+}
 .markdown-output > :first-child { margin-top: 0px; }
 .markdown-output > :last-child { margin-bottom: 0px; }
 .markdown-output p { margin: 0px 0px 0.6em; }

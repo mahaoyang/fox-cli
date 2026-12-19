@@ -73,8 +73,9 @@ export function createModelUsage({ modelBlocked = () => false, $, state, selecte
     $('#current-model').classList.toggle('setting-pending', !!pending?.model && pending.model !== option?.currentValue);
     $('#current-effort').classList.toggle('setting-pending', !!pending?.effort && pending.effort !== depth?.currentValue);
     const depthValue = pending?.effort || (hasSession ? depth?.currentValue : selected()?.settings?.reasoningEffort || depth?.currentValue);
-    $('#current-effort').textContent = `· ${effortNames[depthValue] || (depthValue && depthValue !== 'default' ? depthValue : '深度待确认')}`;
-    $('#current-effort').title = pending?.effort ? '待当前任务结束后生效' : '选择思维深度';
+    const effortLabel = effortNames[depthValue] || (depthValue && depthValue !== 'default' ? depthValue : '深度待确认');
+    $('#current-effort').textContent = `· ${effortLabel}`;
+    $('#current-effort').title = `${effortLabel} · ${pending?.effort ? '待当前任务结束后生效' : '选择思维深度'}`;
     const locked = modelBlocked();
     const modelLocked = locked && selected()?.provider !== 'ccr';
     const hint = '后台任务运行中，结束后可切换';

@@ -44,7 +44,15 @@ function initComposerFooter() {
   const footer = $('.composer-bottom');
   const status = footer.querySelector('.usage-status');
   const hint = footer.querySelector('.composer-hint');
+  const names = status.querySelectorAll('#account-select, #current-model, #current-effort');
+  const updateFades = () => {
+    for (const name of names) name.classList.toggle('is-overflowing', name.scrollWidth > name.clientWidth);
+  };
+  // Fixed-width buttons can change text without triggering ResizeObserver.
+  const changes = new MutationObserver(updateFades);
+  for (const name of names) changes.observe(name, { childList: true, characterData: true, subtree: true });
   const update = () => {
+    updateFades();
     const hintRect = hint.getBoundingClientRect();
     const footerRect = footer.getBoundingClientRect();
     const items = [...status.children].map(item => item.getBoundingClientRect()).filter(rect => rect.width > 0);
@@ -53,7 +61,7 @@ function initComposerFooter() {
     hint.classList.toggle('is-visible', singleRow && fits);
   };
   const observer = new ResizeObserver(update);
-  for (const element of [footer, status, hint, ...status.children]) observer.observe(element);
+  for (const element of [footer, status, hint, ...status.children, ...names]) observer.observe(element);
   document.fonts?.ready.then(update);
   update();
 }

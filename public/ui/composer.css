@@ -146,13 +146,24 @@ html[data-glass="on"] .scroll-to-bottom {
   background: linear-gradient(var(--line), var(--line)) left center / 1px 12px no-repeat;
 }
 /* Long names fade out instead of ending in "…"; each sets --name-max, hover shows the full name. */
-#account-select, #current-model, .session-playlist-label {
+.session-playlist-label {
   max-inline-size: var(--name-max);
   overflow: hidden;
   white-space: nowrap;
   mask-image: linear-gradient(to right, var(--mask-opaque) calc(var(--name-max) - 1.5em), transparent var(--name-max));
 }
+#account-select, #current-model, #current-effort {
+  flex: none;
+  inline-size: var(--name-max);
+  text-align: start;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.model-controls .is-overflowing {
+  mask-image: linear-gradient(to right, var(--mask-opaque) calc(100% - 1.5em), transparent);
+}
 #account-select { --name-max: 9em; }
+#current-effort { --name-max: 4em; }
 :root #current-model:disabled, :root #current-effort:disabled { color: var(--muted); cursor: not-allowed; }
 #current-model { --name-max: 13em; }
 @container composer-toolbar (max-width: 1200px) {
