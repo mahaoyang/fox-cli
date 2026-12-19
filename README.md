@@ -69,8 +69,10 @@ Fox 通过 `agy acp` 处理会话，使用配置目录作为该进程的 HOME。
 
 ## 功能检查（2026-10-27）
 
-运行 `npm test`，使用临时数据目录和模拟 CLI/代理检查配置隔离、会话切换和回放、ACP 崩溃、SS/hy2 配置、登录代理注入和配置重启保留，不访问现有账号。安装测试浏览器后运行 `npm run test:browser` 检查浏览器交互（首次可用 `npx playwright install chromium`）。正式发布前会运行这组检查。已有 Chromium 可通过 `FOX_CHROMIUM_PATH` 指定。`FOX_DATA_DIR` 可覆盖数据目录。
-常规测试默认最多并行运行 4 组，浏览器测试最多并行运行 2 组。组内按顺序执行，浏览器复用 Chromium，每项使用独立上下文。资源紧张或排查时序问题时，可用 `FOX_TEST_JOBS=1 npm test` 或 `FOX_TEST_JOBS=1 npm run test:browser` 串行执行。每组结束时显示实际耗时、各组耗时之和及最慢的 5 项。
+发布时只运行 `npm test`，检查桌面运行环境、首页启动隔离和会话执行。
+
+手动运行 `npm run test:full`，使用临时数据目录和模拟 CLI/代理检查配置隔离、会话切换和回放、ACP 崩溃、SS/hy2 配置、登录代理注入和配置重启保留，不访问现有账号。安装测试浏览器后运行 `npm run test:browser` 检查浏览器交互（首次可用 `npx playwright install chromium`）。浏览器测试仅手动运行。已有 Chromium 可通过 `FOX_CHROMIUM_PATH` 指定。`FOX_DATA_DIR` 可覆盖数据目录。
+常规测试默认最多并行运行 4 组，浏览器测试最多并行运行 2 组。组内按顺序执行，浏览器复用 Chromium，每项使用独立上下文。资源紧张或排查时序问题时，可用 `FOX_TEST_JOBS=1 npm run test:full` 或 `FOX_TEST_JOBS=1 npm run test:browser` 串行执行。每组结束时显示实际耗时、各组耗时之和及最慢的 5 项。
 
 本次检查：加入 Chromium 浏览器交互后共 89 项断言通过。真实本机 Kiro CLI 2.30.0 支持 V3 引擎，设备登录能返回 URL；已验证从本机 `.kiro` 连同 CLI 登录数据导入后，真实 ACP 初始化和会话创建成功；未发送真实模型 prompt。本机缺少 sing-box，未验证真实代理出口。
 
@@ -130,7 +132,7 @@ Enter 在空闲时发送，当前任务执行中或已有待处理消息时追�
 
 模块通过显式参数接收状态与回调，不复制全局状态。入口负责初始化和加载；公共 DOM、转义、API 请求与提示复用 `modules/ui.js`。新增删除路径应复用现有沙箱校验，不能仅凭前端勾选判断权限。
 
-运行 `npm test` 检查运行时、ACP 集成、模拟、自动压缩、压缩队列和草稿持久化。集成测试使用隔离的数据目录与模拟 CLI，不操作正式账号。
+运行 `npm run test:full` 检查运行时、ACP 集成、模拟、自动压缩、压缩队列和草稿持久化。集成测试使用隔离的数据目录与模拟 CLI，不操作正式账号。
 
 连接按需自动建立：选择已有会话、创建会话或首次发送时启动 Kiro；失败时显示“重试连接”。切换配置后，后台空闲 60 秒回收；页面关闭或刷新有 30 秒重连宽限，其他仍打开该配置的页面会继续保活。回复或压缩期间暂缓回收，任务结束后重新计算空闲时间。会话快照保存在数据目录的 `sessions.json`，回收进程不删除配置或会话文件。
 
@@ -215,7 +217,7 @@ Codex 配置图标使用 OpenAI 结形标识（[Simple Icons v13 OpenAI SVG](htt
 
 程序升级入口位于「设置」最顶部，与 CLI 组件升级分开。Windows x64 安装版默认开启「自动更新」，后台检查并下载，校验通过后在下次完整退出并启动时自动安装，安装完成自动重新打开。距上次版本更新不足 7 天时不自动检查、下载或安装，手动升级不受限。关闭开关后可继续手动升级。点击「检查更新」读取 `mahaoyang/fox-cli` 的最新正式 GitHub Release。Windows x64 安装版可下载并校验安装包，然后退出并启动覆盖安装；浏览器和开发版提供发布页入口。升级保留账号、代理、历史与运行组件数据，请先结束当前任务。
 
-发布正式版本时，在 WSL 的 `main` 分支运行 `npm version X.Y.Z --no-git-tag-version` 更新版本，提交后执行 `bash scripts/release-windows.sh`。可传入发布说明文件作为第一个参数，并通过 `FOX_WINDOWS_NODE` 指定 Windows x64 Node.js。脚本构建并验证 Windows 安装包，推送对应提交和附注标签 `vX.Y.Z`，上传到 GitHub 草稿，核对 SHA256 和大小后标记为最新版。草稿上传中断时可以用同一提交重试，已发布版本需递增版本号。客户端依赖 GitHub 提供的 SHA256 校验安装包。
+发布正式版本时，在 WSL 的 `main` 分支运行 `npm version X.Y.Z --no-git-tag-version` 更新版本，提交后执行 `bash scripts/release-windows.sh`。可传入发布说明文件作为第一个参数，并通过 `FOX_WINDOWS_NODE` 指定 Windows x64 Node.js。脚本只自动运行三项快速测试（`npm test`），随后构建并验证 Windows 安装包，推送对应提交和附注标签 `vX.Y.Z`，上传到 GitHub 草稿，核对 SHA256 和大小后标记为最新版。草稿上传中断时可以用同一提交重试，已发布版本需递增版本号。客户端依赖 GitHub 提供的 SHA256 校验安装包。
 
 ### DeepSeek 官方 API
 

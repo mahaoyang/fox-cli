@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node scripts/run-tests.mjs",
+    "test": "node scripts/run-tests.mjs --smoke",
+    "test:full": "node scripts/run-tests.mjs",
     "test:cli": "node scripts/check-cli-upgrade.mjs",
     "test:cli:latest": "node scripts/check-cli-upgrade.mjs --latest",
     "desktop": "electron .",

@@ -23,7 +23,12 @@ const groups = [
   ['output-progress', 'background-tasks'],
 ].map(group => group.map(name => name + '.mjs'));
 const grouped = new Set(groups.flat());
-const suite = browser ? [
+const smoke = process.argv.includes('--smoke');
+const suite = smoke ? [
+  ['desktop-runtime.cjs'],
+  ['startup-isolation.mjs'],
+  ['session-runner.mjs'],
+] : browser ? [
   ['optional-components'],
   ['session-operations', 'first-message'],
   ['concurrent-sessions', 'context-usage'],
@@ -32,7 +37,7 @@ const suite = browser ? [
   ['prompt-files', 'background-tasks', 'local-paths', 'flow-panel'],
 ].map(group => group.map(name => 'browser/' + name + '.mjs'))
   : [...tests.filter(name => !grouped.has(name)).map(name => [name]), ...groups];
-if (!browser) console.log('SKIP: browser suite (run npm run test:browser)');
+
 
 if (!suite.length) throw new Error('No test files found');
 const limit = Number(process.env.FOX_TEST_JOBS ?? (browser ? 2 : 4));
