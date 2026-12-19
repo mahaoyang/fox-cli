@@ -23,6 +23,26 @@ try {
  await page.goto(base);
  await page.locator('#current-effort').waitFor({state:'visible'});
  assert.match(await page.locator('#current-effort').innerText(),/高/);
+ const labels = await page.evaluate(async () => {
+   const buttons = ['account-select', 'current-model', 'current-effort'].map(id => document.getElementById(id));
+   const original = buttons.map(button => button.innerHTML);
+   const measure = async values => {
+     buttons.forEach((button, i) => { button.textContent = values[i]; });
+     await Promise.resolve();
+     return buttons.map(button => [button.offsetWidth, getComputedStyle(button).maskImage !== 'none']);
+   };
+   const long = await measure(buttons.map(() => '长'.repeat(40)));
+   const example = await measure(['Claude Code Local', 'Sonnet 5.5 · 0.3×', '· 中']);
+   const short = await measure(['本地', 'Sonnet', '· 中']);
+   buttons.forEach((button, i) => { button.innerHTML = original[i]; });
+   return { long, example, short };
+ });
+ assert.deepEqual(labels.example.map(([, faded]) => faded), [true, false, false]);
+ labels.short.forEach(([width, faded], i) => {
+   assert.ok(width > 0 && width < labels.long[i][0], JSON.stringify(labels));
+   assert.equal(faded, false);
+   assert.equal(labels.long[i][1], true);
+ });
  await page.locator('#current-effort').click();
  await page.locator('[data-depth="low"]').click();
  await page.waitForFunction(()=>document.querySelector('#current-effort').textContent.includes('低'));

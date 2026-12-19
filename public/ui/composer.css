@@ -154,7 +154,7 @@ html[data-glass="on"] .scroll-to-bottom {
 }
 #account-select, #current-model, #current-effort {
   flex: none;
-  inline-size: var(--name-max);
+  max-inline-size: var(--name-max);
   text-align: start;
   overflow: hidden;
   white-space: nowrap;
