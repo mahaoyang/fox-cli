@@ -152,7 +152,7 @@ html[data-glass="on"] .scroll-to-bottom {
   white-space: nowrap;
   mask-image: linear-gradient(to right, var(--mask-opaque) calc(var(--name-max) - 1.5em), transparent var(--name-max));
 }
-#account-select, #current-model, #current-effort {
+#account-select, #current-model, #effort-label {
   flex: none;
   max-inline-size: var(--name-max);
   text-align: start;
@@ -160,15 +160,11 @@ html[data-glass="on"] .scroll-to-bottom {
   white-space: nowrap;
 }
 .model-controls .is-overflowing {
-  mask-image: linear-gradient(to right, var(--mask-opaque) calc(100% - 1.5em), transparent);
+  mask-image: linear-gradient(to right, var(--mask-opaque) calc(100% - var(--fade-width, 1.5em)), transparent);
 }
-#account-select { --name-max: 9em; }
-#current-effort { --name-max: 4em; }
+#account-select, #current-model { --name-max: 4.5em; }
+#effort-label { display: inline-block; vertical-align: bottom; --name-max: 1em; --fade-width: .4em; }
 :root #current-model:disabled, :root #current-effort:disabled { color: var(--muted); cursor: not-allowed; }
-#current-model { --name-max: 13em; }
-@container composer-toolbar (max-width: 1200px) {
-  #account-select { --name-max: 7.5em; }
-}
 /* Both groups are 20px tall rows on the same bottom edge, so their text sits level. */
 .composer-bottom .usage-status { align-self: end; }
 .composer-bottom .composer-hint { align-self: end; justify-self: end; line-height: 20px; height: 20px; }
