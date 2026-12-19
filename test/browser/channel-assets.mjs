@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { readPublicAsset } from './fixture-files.mjs';
 
-const { chromium } = await import(process.env.FOX_PLAYWRIGHT_PATH || 'playwright');
-const browser = await chromium.launch({ executablePath: process.env.FOX_CHROMIUM_PATH, args: ['--no-sandbox'] });
+import { acquireBrowser } from './fox-fixture.mjs';
+const { browser, releaseBrowser } = await acquireBrowser();
 try {
   const page = await browser.newPage();
   const errors = [];
@@ -351,4 +351,4 @@ try {
   assert.deepEqual(importRequests.slice(0, 4), ['upload', 'discard', 'upload', { draft: 'overwrite' }]);
   assert.deepEqual(errors, []);
   console.log('PASS browser: asset maintenance and channel creation, proxy setup, authorization polling, video comments and ZIP export');
-} finally { await browser.close(); }
+} finally { await releaseBrowser(); }

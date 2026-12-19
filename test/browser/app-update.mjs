@@ -1,8 +1,8 @@
 import { readPublicAsset } from './fixture-files.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-const { chromium } = await import(process.env.FOX_PLAYWRIGHT_PATH || 'playwright');
-const browser = await chromium.launch({ executablePath: process.env.FOX_CHROMIUM_PATH, headless: true, args: ['--no-sandbox'] });
+import { acquireBrowser } from './fox-fixture.mjs';
+const { browser, releaseBrowser } = await acquireBrowser();
 try {
   const page = await browser.newPage();
   let mode = 'new';
@@ -88,4 +88,4 @@ try {
   await confirmation.getByRole('button', { name: '升级' }).click();
   await page.waitForFunction(() => window.installCalls === 1);
   console.log('app-update browser: passed');
-} finally { await browser.close(); }
+} finally { await releaseBrowser(); }

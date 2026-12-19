@@ -1,4 +1,4 @@
-const { chromium } = await import(process.env.FOX_PLAYWRIGHT_PATH || 'playwright');
+import { acquireBrowser } from './fox-fixture.mjs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -8,7 +8,7 @@ import { once } from 'node:events';
 const dir=await fs.mkdtemp(path.join(os.tmpdir(),'fox-file-ui-'));
 let base;
 const server=spawn(process.execPath,['server.mjs'],{env:{...process.env,FOX_DATA_DIR:dir,PORT:'0',HOST:'127.0.0.1'},stdio:['ignore','pipe','pipe']});
-let browser;
+let lease;
 async function api(url,data,method=data?'POST':'GET') {const r=await fetch(base+'/api/'+url,{method,headers:{'content-type':'application/json'},body:data?JSON.stringify(data):undefined});const v=await r.json();assert.ok(r.ok,JSON.stringify(v));return v;}
 try {
  const [ready] = await once(server.stdout, 'data');
@@ -16,8 +16,8 @@ try {
  const {instance}=await api('instances',{provider:'codex',name:'File Test',codexPath:path.resolve('test/fixtures/codex.mjs')});
  const route='instances/'+instance.id, session=await api(route+'/sessions',{});
  await fs.mkdir(path.join(session.session.cwd,'nested'));await fs.writeFile(path.join(session.session.cwd,'nested','example.txt'),'local file body');
- browser=await chromium.launch({...(process.env.FOX_CHROMIUM_PATH?{executablePath:process.env.FOX_CHROMIUM_PATH}:{}),headless:true,args:['--no-sandbox']});
- const page=await browser.newPage({viewport:{width:1200,height:900}}), errors=[];page.on('pageerror',e=>errors.push(e.message));
+ lease = await acquireBrowser();
+ const page=await lease.browser.newPage({viewport:{width:1200,height:900}}), errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto(base);
  await page.waitForFunction(() => document.querySelector('#status-chip').textContent.includes('已连接'));
  for (const quiet of [false, true]) {
@@ -186,4 +186,4 @@ try {
  assert.equal(await fs.readFile(path.join(session.session.cwd,'nested','example.txt'),'utf8'),'local file body');
  await assert.rejects(fs.stat(path.join(dir,'profiles',instance.id,'attachments',session.sessionId)));
  console.log('PASS browser: attachment insertion at caret, @ search/keyboard selection, reload persistence, send and deletion cleanup');
-} finally {if(browser)await browser.close();server.kill();if(server.exitCode===null)await once(server,'exit');await fs.rm(dir,{recursive:true,force:true});}
+} finally {await lease?.releaseBrowser();server.kill();if(server.exitCode===null)await once(server,'exit');await fs.rm(dir,{recursive:true,force:true});}

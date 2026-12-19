@@ -5,13 +5,13 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const { chromium } = await import(process.env.FOX_PLAYWRIGHT_PATH || 'playwright');
+import { acquireBrowser } from './fox-fixture.mjs';
 const dir = await mkdtemp(join(tmpdir(), 'fox-background-tasks-browser-'));
 const server = spawn(process.execPath, ['server.mjs'], {
   env: { ...process.env, FOX_DATA_DIR: dir, PORT: '0', HOST: '127.0.0.1', FOX_DESKTOP: '0' },
   stdio: ['ignore', 'pipe', 'inherit'],
 });
-let browser;
+let lease;
 try {
   const [ready] = await once(server.stdout, 'data');
   const base = 'http://127.0.0.1:' + String(ready).match(/FOX_READY:(\d+)/)[1];
@@ -24,8 +24,8 @@ try {
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), { tasks: [] });
 
-  browser = await chromium.launch({ executablePath: process.env.FOX_CHROMIUM_PATH || undefined, headless: true, args: ['--no-sandbox'] });
-  const page = await browser.newPage(), errors = [];
+  lease = await acquireBrowser();
+  const page = await lease.browser.newPage(), errors = [];
   page.on('pageerror', error => errors.push(error.message));
   let tasks = [{ toolCallId: 'preview', title: '预览', command: 'vite --port=5173', actions: ['output', 'stop'] }];
   let failList = false;
@@ -128,7 +128,7 @@ try {
   assert.deepEqual(errors, []);
   console.log('PASS browser: task list ignores obsolete sessions and supports output and targeted stop');
 } finally {
-  await browser?.close();
+  await lease?.releaseBrowser();
   if (server.exitCode == null) { const done = once(server, 'exit'); server.kill(); await done; }
   await rm(dir, { recursive: true, force: true });
 }

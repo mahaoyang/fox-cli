@@ -4,14 +4,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-const { chromium } = await import(process.env.FOX_PLAYWRIGHT_PATH || 'playwright');
+import { acquireBrowser } from './fox-fixture.mjs';
 const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'fox-path-ui-'));
 const opener = path.join(dir, 'openers'); await fs.mkdir(opener);
 const opened = path.join(dir, 'opened.json');
 for (const name of ['xdg-open', 'open', 'explorer.exe']) await fs.writeFile(path.join(opener, name), `#!/usr/bin/env node\nrequire('fs').writeFileSync(${JSON.stringify(opened)},JSON.stringify(process.argv.slice(2)));`, { mode: 0o700 });
 const base = 'http://127.0.0.1:14221';
 const server = spawn(process.execPath, ['server.mjs'], { env: { ...process.env, FOX_DATA_DIR: dir, PORT: '14221', HOST: '127.0.0.1', WSL_DISTRO_NAME: '', PATH: opener + path.delimiter + process.env.PATH }, stdio: ['ignore', 'pipe', 'pipe'] });
-let browser;
+let lease;
 async function api(route, body) {
  const response = await fetch(base + '/api/' + route, { method: body ? 'POST' : 'GET', headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
  const value = await response.json(); assert.ok(response.ok, JSON.stringify(value)); return value;
@@ -22,8 +22,8 @@ try {
  const session = await api(`instances/${instance.id}/sessions`, {});
  const folder = path.join(session.session.cwd, 'my folder'); await fs.mkdir(folder);
  const file = path.join(folder, 'note.md'); await fs.writeFile(file, 'hello');
- browser = await chromium.launch({ ...(process.env.FOX_CHROMIUM_PATH ? { executablePath: process.env.FOX_CHROMIUM_PATH } : {}), headless: true, args: ['--no-sandbox'] });
- const page = await browser.newPage(); const errors = []; page.on('pageerror', e => errors.push(e.message));
+ lease = await acquireBrowser();
+ const page = await lease.browser.newPage(); const errors = []; page.on('pageerror', e => errors.push(e.message));
  await page.goto(base); await page.locator(`[data-tab-session="${session.sessionId}"]`).waitFor();
  await page.waitForFunction(() => document.querySelector('#messages') && !document.querySelector('.history-loading:not(.hidden)'));
  // Use the shared renderer, including file:// links which the sanitizer normally removes.
@@ -95,4 +95,4 @@ try {
  assert.equal(reveals.at(-1), candidates[1]);
  assert.equal(page.url(), initial); assert.equal(popups, 0); assert.deepEqual(errors, []);
  console.log('PASS browser: local/relative/file URI links invoke OS file manager, line suffixes resolve, web links remain external and unsafe links are stripped');
-} finally { await browser?.close(); server.kill(); await once(server, 'exit'); await fs.rm(dir, { recursive: true, force: true }); }
+} finally { await lease?.releaseBrowser(); server.kill(); await once(server, 'exit'); await fs.rm(dir, { recursive: true, force: true }); }

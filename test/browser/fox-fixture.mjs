@@ -6,18 +6,43 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 
-export async function startFox(env = {}) {
+let sharedBrowser;
+async function launch() {
   const { chromium } = await import(process.env.FOX_PLAYWRIGHT_PATH || 'playwright');
+  return chromium.launch({ executablePath: process.env.FOX_CHROMIUM_PATH, headless: true, args: ['--no-sandbox'] });
+}
+
+export async function withBrowser(run) {
+  sharedBrowser = await launch();
+  try {
+    await run();
+  } finally {
+    await sharedBrowser.close();
+    sharedBrowser = undefined;
+  }
+}
+
+// browser.newPage creates a separate context, including cookies and storage.
+export async function acquireBrowser() {
+  const browser = sharedBrowser ?? await launch();
+  async function releaseBrowser() {
+    if (!sharedBrowser) return browser.close();
+    await Promise.all(browser.contexts().map(context => context.close()));
+  }
+  return { browser, releaseBrowser };
+}
+
+export async function startFox(env = {}) {
   const dir = await mkdtemp(path.join(tmpdir(), 'fox-ui-'));
   const server = spawn(process.execPath, ['server.mjs'], {
     env: { ...process.env, ...env, FOX_DATA_DIR: dir, FOX_DESKTOP: '0', FOX_HOME_MODE: 'isolated', PORT: '0', HOST: '127.0.0.1' },
     stdio: ['ignore', 'pipe', 'ignore'],
   });
   const exited = once(server, 'exit');
-  let browser;
+  let lease;
   async function close() {
     try {
-      await browser?.close();
+      await lease?.releaseBrowser();
     } finally {
       server.kill();
       await exited;
@@ -44,8 +69,8 @@ export async function startFox(env = {}) {
       assert.ok(response.ok, JSON.stringify(value));
       return value;
     }
-    browser = await chromium.launch({ executablePath: process.env.FOX_CHROMIUM_PATH, headless: true, args: ['--no-sandbox'] });
-    return { browser, base, api, close };
+    lease = await acquireBrowser();
+    return { browser: lease.browser, base, api, close };
   } catch (error) {
     await close();
     throw error;

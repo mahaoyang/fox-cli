@@ -1,8 +1,8 @@
 import { readPublicAsset } from './fixture-files.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-const {chromium}=await import(process.env.FOX_PLAYWRIGHT_PATH || 'playwright');
-const browser=await chromium.launch({headless:true,executablePath:process.env.FOX_CHROMIUM_PATH,args:['--no-sandbox']});
+import { acquireBrowser } from './fox-fixture.mjs';
+const { browser, releaseBrowser } = await acquireBrowser();
 try {
  const page=await browser.newPage();
  await page.route('http://fox.test/**',async route=>{
@@ -309,4 +309,4 @@ try {
  await page.locator('#prompt-input').click();
  assert.equal(await page.locator('#model-menu').evaluate(el=>el.classList.contains('hidden')),true,'clicking outside closes menu');
  console.log('prompt editor history browser PASS');
-} finally {await browser.close();}
+} finally {await releaseBrowser();}

@@ -12,22 +12,26 @@ const tests = (await readdir(directory, { withFileTypes: true }))
   .sort();
 
 const browser = process.argv.includes('--browser');
+// Keep tests with global mocks, subprocesses or lifecycle checks isolated.
+const groups = [
+  ['flow-cites', 'flow-data', 'flow-instruction-modes', 'flow-instruction-token'],
+  ['fox-live-instruction', 'fox-live-prompt', 'fox-live-delivery'],
+  ['prompt-clipboard', 'prompt-history', 'text-history', 'slash-commands'],
+  ['attachment-view', 'markdown-compat', 'transcript-window', 'token-ticker'],
+  ['proxy-config', 'proxy-diagnostics'],
+  ['transfer-settings', 'transfer-context'],
+  ['output-progress', 'background-tasks'],
+].map(group => group.map(name => name + '.mjs'));
+const grouped = new Set(groups.flat());
 const suite = browser ? [
-  'browser/optional-components.mjs',
-  'browser/app-update.mjs',
-  'browser/first-message.mjs',
-  'browser/concurrent-sessions.mjs',
-  'browser/navigation-races.mjs',
-  'browser/session-operations.mjs',
-  'browser/background-tasks.mjs',
-  'browser/context-usage.mjs',
-  'browser/sorting.mjs',
-  'browser/channel-assets.mjs',
-  'browser/local-paths.mjs',
-  'browser/flow-panel.mjs',
-  'browser/prompt-files.mjs',
-  'browser/prompt-editor-history.mjs',
-] : tests;
+  ['optional-components'],
+  ['session-operations', 'first-message'],
+  ['concurrent-sessions', 'context-usage'],
+  ['navigation-races', 'sorting'],
+  ['channel-assets', 'app-update', 'prompt-editor-history'],
+  ['prompt-files', 'background-tasks', 'local-paths', 'flow-panel'],
+].map(group => group.map(name => 'browser/' + name + '.mjs'))
+  : [...tests.filter(name => !grouped.has(name)).map(name => [name]), ...groups];
 if (!browser) console.log('SKIP: browser suite (run npm run test:browser)');
 
 if (!suite.length) throw new Error('No test files found');
@@ -37,12 +41,15 @@ const started = performance.now();
 const results = [];
 // Start long integration cases early so they overlap with short checks.
 const slow = new Set(['session-transfer.mjs', 'server-queue.mjs', 'simulation.mjs', 'integration.mjs']);
-const pending = suite.sort((a, b) => Number(slow.has(b)) - Number(slow.has(a))).values();
+const pending = suite.sort((a, b) => Number(slow.has(b[0])) - Number(slow.has(a[0]))).values();
 async function worker() {
-  for (const test of pending) {
+  for (const files of pending) {
     if (process.exitCode) return;
     const start = performance.now();
-    const child = spawn(process.execPath, [path.join(directory, test)], {
+    const test = files.join(', ');
+    const args = files.length === 1 ? [path.join(directory, test)]
+      : [fileURLToPath(new URL('./run-test-group.mjs', import.meta.url)), ...files];
+    const child = spawn(process.execPath, args, {
       stdio: 'inherit',
       env: { ...process.env, FOX_DESKTOP: '0', FOX_HOME_MODE: process.env.FOX_HOME_MODE || 'isolated' },
     });
@@ -56,7 +63,7 @@ async function worker() {
   }
 }
 await Promise.all(Array.from({ length: Math.min(limit, suite.length) }, worker));
-console.log(`${results.length}/${suite.length} finished in ${((performance.now() - started) / 1000).toFixed(1)}s`);
-console.log('Total file time:', results.reduce((sum, r) => sum + r.seconds, 0).toFixed(1) + 's');
+console.log(`${results.length}/${suite.length} groups finished in ${((performance.now() - started) / 1000).toFixed(1)}s`);
+console.log('Total group time:', results.reduce((sum, r) => sum + r.seconds, 0).toFixed(1) + 's');
 console.log('Slowest:', results.sort((a, b) => b.seconds - a.seconds).slice(0, 5)
   .map(({ test, seconds }) => `${test} ${seconds.toFixed(1)}s`).join(', '));

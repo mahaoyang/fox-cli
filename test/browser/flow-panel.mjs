@@ -5,10 +5,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-const { chromium } = await import(process.env.FOX_PLAYWRIGHT_PATH || 'playwright');
+import { acquireBrowser } from './fox-fixture.mjs';
 const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'fox-flow-'));
 const server = spawn(process.execPath, ['server.mjs'], { env: { ...process.env, FOX_DESKTOP: '0', FOX_DATA_DIR: directory, PORT: '0', HOST: '127.0.0.1' }, stdio: ['ignore', 'pipe', 'pipe'] });
-let browser;
+let lease;
 try {
   const [ready] = await once(server.stdout, 'data');
   const base = 'http://127.0.0.1:' + String(ready).match(/FOX_READY:(\d+)/)[1];
@@ -20,8 +20,8 @@ try {
   };
   const { instance } = await post('/api/instances', { simulation: true });
   const { sessionId } = await post(`/api/instances/${instance.id}/sessions`, {});
-  browser = await chromium.launch({ executablePath: process.env.FOX_CHROMIUM_PATH, args: ['--no-sandbox'] });
-  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } }), errors = [];
+  lease = await acquireBrowser();
+  const page = await lease.browser.newPage({ viewport: { width: 1440, height: 1000 } }), errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(base);
   await page.locator(`[data-tab-session="${sessionId}"]`).waitFor();
@@ -184,4 +184,4 @@ try {
   assert.equal(await page.locator('.flow-card strong').textContent(), '历史步骤');
   assert.deepEqual(errors, []);
   console.log('PASS browser: flow layout, edges, details, prompt, explicit trigger, dismissal, isolation and safe text');
-} finally { await browser?.close(); if (server.exitCode === null) { const exited = once(server, 'exit'); server.kill(); await exited; } await fs.rm(directory, { recursive: true, force: true, maxRetries: 5 }); }
+} finally { await lease?.releaseBrowser(); if (server.exitCode === null) { const exited = once(server, 'exit'); server.kill(); await exited; } await fs.rm(directory, { recursive: true, force: true, maxRetries: 5 }); }
