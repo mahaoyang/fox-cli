@@ -183,7 +183,7 @@ html[data-glass="on"] .scroll-to-bottom {
 /* Count the faint end of the fade as part of the separator gap. */
 #model-label.is-overflowing {
   --fade-width: .75em;
-  margin-inline-end: max(calc(var(--fade-width) / -3), calc(1px - var(--space-4)));
+  margin-inline-end: -1px;
 }
 #current-model { display: inline-flex; gap: var(--space-4); min-block-size: 20px; line-height: 20px; }
 #model-rate { flex: none; white-space: nowrap; }

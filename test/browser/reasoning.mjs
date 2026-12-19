@@ -57,7 +57,7 @@ try {
   assert.match(labels.fade, /rgba\(0, 0, 0, 0\)\)$/);
   assert.ok(labels.rateVisible);
   assert.equal(labels.emptyWidth, 0);
-  assert.ok(labels.effortGap > 0 && labels.effortGap < labels.shortGap);
+  assert.ok(labels.effortGap >= 3 && labels.effortGap < labels.shortGap);
   assert.equal(labels.rateGap, labels.effortGap);
   assert.ok(labels.example[0][0] <= Math.ceil(4.5 * labels.accountFont));
   assert.equal(labels.example[1][0], labels.example[0][0]);
