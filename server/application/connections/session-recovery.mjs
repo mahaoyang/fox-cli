@@ -8,7 +8,7 @@ const conversationEvents = new Set([
   'tool_call', 'tool_call_update',
 ]);
 // Own reconnect deduplication and rollback; provider adapters own native thread recovery.
-export function createSessionRecovery({ acpProcesses, requireSessionCapability, providerSessions }) {
+export function createSessionRecovery({ checkWorkspace, acpProcesses, requireSessionCapability, providerSessions }) {
   const reconnects = new Map();
   async function reconnectSession(id, entry) {
     const key = `${id}:${entry?.sessionId}`;
@@ -19,6 +19,7 @@ export function createSessionRecovery({ acpProcesses, requireSessionCapability, 
   async function reconnectSessionOnce(id, entry) {
     if (!entry?.disconnected || !acpProcesses.has(id)) return;
     requireSessionCapability(id, 'load');
+    checkWorkspace?.(entry.cwd);
     const previousEvents = entry.events;
     const hasTranscript = previousEvents.some(packet =>
       !packet.historyOnly && conversationEvents.has((packet.update || packet).sessionUpdate));

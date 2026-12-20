@@ -6,7 +6,7 @@ import { createSessionRecovery } from './session-recovery.mjs';
 import appInfo from '../../../shared/app-info.cjs';
 import path from 'node:path';
 
-export function createProviderRuntime({ createCcrClientAdapter, createCcrLaunchConfig, getCcrUsage, cachedCcrModels, claudeEnv, claudeSystemEnv, resolveClaude, createClaudeAdapter, createDeepseekAdapter, ccrOrigin, deepseekCredentials, discoverKiroModelTemplate, createSessionProcesses, readCliLogs, createCcrModelDiscovery, createCodexAdapter, createSimulation, restorePendingKiroCredentials, initializeAgentDirectories, executableSearchPath, realUserHome, systemAgentEnv, resolveSystemBinary, antigravityAcpArgs, antigravityEnv, configureAntigravitySessions, backgroundGuidance, deleteAntigravityConversation, readAntigravityUsage, resolveAntigravity, ensureProfile, runtimes, spawn, importingProfiles, acpProcesses, proxyProcesses, loginProcesses, sessions, conversations, initializations, diagnostics, kiroModels, kiroModelRefreshes, applyProxy, assertProxy, stopChild, markDisconnected, handleAcpLine, permissionRequests, compactWaiters, rpc, providerSessions, publish, rejectPending, rememberModelCatalog, requireSessionCapability, acquireProviderBackground, trackProviderTurn, checkpointProviderEvents = () => {}, logRuntime = () => {}, openClaudeTaskLaunch, startProviderTask, openProviderMcp }) {
+export function createProviderRuntime({ checkWorkspace, createCcrClientAdapter, createCcrLaunchConfig, getCcrUsage, cachedCcrModels, claudeEnv, claudeSystemEnv, resolveClaude, createClaudeAdapter, createDeepseekAdapter, ccrOrigin, deepseekCredentials, discoverKiroModelTemplate, createSessionProcesses, readCliLogs, createCcrModelDiscovery, createCodexAdapter, createSimulation, restorePendingKiroCredentials, initializeAgentDirectories, executableSearchPath, realUserHome, systemAgentEnv, resolveSystemBinary, antigravityAcpArgs, antigravityEnv, configureAntigravitySessions, backgroundGuidance, deleteAntigravityConversation, readAntigravityUsage, resolveAntigravity, ensureProfile, runtimes, spawn, importingProfiles, acpProcesses, proxyProcesses, loginProcesses, sessions, conversations, initializations, diagnostics, kiroModels, kiroModelRefreshes, applyProxy, assertProxy, stopChild, markDisconnected, handleAcpLine, permissionRequests, compactWaiters, rpc, providerSessions, publish, rejectPending, rememberModelCatalog, requireSessionCapability, acquireProviderBackground, trackProviderTurn, checkpointProviderEvents = () => {}, logRuntime = () => {}, openClaudeTaskLaunch, startProviderTask, openProviderMcp }) {
 async function initializeKiroCredentials(item, home) {
   const env = initializeAgentDirectories(home, ensureProfile(item.id));
   await prepareKiro(item, env, true);
@@ -298,6 +298,7 @@ async function startClaude(item, env, { checkAborted = () => {}, home: profileHo
     resolve: () => binary,
     spawn(binary, args, cwd, extraEnv) {
       assertProxy(item, isolated);
+      checkWorkspace?.(cwd);
       return spawn(binary, args, { cwd, env: { ...isolated, ...extraEnv }, stdio: ['pipe', 'pipe', 'pipe'] });
     },
   });
@@ -356,6 +357,7 @@ async function startCcr(item, env, { signal, checkAborted = () => {} } = {}) {
     spawn(binary, args, cwd, extraEnv) {
       claude.spawnfile = binary;
       assertProxy(item, env);
+      checkWorkspace?.(cwd);
       return spawn(binary, args, { cwd, env: { ...claudeEnv, ...extraEnv }, stdio: ['pipe', 'pipe', 'pipe'] });
     },
   });
@@ -441,7 +443,7 @@ async function startCodex(item, env, { checkAborted = () => {} } = {}) {
   } catch (error) { stopChild(acpProcesses, item.id); throw error; }
 }
 
-const { reconnectSession } = createSessionRecovery({ acpProcesses, requireSessionCapability, providerSessions });
+const { reconnectSession } = createSessionRecovery({ checkWorkspace, acpProcesses, requireSessionCapability, providerSessions });
 
 return { initializeKiroCredentials, prepareKiro, startAcp, abortStart, refreshKiroModels, queryAntigravityUsage, deleteAntigravitySession, reconnectSession, starts };
 }

@@ -98,6 +98,18 @@ export function createProfileStore(DATA, importingProfiles, agentEnv = defaultAg
       return path.relative(fs.realpathSync(ancestor), ancestor) === '';
     } catch { return false; }
   }
+  function restoreWorkspace(cwd) {
+    if (!cwd) return false;
+    const current = fs.statSync(cwd, { throwIfNoEntry: false });
+    if (current?.isDirectory()) return false;
+    if (current) throw new Error('工作目录路径已被文件占用：' + cwd);
+    const generated = path.dirname(cwd) === path.join(sharedWorkspace, 'projects')
+      && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(path.basename(cwd));
+    if (!generated || !managedWorkspace(cwd)) {
+      throw new Error('工作目录不存在或路径已改变，请恢复目录后重试：' + cwd);
+    }
+    return fs.mkdirSync(cwd, { recursive: true, mode: 0o700 }) !== undefined;
+  }
   function cleanupWorkspace(sessionId, cwd) {
     if (!managedWorkspace(cwd)) throw new Error('管理区域外的目录禁止删除');
     fs.rmSync(cwd, { recursive: true, force: true });
@@ -142,7 +154,7 @@ export function createProfileStore(DATA, importingProfiles, agentEnv = defaultAg
     await fs.promises.rm(directory, { recursive: true, force: true });
   }
   const profileFiles = { discardProfile, profileHomeExists, hasSafeProfileHome, listProfileHomes, copyImportedCredentials, deleteProfileHome, deleteManagedProject };
-  return { profileFiles, instanceHome, sharedWorkspace, newWorkspace, ensureProfile, importProfile, sessionRegistry, saveSessionRegistry, managedWorkspace, cleanupWorkspace };
+  return { profileFiles, instanceHome, sharedWorkspace, restoreWorkspace, newWorkspace, ensureProfile, importProfile, sessionRegistry, saveSessionRegistry, managedWorkspace, cleanupWorkspace };
 }
 
 // The Kiro IDE's ~/.kiro folder is not the Kiro CLI account database. Only

@@ -17,6 +17,9 @@ try {
   assert.equal(instance.simulation, true);
   const { init } = await call(route + '/start'); assert.equal(init.agentInfo.name, '模拟测试');
   const { sessionId } = await call(route + '/sessions');
+  const cwd = JSON.parse(await fs.readFile(path.join(data, "session-workspaces.json"), "utf8"))[sessionId];
+  assert.equal(path.dirname(cwd), path.join(data, "workspace", "projects"));
+  await fs.rmdir(cwd);
   const streamController = new AbortController();
   const stream = await fetch(`http://127.0.0.1:14179/api/events/${instance.id}`, { signal: streamController.signal });
   const reader = stream.body.getReader();
@@ -42,6 +45,7 @@ try {
   } finally { streamController.abort(); await reader.cancel().catch(() => {}); }
   assert.ok(streamedText.length > 0);
   const result = await prompt; assert.equal(result.result.stopReason, 'end_turn');
+  assert.ok((await fs.stat(cwd)).isDirectory(), "sending restores a deleted managed workspace");
   const selected = await call(route + '/select-session', { sessionId });
   assert.match(selected.events.filter(e => e.update.sessionUpdate === 'agent_message_chunk').map(e => e.update.content.text).join(''), /模拟/);
   assert.equal((await call(route + '/history', undefined, 'GET')).sessions.length, 0);

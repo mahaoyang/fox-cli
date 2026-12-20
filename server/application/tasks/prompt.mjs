@@ -36,7 +36,7 @@ function formatToolLabel(tool) {
   return display || raw || base || 'tool';
 }
 
-export function createPromptService({ turnTiming, transferReferences, runner, promptBlocks, conversations, lifecycle, initializations, reconnectSession, rpc, saveConversations, checkpointConversations = saveConversations, cancellingPrompts, publish, listTools = () => [], mountContexts = new Map(), durableLaunch }) {
+export function createPromptService({ checkWorkspace, turnTiming, transferReferences, runner, promptBlocks, conversations, lifecycle, initializations, reconnectSession, rpc, saveConversations, checkpointConversations = saveConversations, cancellingPrompts, publish, listTools = () => [], mountContexts = new Map(), durableLaunch }) {
   async function resolveMountBlocks(entry, backgroundLaunch) {
     const rawMounts = entry.workState?.mounts;
     if (!rawMounts || typeof rawMounts !== 'object') return { blocks: [], notes: [], commit: () => {} };
@@ -154,6 +154,7 @@ export function createPromptService({ turnTiming, transferReferences, runner, pr
       let launch, outcome = 'error';
       const timing = turnTiming?.start(id, sessionId, item.provider);
       try {
+        checkWorkspace?.(entry.cwd);
         if (entry.disconnected) {
           try { await reconnectSession(id, entry); }
           catch (error) { if (cancellingPrompts.has(`${id}:${sessionId}`)) return { stopReason: 'cancelled' }; throw error; }
