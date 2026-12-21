@@ -16,21 +16,22 @@ import { addFile } from '../server/infrastructure/files/attachments.mjs';
 import { moveTransferFiles, createTransferContextPlanner } from '../server/application/sessions/transfer-files.mjs';
 import { handoffPromptBlocks } from '../server/application/sessions/handoff.mjs';
 import { buildTransferContext } from '../server/application/sessions/transfer-context.mjs';
-import { migrateLinkedDrafts } from '../server/domain/conversation-draft.mjs';
+import { migrateLinkedSessions } from '../server/domain/conversation-draft.mjs';
 const continuationContext = entry => buildTransferContext(entry).context;
 const transferContextPlan = createTransferContextPlanner({ transferReferences, readCompactedRollout });
 const transferContext = async (entry, home, provider) => (await transferContextPlan(entry, home, provider)).context;
 const root = await fs.mkdtemp(path.join(os.tmpdir(), 'fox-transfer-'));
 let child, durableStore;
 try {
-  const older = { handoffGroup: 'legacy', handoffBackground: true, workState: { draft: 'older branch', queue: ['local'] } };
-  const visible = { handoffGroup: 'legacy', workState: { draft: 'current branch' } };
+  const older = { title: 'old', handoffGroup: 'legacy', handoffBackground: true, workState: { draft: 'older branch', queue: ['local'] } };
+  const visible = { title: 'current', handoffGroup: 'legacy', workState: { draft: 'current branch' } };
   const legacy = new Map([['a', new Map([['one', older]])], ['b', new Map([['two', visible]])]]);
-  assert.equal(migrateLinkedDrafts(legacy), true);
+  assert.equal(migrateLinkedSessions(legacy), true);
+  assert.equal(older.title, visible.title);
   assert.equal(older.workState.draft, 'current branch\n\nolder branch');
   assert.equal(visible.workState.draft, older.workState.draft);
   assert.deepEqual(older.workState.queue, ['local']);
-  assert.equal(migrateLinkedDrafts(legacy), false);
+  assert.equal(migrateLinkedSessions(legacy), false);
   const home = path.join(root, 'source'), target = path.join(root, 'target');
   const cwd = path.join(home, 'cwd'); await fs.mkdir(cwd, { recursive: true });
   await fs.writeFile(path.join(cwd, 'hello.txt'), 'hello');
@@ -75,7 +76,7 @@ try {
   assert.equal((await fs.stat(entry.files[upload.token].path)).ino, uploadInode);
   const data = path.join(root, 'data');
   async function startServer() {
-    child = spawn(process.execPath, ['server.mjs'], { env: { ...process.env, FOX_DATA_DIR: data, PORT: '0' }, stdio: ['ignore', 'pipe', 'pipe'] });
+    child = spawn(process.execPath, ['server.mjs'], { env: { ...process.env, FOX_DATA_DIR: data, FOX_DESKTOP: '0', HOST: '127.0.0.1', PORT: '0' }, stdio: ['ignore', 'pipe', 'pipe'] });
     let output = '', errors = '';
     child.stderr.on('data', chunk => errors += chunk);
     return new Promise((resolve, reject) => {
@@ -175,6 +176,8 @@ try {
   assert.equal(review.profiles[0].conversations.find(entry => entry.sessionId === currentId).handoffBackground, true);
   assert.equal(review.profiles[1].conversations.find(entry => entry.sessionId === review.sessionId).handoffBackground, false);
   const bEntry = await getSession(b, review.sessionId);
+  await api(`/api/instances/${b.id}/session-title`, { sessionId: review.sessionId, title: 'Shared review' }, 'PATCH');
+  assert.equal((await getSession(a, currentId)).title, 'Shared review');
   assert.equal(bEntry.cwd, returned.cwd);
   assert.equal(bEntry.workState.draft, 'keep A draft');
   assert.equal(bEntry.workState.annotations[0].instruction, 'review this');
@@ -192,6 +195,7 @@ try {
   child.kill('SIGTERM');
   await once(child, 'exit');
   port = await startServer();
+  assert.equal((await getSession(a, currentId)).title, 'Shared review');
   assert.equal((await getSession(a, currentId)).handoffBackground, true, 'background placement survives restart');
   assert.equal((await handoff(a, currentId, b)).sessionId, review.sessionId, 'linked session ID survives restart');
   assert.equal((await getSession(b, review.sessionId)).workState.draft, '', 'cleared draft stays empty after restart and handoff');

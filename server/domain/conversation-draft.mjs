@@ -14,7 +14,7 @@ export function applyComposerDraft(entry, draft) {
   return true;
 }
 
-export function* linkedDraftMembers(conversations, group) {
+export function* linkedSessionMembers(conversations, group) {
   if (!group) return;
   for (const [profileId, entries] of conversations) {
     for (const entry of entries.values()) {
@@ -23,7 +23,7 @@ export function* linkedDraftMembers(conversations, group) {
   }
 }
 
-export function migrateLinkedDrafts(conversations) {
+export function migrateLinkedSessions(conversations) {
   const groups = new Map();
   for (const entries of conversations.values()) {
     for (const entry of entries.values()) {
@@ -37,9 +37,14 @@ export function migrateLinkedDrafts(conversations) {
   for (const members of groups.values()) {
     // Keep distinct pre-upgrade drafts, starting with the visible branch.
     members.sort((a, b) => Number(a.handoffBackground === true) - Number(b.handoffBackground === true));
+    const title = members.find(entry => entry.title?.trim())?.title;
     const drafts = new Set();
     const annotations = new Map();
     for (const entry of members) {
+      if (title && entry.title !== title) {
+        entry.title = title;
+        changed = true;
+      }
       const work = composerDraft(entry.workState);
       if (work.draft) drafts.add(work.draft);
       for (const annotation of work.annotations) {

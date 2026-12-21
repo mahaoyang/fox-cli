@@ -4,7 +4,7 @@ import { liveSettingPatch } from '../../../shared/policies/settings.js';
 import { actionResult } from '../result.mjs';
 import { copySettings } from '../../domain/creation-settings.mjs';
 import { normalizeMountsPatch } from '../../domain/session-mounts.mjs';
-import { applyComposerDraft, linkedDraftMembers } from '../../domain/conversation-draft.mjs';
+import { applyComposerDraft, linkedSessionMembers } from '../../domain/conversation-draft.mjs';
 
 export function createSessionEditActions({ mountContexts, save, lifecycle, conversations, instances, saveConversations, sanitize, publish, queueService }) {
   return async ({ operation: command, input = {}, query = new URLSearchParams(), id, variant, item }) => {
@@ -13,7 +13,17 @@ export function createSessionEditActions({ mountContexts, save, lifecycle, conve
         if (!entry) return actionResult( 404, { error: '会话不存在' });
         const title = typeof data.title === 'string' ? data.title.trim() : '';
         if (!title || title.length > 80) return actionResult( 400, { error: '名称需为 1–80 个字符' });
-        entry.title = title; await saveConversations(); publish(id, 'conversations', sanitize(item));
+        const changedProfiles = new Set([id]);
+        entry.title = title;
+        for (const [profileId, member] of linkedSessionMembers(conversations, entry.handoffGroup)) {
+          member.title = title;
+          changedProfiles.add(profileId);
+        }
+        await saveConversations();
+        for (const profileId of changedProfiles) {
+          const profile = instances.get(profileId);
+          if (profile) publish(profileId, 'conversations', sanitize(profile));
+        }
         return actionResult( 200, { title });
       }
 
@@ -61,7 +71,7 @@ export function createSessionEditActions({ mountContexts, save, lifecycle, conve
           const draft = {};
           if ('draft' in clean) draft.draft = clean.draft;
           if ('annotations' in clean) draft.annotations = clean.annotations;
-          for (const [profileId, entry] of linkedDraftMembers(conversations, target.handoffGroup)) {
+          for (const [profileId, entry] of linkedSessionMembers(conversations, target.handoffGroup)) {
             if (entry !== target && applyComposerDraft(entry, draft)) changedProfiles.add(profileId);
           }
           if (changedProfiles.size) changedProfiles.add(id);

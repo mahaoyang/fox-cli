@@ -71,7 +71,7 @@ import { readJson, writeJson } from '../infrastructure/persistence/json.mjs';
 import { createLoginManager } from '../application/accounts/kiro-login.mjs';
 import { createSessionLifecycle } from '../application/sessions/lifecycle.mjs';
 import { normalizeCreationSettings } from '../domain/creation-settings.mjs';
-import { migrateLinkedDrafts } from '../domain/conversation-draft.mjs';
+import { migrateLinkedSessions } from '../domain/conversation-draft.mjs';
 import { createProfileStore } from '../infrastructure/files/profiles.mjs';
 import { createProxyManager } from '../application/connections/proxy-manager.mjs';
 import { parseProxy } from '../infrastructure/network/proxy.mjs';
@@ -211,7 +211,7 @@ const conversationPersistence = createConversationPersistence({ file: CHAT_STORE
 });
 const saveConversations = conversationPersistence.save;
 const checkpointConversations = conversationPersistence.schedule;
-if (migrateLinkedDrafts(conversations)) await saveConversations();
+if (migrateLinkedSessions(conversations)) await saveConversations();
 normalizeCreationSettings(appSettings, instances);
 const formDefaults = appSettings.creationDefaults;
 writeJson(SETTINGS_STORE, appSettings); save();
