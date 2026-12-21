@@ -1,3 +1,4 @@
+import { mcpAccountConfig, readCloudBundle } from '../public/components/cloud-tools/cloud-transfer.js';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs/promises';
@@ -147,7 +148,10 @@ try {
   assert.equal(JSON.stringify(summary).includes('sk_soon_000000000002'), false, 'raw API keys must never appear in config summary');
 
   // Agent env injects config file and highest-priority usable key
+  const realNow = Date.now;
+  Date.now = () => NOW;
   const agentEnv = elevenlabsAgentEnv({ ELEVENLABS_CONFIG_FILE: configPath });
+  Date.now = realNow;
   assert.equal(agentEnv.ELEVENLABS_CONFIG_FILE, configPath);
   assert.equal(agentEnv.ELEVENLABS_API_KEY, 'sk_soon_000000000002');
 
@@ -449,6 +453,24 @@ try {
   const mcpExported = exportElevenLabsConfig({ configPath: mcpConfigPath });
   assert.equal(mcpExported.mode, 'mcp');
   assert.equal(mcpExported.mcp_url, 'https://api.elevenlabs.io/v1/mcp-creative');
+  const target = mcpExported.accounts[0];
+  target.api_key = 'excluded-key';
+  const transfer = mcpAccountConfig(mcpExported, target.id);
+  delete target.api_key;
+  assert.equal(transfer.accounts.length, 1);
+  assert.ok(!JSON.stringify(transfer).includes('excluded-key'));
+  assert.throws(() => mcpAccountConfig(mcpExported, 'missing'));
+  assert.throws(() => readCloudBundle(JSON.stringify(transfer)));
+  const bundle = readCloudBundle(JSON.stringify({ format: 'fox-cloud-v1', providers: { elevenlabs: transfer } }));
+  const destination = path.join(tmpDir, 'other-computer.json');
+  const migrate = () => importElevenLabsConfig({ text: JSON.stringify(bundle.elevenlabs) }, { configPath: destination, now: NOW });
+  assert.equal(migrate().added, 1);
+  assert.equal(migrate().updated, 1);
+  const restored = exportElevenLabsConfig({ configPath: destination });
+  assert.equal(restored.mode, 'mcp');
+  assert.equal(restored.accounts.length, 1);
+  assert.deepEqual(restored.accounts[0].oauth, target.oauth);
+  assert.deepEqual(restored.accounts[0].proxy, target.proxy);
   assert.ok(mcpExported.accounts.every(a => a.oauth?.refresh_token));
   clearElevenLabsConfig({ configPath: mcpConfigPath });
   const mcpReimported = importElevenLabsConfig({ text: JSON.stringify(mcpExported) }, { configPath: mcpConfigPath, now: NOW });

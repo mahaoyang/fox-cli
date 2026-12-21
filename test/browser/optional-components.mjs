@@ -59,6 +59,32 @@ try {
   await request(`${profile}/prompt`, 'POST', { sessionId, text: '组件开关前的历史' });
   browser = await chromium.launch({ executablePath: process.env.FOX_CHROMIUM_PATH, args: ['--no-sandbox'] });
   const mountPage = await browser.newPage();
+  const transferPage = await browser.newPage();
+  transferPage.on('dialog', dialog => dialog.accept());
+  const fixture = { configured: true, source: 'file', mode: 'mcp', totalCount: 1, accounts: [{ id: 'sample', enabled: true, hasOAuth: true, label: 'Sample' }] };
+  const exported = { mode: 'mcp', accounts: [{ id: 'sample', api_key: 'private', oauth: { refresh_token: 'sample-token' } }] };
+  await transferPage.route('**/api/elevenlabs/accounts', route => route.fulfill({ json: fixture }));
+  await transferPage.route('**/api/tools/*-config', route => route.fulfill({ json: { configured: false } }));
+  await transferPage.route('**/api/tools/elevenlabs-config/export', route => route.fulfill({ json: exported }));
+  await transferPage.route('**/api/tools/elevenlabs-config/import', route => route.fulfill({ json: fixture }));
+  await transferPage.goto(base);
+  for (const selector of ['[data-el-action="export-mcp"]', '#cloud-export']) {
+    const download = transferPage.waitForEvent('download');
+    await transferPage.locator(selector).dispatchEvent('click');
+    const filename = await (await download).path();
+    const data = JSON.parse(await fs.readFile(filename, 'utf8'));
+    if (selector === '#cloud-export') {
+      assert.deepEqual(data.providers, { elevenlabs: exported });
+      const posted = transferPage.waitForRequest('**/api/tools/elevenlabs-config/import');
+      await transferPage.locator('#cloud-file').setInputFiles(filename);
+      assert.deepEqual(JSON.parse((await posted).postDataJSON().text), exported);
+      await transferPage.locator('#cloud-transfer-note').filter({ hasText: '已导入' }).waitFor({ state: 'attached' });
+    } else {
+      assert.equal(data.accounts[0].api_key, undefined);
+      assert.equal(data.accounts[0].oauth.refresh_token, 'sample-token');
+    }
+  }
+  await transferPage.close();
   await mountPage.addInitScript(() => localStorage.setItem('fox:ui:video-tools', '1'));
   const other = await request(`${profile}/sessions`, 'POST', {});
   await request(`${profile}/work-state`, 'PATCH', { sessionId: other.sessionId, value: { mounts: { channel } } });
