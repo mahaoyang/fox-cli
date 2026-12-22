@@ -152,7 +152,7 @@ html[data-glass="on"] .scroll-to-bottom {
   white-space: nowrap;
   mask-image: linear-gradient(to right, var(--mask-opaque) calc(var(--name-max) - 1.5em), transparent var(--name-max));
 }
-#account-select, #model-label, #effort-label {
+#account-select, #model-label, #model-rate, #effort-label {
   flex: none;
   max-inline-size: var(--name-max);
   text-align: start;
@@ -186,7 +186,8 @@ html[data-glass="on"] .scroll-to-bottom {
   margin-inline-end: -1px;
 }
 #current-model { display: inline-flex; gap: var(--space-4); min-block-size: 20px; line-height: 20px; }
-#model-rate { flex: none; white-space: nowrap; }
+.model-rate-sample { position: absolute; visibility: hidden; white-space: nowrap; }
+#model-rate { --fade-width: .75em; }
 #model-rate:empty { display: none; }
 #credit-usage { min-block-size: 20px; line-height: 20px; }
 #context-usage { min-block-size: 20px; line-height: 20px; }

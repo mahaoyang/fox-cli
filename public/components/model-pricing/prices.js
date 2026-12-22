@@ -1,3 +1,5 @@
+import { claudeModelPrice } from './claude-pricing.js';
+
 // Standard speed, short-context USD / 1M tokens: [input, output, cached input].
 // Source: https://developers.openai.com/api/docs/pricing and model detail pages.
 // Checked 2026-10-27. Update this table when validating CLI upgrades.
@@ -22,8 +24,6 @@ const ANTIGRAVITY_PRICES = Object.freeze({
   'gemini-4-carbon': [4, 20, .2],
   'gemini-4-neon': [3, 15, .15],
   'gemini-4-hydrogen': [1.5, 7.5, .075],
-  'claude-opus-5-5': [4, 20, .2],
-  'claude-sonnet-5-5': [2, 10, .1],
 });
 const cacheKey = 'fox-cli.codex-prices.v1';
 const retryDelay = 60 * 60 * 1000;
@@ -84,8 +84,10 @@ function normalizeAntigravityKey(raw) {
     .replace(/^-|-$/g, '');
 }
 export function antigravityModelPrice(model) {
-  for (const candidate of [model?.value, model?.name]) {
+  for (const candidate of [model?.resolvedModel, model?.value, model?.name]) {
     const key = normalizeAntigravityKey(candidate);
+    const claude = claudeModelPrice({ value: key });
+    if (claude) return claude;
     if (key && Object.hasOwn(ANTIGRAVITY_PRICES, key)) return ANTIGRAVITY_PRICES[key];
   }
   return null;

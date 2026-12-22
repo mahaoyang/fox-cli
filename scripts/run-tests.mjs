@@ -25,6 +25,8 @@ const groups = [
 const grouped = new Set(groups.flat());
 const smoke = process.argv.includes('--smoke');
 const suite = smoke ? [
+  ['model-pricing.mjs'],
+  ['claude-catalog.mjs'],
   ['desktop-runtime.cjs'],
   ['startup-isolation.mjs'],
   ['session-runner.mjs'],

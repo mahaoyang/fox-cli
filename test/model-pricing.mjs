@@ -190,3 +190,18 @@ console.log('PASS: reopening the model menu isolates delayed pricing feedback');
   assert.equal(claude.modelRate({ provider: 'deepseek' }, { value: 'deepseek-chat' }, []), '');
   console.log('PASS: Claude rate is derived from the maintained price table relative to the most expensive model');
 }
+
+for (const [family, expected] of [['opus', [4, 20, .2]], ['sonnet', [2, 10, .1]]]) {
+  const id = 'claude-' + family + '-5-6';
+  for (const provider of ['claude', 'ccr', 'antigravity']) {
+    for (const model of [{ value: 'default', resolvedModel: id }, { value: family, resolvedModel: id },
+      { value: id }, { value: id.replace('5-6', '5.6') }, { value: id + '-20261221' }]) {
+      assert.deepEqual(pricing.modelPrice({ provider }, model), expected);
+      assert.equal(pricing.modelRate({ provider }, model, [model]), '1×');
+    }
+    assert.equal(pricing.modelPrice({ provider }, { value: 'claude-opus-99' }), null);
+  }
+  const override = createPricing(() => ({ model_reference_prices: { [id]: [9, 45, .9] } }));
+  assert.deepEqual(override.modelPrice(profile, { value: id }), [9, 45, .9]);
+}
+console.log('PASS: Claude 5.6 prices, rates and CCR overrides across providers');

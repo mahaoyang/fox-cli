@@ -1,24 +1,14 @@
-const { chromium } = await import(process.env.FOX_PLAYWRIGHT_PATH || 'playwright');
-import fs from 'node:fs/promises';
-import os from 'node:os';
-import path from 'node:path';
-import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { once } from 'node:events';
-const dir=await fs.mkdtemp(path.join(os.tmpdir(),'fox-file-ui-'));
-const port=14210, base=`http://127.0.0.1:${port}`;
-const server=spawn(process.execPath,['server.mjs'],{env:{...process.env,FOX_DATA_DIR:dir,PORT:String(port),HOST:'127.0.0.1'},stdio:['ignore','pipe','pipe']});
-let browser;
+import assert from "node:assert/strict";
+import { startFox } from "./fox-fixture.mjs";
+const { browser, base, close } = await startFox();
 async function api(url,data,method=data?'POST':'GET') {const r=await fetch(base+'/api/'+url,{method,headers:{'content-type':'application/json'},body:data?JSON.stringify(data):undefined});const v=await r.json();assert.ok(r.ok,JSON.stringify(v));return v;}
 try {
- await once(server.stdout,'data');
  await api('settings',{tools:{kiro:{reasoningEffort:'high'}}},'PATCH');
  const {instance}=await api('instances',{provider:'kiro',name:'Depth Test',simulation:true});
  const route='instances/'+instance.id, session=await api(route+'/sessions',{});
  assert.equal(session.session.configOptions[1].currentValue,'high');
  await api('settings',{tools:{kiro:{reasoningEffort:'low'}}},'PATCH');
  await api(route,{settings:{reasoningEffort:'low'}},'PATCH');
- browser=await chromium.launch({...(process.env.FOX_CHROMIUM_PATH?{executablePath:process.env.FOX_CHROMIUM_PATH}:{}),headless:true,args:['--no-sandbox']});
  const page=await browser.newPage({viewport:{width:1200,height:900}}), errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto(base);
  await page.locator('#current-effort').waitFor({state:'visible'});
@@ -29,7 +19,7 @@ try {
     const buttons = ['account-select', 'model-label', 'effort-label'].map(id => document.getElementById(id));
     const rate = document.getElementById('model-rate');
     const originalRate = rate.textContent;
-    rate.textContent = '· 0.3×';
+    rate.textContent = '· 0.8×';
     const original = buttons.map(button => button.innerHTML);
     const measure = async values => {
       buttons.forEach((button, i) => { button.textContent = values[i]; });
@@ -43,6 +33,13 @@ try {
     const rateGap = rateBox.left - buttons[1].getBoundingClientRect().right;
     const rateVisible = rateBox.width > 0 && rateGap >= 0
       && rateBox.right <= rate.parentElement.getBoundingClientRect().right && getComputedStyle(rate).maskImage === 'none';
+    rate.textContent = '· 价格未知';
+    await Promise.resolve();
+    const rateFades = rate.getBoundingClientRect().width === rateBox.width
+      && getComputedStyle(rate).maskImage !== 'none';
+    rate.textContent = '· 0.8×';
+    await Promise.resolve();
+    const rateRestored = getComputedStyle(rate).maskImage === 'none' && rate.scrollWidth === rate.clientWidth;
     rate.textContent = '';
     const emptyWidth = rate.offsetWidth;
     const effortGap = document.getElementById('current-effort').getBoundingClientRect().left
@@ -52,8 +49,9 @@ try {
       - buttons[1].getBoundingClientRect().right;
     buttons.forEach((button, i) => { button.innerHTML = original[i]; });
     rate.textContent = originalRate;
-    return { fade, shortGap, rateGap, long, example, short, rateVisible, emptyWidth, effortGap, accountFont: parseFloat(getComputedStyle(buttons[0]).fontSize) };
+    return { rateFades, rateRestored, fade, shortGap, rateGap, long, example, short, rateVisible, emptyWidth, effortGap, accountFont: parseFloat(getComputedStyle(buttons[0]).fontSize) };
   });
+  assert.equal(labels.rateFades && labels.rateRestored, true);
   assert.match(labels.fade, /rgba\(0, 0, 0, 0\)\)$/);
   assert.ok(labels.rateVisible);
   assert.equal(labels.emptyWidth, 0);
@@ -113,4 +111,4 @@ try {
  assert.deepEqual(errors,[]);
  console.log('PASS browser: CLI/profile/session depth snapshots, inline selection, reload and reconnect');
 
-} finally {if(browser)await browser.close();server.kill();if(server.exitCode===null)await once(server,'exit');await fs.rm(dir,{recursive:true,force:true});}
+} finally { await close(); }

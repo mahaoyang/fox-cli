@@ -44,7 +44,19 @@ function initComposerFooter() {
   const footer = $('.composer-bottom');
   const status = footer.querySelector('.usage-status');
   const hint = footer.querySelector('.composer-hint');
-  const names = status.querySelectorAll('#account-select, #model-label, #effort-label');
+  const names = status.querySelectorAll('#account-select, #model-label, #model-rate, #effort-label');
+  // Measure the separator and multiplier in the button's actual font.
+  const rate = status.querySelector('#model-rate');
+  const sample = document.createElement('span');
+  sample.className = 'model-rate-sample';
+  sample.textContent = '· 0.8×';
+  sample.setAttribute('aria-hidden', 'true');
+  rate.after(sample);
+  const measureRate = () => {
+    rate.style.setProperty('--name-max', sample.getBoundingClientRect().width + 'px');
+  };
+  measureRate();
+  new ResizeObserver(measureRate).observe(sample);
   const updateFades = () => {
     for (const name of names) name.classList.toggle('is-overflowing', name.scrollWidth > name.clientWidth);
   };

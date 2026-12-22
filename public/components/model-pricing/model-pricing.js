@@ -27,7 +27,7 @@ export function createPricing(readUsage = () => null) {
     if (item?.provider === 'claude') return claudeModelPrice(model);
     if (item?.provider === 'antigravity') return antigravityModelPrice(model);
     return item?.provider === 'ccr'
-      ? readUsage(item.id)?.model_reference_prices?.[model.value] || codexModelPrice(model)
+      ? readUsage(item.id)?.model_reference_prices?.[model.value] || claudeModelPrice(model) || codexModelPrice(model)
       : codexModelPrice(model);
   }
   function modelRate(item, model, choices) {
