@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { handoffHistory } from './handoff.mjs';
+import { firstHandoffCheckpoint, handoffHistory } from './handoff.mjs';
 import { sessionWorkSettings } from '../../../shared/policies/settings.js';
 import { resetInjectedMounts } from '../../domain/session-mounts.mjs';
 import { TRANSFER_PROTOCOL_VERSION } from '../../../shared/contracts/session-transfer.js';
@@ -101,6 +101,7 @@ export function createSessionTransferActions({ transferReferences, transferConte
           return result;
         });
         entry = rememberSession(target.id, created, { notify: false });
+        entry.handoffCheckpoint = firstHandoffCheckpoint(original);
         const mounts = resetInjectedMounts(original.workState?.mounts);
         Object.assign(entry, {
           title: original.title, source: original.source === 'imported' ? 'imported' : 'project',

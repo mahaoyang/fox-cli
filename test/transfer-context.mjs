@@ -1,3 +1,4 @@
+import { firstHandoffCheckpoint, handoffHistory, handoffPromptBlocks } from "../server/application/sessions/handoff.mjs";
 import { requestMountRefresh } from '../server/domain/session-mounts.mjs';
 import { referencePathExists } from '../server/infrastructure/files/paths.mjs';
 import { createTransferReferenceResolver } from '../server/application/sessions/transfer-references.mjs';
@@ -26,6 +27,27 @@ for (const bytes of [1024, 3000, 8000, 24000]) {
  assert.ok(Buffer.byteLength(limited.context) <= bytes);
  for(const row of limited.context.split('\n')) assert.doesNotThrow(()=>JSON.parse(row));
 }
+// Compact checkpoints and restored seeds must retain each known speaker.
+{
+  const events = [compact('shared summary'), event('user', 'question'),
+    { ...event('assistant', 'first'), historyOrigin: 'a:1', historyProvider: 'codex' },
+    { ...event('assistant', 'second'), historyOrigin: 'b:2', historyProvider: 'kiro' }];
+  const expected = [
+    { role: 'user', text: 'question' },
+    { role: 'assistant', text: 'first', provider: 'codex' },
+    { role: 'assistant', text: 'second', provider: 'kiro' },
+  ];
+  let transferSeed;
+  for (let hop = 0; hop < 3; hop++) {
+    const result = buildTransferContext({ events, transferSeed });
+    transferSeed = JSON.parse(JSON.stringify(result.seed));
+    assert.deepEqual(transferSeed.messages, expected);
+    const rows = result.context.split('\n').map(line => JSON.parse(line));
+    assert.deepEqual(rows.filter(row => ['user', 'assistant'].includes(row.role)), expected);
+    assert.deepEqual(rows.find(row => row.role === 'summary'), { role: 'summary', text: 'shared summary' });
+  }
+}
+
 // Every hop replaces the seed, rather than nesting previous JSONL injections.
 let current = { ...entry, transferSeed: plan.seed, events:[...entry.events,event('user','work done on B'),event('assistant','B result')] };
 let next = buildTransferContext(current);
@@ -239,3 +261,34 @@ assert.match(oversizedHandoff.context, /禁止发布/);
 assert.match(oversizedHandoff.context, /尚未验证抽帧/);
 assert(oversizedHandoff.info.bytes <= 10000);
 assert(oversizedHandoff.info.truncated);
+
+// A new peer gets the compacted prefix once, without replacing the visible history.
+{
+  const source = { events: [event('user', 'old question'), event('assistant', 'obsolete'),
+    compact('early decision'), event('user', 'latest question'), event('assistant', 'latest answer')] };
+  const target = { sessionId: 'peer', events: [] };
+  target.events = handoffHistory(source.events, target, 'a:1', 'codex').incoming;
+  target.handoffPending = target.events[0].handoffId;
+  target.handoffCheckpoint = firstHandoffCheckpoint(source);
+  const restored = { events: source.events.map(packet => packet.update.sessionUpdate === 'session_info_update' ? { update: {} } : packet),
+    transferSeed: buildTransferContext(source).seed };
+  assert.deepEqual(firstHandoffCheckpoint(restored), target.handoffCheckpoint);
+  delete restored.transferSeed.summaryEventIndex;
+  assert.equal(firstHandoffCheckpoint(restored), undefined);
+  const prompt = async () => (await handoffPromptBlocks(structuredClone(target), transferReferences))[0].text;
+  const initial = await prompt();
+  assert.match(initial, /early decision.*latest question.*latest answer/s);
+  assert.doesNotMatch(initial, /old question|obsolete/);
+  assert.equal(target.events.length, 4);
+  assert.deepEqual(firstHandoffCheckpoint(target), target.handoffCheckpoint);
+  target.handoffCheckpoint.summary = 'early decision\n' + '长'.repeat(10000);
+  const limited = await prompt();
+  assert.match(limited, /early decision.*latest answer/s);
+  assert.ok(Buffer.byteLength(limited.split('<history>\n')[1].split('\n<\/history>')[0]) <= 10000);
+  target.handoffCheckpoint.summary = '长'.repeat(10000);
+  assert.match(await prompt(), /obsolete.*latest answer/s);
+  target.handoffCheckpoint.summary = 'early decision';
+  target.handoffPending = target.events[2].handoffId;
+  assert.doesNotMatch(await prompt(), /early decision|obsolete/);
+  console.log('PASS: first handoff summary, budget, fallback, forwarded boundary and incremental return');
+}

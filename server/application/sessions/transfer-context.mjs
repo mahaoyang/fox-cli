@@ -18,7 +18,7 @@ function handoffExcerpt(text, limit) {
 const encode = (role, text, provider) => JSON.stringify({ role, text, ...(provider ? { provider } : {}) });
 const OMIT_SUMMARY = '[摘要超出迁移预算的段落已省略；原摘要保留在本地历史中]';
 
-function portableCheckpoint(entry) {
+export function portableCheckpoint(entry) {
   let checkpoint = entry.transferCheckpoint;
   for (const [index, packet] of (entry.events || []).entries()) {
     const meta = updateMetadata(packet.update || packet);
@@ -85,7 +85,7 @@ export function buildTransferContext(entry, { maxBytes = TRANSFER_CONTEXT_BYTES,
   const trail = contextTrail(all);
   const channels = trail.length ? encode('context_notice', `会话期间的关联记录（按时间）：${trail.slice(-12).join(' → ')}`) : '';
   let remaining = maxBytes - bytes(notice) - 2 - (channels ? bytes(channels) + 1 : 0);
-  const summary = checkpoint?.summary ? budgetSummary(checkpoint.summary, Math.min(SUMMARY_BYTES, Math.floor(remaining / 2)), formatter) : null;
+  let summary = !handoff && checkpoint?.summary ? budgetSummary(checkpoint.summary, Math.min(SUMMARY_BYTES, Math.floor(remaining / 2)), formatter) : null;
   if (summary) remaining -= bytes(summary.row) + 1;
   const selected = [], turns = dialogueTurns(messages), candidateTurns = [];
   let count = 0;
@@ -103,7 +103,8 @@ export function buildTransferContext(entry, { maxBytes = TRANSFER_CONTEXT_BYTES,
       rows = turn.map(message => {
         const formatted = formatter.format(message.text, {namesOnly});
         for (const ref of formatted.references) turnRefs.set(ref.path || ref.name, ref);
-        return encode(message.role, formatted.text, handoff ? message.historyProvider : undefined);
+        // Live history uses historyProvider, while persisted JSONL seeds use provider.
+        return encode(message.role, formatted.text, message.historyProvider ?? message.provider);
       });
       if (rows.reduce((n,row)=>n+bytes(row)+1,0) <= remaining) break;
     }
@@ -124,6 +125,15 @@ export function buildTransferContext(entry, { maxBytes = TRANSFER_CONTEXT_BYTES,
     if (size > remaining) { omitted++; for (const [key,ref] of turnRefs) attachmentRefs.set(key,ref); continue; }
     selected.unshift(...rows); remaining -= size;
   }
+  // A first handoff spends only the space left after recent turns on older context.
+  if (handoff && checkpoint?.summary && remaining > 1) {
+    const extra = budgetSummary(checkpoint.summary, remaining - 1, formatter);
+    if (extra.hasContent && bytes(extra.row) + 1 <= remaining) {
+      summary = extra;
+      remaining -= bytes(extra.row) + 1;
+      truncated ||= extra.truncated;
+    }
+  }
   truncated ||= omitted > 0;
   const attachments = [];
   // Even an omitted oversized turn may contain useful file references. Add only
@@ -136,7 +146,9 @@ export function buildTransferContext(entry, { maxBytes = TRANSFER_CONTEXT_BYTES,
   }
   const context = [notice, channels, summary?.row, ...(omitted ? [omission] : []), ...selected, ...attachments].filter(Boolean).join('\n');
   const kept = selected.map(row=>JSON.parse(row));
-  return { context, seed: { summary: checkpoint?.summary || '', messages: kept, attachments: [...attachmentRefs.values()], eventIndex: all.length, opaqueCompact, truncated }, info: { version: TRANSFER_PROTOCOL_VERSION, bytes: bytes(context), maxBytes, hasSummary: summary?.hasContent === true, opaqueCompact, truncated, omittedTurns: omitted, recentMessages: kept.length, historyEvents: all.length } };
+  // The seed cursor includes recent messages, so it cannot double as the summary boundary.
+  const summaryEventIndex = fresh?.eventIndex ?? seed?.summaryEventIndex;
+  return { context, seed: { summary: checkpoint?.summary || '', summaryEventIndex, messages: kept, attachments: [...attachmentRefs.values()], eventIndex: all.length, opaqueCompact, truncated }, info: { version: TRANSFER_PROTOCOL_VERSION, bytes: bytes(context), maxBytes, hasSummary: summary?.hasContent === true, opaqueCompact, truncated, omittedTurns: omitted, recentMessages: kept.length, historyEvents: all.length } };
 }
 
 export function preparePendingTransfer(entry, references = entry.transferReferences) {

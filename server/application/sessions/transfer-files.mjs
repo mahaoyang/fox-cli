@@ -21,9 +21,11 @@ export function createTransferContextPlanner({ transferReferences, readCompacted
     // them when a known compact boundary exists, rather than re-reading embedded
     // file bodies from the native prompt representation.
     const portable = boundary !== undefined
-      ? { ...entry, transferCheckpoint: undefined, transferSeed: { summary, messages: [], eventIndex: boundary, opaqueCompact: !summary } }
+      ? { ...entry, transferCheckpoint: undefined, transferSeed: { summary, messages: [], eventIndex: boundary, summaryEventIndex: boundary, opaqueCompact: !summary } }
       : { events, transferCheckpoint: summary ? { summary, eventIndex: 0 } : undefined };
     const plan = buildTransferContext(portable, { opaqueCompact: !summary, references });
+    // Rollout offsets cannot be mapped onto Fox events without an explicit boundary.
+    if (boundary === undefined) delete plan.seed.summaryEventIndex;
     plan.info.historyEvents = entry.events?.length || 0;
     plan.seed.eventIndex = entry.events?.length || 0;
     return plan;
