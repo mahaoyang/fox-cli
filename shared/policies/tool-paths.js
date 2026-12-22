@@ -11,7 +11,8 @@ export function toolPaths(update) {
   return { ...(cwd && { cwd }), ...(paths.length && { paths }) };
 }
 
-export function precedingPaths(messages, message) {
+// Nearest first. Stops at the turn's start unless the whole session is asked for.
+export function precedingPaths(messages, message, { session = false } = {}) {
   const hints = [], seen = new Set();
   function add(cwd, file) {
     const key = JSON.stringify([cwd, file]);
@@ -21,7 +22,7 @@ export function precedingPaths(messages, message) {
   }
   for (let i = messages.lastIndexOf(message) - 1; i >= 0 && hints.length < 32; i--) {
     const row = messages[i];
-    if (row.role === 'user' || row.compaction || row.historyOrigin !== message.historyOrigin) break;
+    if (!session && (row.role === 'user' || row.compaction || row.historyOrigin !== message.historyOrigin)) break;
     if (row.role !== 'tool' || row.status !== 'completed') continue;
     if (row.cwd) add(row.cwd);
     for (const file of row.paths || []) {

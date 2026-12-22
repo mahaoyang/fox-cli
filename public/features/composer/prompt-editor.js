@@ -5,6 +5,7 @@ import { createPromptDocument } from './prompt-document.js';
 import { createAnnotationProjection } from './annotation-projection.js';
 import { createPromptLayout } from './prompt-layout.js';
 import { renderAttachment } from './attachment-view.js';
+import { typedPath } from '../../../shared/policies/local-paths.js';
 import { readPromptClipboard, writePromptClipboard } from './prompt-clipboard.js';
 
 // Keep persisted drafts as tokens while exposing atomic inline attachments to the editor.
@@ -258,7 +259,17 @@ export function initPromptEditor(old = document.querySelector('#prompt-input')) 
     updateEmptyState();
     if(composing || e.isComposing) return;
     // A programmatic draft update must not move selection out of another editor.
-    const text=value(), caret=selection();
+    let text=value(), caret=selection();
+    if (e.inputType === 'insertText' && e.data === ' ' && !projection.present && caret[0] === caret[1]) {
+      const found = typedPath(text.slice(0, caret[0] - 1));
+      if (found) {
+        // The typed text stays one undo step away.
+        history.record(text, caret, annotationItems);
+        const start = caret[0] - 1 - found.path.length;
+        text = text.slice(0, start) + found.token + text.slice(caret[0] - 1);
+        caret = [start + found.token.length + 1, start + found.token.length + 1];
+      }
+    }
     // Keep native DOM positions around projected cards while typing.
     if (!projection.present) render(text,document.activeElement === input ? caret : null);
     history.record(text, caret, annotationItems);

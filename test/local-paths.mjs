@@ -6,7 +6,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
-import { localPath, webUrl } from '../shared/policies/local-paths.js';
+import { localPath, tokenizePaths, typedPath, webUrl } from '../shared/policies/local-paths.js';
 import { openInFileManager } from '../server/infrastructure/files/file-manager.mjs';
 for (const [value, expected] of [
   ['/tmp/file.txt:12:3', '/tmp/file.txt'], ['file:///tmp/my%20file.md#L12', '/tmp/my file.md'],
@@ -36,6 +36,14 @@ const launch = (command, args, options) => {
   calls.push({ command, args, options });
   const child = new EventEmitter(); child.unref = () => {}; queueMicrotask(() => child.emit('spawn')); return child;
 };
+const wsl = String.raw`\\wsl.localhost\Ubuntu\home\me\Fox CLI Setup 1.0.1.exe`, chip = file => `⟦路径:${encodeURIComponent(file)}⟧`;
+for (const [text, expected] of [
+  [wsl, chip(wsl)], ['"C:\\Program Files\\a b.txt"', chip('C:\\Program Files\\a b.txt')], ['/home/me/a.md\n/tmp/日志/', `${chip('/home/me/a.md')}\n⟦目录:${encodeURIComponent('/tmp/日志/')}⟧`],
+  ['看下 /home/me/a.md 这个', `看下 ${chip('/home/me/a.md')} 这个`],
+  ...['cat /home/me/a.log | grep x', '/api/instances/x.js', '/compact', 'at /home/me/a.js:10:5', 'https://x.com/home/a.md 看'].map(text => [text, text]),
+]) assert.equal(tokenizePaths(text), expected, text);
+assert.equal(typedPath(`看 ${wsl}`)?.token, chip(wsl));
+for (const text of ['cd /home/me/x.md', 'C:\\Program', '/compact']) assert.equal(typedPath(text), null, text);
 try {
   const file = path.join(dir, 'a $` file.txt'); await fs.writeFile(file, 'test');
   assert.equal(await openInFileManager('a%20%24%60%20file.txt:12', { cwd: dir, launch, platform: 'linux', distro: '' }), dir);
@@ -76,10 +84,14 @@ try {
   assert.equal(await revealAnalysis([{ file: 'external/analysis/result.json' }]), analysis);
   assert.deepEqual(precedingPaths([rows[0], { compaction: true }, rows[1]], rows[1]), []);
   assert.deepEqual(precedingPaths([{ ...rows[0], historyOrigin: 'other' }, rows[1]], rows[1]), []);
-  await assert.rejects(revealAnalysis([...firstHints, ...nextHints]), error => {
+  assert.equal(await revealAnalysis([...nextHints, ...firstHints]), second, 'the nearest directory wins without asking');
+  assert.equal(await revealAnalysis([{ cwd: project }, { file: second }]), second, 'a path a tool touched beats a guess');
+  await assert.rejects(revealAnalysis([{ file: analysis }, { file: second }]), error => {
     assert.deepEqual(error.candidates, [analysis, second].sort());
     return true;
   });
+  assert.deepEqual(precedingPaths(rows, rows.at(-1), { session: true }).map(hint => hint.file), [second, path.join(analysis, 'result.json')]);
+  assert.equal(await openInFileManager('analysis/', { cwd: dir, launch, platform: 'linux', distro: '', sessionHints: firstHints }), analysis, 'earlier turns still resolve a path');
   await assert.rejects(revealAnalysis([{ file: path.join(project, 'notanalysis/result.json') }]), /不存在/);
   await fs.mkdir(path.join(dir, 'analysis'));
   assert.equal(await revealAnalysis(nextHints), path.join(dir, 'analysis'));
@@ -113,6 +125,7 @@ try {
     assert.deepEqual(error.candidates, [active, duplicate].map(folder => path.join(folder, path.basename(relative))).sort());
     return true;
   });
+  assert.equal(await openInFileManager(relative, { cwd: dir, launch, platform: 'linux', distro: '', episode, sessionHints: [{ cwd: path.join(dir, 'active/one/duplicate') }] }), duplicate, 'the project last worked in wins');
   const local = await createVideo('.');
   assert.equal(await reveal(), local);
 } finally { await fs.rm(dir, { recursive: true, force: true }); }

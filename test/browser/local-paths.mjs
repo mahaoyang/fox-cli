@@ -9,6 +9,7 @@ const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'fox-path-ui-'));
 const opener = path.join(dir, 'openers'); await fs.mkdir(opener);
 const opened = path.join(dir, 'opened.json');
 for (const name of ['xdg-open', 'open', 'explorer.exe']) await fs.writeFile(path.join(opener, name), `#!/usr/bin/env node\nrequire('fs').writeFileSync(${JSON.stringify(opened)},JSON.stringify(process.argv.slice(2)));`, { mode: 0o700 });
+const shots = process.env.FOX_SCREENSHOT_DIR;
 const base = 'http://127.0.0.1:14221';
 const server = spawn(process.execPath, ['server.mjs'], { env: { ...process.env, FOX_DATA_DIR: dir, PORT: '14221', HOST: '127.0.0.1', WSL_DISTRO_NAME: '', PATH: opener + path.delimiter + process.env.PATH }, stdio: ['ignore', 'pipe', 'pipe'] });
 let lease;
@@ -102,6 +103,48 @@ try {
  await openedChoice;
  assert.equal(reveals.length, 3);
  assert.equal(reveals.at(-1), candidates[1]);
+ // A settled choice is not asked again.
+ const again = page.waitForResponse('**/open-directory');
+ await link.click(); await again;
+ assert.equal(reveals.at(-1), candidates[1]); assert.equal(await chooser.count(), 0);
+ // Replies show paths as attachment chips; copying gives the text as written.
+ const setup = String.raw`\\wsl.localhost\Ubuntu\home\me\Fox CLI Setup 1.0.1.exe`;
+ await page.evaluate(async setup => {
+   const { renderTranscriptMessage } = await import('/features/conversation/transcript.js');
+   window.copied = [];
+   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async text => { window.copied.push(text); } } });
+   const box = document.createElement('section'); box.className = 'messages'; box.id = 'chips';
+   box.innerHTML = renderTranscriptMessage({ role: 'assistant', text: `安装包 \`${setup}\` 在这里，改了 \`src/a/index.js:12\` 和 \`/tmp/日志/\``, final: true }, 0);
+   document.querySelector('.messages').append(box);
+ }, setup);
+ const chips = page.locator('#chips .prompt-file');
+ assert.deepEqual(await chips.evaluateAll(nodes => nodes.map(node => [node.textContent, node.dataset.kind, !!node.querySelector('svg path')])), [['Fox CLI Setup 1.0.1.exe', 'file', true], ['src/a/index.js:12', 'code', true], ['日志', 'folder', true]]);
+ for (const [index, text] of [[0, setup], [1, 'src/a/index.js:12']]) {
+   await chips.nth(index).click({ button: 'right' });
+   if (shots && !index) await page.screenshot({ path: `${shots}/chips.png` });
+   await page.getByRole('menuitem', { name: '复制文本' }).click();
+   assert.equal(await page.evaluate(() => window.copied.at(-1)), text);
+ }
+ // The composer turns the same paths into chips, pasted or typed, and leaves commands alone.
+ const input = page.locator('#prompt-input'), token = `⟦路径:${encodeURIComponent(setup)}⟧`;
+ const paste = text => input.evaluate((el, text) => { el.value = ''; el.focus(); const data = new DataTransfer(); data.setData('text/plain', text); el.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data })); return el.value; }, text);
+ assert.equal(await paste('cat /home/me/a.log | grep x'), 'cat /home/me/a.log | grep x');
+ assert.equal(await paste(setup), token);
+ assert.equal(await input.locator('.prompt-file').count(), 1);
+ await input.evaluate(el => { el.value = ''; el.focus(); });
+ await page.keyboard.type(`看 ${setup} 好`);
+ assert.equal(await input.evaluate(el => el.value), `看 ${token} 好`);
+ if (shots) {
+   await page.screenshot({ path: `${shots}/composer.png` });
+   await page.evaluate(async () => {
+     const { bindLocalPaths } = await import('/features/conversation/local-paths.js');
+     const root = document.createElement('section'); root.className = 'messages'; root.innerHTML = '<div data-session-context="s" data-profile-context="p"><button data-local-path="publish/cover.jpg">x</button></div>';
+     document.body.append(root);
+     bindLocalPaths({ root, selected: () => null, toast() {}, api: async () => ({ candidates: ['/home/ha/episodes/active/one/2026-12 海边/publish/cover.jpg', '/home/ha/episodes/active/one/2026-11 雪山/publish/cover.jpg'] }) });
+     root.querySelector('button').click();
+   });
+   await chooser.waitFor(); await page.screenshot({ path: `${shots}/chooser.png` }); await page.keyboard.press('Escape');
+ }
  assert.equal(page.url(), initial); assert.equal(popups, 0); assert.deepEqual(errors, []);
  console.log('PASS browser: local/relative/file URI links invoke OS file manager, line suffixes resolve, web links remain external and unsafe links are stripped');
 } finally { await lease?.releaseBrowser(); server.kill(); await once(server, 'exit'); await fs.rm(dir, { recursive: true, force: true }); }

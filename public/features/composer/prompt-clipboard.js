@@ -1,4 +1,5 @@
 import { attachmentToken, readAttachmentToken } from '../../../shared/contracts/attachment.js';
+import { tokenizePaths } from '../../../shared/policies/local-paths.js';
 import { readFlowInstruction, flowInstructionLabel } from '../../../shared/contracts/flow-instruction.js';
 // Copy keeps attachment/directory tokens in a private clipboard format so pasting into the composer restores chips.
 // text/plain stays readable for other apps: chips become their real paths (or file names).
@@ -51,7 +52,7 @@ export function readPromptClipboard(data) {
   const custom = data.getData(PROMPT_MIME);
   if (custom) return portableText(custom);
   const plain = data.getData('text/plain');
-  return last && last.plain === plain ? last.tokenText : restorePaths(plain);
+  return last && last.plain === plain ? last.tokenText : tokenizePaths(restorePaths(plain));
 }
 
 // Copying chips out of the transcript or history preview.
@@ -68,7 +69,7 @@ export function bindTranscriptCopy({ roots = '.messages, #history-preview-messag
     const folded = fragment.querySelectorAll('details:not([open])');
     if (expand) for (const detail of folded) detail.open = true;
     if (!(expand && folded.length) && !fragment.querySelector('.prompt-file[data-token]')) return;
-    for (const chip of fragment.querySelectorAll('.prompt-file[data-token]')) chip.replaceWith(doc.createTextNode(chip.dataset.token));
+    for (const chip of fragment.querySelectorAll('.prompt-file[data-token]')) chip.replaceWith(doc.createTextNode(chip.dataset.copyText || chip.dataset.token));
     // innerText needs a rendered element to keep the original line breaks.
     const holder = doc.createElement('div');
     holder.style.cssText = 'position:fixed;left:-99999px;top:0;white-space:pre-wrap;';

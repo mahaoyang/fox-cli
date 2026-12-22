@@ -1,4 +1,5 @@
-import { localPath, webUrl } from '../../shared/policies/local-paths.js';
+import { absoluteLocalPath, localPath, webUrl } from '../../shared/policies/local-paths.js';
+import { baseName, chipName, fileIcons, fileKind } from './file-chip.js';
 let markdownExtension;
 // Common prose punctuation can terminate a bare URL without a separating space.
 const BARE_WEB_URL = /^(?:https?:\/\/|www\.)[^\s，。！？；：、（）「」『』《》【】〈〉〔〕“”‘’…—]+/i;
@@ -9,19 +10,27 @@ export function registerMarkdownExtension(extension) {
 export function renderMarkdown(text) {
   const escape = value => String(value).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
   const renderer = new globalThis.marked.Renderer();
-  const reference = (file, label) => `<button type="button" class="local-path" data-local-path="${escape(file)}" title="${escape(file)}\n右键可打开目录">${label}</button>`;
+  // Same chip as an attachment. Absolute paths shorten to the file name; relative ones stay as written, since they tell same-named files apart.
+  const reference = (file, text, html = '') => {
+    const absolute = absoluteLocalPath(file) && localPath(text, { inline: true }) === file, label = absolute ? baseName(text) : text;
+    const kind = /[\\/]$/.test(file) ? 'folder' : fileKind(file);
+    const name = html && !absolute ? `<span class="prompt-file-name">${html}</span>` : absolute ? chipName(label, escape) : `<span class="prompt-file-name"><span class="prompt-file-stem">${escape(label)}</span></span>`;
+    // A line number is part of the text but not of the path that opens.
+    const copied = !html && text !== file ? ` data-copy-text="${escape(text)}"` : '';
+    return `<button type="button" class="local-path prompt-file${absolute ? '' : ' is-relative'}" data-kind="${kind}" data-token="${escape(`⟦路径:${encodeURIComponent(file)}⟧`)}" data-local-path="${escape(file)}"${copied}${/\p{Script=Han}/u.test(label) ? ' data-cjk="true"' : ''} title="${escape(file)}\n右键有更多功能"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${fileIcons[kind]}"></path></svg>${name}</button>`;
+  };
   const externalLink = (url, label) => `<a href="${escape(url)}" target="_blank" rel="noopener noreferrer" title="在浏览器中打开：${escape(url)}">${label}</a>`;
   renderer.link = function(token) {
     const url = webUrl(token.href);
     if (url) return externalLink(url, this.parser.parseInline(token.tokens));
     const file = localPath(token.href);
-    return file ? reference(file, this.parser.parseInline(token.tokens)) : globalThis.marked.Renderer.prototype.link.call(this, token);
+    return file ? reference(file, token.text, this.parser.parseInline(token.tokens)) : globalThis.marked.Renderer.prototype.link.call(this, token);
   };
   renderer.codespan = function(token) {
     const url = webUrl(token.text);
     if (url) return externalLink(url, `<code>${escape(token.text)}</code>`);
     const file = localPath(token.text, { inline: true });
-    return file ? reference(file, `<code>${escape(token.text)}</code>`) : globalThis.marked.Renderer.prototype.codespan.call(this, token);
+    return file ? reference(file, token.text) : globalThis.marked.Renderer.prototype.codespan.call(this, token);
   };
   renderer.code = function(token) {
     const code = globalThis.marked.Renderer.prototype.code.call(this, token);
@@ -36,8 +45,8 @@ export function renderMarkdown(text) {
   const source = markdownExtension?.source(textSource) ?? textSource;
   const html = globalThis.marked.parse(source, { gfm: true, breaks: true, renderer, tokenizer });
   return globalThis.DOMPurify.sanitize(html, {
-    ALLOWED_TAGS: ['p','br','strong','em','del','code','pre','blockquote','ul','ol','li','h1','h2','h3','h4','h5','h6','hr','table','thead','tbody','tr','th','td','a','input','button','div','svg','use'],
-    ALLOWED_ATTR: ['href','target','rel','title','class','start','type','checked','disabled','align','data-local-path',...(markdownExtension?.attributes ?? []),'aria-label','aria-hidden'],
+    ALLOWED_TAGS: ['p','br','strong','em','del','code','pre','blockquote','ul','ol','li','h1','h2','h3','h4','h5','h6','hr','table','thead','tbody','tr','th','td','a','input','button','div','svg','use','path','span'],
+    ALLOWED_ATTR: ['href','target','rel','title','class','start','type','checked','disabled','align','data-local-path','data-token','data-kind','data-copy-text','data-cjk','viewbox','d',...(markdownExtension?.attributes ?? []),'aria-label','aria-hidden'],
     FORBID_TAGS: ['img','style','script'],
   });
 }

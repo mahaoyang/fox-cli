@@ -99,7 +99,7 @@
 .chat-body.flow-open:has(> .session-strip) { --session-tabs-width: max(0px, min(140px, calc(var(--chat-indent) - 18px))); }
 /* One source for where session names start: the row's padding, its dot, and the gap after it. The head above uses the same value.
    On :root because a dragged copy is attached to the body. */
-:root { --tab-pad: var(--space-8); --tab-dot: var(--space-4); --tab-text: calc(var(--tab-pad) + var(--tab-dot) + var(--space-12)); }
+:root { --tab-pad: var(--space-8); --tab-dot: var(--space-4); --tab-text: calc(var(--tab-pad) + var(--tab-dot) + var(--space-12)); --tab-radius: var(--space-8); }
 .session-strip { position: absolute; z-index: var(--layer-guide); top: 12px; bottom: 12px; right: calc(100% - var(--chat-indent) + 8px); width: var(--session-tabs-width); display: flex; flex-direction: column; gap: 2px; }
 .session-tabs { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 2px; overflow: hidden auto; scrollbar-width: none; --fade-start: 0px; --fade-end: 0px; mask-image: linear-gradient(to bottom, transparent, var(--mask-opaque) var(--fade-start), var(--mask-opaque) calc(100% - var(--fade-end)), transparent); }
 .session-tabs[data-overflow-start="true"] { --fade-start: 24px; }
@@ -130,9 +130,10 @@
 :is(.instance-item, .history-row).sortable-ghost { border: 0 !important; border-radius: 8px; opacity: .45 !important; }
 .session-tab.sortable-drag::before, .instance-item.sortable-drag, .history-row.sortable-drag { background: color-mix(in srgb, var(--text) 8%, var(--panel)); box-shadow: 0 4px 14px color-mix(in oklch, var(--text) 18%, transparent); }
 /* Pinned above the scrolling list, so it stays put however many sessions there are. The plus sign sits above the session names. */
-.session-head { display: flex; align-items: center; flex: none; gap: 6px; height: 28px; margin: 2px 0 10px var(--tab-text); }
+/* Round corners make a box look indented next to text, so the row starts a quarter radius earlier. */
+.session-head { display: flex; align-items: center; flex: none; gap: 6px; height: 28px; margin: 2px 0 10px calc(var(--tab-text) - var(--tab-radius) / 4); }
 /* Dashed frame: an empty slot waiting for a session. */
-.tab-add { display: grid; place-items: center; flex: none; box-sizing: border-box; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 8px; background: transparent; cursor: pointer; transition: background 120ms ease; }
+.tab-add { display: grid; place-items: center; flex: none; box-sizing: border-box; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--tab-radius); background: transparent; cursor: pointer; transition: background 120ms ease; }
 .tab-add:not(:focus-visible) { outline: 1px dashed color-mix(in oklch, var(--text) 28%, transparent); outline-offset: -1px; }
 .tab-add:hover:not(:disabled, :focus-visible) { outline-color: color-mix(in oklch, var(--text) 45%, transparent); }
 .tab-add:active:not(:disabled) { background: color-mix(in oklch, var(--text) 10%, transparent); }

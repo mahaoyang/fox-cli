@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import { normalizeDirectory } from './paths.mjs';
+import { resolveHint } from './turn-path.mjs';
 
 function episodesRoot(env) {
   const root = env.VIDEO_STUDIO_EPISODES_ROOT?.trim() || env.EPISODES_ROOT?.trim();
@@ -18,6 +19,16 @@ async function directories(parent) {
   }
 }
 
+// The project the session last worked in, from tool paths ordered nearest first.
+function recentProject(matches, cwd, hints) {
+  for (const hint of hints) {
+    const base = hint?.cwd == null ? cwd : resolveHint(hint.cwd, cwd);
+    const location = base && (hint?.file ? resolveHint(hint.file, base) : base);
+    const found = location && matches.find(({ episode }) => location === episode || location.startsWith(episode + path.sep));
+    if (found) return found.file;
+  }
+}
+
 async function exists(file) {
   try { await fs.stat(file); return true; }
   catch (error) {
@@ -27,7 +38,7 @@ async function exists(file) {
 }
 
 // Only traverse the studio layout, never recursively search project contents.
-export async function findEpisodePath(source, { channelId, selectedTools, listTools, env = process.env }) {
+export async function findEpisodePath(source, { channelId, selectedTools, listTools, env = process.env }, { cwd, hints = [] } = {}) {
   const relative = source.replaceAll('\\', '/').replace(/^\.\//, '');
   if (!relative || relative.startsWith('/') || relative.split('/').includes('..') || !selectedTools.length || !listTools) return null;
   const tools = await listTools(selectedTools);
@@ -43,14 +54,16 @@ export async function findEpisodePath(source, { channelId, selectedTools, listTo
         for (const episode of await directories(group)) {
           const file = path.join(episode, relative);
           if (!await exists(file) || !await exists(path.join(episode, 'project.json'))) continue;
-          matches.push(path.resolve(file));
+          matches.push({ episode, file: path.resolve(file) });
         }
       }
     }
     if (matches.length > 1) {
-      throw Object.assign(new Error('多个视频项目存在该路径'), { candidates: matches.sort() });
+      const recent = recentProject(matches, cwd, hints);
+      if (recent) return recent;
+      throw Object.assign(new Error('多个视频项目存在该路径'), { candidates: matches.map(match => match.file).sort() });
     }
-    if (matches.length) return matches[0];
+    if (matches.length) return matches[0].file;
   }
   return null;
 }

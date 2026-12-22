@@ -53,3 +53,38 @@ export function localPath(value, { inline = false } = {}) {
 
 
 export const absoluteLocalPath = source => /^(?:[a-z]:[\\/]|~[\\/]|[\\/])/i.test(source);
+
+// Paths in text on its way into the composer. Only this machine's absolute paths count, so routes such as /api/x stay text.
+const ROOT = String.raw`(?:[a-z]:[\\/]|\\\\wsl(?:\.localhost|\$)\\|~/|/(?:home|mnt|tmp|root|Users|Volumes|opt|usr|var|etc|srv|media|data)/)`;
+const NAMED = /(?:\.[a-z][a-z\d]{0,7}|[\\/])$/i;
+function wholePath(text) {
+  if (!new RegExp(`^${ROOT}[^<>|*?"\`⟦⟧]+$`, 'i').test(text) || localPath(text) !== text) return false;
+  // With spaces it must end like a file and not run on past an earlier file name.
+  return !/\s/.test(text) || (NAMED.test(text) && !/\.[a-z][a-z\d]{0,7}\s/i.test(text) && !/\s(?:[a-z]:[\\/]|\\\\|~?\/)/i.test(text));
+}
+const pathToken = path => /[\\/]$/.test(path) ? `⟦目录:${encodeURIComponent(path)}⟧` : `⟦路径:${encodeURIComponent(path)}⟧`;
+const INLINE = new RegExp(`([\`"“])(${ROOT}[^\`"”\\n]+)[\`"”]|(^|[\\s，。；：、（(])(${ROOT}[^\\s<>|*?"\`'，。；：、）)⟦⟧]+)`, 'gi');
+// A line that is a path becomes a chip. Inside a line only Chinese prose is searched: commands and logs keep their exact text.
+export function tokenizePaths(text) {
+  return String(text).split('\n').map(line => {
+    const body = line.trim(), bare = body.replace(/^(["'`])(.+)\1$/, '$2');
+    if (wholePath(bare)) return line.replace(body, () => pathToken(bare));
+    if (line.includes('⟦')) return line;
+    const prose = line.replace(INLINE, ' ');
+    if (!/\p{Script=Han}/u.test(prose)) return line;
+    return line.replace(INLINE, (match, quote, quoted, before, plain) => {
+      const path = quoted || plain;
+      return NAMED.test(path) && wholePath(path) ? `${before || ''}${pathToken(path)}` : match;
+    });
+  }).join('\n');
+}
+// The path that ends at the caret, once a typed space has finished it.
+export function typedPath(before) {
+  const line = before.slice(before.lastIndexOf('\n') + 1), starts = new RegExp(`(?<=^|[\\s，。；：、（(])${ROOT}`, 'gi');
+  for (const match of line.matchAll(starts)) {
+    const path = line.slice(match.index);
+    const lead = line.slice(0, match.index);
+    if ((!lead.trim() || /\p{Script=Han}/u.test(lead)) && NAMED.test(path) && wholePath(path)) return { path, token: pathToken(path) };
+  }
+  return null;
+}
