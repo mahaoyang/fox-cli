@@ -87,6 +87,7 @@ import { createProcessManager } from '../infrastructure/processes/manager.mjs';
 import { createDurableTaskStore } from '../infrastructure/durable-tasks/store.mjs';
 import { createTaskLaunchEndpoint } from '../infrastructure/durable-tasks/endpoint.mjs';
 import { createDurableTaskLaunch } from '../application/tasks/durable-launch.mjs';
+import { createBackgroundActivity } from '../application/tasks/background-activity.mjs';
 
 export async function startBackend({ ROOT }) {
 // The desktop app keeps the established store path so upgrades retain user data.
@@ -276,6 +277,10 @@ const durableLaunch = durableTasks && createDurableTaskLaunch({
     sessionUpdate: 'session_info_update', _meta: { fox: { backgroundLifecycle: true } },
   } }),
 });
+const backgroundActivity = createBackgroundActivity({ conversations, acpProcesses, durableTasks,
+  subscribed: () => Boolean(streams.get(SESSION_REPLY_STREAM)?.size),
+  publish: sessions => publishEvent(SESSION_REPLY_STREAM, 'background', sessions),
+});
 function cleanDurableOutput() {
   try { durableTasks.cleanup(); }
   catch (error) { logRuntime({ source: 'background-work', event: 'cleanup-error', reason: error.message }); }
@@ -316,7 +321,7 @@ const httpDrain = createHttpDrain(createHttpHandler({
   componentAvailability: () => ({ ...availability, ...sessionComponents.availability() }),
   toolsService, toolSettings, toolCatalogFields,
   ROOT, accessToken, promptHistory, actions, queries, eventStreams,
-  conversationWriteStatus: conversationPersistence.writeStatus,
+  conversationWriteStatus: conversationPersistence.writeStatus, backgroundActivity: backgroundActivity.list,
   orderProfiles: ids => { profileState.reorder(ids); save(); },
 }));
 const server = http.createServer(httpDrain.handle);
@@ -335,7 +340,7 @@ const shutdown = createShutdown({
   stages: [
     ['http', () => httpDrain.close(server, eventStreams.closeAll)],
     ['runtime-resources', () => { runtimeResources.dispose(); for (const id of instances.keys()) queueService.forget(id); }],
-    ['background-work', () => { clearInterval(durableCleanup); return durableLaunch?.close(); }],
+    ['background-work', () => { backgroundActivity.dispose(); clearInterval(durableCleanup); return durableLaunch?.close(); }],
     ['session-components', () => sessionComponents.dispose?.()],
     ['maintenance', () => maintenance.dispose()],
     ['children', async () => {

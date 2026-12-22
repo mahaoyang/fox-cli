@@ -21,7 +21,7 @@ export function createSessionTabs({ state, tabLayout, selectInstance, loadSessio
       const dot = tab.querySelector('.tab-dot');
       if (dot.dataset.state === status) continue;
       dot.dataset.state = status;
-      dot.title = status === 'running' ? '正在回复' : status === 'unread' ? '有新回复' : '';
+      dot.title = { running: '正在回复', background: '后台任务进行中', unread: '有新回复' }[status] || '';
     }
   }
   function createTab(key) {

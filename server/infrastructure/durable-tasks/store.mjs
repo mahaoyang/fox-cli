@@ -21,7 +21,7 @@ export function createDurableTaskStore(data) {
   const environment = process.env.WSL_DISTRO_NAME || 'Linux';
   const environmentKey = createHash('sha256').update(`${process.getuid()}:${environment}`).digest('hex').slice(0, 24);
   const root = path.join(data, 'background-work', environmentKey);
-  const records = new Map(), byOwner = new Map();
+  const records = new Map(), byOwner = new Map(), finished = new Set();
   const { isReferenced } = createProjectStorage(data);
   let indexed = false, runtimeReady, workerScript;
   const directory = id => path.join(root, id);
@@ -178,6 +178,16 @@ export function createDurableTaskStore(data) {
       return [...(byOwner.get(owner) || [])].sort((a, b) => b.acceptedAt - a.acceptedAt).flatMap(record => {
         const state = status(record);
         return !terminal(state.status) || Date.now() - state.updatedAt < RETENTION_MS ? [project(record, state)] : [];
+      });
+    },
+    // Polled for every session tab: a finished record is never read again.
+    isActive(profileId, sessionId) {
+      index();
+      return (byOwner.get(scopeOf(profileId, sessionId)) || []).some(record => {
+        if (finished.has(record.id)) return false;
+        const state = status(record).status;
+        if (terminal(state)) finished.add(record.id);
+        return !terminal(state) && state !== 'unknown';
       });
     },
     operate(profileId, sessionId, toolCallId, action) {

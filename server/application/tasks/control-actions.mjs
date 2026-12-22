@@ -1,6 +1,7 @@
 import { hasPendingAttachments } from '../../../shared/contracts/pending-attachment.js';
 import { resolveAgentCapabilities } from '../../../shared/policies/agent-features.js';
 import { actionResult } from '../result.mjs';
+import { backgroundTaskOwners } from './background-activity.mjs';
 import { randomUUID } from 'node:crypto';
 const CANCEL_FALLBACK_MS = 5000;
 
@@ -104,14 +105,7 @@ export function createTaskControlActions(deps) {
 
       if (command === 'background-task') {
         const { action, sessionId, toolCallId, taskOwner } = input;
-        const entry = conversations.get(id)?.get(sessionId);
-        const branches = entry?.handoffGroup
-          ? [...conversations.values()].flatMap(rows => [...rows.values()].filter(row => row.handoffGroup === entry.handoffGroup))
-          : [entry];
-        const owners = new Map();
-        for (const owner of [{ profileId: id, sessionId }, ...branches.flatMap(row => row?.backgroundTaskOrigins || [])]) {
-          owners.set(`${owner.profileId}:${owner.sessionId}`, owner);
-        }
+        const owners = backgroundTaskOwners(conversations, id, sessionId);
         const origins = [...owners.values()];
         if (action === 'list') return actionResult(200, { tasks: origins.flatMap(owner => [
           ...(acpProcesses.get(owner.profileId)?.listBackgroundTasks?.(owner.sessionId) || []).map(task => owner.profileId === id && owner.sessionId === sessionId ? task : { ...task, owner }),

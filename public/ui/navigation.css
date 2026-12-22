@@ -109,13 +109,13 @@
 .session-tab:focus-visible, .tab-add:focus-visible { outline: 0; box-shadow: inset 0 0 0 2px color-mix(in oklch, var(--green) 55%, transparent); }
 .session-tab .tab-label { overflow: hidden; white-space: nowrap; flex: 1 1 auto; min-width: 0; }
 .session-tab .tab-dot { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); display: none; box-sizing: border-box; width: 4px; min-width: 4px; max-width: 4px; height: 4px; min-height: 4px; max-height: 4px; aspect-ratio: 1 / 1; padding: 0; border-radius: 50%; background: var(--dot-selected-connected); }
-.session-tab .tab-dot[data-state="running"] { display: block; animation: tab-dot-breathe 2.2s ease-in-out infinite; }
+.session-tab .tab-dot:is([data-state="running"], [data-state="background"]) { display: block; animation: tab-dot-breathe 2.2s ease-in-out infinite; }
 .session-tab .tab-dot[data-state="unread"] { display: block; }
 @keyframes tab-dot-breathe {
   0%, 100% { opacity: 1; box-shadow: 0 0 4px 1px color-mix(in oklch, var(--dot-selected-connected) 65%, transparent); }
   50% { opacity: .3; box-shadow: 0 0 0 0 color-mix(in oklch, var(--dot-selected-connected) 0%, transparent); }
 }
-@media (prefers-reduced-motion: reduce) { .session-tab .tab-dot[data-state="running"] { animation: none; box-shadow: 0 0 5px 1px color-mix(in oklch, var(--dot-selected-connected) 55%, transparent); } }
+@media (prefers-reduced-motion: reduce) { .session-tab .tab-dot:is([data-state="running"], [data-state="background"]) { animation: none; box-shadow: 0 0 5px 1px color-mix(in oklch, var(--dot-selected-connected) 55%, transparent); } }
 .session-tab .tab-label-input { width: 100%; box-sizing: border-box; padding: 1px 4px; font: inherit; }
 :is(.session-tab, .instance-item, .history-row).sortable-ghost { border: 0 !important; border-radius: 8px; opacity: .45 !important; }
 :is(.session-tab, .instance-item, .history-row).sortable-drag { background: color-mix(in srgb, var(--text) 8%, var(--panel)); box-shadow: 0 4px 14px color-mix(in oklch, var(--text) 18%, transparent); }

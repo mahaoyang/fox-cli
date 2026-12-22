@@ -2,6 +2,7 @@
 export function createTabReplies({ tabKey, selectedKey, onChange }) {
   let ready = false;
   const running = new Set(), unread = new Set();
+  let background = new Set();
   const completed = new Map();
 
   function accept(reply, notify) {
@@ -28,6 +29,10 @@ export function createTabReplies({ tabKey, selectedKey, onChange }) {
       ready = true;
       onChange();
     });
+    source.addEventListener('background', event => {
+      background = new Set(JSON.parse(event.data).map(session => tabKey(session.profileId, session.sessionId)));
+      onChange();
+    });
     source.addEventListener('reply', event => {
       accept(JSON.parse(event.data), true);
       onChange();
@@ -38,12 +43,14 @@ export function createTabReplies({ tabKey, selectedKey, onChange }) {
     const key = tabKey(profile.id, sessionId);
     if (active) unread.delete(key);
     if (ready ? running.has(key) : profile.activeSessionIds?.includes(sessionId)) return 'running';
+    if (background.has(key)) return 'background';
     return unread.has(key) ? 'unread' : 'idle';
   }
   function forget(profileId, sessionId) {
     const key = tabKey(profileId, sessionId);
     running.delete(key);
     unread.delete(key);
+    background.delete(key);
     completed.delete(key);
   }
   return { connect, indicator, forget };
