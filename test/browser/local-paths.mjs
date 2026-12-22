@@ -119,6 +119,26 @@ try {
  }, setup);
  const chips = page.locator('#chips .prompt-file');
  assert.deepEqual(await chips.evaluateAll(nodes => nodes.map(node => [node.textContent, node.dataset.kind, !!node.querySelector('svg path')])), [['Fox CLI Setup 1.0.1.exe', 'file', true], ['src/a/index.js:12', 'code', true], ['日志', 'folder', true]]);
+ // Compare the icon with the visible letters, independent of the line box and font size.
+ const offsets = await chips.evaluateAll(nodes => nodes.flatMap(node => [12, 14, 18].map(size => {
+   const marker = document.createElement('i');
+   marker.style.display = 'inline-block';
+   node.querySelector('.prompt-file-stem').append(marker);
+   node.style.fontSize = size + 'px';
+   const icon = node.querySelector('svg').getBoundingClientRect();
+   const baseline = marker.getBoundingClientRect().bottom;
+   const ctx = document.createElement('canvas').getContext('2d');
+   ctx.font = '100px ' + getComputedStyle(node).fontFamily;
+   const center = sample => {
+     const m = ctx.measureText(sample);
+     return (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2;
+   };
+   const ink = node.hasAttribute('data-cjk') ? center('中个步骤') : (center('H') + center('x')) / 2;
+   marker.remove();
+   node.style.removeProperty('font-size');
+   return icon.top + icon.height / 2 - (baseline - ink * size / 100);
+ })));
+ assert.ok(offsets.every(offset => Math.abs(offset) < 0.8), JSON.stringify(offsets));
  for (const [index, text] of [[0, setup], [1, 'src/a/index.js:12']]) {
    await chips.nth(index).click({ button: 'right' });
    if (shots && !index) await page.screenshot({ path: `${shots}/chips.png` });

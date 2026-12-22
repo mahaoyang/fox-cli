@@ -22,16 +22,8 @@ export function calibrateFontMetrics() {
     const cjkInkCenter = (mCjk.actualBoundingBoxAscent - mCjk.actualBoundingBoxDescent) / 2;
     document.documentElement.style.setProperty('--icon-cjk-offset', `${((cjkBoxCenter - cjkInkCenter) / size).toFixed(4)}em`);
 
-    // Small text snaps its baseline to whole pixels, so attachment chips take theirs from a real one.
-    const chip = document.createElement('span');
-    chip.className = 'prompt-file';
-    chip.style.cssText = 'position:absolute;visibility:hidden;font-size:var(--font-size-12)';
-    chip.innerHTML = '<span class="prompt-file-name"><span class="prompt-file-stem">图片<i style="display:inline-block"></i></span></span>';
-    document.body.append(chip);
-    const name = chip.firstChild.getBoundingClientRect(), baseline = chip.querySelector('i').getBoundingClientRect().bottom;
-    const fontSize = Number.parseFloat(getComputedStyle(chip).fontSize);
-    chip.remove();
-    const offset = (baseline - name.top - name.height / 2) / fontSize - cjkInkCenter / size;
-    if (Math.abs(offset) < .25) document.documentElement.style.setProperty('--chip-cjk-offset', `${offset.toFixed(4)}em`);
+    // SVG bottoms share the filename baseline. Measure Han ink above that baseline.
+    const center = cjkInkCenter / size;
+    if (center > 0 && center < .6) document.documentElement.style.setProperty('--chip-cjk-center', `${center.toFixed(4)}em`);
   } catch {}
 }
