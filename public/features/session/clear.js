@@ -1,5 +1,5 @@
-import { api } from '../../modules/api.js';
-import { $, confirmAction, toast } from '../../modules/ui.js';
+import { api } from '../../core/api.js';
+import { $, confirmAction, toast } from '../../ui/dom.js';
 
 export function createClearConversation({ selected, conversationScope, resources, saveDraft, applyCreatedSession, focusPromptInput, stagedCount, waitForStaged }) {
   const pending = new Set();

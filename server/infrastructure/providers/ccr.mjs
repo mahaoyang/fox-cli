@@ -2,7 +2,7 @@ import { ccrClientFamily } from '../../../shared/policies/providers.js';
 import { EventEmitter } from 'node:events';
 import path from 'node:path';
 import { claudeRuntimeFlags } from './claude-runtime.mjs';
-import { claudeModelOptions } from './claude.mjs';
+import { claudeModelOptions } from './claude-models.mjs';
 import { deepseekTransport } from './deepseek-http.mjs';
 
 export function createCcrLaunchConfig({ env, home, baseUrl, apiKey }) {

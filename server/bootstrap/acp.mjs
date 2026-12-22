@@ -1,5 +1,5 @@
 import { createRpcChannel } from '../infrastructure/rpc/channel.mjs';
-import { createNotificationHandler } from '../application/runtime/notifications.mjs';
+import { createNotificationHandler } from '../application/connections/notifications.mjs';
 
 // Composition boundary: protocol mechanics and business notifications remain independent.
 export function createAcpTransport(deps) {

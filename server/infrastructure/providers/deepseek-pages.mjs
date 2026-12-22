@@ -1,12 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { readdir, readFile } from 'node:fs/promises';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
+import { writeAtomic } from '../persistence/atomic-file.mjs';
 
 const MAX_PAGES = 200;
 const MAX_BYTES = 20 * 1024 * 1024;
 const PAGE_NAME = /^[0-9a-f]{16}\.txt$/;
-const TEMP_NAME = /^\.[0-9a-f-]{36}\.tmp$/;
+const TEMP_NAME = /^(?:\.|[0-9a-f]{16}\.txt\.)[0-9a-f-]{36}\.tmp$/;
 
 export function createPageStore(directory, { pages = MAX_PAGES, bytes = MAX_BYTES } = {}) {
   let dirty = false;
@@ -16,13 +17,7 @@ export function createPageStore(directory, { pages = MAX_PAGES, bytes = MAX_BYTE
       fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
       const file = path.join(directory, `${createHash('sha256').update(content).digest('hex').slice(0, 16)}.txt`);
       dirty = true;
-      const temporary = path.join(directory, `.${randomUUID()}.tmp`);
-      try {
-        fs.writeFileSync(temporary, content, { mode: 0o600, flag: 'wx' });
-        fs.renameSync(temporary, file);
-      } finally {
-        fs.rmSync(temporary, { force: true });
-      }
+      writeAtomic(file, content);
       return file;
     },
     reclaim() {

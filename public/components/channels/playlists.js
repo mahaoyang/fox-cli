@@ -1,6 +1,6 @@
 // Keep display state per channel. Passing a signal also opts out of GET coalescing
 // across mutations. A write is never cancelled when the panel closes.
-export function createPlaylistPanel({ api, listEl, render, toast, updated }) {
+export function createPlaylistPanel({ api, listEl, render, toast, confirmAction, updated }) {
   const rows = new Map(), reads = new Map();
   const url = id => `/api/channels/${encodeURIComponent(id)}/playlists`;
   function close(id) {
@@ -45,7 +45,7 @@ export function createPlaylistPanel({ api, listEl, render, toast, updated }) {
         await api(url(id), 'POST', { title, privacy });
         toast(`已创建播放列表：${title}`);
       } else if (action === 'playlist-delete') {
-        if (!pid || !confirm('确定要删除该 YouTube 播放列表吗？')) return;
+        if (!pid || !await confirmAction({ title: '删除播放列表', body: '<p>确定要删除该 YouTube 播放列表吗？</p>', confirmLabel: '删除', danger: true })) return;
         await api(url(id) + '/' + encodeURIComponent(pid), 'DELETE');
         toast('播放列表已删除');
       } else return;

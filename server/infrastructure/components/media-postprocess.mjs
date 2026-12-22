@@ -1,14 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import crypto from 'node:crypto';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
+import { createWheelRuntime } from './shared/python-venv.mjs';
 
-const execFileAsync = promisify(execFile);
-const IS_WIN = process.platform === 'win32';
 const toolId = 'builtin:media-postprocess';
 
-function buildMediaPostprocessContract(homeDir, binPath) {
+function buildMediaPostprocessContract(binPath) {
   return `# media-postprocess (Fox CLI 内置运行时)
 
 图像、音频、视频的元数据剥离、抗 AI 水印扰动与重编码导出工具（Protocol v1.0，由 Fox CLI 内置托管）。
@@ -66,134 +62,42 @@ function buildMediaPostprocessContract(homeDir, binPath) {
 `;
 }
 
-function venvBinPath(venvDir, name) {
-  return IS_WIN
-    ? path.join(venvDir, 'Scripts', `${name}.exe`)
-    : path.join(venvDir, 'bin', name);
-}
-
-async function findCommand(candidates) {
-  for (const cmd of candidates) {
-    try {
-      await execFileAsync(cmd, ['--version'], { timeout: 5000 });
-      return cmd;
-    } catch {
-      // try next
-    }
-  }
-  return null;
-}
-
-function findBundledWheelSync(wheelDir) {
-  if (!wheelDir || !fs.existsSync(wheelDir)) return null;
-  try {
-    const files = fs.readdirSync(wheelDir).filter(f => f.endsWith('.whl')).sort().reverse();
-    if (!files.length) return null;
-    const fullPath = path.join(wheelDir, files[0]);
-    const st = fs.statSync(fullPath);
-    return {
-      name: files[0],
-      fullPath,
-      stamp: `${files[0]}:${st.size}:${Math.floor(st.mtimeMs)}`,
-    };
-  } catch {
-    return null;
-  }
-}
-
-function publishMediaContract(DATA) {
+export function createMediaPostprocessComponent({ ROOT, DATA }) {
   const homeDir = path.join(DATA, 'media-postprocess');
-  const binPath = venvBinPath(path.join(homeDir, 'venv'), 'media-postprocess');
   const contractPath = path.join(homeDir, 'CONTRACT.md');
+  const runtime = createWheelRuntime({
+    wheelDir: path.join(ROOT, 'vendor', 'media-postprocess'), venvDir: path.join(homeDir, 'venv'),
+    command: 'media-postprocess', pipArgs: ['--no-deps'],
+  });
 
   try {
     fs.mkdirSync(homeDir, { recursive: true });
-    const content = buildMediaPostprocessContract(homeDir, binPath);
+    const content = buildMediaPostprocessContract(runtime.binary);
     if (!fs.existsSync(contractPath) || fs.readFileSync(contractPath, 'utf8') !== content) {
       fs.writeFileSync(contractPath, content, 'utf8');
     }
   } catch {
     // ignore write errors
   }
-}
-
-function getBuiltinMediaPostprocessTool(DATA) {
-  const homeDir = path.join(DATA, 'media-postprocess');
-  const binPath = venvBinPath(path.join(homeDir, 'venv'), 'media-postprocess');
-  const contractPath = path.join(homeDir, 'CONTRACT.md');
-  const binExists = fs.existsSync(binPath);
+  // A missing Python only leaves the tool unavailable.
+  void runtime.ensureInstalled().catch(() => {});
 
   return {
     id: toolId,
-    name: 'media-postprocess',
-    displayName: '媒体后处理',
-    path: homeDir,
-    description: binExists
-      ? 'Fox 内置媒体后处理工具（图像/音频/视频去元数据、扰动与重编码）'
-      : 'Fox 内置媒体后处理工具（正在后台初始化…）',
-    contractPath: fs.existsSync(contractPath) ? contractPath : '',
-    exists: binExists,
-    builtin: true,
+    describe() {
+      const ready = fs.existsSync(runtime.binary);
+      return {
+        id: toolId,
+        name: 'media-postprocess',
+        displayName: '媒体后处理',
+        path: homeDir,
+        description: ready
+          ? 'Fox 内置媒体后处理工具（图像/音频/视频去元数据、扰动与重编码）'
+          : 'Fox 内置媒体后处理工具（正在后台初始化…）',
+        contractPath: fs.existsSync(contractPath) ? contractPath : '',
+        exists: ready,
+        builtin: true,
+      };
+    },
   };
-}
-
-export function createMediaPostprocessComponent({ ROOT, DATA }) {
-  const mediaPostprocessHome = path.join(DATA, 'media-postprocess');
-  const mediaPostprocessVenv = path.join(mediaPostprocessHome, 'venv');
-  const mediaPostprocessWheelDir = ROOT ? path.join(ROOT, 'vendor', 'media-postprocess') : '';
-  const mediaPostprocessStampPath = path.join(mediaPostprocessVenv, '.installed-wheel');
-  let mediaPostprocessInstallPromise = null;
-
-  const ensureMediaPostprocessInstalled = async () => {
-    const wheel = findBundledWheelSync(mediaPostprocessWheelDir);
-    if (!wheel) return null;
-    const binPath = venvBinPath(mediaPostprocessVenv, 'media-postprocess');
-    if (fs.existsSync(binPath)) {
-      try {
-        const currentStamp = fs.readFileSync(mediaPostprocessStampPath, 'utf8').trim();
-        if (currentStamp === wheel.stamp) return binPath;
-      } catch {
-        // reinstall
-      }
-    }
-    if (mediaPostprocessInstallPromise) return mediaPostprocessInstallPromise;
-    mediaPostprocessInstallPromise = (async () => {
-      fs.mkdirSync(mediaPostprocessHome, { recursive: true });
-      const uvCmd = await findCommand(['uv']);
-      const pyBin = venvBinPath(mediaPostprocessVenv, 'python');
-      if (uvCmd) {
-        if (!fs.existsSync(pyBin)) {
-          await execFileAsync(uvCmd, ['venv', mediaPostprocessVenv], { timeout: 60000 });
-        }
-        await execFileAsync(
-          uvCmd,
-          ['pip', 'install', '--python', pyBin, '--no-deps', '--force-reinstall', wheel.fullPath],
-          { timeout: 120000 }
-        );
-      } else {
-        const pythonCmd = await findCommand(IS_WIN ? ['python', 'py'] : ['python3', 'python']);
-        if (!pythonCmd) return null;
-        if (!fs.existsSync(pyBin)) {
-          await execFileAsync(pythonCmd, ['-m', 'venv', mediaPostprocessVenv], { timeout: 60000 });
-        }
-        await execFileAsync(
-          pyBin,
-          ['-m', 'pip', 'install', '--no-deps', '--force-reinstall', wheel.fullPath],
-          { timeout: 120000 }
-        );
-      }
-      fs.writeFileSync(mediaPostprocessStampPath, wheel.stamp, 'utf8');
-      return binPath;
-    })().catch(() => null).finally(() => {
-      mediaPostprocessInstallPromise = null;
-    });
-    return mediaPostprocessInstallPromise;
-  };
-
-  publishMediaContract(DATA);
-  if (mediaPostprocessWheelDir) {
-    void ensureMediaPostprocessInstalled();
-  }
-
-  return { id: toolId, describe: () => getBuiltinMediaPostprocessTool(DATA) };
 }

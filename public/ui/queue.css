@@ -3,13 +3,14 @@
 .prompt-queue { margin: 0 0 18px; }
 .queue-heading { display: flex; align-items: center; flex-wrap: wrap; min-width: 0px; padding-block: var(--space-4); }
 .queue-attention { flex-basis: 100%; padding: 2px 0 4px calc(var(--transcript-rail) + var(--transcript-gap)); color: var(--muted); font-size: var(--font-size-11); line-height: 1.5; white-space: normal; }
-.queue-header { display: inline-grid; grid-template-columns: var(--transcript-rail) auto; align-items: center; gap: var(--transcript-gap); min-width: 0px; border: 0px; background: transparent; color: var(--muted); text-align: left; font-size: var(--font-size-12); line-height: 1.7; padding: 0px; cursor: pointer; }
+.queue-header { display: inline-grid; grid-template-columns: var(--transcript-rail) auto; align-items: center; gap: var(--transcript-gap); min-width: 0px; border: 0px; background: transparent; color: var(--muted); text-align: left; font-size: var(--font-size-12); line-height: round(1.7em, 2px); padding: 0px; cursor: pointer; }
 .queue-header:hover { color: var(--text); }
-.queue-header .lucide { width: 13px; height: 13px; justify-self: center; }
+/* Even icon sizes in even line boxes: both icons land on the same pixel row at fractional display scales. */
+.queue-header .lucide { width: 14px; height: 14px; justify-self: center; }
 .queue-resume { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; height: 20px; width: 20px; margin-left: 6px; padding: 0px; border: 0px; border-radius: 5px; background: transparent; color: var(--muted); line-height: 1; cursor: pointer; transition: background 150ms ease, color 150ms ease, transform 120ms ease; }
 .queue-resume:hover { background: color-mix(in srgb,var(--text) 8%,transparent); color: var(--text); }
 .queue-resume:active { transform: scale(0.94); }
-.queue-resume .lucide { width: 11px; height: 11px; fill: none; stroke-width: 1.8; }
+.queue-resume .lucide { width: 10px; height: 10px; fill: none; stroke-width: 2.1; }
 .prompt-queue.is-collapsed .queue-row { display: none; }
 /* Same rail, bleed and fill as .message.user, one step quieter because it has not been sent yet. */
 .queue-row { position: relative; display: grid; grid-template-columns: var(--transcript-rail) minmax(0px, 1fr) 20px; align-items: start; gap: var(--transcript-gap); margin: 6px -10px 0px; padding: 8px 10px; border-radius: 6px; background: color-mix(in srgb, var(--text) 4%, transparent); font-size: var(--font-size-12); line-height: 1.85; }
@@ -35,6 +36,12 @@
 }
 @layer semantics {
 :root .queue-edit:disabled { color: var(--green); }
+/* Same green as the session dot. The chevron breathes only while the queue is running. */
+.queue-header .lucide, .queue-resume, .queue-resume:hover { color: var(--dot-selected-connected); }
+.queue-heading:has(.queue-resume[aria-pressed="true"]) .queue-header .lucide { animation: ai-marker-glow 2.2s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .queue-heading:has(.queue-resume[aria-pressed="true"]) .queue-header .lucide { animation: none; filter: drop-shadow(0 0 3px color-mix(in oklch, var(--dot-selected-connected) 65%, transparent)); }
+}
 }
 
 /* Highlight the next FIFO entry. */

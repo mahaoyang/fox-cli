@@ -11,7 +11,7 @@ import { actionResult } from '../result.mjs';
 import { applyComposerDraft, composerDraft } from '../../domain/conversation-draft.mjs';
 
 export function createSessionTransferActions({ transferReferences, transferContextPlan, conversationState, DATA, instances, instanceHome, lifecycle, conversations, sessions, saveConversations, sanitize, startAcp, providerSessions, hasActivePrompt, publish, rememberSession, sessionRegistry, saveSessionRegistry }) {
-  return async ({ operation: command, input = {}, query = new URLSearchParams(), id, variant, item }) => {
+  return async ({ operation: command, input = {}, id, item }) => {
       if (command === 'transfer') {
         const data = input, target = instances.get(data.targetId);
         if (data.mode !== undefined && !['move', 'handoff'].includes(data.mode)) throw new Error('会话切换模式无效');
@@ -56,7 +56,7 @@ export function createSessionTransferActions({ transferReferences, transferConte
             await saveConversations(); committed = true;
             await lifecycle.retireTransferred(id, original);
             publish(target.id, 'conversations', sanitize(target));
-            return actionResult( 200, { targetId: target.id, sessionId: created.sessionId });
+            return actionResult(200, { targetId: target.id, sessionId: created.sessionId });
           } catch (error) {
             if (!committed) {
               if (entry) conversationState.remove(target.id, entry.sessionId);

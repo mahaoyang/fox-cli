@@ -28,7 +28,7 @@ try {
  await page.waitForFunction(() => document.querySelector('#messages') && !document.querySelector('.history-loading:not(.hidden)'));
  // Use the shared renderer, including file:// links which the sanitizer normally removes.
  await page.evaluate(async ({ file, folder }) => {
-  const { renderTranscriptMessage, enhanceTranscript } = await import('/modules/transcript.js');
+  const { renderTranscriptMessage, enhanceTranscript } = await import('/features/conversation/transcript.js');
   const box = document.createElement('section');
   box.className = 'messages';
   document.body.append(box);
@@ -54,7 +54,7 @@ try {
  const analysis = path.join(dir, 'project', 'analysis');
  await fs.mkdir(analysis, { recursive: true });
  await page.evaluate(async ({ analysis, profileId, sessionId }) => {
-   const { createTranscriptRenderer } = await import('/modules/transcript-renderer.js');
+   const { createTranscriptRenderer } = await import('/features/conversation/transcript-renderer.js');
    const { previewMessages } = await import('/shared/policies/history-preview.js');
    const box = document.createElement('section');
    box.className = 'messages';

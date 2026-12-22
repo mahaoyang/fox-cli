@@ -14,7 +14,7 @@ try {
   const page = await browser.newPage();
   await page.goto('http://127.0.0.1:' + String(ready).match(/FOX_READY:(\d+)/)[1]);
   const result = await page.evaluate(async () => {
-    const { registerMarkdownExtension, renderMarkdown } = await import('/output.js');
+    const { registerMarkdownExtension, renderMarkdown } = await import('/ui/markdown.js');
     const { createFlowPanel } = await import('/components/session-panels/flow-panel.js');
     registerMarkdownExtension((await import('/components/session-panels/panel-markdown.js')).panelMarkdown({ flow: true }));
     document.body.innerHTML = '<button id="flow-toggle"></button><div class="chat-body"><div class="workspace-bento"><template data-component-slot="workspace-panels"></template></div><textarea id="prompt-input"></textarea></div>';

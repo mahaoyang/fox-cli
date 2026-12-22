@@ -1,9 +1,9 @@
-import { renderUserText } from '../../modules/attachment-view.js';
-import { initPromptEditor } from '../../modules/prompt-editor.js';
-import { bindUserInputFiles, captureUserInput } from '../../modules/user-input.js';
-import { $, icon } from '../../modules/ui.js';
-import { browserPreference, rememberBrowserPreference } from '../../modules/preferences.js';
-import { bindSortable } from '../../modules/sortable.js';
+import { renderUserText } from './attachment-view.js';
+import { initPromptEditor } from './prompt-editor.js';
+import { bindUserInputFiles, captureUserInput } from './user-input.js';
+import { $, icon } from '../../ui/dom.js';
+import { browserPreference, rememberBrowserPreference } from '../../core/preferences.js';
+import { bindSortable } from '../../ui/sortable.js';
 
 export function createQueueView({ state, selected, activeQueue, pendingQueue = () => [], cancelPending = () => {}, captureView, persistChatWork, beginEdit, activityFor, ensureSession }) {
   let queueCollapsed = false;

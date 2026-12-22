@@ -1,5 +1,5 @@
-import { $, toast } from '../../modules/ui.js';
-import { api } from '../../modules/api.js';
+import { $, toast } from '../../ui/dom.js';
+import { api } from '../../core/api.js';
 import { sessionCreationSettings } from '../../../shared/policies/settings.js';
 
 export function bindSessionCreation({ selected, conversationScope, sessionDialogScope, disconnectProfile, composerDefaults, ensureConnected, applyCreatedSession, focusPromptInput, sessionTools }) {
@@ -66,5 +66,10 @@ export function bindSessionCreation({ selected, conversationScope, sessionDialog
       if (isCurrent() && dialogCurrent()) { $('#session-modal').classList.add('hidden'); focusPromptInput(); }
     } catch (e) { if (!isCurrent() || !dialogCurrent()) return; failCreation(e); }
     finally { releaseCreation(); button.disabled = false; button.textContent = label; }
+  };
+  $('#session-cwd').onkeydown = event => {
+    if (event.key !== 'Enter') return;
+    event.preventDefault();
+    if (!$('#session-create').disabled) $('#session-create').click();
   };
 }

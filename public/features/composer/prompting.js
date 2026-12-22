@@ -2,17 +2,17 @@ import { backgroundPrefix, backgroundError, parseBackgrounds } from '../../../sh
 import { QUEUE_BUSY, RESULT_UNCONFIRMED } from '../../../shared/contracts/errors.js';
 import { compactionText } from '../../../shared/policies/compaction.js';
 import { createComposerHistory } from './history-controller.js';
-import { createQueueView } from '../composer/queue-view.js';
-import { createStagingQueue } from '../composer/staging-queue.js';
+import { createQueueView } from './queue-view.js';
+import { createStagingQueue } from './staging-queue.js';
 import { createQueueClient } from '../../core/queue-client.js';
-import { restoreRunningTask } from '../../modules/session-activity.js';
-import { runCompaction } from '../../modules/compaction.js';
+import { restoreRunningTask } from '../../core/session-activity.js';
+import { runCompaction } from './compaction.js';
 import { sessionCreationSettings } from '../../../shared/policies/settings.js';
-import { createChatStorage } from '../../modules/chat-storage.js';
-import { captureUserInput } from '../../modules/user-input.js';
-import { hasPendingAttachments, resolvePendingAttachments, stripPendingTokens } from '../../modules/pending-attachments.js';
-import { $, toast } from '../../modules/ui.js';
-import { api } from '../../modules/api.js';
+import { createChatStorage } from './chat-storage.js';
+import { captureUserInput } from './user-input.js';
+import { hasPendingAttachments, resolvePendingAttachments, stripPendingTokens } from './pending-attachments.js';
+import { $, toast } from '../../ui/dom.js';
+import { api } from '../../core/api.js';
 
 // Sending prompts: compaction requests, the per-session queue, session creation on first send, and draft/work persistence.
 export function createPrompting({ clearConversation, isClearing, annotations, state, selected, activityFor, resources, composerDefaults, acceptInit, acceptSession, cancelReply, changeModel, openModels, refreshCredits, replaceHistory, currentHistoryVersion, sessionLoads, renderMessages, renderUsage, renderSaveStatus, renderCancelReply, applyPendingModelOptions, ensureConnected, focusPromptInput, applyCreatedSession, renderSessions, conversationScope, sessionTools }) {
@@ -504,10 +504,9 @@ export function createPrompting({ clearConversation, isClearing, annotations, st
   // The contenteditable grows intrinsically; CSS caps its height and enables scrolling.
   $('#prompt-input').addEventListener('input', event => { if (!event.isComposing) saveDraft(); });
   $('#prompt-input').addEventListener('compositionend', saveDraft);
-  function pauseQueue(item, sessionId) { return queueClient.pause(item, sessionId); }
   function clearChatWork(profileId, sessionId) {
     clearStoredWork(profileId, sessionId);
     stagingQueue.discard(profileId, sessionId);
   }
-  return { stagedCount: key => stagingQueue.list(key).length, waitForStaged: stagingQueue.wait, pauseQueue, saveDraft, syncDraft, persistChatWork, clearChatWork, migrateNewDraft, carryNewDraft, insertAttachment, replaceAttachment, queueKey, hasQueued: () => activeQueue().length + pendingQueue().length > 0, renderQueue, ensureSession, acceptQueueSnapshot, reportQueueAttention, drainQueue };
+  return { stagedCount: key => stagingQueue.list(key).length, waitForStaged: stagingQueue.wait, saveDraft, syncDraft, persistChatWork, clearChatWork, migrateNewDraft, carryNewDraft, insertAttachment, replaceAttachment, queueKey, hasQueued: () => activeQueue().length + pendingQueue().length > 0, renderQueue, ensureSession, acceptQueueSnapshot, reportQueueAttention, drainQueue };
 }

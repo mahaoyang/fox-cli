@@ -1,6 +1,6 @@
 import { modelChoices as configModelChoices } from '../../../shared/policies/config-options.js';
-import { api } from '../../modules/api.js';
-import { $, toast } from '../../modules/ui.js';
+import { api } from '../../core/api.js';
+import { toast } from '../../ui/dom.js';
 
 export function createProfileModelCatalog({ state, conversationScope, setConfigOptions, rebuildCommands, openModels }) {
   async function refreshProfileModels(item) {

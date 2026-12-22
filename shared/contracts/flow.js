@@ -1,5 +1,5 @@
 import { localPath } from '../policies/local-paths.js';
-export function normalizeChecks(items = []) {
+function normalizeChecks(items = []) {
   if (!Array.isArray(items) || items.length > 40) throw new Error('每个节点最多 40 项检查');
   return items.map((c) => ({
     id: String(c.id || '').slice(0, 100),

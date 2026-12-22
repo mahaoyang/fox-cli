@@ -12,8 +12,8 @@ try {
  });
  await page.goto('http://fox.test/');
  await page.evaluate(async()=>{
-  const {createConversationView}=await import('/modules/conversation-view.js');
-  const {esc}=await import('/modules/ui.js');
+  const {createConversationView}=await import('/features/conversation/conversation-view.js');
+  const {esc}=await import('/ui/dom.js');
   window.replyState={busy:true,messages:[{role:'assistant',text:'已完成的段落。\n'+ '正在检查输入与输出，'.repeat(30)+'最新尾部',final:false}]};
   window.compacting=false;
   window.replyView=createConversationView({state:replyState,selected:()=>({provider:'codex'}),renderQueue(){},isCompacting:()=>compacting,compactElapsed:()=> '3s',aiMarker:()=>'<svg class="ai-marker" viewBox="0 0 12 12"><circle cx="6" cy="6" r="4" fill="currentColor"/></svg>',icon:()=>'',esc});

@@ -1,5 +1,6 @@
 import { ApplicationError, QUEUE_BUSY } from '../../../shared/contracts/errors.js';
-import { createTaskQueryActions } from '../queries/task-actions.mjs';
+import { dispatchTo } from '../dispatch.mjs';
+import { createTaskQueryActions } from './query-actions.mjs';
 import { createQueueActions } from '../queues/actions.mjs';
 import { createTaskControlActions } from './control-actions.mjs';
 import { createTaskExecutionActions } from './execution-actions.mjs';
@@ -10,7 +11,7 @@ const sessionCommands = new Set([...executionCommands, 'cancel', 'steer', 'backg
 export function createTaskActions(deps) {
   const control = createTaskControlActions(deps);
   const execute = createTaskExecutionActions(deps);
-  const handlers = [createTaskQueryActions(deps), createQueueActions(deps), control];
+  const dispatch = dispatchTo([createTaskQueryActions(deps), createQueueActions(deps), control]);
   return async request => {
     if (sessionCommands.has(request.operation)) {
       const sessionId = request.input?.sessionId;
@@ -27,10 +28,6 @@ export function createTaskActions(deps) {
       }
       return request.operation === 'mode' ? control(request) : execute(request);
     }
-    for (const handler of handlers) {
-      const result = await handler(request);
-      if (result !== undefined) return result;
-    }
-    throw new Error(`Unknown application operation: ${request.operation}`);
+    return dispatch(request);
   };
 }

@@ -1,14 +1,14 @@
 import { backgroundDefaults } from '../../../shared/contracts/background-task.js';
-import { open } from 'node:fs/promises';
-import { createOutputProgress, estimateOutputTokens } from '../../../shared/policies/output-progress.js';
 import { UnconfirmedResultError } from '../../../shared/contracts/errors.js';
 import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
-import { constants, existsSync, lstatSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
-import { contextPacket, count } from '../../../shared/policies/context-usage/common.js';
-import { claudeContext, claudeRequestUsage } from '../../../shared/policies/context-usage/adapters/claude.js';
+import { contextPacket } from '../../../shared/policies/context-usage/common.js';
 import { claudeCachedUsage, claudeControl, claudeStreamUsage, claudeUsage } from './claude-control.mjs';
+import { createClaudeFiles, nativeSessionIdPattern, readTail } from './claude-files.mjs';
+import { createClaudeModels } from './claude-models.mjs';
+import { createClaudeTurns } from './claude-turn.mjs';
 import { readLines } from '../rpc/read-lines.mjs';
 
 const claudeBackgroundGuidance = [
@@ -17,39 +17,6 @@ const claudeBackgroundGuidance = [
   'Keep the launcher attached. Report registration only with a native task ID, otherwise report failure.',
   'For background services check readiness with a timeout. Resume dependent work on completion.',
 ].join(' ');
-
-// Effort starts at Haiku 5.5, Sonnet 4.6, and Opus 4.5.
-function effortChoices(model) {
-  const version = /^claude-(haiku|sonnet|opus)-(\d+)(?:-(\d+))?(?:-|$)/.exec(model);
-  if (!version) return [];
-  const [, tier, major, minor = '0'] = version;
-  const [minMajor, minMinor] = { haiku: [5, 5], sonnet: [4, 6], opus: [4, 5] }[tier];
-  return +major > minMajor || (+major === minMajor && +minor >= minMinor)
-    ? ['auto', 'low', 'medium', 'high'] : [];
-}
-
-const nativeSessionIdPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-const effortLabels = { auto: '自动', low: '低', medium: '中', high: '高', xhigh: '极高', max: '最高' };
-
-export function claudeModelOptions(model, effort, advertised) {
-  const choices = advertised ?? effortChoices(model);
-  return choices.length ? [{
-    id: 'reasoning_effort', category: 'thought_level', name: '思考深度', type: 'select',
-    currentValue: choices.includes(effort) ? effort : 'auto',
-    options: choices.map(value => ({ value, name: effortLabels[value] || value })),
-  }] : [];
-}
-
-async function readTail(file, limit = 16384) {
-  const handle = await open(file, constants.O_RDONLY | constants.O_NONBLOCK);
-  try {
-    const info = await handle.stat();
-    if (!info.isFile()) throw new Error('后台任务输出不是普通文件');
-    const buffer = Buffer.alloc(Math.min(info.size, limit));
-    const { bytesRead } = await handle.read(buffer, 0, buffer.length, info.size - buffer.length);
-    return buffer.toString('utf8', 0, bytesRead);
-  } finally { await handle.close(); }
-}
 
 const backgroundMeta = { fox: { backgroundLifecycle: true } };
 
@@ -60,42 +27,10 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
   const openingConnections = new Map();
   const controls = new AbortController();
   mkdirSync(directory, { recursive: true, mode: 0o700 });
-
-  function* projectFolders() {
-    const projects = path.join(configDirectory, 'projects');
-    for (const parent of [directory, configDirectory, projects]) {
-      if (lstatSync(parent, { throwIfNoEntry: false })?.isSymbolicLink()) {
-        throw new Error('Claude Code 会话目录路径已改变');
-      }
-    }
-    if (!existsSync(projects)) return;
-    for (const project of readdirSync(projects, { withFileTypes: true })) {
-      if (project.isDirectory()) yield path.join(projects, project.name);
-    }
-  }
-
-  function hasNativeTranscript(nativeId) {
-    for (const folder of projectFolders()) {
-      if (lstatSync(path.join(folder, `${nativeId}.jsonl`), { throwIfNoEntry: false })?.isFile()) return true;
-    }
-    return false;
-  }
-
-  function removeSessionFiles(nativeId) {
-    if (!nativeSessionIdPattern.test(nativeId)) return false;
-    const marker = path.join(directory, nativeId);
-    let found = existsSync(marker);
-    for (const folder of projectFolders()) {
-      for (const name of [`${nativeId}.jsonl`, nativeId]) {
-        const target = path.join(folder, name);
-        if (!lstatSync(target, { throwIfNoEntry: false })) continue;
-        rmSync(target, { recursive: name === nativeId, force: true });
-        found = true;
-      }
-    }
-    rmSync(marker, { force: true });
-    return found;
-  }
+  const { hasNativeTranscript, removeSessionFiles } = createClaudeFiles({ directory, configDirectory });
+  const models = createClaudeModels({ discover: () => control('initialize'), fixedModel: !defaultModel });
+  const { configOptions, choicesFor } = models;
+  const beginTurn = createClaudeTurns({ active, connections, emit, redact, nativeBackground, scheduleIdleClose });
 
   function stop(id, signal = 'SIGTERM') {
     const task = active.get(id);
@@ -122,15 +57,6 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
   }
 
   const publishContext = (id, context, live) => emit(contextPacket(id, context, { live }));
-
-  function readContext(state, last, result, observedRequests) {
-    const native = result?.modelUsage?.[last.model]?.contextWindow ?? result?.modelUsage?.[state.model]?.contextWindow;
-    if (native) state.contextWindow = { model: last.model, size: native };
-    const size = native ?? (state.contextWindow?.model === last.model ? state.contextWindow.size : undefined);
-    const turn = claudeRequestUsage(result?.usage);
-    const turnUsage = turn && { ...turn, ...(observedRequests && { observedRequests }) };
-    return claudeContext(last, { size, selected: state.model, turnUsage });
-  }
 
   const controlArgs = ['--print', '--verbose', '--input-format', 'stream-json', '--output-format', 'stream-json', '--strict-mcp-config', '--setting-sources', ''];
   async function control(subtype) {
@@ -372,173 +298,6 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
     connection.idleTimer.unref();
   }
 
-  function beginTurn(id, state, connection, { compact = false, automatic = false, content } = {}) {
-    const { child, marker } = connection;
-    clearTimeout(connection.idleTimer);
-    // steers: IDs of mid-turn user messages Claude has not replayed (consumed) yet.
-    const task = { child, cancelled: false, automatic, compact, steers: new Set() };
-    active.set(id, task);
-    const promise = new Promise((resolve, reject) => {
-      let result, lastUsage, stdoutMessage, activeBlock, settled = false;
-      let compacted = false, compactError;
-      const done = (fn, value) => {
-        if (settled) return;
-        settled = true;
-        if (active.get(id) === task) active.delete(id);
-        if (connection.turn === task) {
-          connection.turn = connection.waitingTurn;
-          connection.waitingTurn = undefined;
-          if (connection.turn && connections.get(id) === connection) active.set(id, connection.turn);
-        }
-        scheduleIdleClose(id, connection);
-        fn(value);
-      };
-      task.settle = cause => done(cause ? reject : resolve, cause || (compact ? { compacted: false, stopReason: 'cancelled' } : { stopReason: 'cancelled' }));
-      connection.turn = task;
-      const streamed = new Map();
-      const completed = new Set();
-      const assistantEvents = new Set();
-      // A streamed response and its assistant envelopes share a message ID.
-      const modelMessages = new Set();
-      const toolsSeen = new Set();
-      const update = value => emit({ sessionId: id, update: value });
-      const progress = createOutputProgress(tokens => update({ sessionUpdate: 'session_info_update',
-        _meta: { fox: { kind: 'output_progress', tokens } } }));
-      task.receive = event => {
-        if (task.cancelled && event.type !== 'result') return;
-        if ((event.type === 'stream_event' || event.type === 'assistant') ||
-          (event.type === 'user' && task.inputId && event.uuid === task.inputId)) task.started = true;
-        if (event.type === 'user' && event.isReplay) task.steers.delete(event.uuid);
-        // A message sent too late for this turn starts its own turn: wait for that result.
-        if (event.type === 'result' && task.steers.size && event.subtype === 'success' && !event.is_error && !task.cancelled) return;
-        if (event.type === 'result') {
-          result = event;
-          if (nativeBackground) task.finish(0);
-          else if (!child.stdin.writableEnded) child.stdin.end();
-          return;
-        }
-        if (compact) {
-          if (event.type === 'system' && event.subtype === 'compact_boundary') compacted = true;
-          if (event.local_command_run?.command === 'compact' && event.local_command_outcome?.kind === 'failed') {
-            compactError = event.message?.content?.find(block => block.type === 'text')?.text;
-          }
-          return;
-        }
-        // Automatic compaction drops earlier context; Fox sends its mounts again afterwards.
-        if (event.type === 'system' && event.subtype === 'compact_boundary' && !event.parent_tool_use_id) {
-          compacted = true;
-          update({ sessionUpdate: 'session_info_update', _meta: { fox: { kind: 'summarization_completed' } } });
-          return;
-        }
-        if (event.type === 'stream_event') {
-          const stream = event.event;
-          if (stream?.type === 'message_start' && stream.message?.id) modelMessages.add(stream.message.id);
-          if (event.parent_tool_use_id) return;
-          if (stream?.type === 'message_start') { stdoutMessage = stream.message?.id; activeBlock = undefined; progress.start(); }
-          if (stream?.type === 'content_block_delta') {
-            const { estimated_tokens: estimate, text, thinking, partial_json: json } = stream.delta || {};
-            progress.add(count(estimate) ?? estimateOutputTokens(text || thinking || json));
-          }
-          if (stream?.type === 'message_delta' && count(stream.usage?.output_tokens) != null) {
-            progress.finish(stream.usage.output_tokens);
-          }
-          if (stream?.type === 'content_block_start') activeBlock = { index: stream.index, type: stream.content_block?.type };
-          if (stream?.type === 'content_block_delta' && stdoutMessage) {
-            const messageId = `${stdoutMessage}:${stream.index}`;
-            const text = stream.delta?.text || stream.delta?.thinking;
-            if (text && !completed.has(messageId)) {
-              streamed.set(messageId, (streamed.get(messageId) || '') + text);
-              update({
-                sessionUpdate: stream.delta.type === 'thinking_delta' ? 'agent_thought_chunk' : 'agent_message_chunk',
-                messageId, content: { type: 'text', text },
-              });
-            }
-          }
-        }
-        if (event.type === 'assistant') {
-          if (event.uuid && assistantEvents.has(event.uuid)) return;
-          if (event.uuid) assistantEvents.add(event.uuid);
-          const usage = event.message?.usage;
-          if (!event.isSynthetic && event.message?.id && claudeRequestUsage(usage)) modelMessages.add(event.message.id);
-          if (!event.parent_tool_use_id && !event.isSynthetic && count(usage?.input_tokens) != null && count(usage?.output_tokens) != null) {
-            lastUsage = { usage, model: event.message.model };
-            const context = readContext(state, lastUsage);
-            if (context?.percentage != null) publishContext(id, context, true);
-          }
-          for (const [index, block] of (event.message?.content || []).entries()) {
-            // Claude emits single-block assistant envelopes even when the
-            // corresponding stream block is at a higher index.
-            const streamIndex = event.message.content.length === 1 && event.message.id === stdoutMessage && activeBlock?.type === block.type
-              ? activeBlock.index : index;
-            const messageId = `${event.message.id || event.uuid || randomUUID()}:${streamIndex}`;
-            if (!event.parent_tool_use_id && (block.type === 'text' || block.type === 'thinking')) {
-              const snapshot = block.text || block.thinking || '';
-              const previous = streamed.get(messageId) || '';
-              const replace = !!previous && !snapshot.startsWith(previous) && !!snapshot;
-              const text = replace ? snapshot : snapshot.slice(previous.length);
-              if (completed.has(messageId)) continue;
-              completed.add(messageId);
-              streamed.delete(messageId);
-              if (text) update({
-                sessionUpdate: block.type === 'text' ? 'agent_message_chunk' : 'agent_thought_chunk',
-                messageId, content: { type: 'text', text }, ...(replace ? { replace } : {}),
-              });
-              update({ sessionUpdate: 'session_info_update', _meta: { fox: { kind: 'message_completed', messageId } } });
-            }
-            if (block.type === 'tool_use' && !toolsSeen.has(block.id)) {
-              toolsSeen.add(block.id);
-              update({ sessionUpdate: 'tool_call', toolCallId: block.id, title: block.name, status: 'in_progress', rawInput: block.input });
-            }
-          }
-        }
-        if (event.type === 'user' && Array.isArray(event.message?.content)) {
-          for (const block of event.message.content.filter(part => part.type === 'tool_result')) {
-            update({ sessionUpdate: 'tool_call_update', toolCallId: block.tool_use_id, status: block.is_error ? 'failed' : 'completed' });
-          }
-        }
-      };
-      task.finish = code => {
-        if (settled) return;
-        // Stored once per turn, including cancelled and failed ones.
-        if (!compact && lastUsage) {
-          const context = readContext(state, lastUsage, result, modelMessages.size);
-          if (context?.percentage != null) publishContext(id, state.context = context);
-        }
-        if (result?.session_id === state.nativeId && !result.is_error) {
-          // The native transcript is the fallback if the local marker cannot be written.
-          try { writeFileSync(marker, '', { mode: 0o600, flag: 'wx' }); } catch {}
-        }
-        if (task.interrupted || (task.cancelled && !result)) return done(resolve, compact ? { compacted: false, stopReason: 'cancelled' } : { stopReason: 'cancelled' });
-        if (connection.error || code !== 0 || result?.subtype !== 'success' || result.is_error) {
-          const failure = new Error(redact(connection.error?.message || result?.errors?.join('\n') || result?.result || connection.stderr.trim() || `Claude Code 回复未完成 (${code})`));
-          return done(reject, !result && task.submitted ? new UnconfirmedResultError(failure) : failure);
-        }
-        if (compact) {
-          if (compactError || !compacted) {
-            return done(resolve, { compacted: false, error: redact(compactError || 'Claude Code 未确认压缩完成') });
-          }
-          state.context = undefined;
-          publishContext(id, null);
-          return done(resolve, { compacted: true });
-        }
-        const outputTokens = count(result?.usage?.output_tokens) ?? count(lastUsage?.usage?.output_tokens);
-        update({ sessionUpdate: 'session_info_update', _meta: { fox: { kind: 'turn_completion', status: 'completed', ...(outputTokens != null ? { outputTokens } : {}) } } });
-        done(resolve, { stopReason: 'end_turn', ...(compacted && { compacted: true }) });
-      };
-      if (automatic) return;
-      task.inputId = nativeBackground ? randomUUID() : undefined;
-      const payload = JSON.stringify({ type: 'user', uuid: task.inputId, message: { role: 'user', content }, parent_tool_use_id: null }) + '\n';
-      const written = cause => {
-        if (cause) connection.error ||= cause;
-        else task.submitted = true;
-      };
-      if (compact && !nativeBackground) child.stdin.end(payload, written);
-      else child.stdin.write(payload, written);
-    });
-    task.promise = promise;
-    return promise;
-  }
-
   async function prompt(id, state, blocks, compact = false) {
     while (active.get(id)?.automatic) {
       const followUp = await active.get(id).promise.catch(() => null);
@@ -607,55 +366,6 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
     adapter.emit('exit');
   };
   adapter.settleCancelledPrompt = sessionId => forceStop(sessionId, new Error('提供商未确认停止'));
-  let models = [
-    { value: 'default', name: 'Claude Code 默认模型' },
-    { value: 'sonnet', name: 'Claude Sonnet' },
-    { value: 'opus', name: 'Claude Opus' },
-    { value: 'haiku', name: 'Claude Haiku' },
-  ];
-  let catalog, nextCatalogCheck = 0;
-  function modelName(model) {
-    const label = model.displayName || model.value;
-    if (typeof model.resolvedModel !== 'string' || !model.resolvedModel) return label;
-    const [, family, major, minor] = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2})(?:-|$))?/i.exec(model.resolvedModel) || [];
-    const version = major && [major, minor].filter(Boolean).join('.');
-    const resolved = family ? `${family[0].toUpperCase()}${family.slice(1)} ${version}` : model.resolvedModel;
-    if (model.value === 'default') return `Claude Code 默认 · ${resolved}`;
-    if (version && !/\d+(?:[.-]\d+)?/.test(label)) return resolved;
-    return label;
-  }
-  function discoverModels() {
-    if (Date.now() < nextCatalogCheck) return;
-    catalog ||= control('initialize').then(data => {
-      if (!Array.isArray(data?.models)) throw new Error('Claude Code 未提供模型列表');
-      const choices = data.models.filter(model => typeof model?.value === 'string' && model.value).map(model => ({
-        value: model.value,
-        name: modelName(model),
-        resolvedModel: model.resolvedModel,
-        overflow: model.overflow === true,
-        isDefault: model.value === 'default',
-        efforts: model.supportsEffort
-          ? ['auto', ...(Array.isArray(model.supportedEffortLevels) ? model.supportedEffortLevels : []).filter(value => value !== 'auto' && Object.hasOwn(effortLabels, value))]
-          : [],
-      }));
-      if (!choices.length) throw new Error('Claude Code 未提供模型列表');
-      models = choices;
-    }).catch(() => {
-      // Keep the last usable list if Claude Code is temporarily unavailable.
-    }).finally(() => {
-      catalog = undefined;
-      nextCatalogCheck = Date.now() + 60000;
-    });
-    return catalog;
-  }
-  function choicesFor(model) {
-    return defaultModel ? models.find(option => option.value === model)?.efforts ?? [] : effortChoices(model);
-  }
-  function configOptions(model, effort) {
-    const options = claudeModelOptions(model, effort, choicesFor(model));
-    if (defaultModel) options.unshift({ id: 'model', name: '模型', type: 'select', currentValue: model, options: models });
-    return options;
-  }
   let usageRequest;
   // The CLI's own query often returns no windows. Retrying right away only adds
   // requests, so fall back to the snapshot it saved on its last success.
@@ -681,12 +391,12 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
       return data.reason ? { success: false, message: `Claude Code 本次未返回订阅额度（${data.reason}）` } : { success: true, data };
     }
     if (defaultModel && ['fox/modelOptions', 'session/new', 'session/load'].includes(method)) {
-      await discoverModels();
+      await models.discoverModels();
       if (closed) throw new Error('Claude Code 已断开');
     }
     const savedModel = method === 'session/load' && typeof params.model === 'string' && params.model;
     const model = defaultModel
-      ? savedModel || [params.model, defaultModel(), 'default'].find(value => models.some(option => option.value === value)) || models[0].value
+      ? savedModel || [params.model, defaultModel(), 'default'].find(models.has) || models.first()
       : params.model;
     if (defaultModel && method === 'initialize') return {
       protocolVersion: 1, agentInfo: { name: 'Claude Code', protocol: 'Stream JSON' },
@@ -747,7 +457,7 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
       }
 
       if (params.configId === 'model') {
-        if (defaultModel && !models.some(option => option.value === params.value)) throw Object.assign(new Error('模型不在当前可用列表中'), { rpcRejected: true });
+        if (defaultModel && !models.has(params.value)) throw Object.assign(new Error('模型不在当前可用列表中'), { rpcRejected: true });
         if (state.model !== params.value) {
           state.effort = 'auto';
           state.context = undefined;

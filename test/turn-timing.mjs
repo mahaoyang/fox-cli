@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { createToolsService } from '../server/infrastructure/tools/index.mjs';
-import { createTurnTiming } from '../server/application/runtime/turn-timing.mjs';
+import { createTurnTiming } from '../server/application/tasks/turn-timing.mjs';
 
 const events = [];
 let time = 0;

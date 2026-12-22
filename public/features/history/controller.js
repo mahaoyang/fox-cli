@@ -1,12 +1,13 @@
-import { browserPreference, rememberBrowserPreference, rememberSwitch, switchPreference } from '../../modules/preferences.js';
-import { bindSortable } from '../../modules/sortable.js';
-import { reconcileProfiles } from '../../modules/profile-state.js';
+import { browserPreference, rememberBrowserPreference } from '../../core/preferences.js';
+import { rememberSwitch, switchPreference } from '../settings/form-defaults.js';
+import { bindSortable } from '../../ui/sortable.js';
+import { reconcileProfiles } from '../../core/profile-state.js';
 import { initHistoryPreview } from './preview.js';
-import { logicalKey } from '../session/tab-layout.js';
-import { $, esc, toast, confirmAction } from '../../modules/ui.js';
-import { api } from '../../modules/api.js';
+import { logicalKey } from '../navigation/tab-layout.js';
+import { $, esc, toast, confirmAction, downloadJson } from '../../ui/dom.js';
+import { api } from '../../core/api.js';
 import { providerFor } from '../../../shared/policies/providers.js';
-import { enabledCleanupKinds, runCleanup } from '../../modules/cleanup.js';
+import { enabledCleanupKinds, runCleanup } from '../settings/cleanup.js';
 
 export function createHistoryController({ tabLayout, openSessionTab, state, conversationScope, historyScope, resources, saveDraft, persistChatWork, renderSessions, renderMessages, loadSession, invalidateSession = () => {}, setConfigOptions, setContextUsage, rememberActiveTab, focusPromptInput, activityFor, releaseActivity, clearChatWork }) {
   async function archiveSessionTab(profileId, sessionId) {
@@ -200,11 +201,7 @@ export function createHistoryController({ tabLayout, openSessionTab, state, conv
       }
       if (!profiles.length) return toast('没有可导出的会话');
       const bundle = { app: 'Fox CLI', kind: 'sessions', exportedAt: new Date().toISOString(), profiles };
-      const url = URL.createObjectURL(new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' }));
-      const link = document.createElement('a');
-      link.href = url; link.download = `Fox-CLI-sessions-${new Date().toISOString().slice(0, 10)}.json`;
-      document.body.append(link); link.click(); link.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      downloadJson(`Fox-CLI-sessions-${new Date().toISOString().slice(0, 10)}.json`, bundle);
       toast(`已导出 ${profiles.reduce((n, p) => n + p.sessions.length, 0)} 个会话`);
     } catch (e) { toast(e); } finally { button.disabled = false; }
   };

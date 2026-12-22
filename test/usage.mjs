@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { resetCountdown, billingResetCountdown } from '../public/modules/usage.js';
+import { resetCountdown, billingResetCountdown } from '../public/components/account-usage/countdown.js';
 
 const now = 1700000000000;
 const remaining = seconds => resetCountdown(now / 1000 + seconds, now);

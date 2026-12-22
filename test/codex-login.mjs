@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { createCodexLogin } from '../server/application/accounts/codex-login.mjs';
+import { createCodexLogin } from '../server/application/profiles/codex-login.mjs';
 import { createProfileStore } from '../server/infrastructure/files/profiles.mjs';
 const root=fs.mkdtempSync(path.join(os.tmpdir(),'fox-codex-login-'));
 const importingProfiles=new Set(),loginProcesses=new Map(),events=[];

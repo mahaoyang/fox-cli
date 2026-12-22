@@ -11,7 +11,7 @@ try {
  });
  await page.goto('http://fox.test/');
  await page.locator('#target').hover();
- await page.evaluate(async()=>{const {initTooltips}=await import('/modules/hover-cards.js');initTooltips();});
+ await page.evaluate(async()=>{const {initTooltips}=await import('/ui/hover-cards.js');initTooltips();});
  const target=page.locator('#target'),tip=page.locator('#app-tooltip');
  await target.evaluate(el=>{el.title='启动刷新';});
  assert.equal(await target.getAttribute('title'),'');

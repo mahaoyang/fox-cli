@@ -1,4 +1,4 @@
-export const sessionComponentIds = ['storybook', 'flow', 'fox-live'];
+const sessionComponentIds = ['storybook', 'flow', 'fox-live'];
 
 export function sessionComponentPreferences(saved, patch) {
   return Object.fromEntries(sessionComponentIds.map(id => [

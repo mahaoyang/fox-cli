@@ -1,6 +1,6 @@
 # 设置层级与持久化
 
-开关定义集中于 `shared/policies/settings.js`，表单渲染位于 `public/modules/setting-schema.js`：标签、缺省值、适用层级、是否允许会话内即时切换。服务端校验、创建快照、会话工作状态投影与设置页控件共用此目录。新增开关应先登记目录，再接入适用入口与功能，不能只在页面添加 checkbox 或使用 localStorage 记录业务状态。
+开关定义集中于 `shared/policies/settings.js`，表单渲染位于 `public/features/settings/setting-schema.js`：标签、缺省值、适用层级、是否允许会话内即时切换。服务端校验、创建快照、会话工作状态投影与设置页控件共用此目录。新增开关应先登记目录，再接入适用入口与功能，不能只在页面添加 checkbox 或使用 localStorage 记录业务状态。
 
 | 层级 | 所属对象 / 存储 | 入口 | 生效范围 |
 | --- | --- | --- | --- |

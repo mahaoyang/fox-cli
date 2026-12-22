@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { createZip } from '../server/infrastructure/files/zip.mjs';
-import { createChannelBundleService } from '../server/infrastructure/channel-bridge/bundle.mjs';
+import { createChannelBundleService } from '../server/infrastructure/components/channel-bridge/bundle.mjs';
 
 const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'fox-bundle-concurrency-'));
 try {

@@ -33,17 +33,17 @@ export function createSteerAction({ runner, promptBlocks, conversations, provide
     catch (error) { if (error.rpcRejected) return rejected(error.message); throw error; }
     if (result?.queued === false || result?.dropped) return rejected(result?.dropped || '插话未被接收', result.retryable === true);
     if (result?.queued !== true) return actionResult(409, { error: '插话接收结果尚未确认，输入已保留，请检查对话后再试', code: 'steer_unconfirmed' });
-    return actionResult( 200, { result });
+    return actionResult(200, { result });
   };
 }
 
 export function createTaskControlActions(deps) {
   const { durableTasks, runner, modeService, compaction, acpProcesses, conversations, providerTasks, initializations, hasActivePrompt, promptKey, cancellingPrompts, settleCancelledPrompt, permissionRequests, answerPermission } = deps;
   const steer = createSteerAction(deps);
-  return async ({ operation: command, input = {}, query = new URLSearchParams(), id, variant, item }) => {
+  return async ({ operation: command, input = {}, id, item }) => {
       if (command === 'cancel') {
         const data = input, sessionId = data.sessionId;
-        if (!sessionId) return actionResult( 409, { error: '当前会话已切换' });
+        if (!sessionId) return actionResult(409, { error: '当前会话已切换' });
         const key = promptKey(id, sessionId);
         const session = conversations?.get(id)?.get(sessionId)?.session;
         const cancelPermissions = () => {
@@ -70,36 +70,36 @@ export function createTaskControlActions(deps) {
           if (force) {
             try { providerTasks.cancel(item, id, sessionId, { force: true, session }); } catch {}
             fallback();
-            return actionResult( 200, { requested: true, forced: true, kind: 'compact' });
+            return actionResult(200, { requested: true, forced: true, kind: 'compact' });
           }
           try {
             await providerTasks.cancel(item, id, sessionId, { timeout: CANCEL_FALLBACK_MS, session });
           } catch {
             fallback();
-            return actionResult( 200, { requested: true, forced: true, kind: 'compact' });
+            return actionResult(200, { requested: true, forced: true, kind: 'compact' });
           }
           setTimeout(() => { if (compaction.isCancelling?.(id, sessionId)) fallback(); }, CANCEL_FALLBACK_MS).unref?.();
-          return actionResult( 200, { requested: true, kind: 'compact' });
+          return actionResult(200, { requested: true, kind: 'compact' });
         }
-        if (!hasActivePrompt(id, sessionId)) return actionResult( 409, { error: '当前没有正在回复的任务' });
+        if (!hasActivePrompt(id, sessionId)) return actionResult(409, { error: '当前没有正在回复的任务' });
         const force = data.force === true || cancellingPrompts.has(key);
         cancellingPrompts.add(key);
         cancelPermissions();
         if (force) {
           try { providerTasks.cancel(item, id, sessionId, { force: true, session }); } catch {}
           settleCancelledPrompt?.(id, sessionId);
-          return actionResult( 200, { requested: true, forced: true });
+          return actionResult(200, { requested: true, forced: true });
         }
         try {
           await providerTasks.cancel(item, id, sessionId, { timeout: CANCEL_FALLBACK_MS, session });
         } catch (error) {
           if (!isCurrent()) return actionResult(409, { code: 'task_changed', error: '原任务已结束或已切换' });
-          if (settleCancelledPrompt?.(id, sessionId)) return actionResult( 200, { requested: true, forced: true });
+          if (settleCancelledPrompt?.(id, sessionId)) return actionResult(200, { requested: true, forced: true });
           cancellingPrompts.delete(key); throw error;
         }
         // Release the caller with an unconfirmed result if the provider never responds.
         if (settleCancelledPrompt) setTimeout(() => { if (isCurrent() && cancellingPrompts.has(key)) settleCancelledPrompt(id, sessionId); }, CANCEL_FALLBACK_MS).unref?.();
-        return actionResult( 200, { requested: true });
+        return actionResult(200, { requested: true });
       }
 
       if (command === 'background-task') {
@@ -136,9 +136,9 @@ export function createTaskControlActions(deps) {
 
       if (command === 'steer') return steer(item, input);
 
-      if (command === 'mode') { const data = input; const sessionId = data.sessionId; if (!sessionId) return actionResult( 409, { error: '请先创建会话' }); const result = await modeService.change(item, sessionId, data); return actionResult( 200, { result }); }
+      if (command === 'mode') { const data = input; const sessionId = data.sessionId; if (!sessionId) return actionResult(409, { error: '请先创建会话' }); const result = await modeService.change(item, sessionId, data); return actionResult(200, { result }); }
 
-      if (command === 'permission') { const data = input; const proc = acpProcesses.get(id); if (!proc) return actionResult( 409, { error: 'ACP 已停止' }); if (permissionRequests.has(`${id}:${data.requestId}`)) answerPermission(id, data.requestId, { outcome: 'selected', optionId: data.optionId, answers: data.answers }); return actionResult( 200, { ok: true }); }
+      if (command === 'permission') { const data = input; const proc = acpProcesses.get(id); if (!proc) return actionResult(409, { error: 'ACP 已停止' }); if (permissionRequests.has(`${id}:${data.requestId}`)) answerPermission(id, data.requestId, { outcome: 'selected', optionId: data.optionId, answers: data.answers }); return actionResult(200, { ok: true }); }
 
   };
 }

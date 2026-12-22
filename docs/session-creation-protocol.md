@@ -4,10 +4,10 @@
 
 ## 模块职责
 
-- `server/infrastructure/providers/runtime.mjs`：代理、CLI 准备、初始化、模型目录刷新与提供商接线。
-- `server/session-processes.mjs`：Kiro 配置内共享进程、会话路由、RPC、权限回复及空闲回收；不处理业务设置。
+- `server/application/connections/runtime.mjs`：代理、CLI 准备、初始化、模型目录刷新与提供商接线。
+- `server/infrastructure/processes/sessions.mjs`：Kiro 配置内共享进程、会话路由、RPC、权限回复及空闲回收；不处理业务设置。
 - `server/application/sessions/create.mjs`：创建设置快照、工作目录、原生会话及最终本地登记。普通新建与 /clear 共用此入口。
-- `server/providers/codex.mjs`：把统一会话接口映射为 Codex app-server 请求。
+- `server/infrastructure/providers/codex.mjs`：把统一会话接口映射为 Codex app-server 请求。
 - `server/transport/sessions.mjs`：HTTP 与迁移编排；迁移另有文件移动、历史接续和回滚要求，不等同于普通新建。
 
 ## 冷启动与热创建

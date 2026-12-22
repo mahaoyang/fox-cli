@@ -209,7 +209,7 @@ export function createSessionProcesses({ spawn, initialize, dispatch, retired, l
     const candidates = new Set([workers.get(sessionId), ...all].filter(Boolean));
     for (const w of candidates) {
       if (w.v2?.settleCancelledPrompt(sessionId)) settled = true;
-      for (const [id, request] of w.pending) {
+      for (const request of w.pending.values()) {
         if (request.sessionId !== sessionId) continue;
         const error = pendingResultError(request.method, new Error('提供商未确认停止'));
         if (error.cause && !request.unconfirmed) {

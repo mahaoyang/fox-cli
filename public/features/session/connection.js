@@ -1,5 +1,5 @@
-import { api } from '../../modules/api.js';
-import { $ } from '../../modules/ui.js';
+import { api } from '../../core/api.js';
+import { $ } from '../../ui/dom.js';
 
 export function createConnectionController({ state, focused, stopGenerations, conversationScope, accountScope, render, renderAccount, refreshCredits, acceptInit, acceptSession, hasSessionLoad, refreshProfileModels }) {
   const connecting = new Map();

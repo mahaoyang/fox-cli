@@ -1,7 +1,7 @@
 import { conversationMetadata } from '../../domain/conversation-record.mjs';
 import { actionResult } from '../result.mjs';
 
-export function createConnectionActions({ loginProcesses, proxyProcesses, lifecycle, conversations, sessions, startAcp, abortStart, queueService, codexLogin, compactWaiters, rejectPending, markDisconnected, publish, stopAcpAndWait, stopChild, initializations }) {
+export function createConnectionActions({ loginProcesses, proxyProcesses, lifecycle, sessions, startAcp, abortStart, queueService, codexLogin, compactWaiters, rejectPending, markDisconnected, publish, stopAcpAndWait, stopChild, initializations }) {
   let cleanupTimer;
   function scheduleCleanup() {
     if (cleanupTimer) return;
@@ -11,7 +11,7 @@ export function createConnectionActions({ loginProcesses, proxyProcesses, lifecy
     }, 1500);
     cleanupTimer.unref();
   }
-  return async ({ operation: command, input = {}, query = new URLSearchParams(), id, variant, item }) => {
+  return async ({ operation: command, input = {}, id, item }) => {
       if (command === 'start') {
         if (input.accountOnly) {
           const result = await startAcp(item);
@@ -36,7 +36,7 @@ export function createConnectionActions({ loginProcesses, proxyProcesses, lifecy
         await stopAcpAndWait(id);
         markDisconnected(id);
         publish(id, 'status', { status: 'stopped', loginPending: false });
-        return actionResult( 200, { ok: true });
+        return actionResult(200, { ok: true });
       }
 
   };

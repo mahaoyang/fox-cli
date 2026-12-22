@@ -11,8 +11,8 @@
 | 业务 | 权威状态与写入 | 客户端或适配层职责 |
 | --- | --- | --- |
 | 会话执行 | `server/application/tasks` 管理在途任务，`application/queues/controller.mjs` 调度、插话、压缩和恢复 | `public/core/queue-client.js` 提交编辑，提供商适配器报告能力和执行结果 |
-| 设置 | `management/settings-actions.mjs` 写 CLI 实时策略，账号模板、会话快照和工作状态按[设置层级](settings-levels.md)区分 | `composer/defaults.js` 和 `session/events.js` 投影 HTTP 与 SSE 数据，界面只提交改动字段 |
-| 频道 | channel-bridge 的 `cli.py` 校验调用上下文并调度，`sync.py` 管 SQLite 快照，`youtube_api.py` 访问远端 | Fox 的 `server/transport/channels.mjs` 接收请求，`infrastructure/channel-bridge` 调用组件，`public/components/channels` 只保留当前展示数据 |
+| 设置 | `application/system/settings-actions.mjs` 写 CLI 实时策略，账号模板、会话快照和工作状态按[设置层级](settings-levels.md)区分 | `composer/defaults.js` 和 `session/events.js` 投影 HTTP 与 SSE 数据，界面只提交改动字段 |
+| 频道 | channel-bridge 的 `cli.py` 校验调用上下文并调度，`sync.py` 管 SQLite 快照，`youtube_api.py` 访问远端 | Fox 的 `server/transport/channels.mjs` 接收请求，`infrastructure/components/channel-bridge` 调用组件，`public/components/channels` 只保留当前展示数据 |
 | 组件 | `server/bootstrap/components.mjs` 注册和排序，`infrastructure/tools` 管启用偏好 | vendor 交付技能说明和 wheel，更新包时应验证既有用户关闭偏好 |
 | 桌面交付 | `scripts/build-windows.mjs` 产出安装包并清理旧版，`release-windows.sh` 校验并发布 | 本地构建与正式发布分别验收 |
 

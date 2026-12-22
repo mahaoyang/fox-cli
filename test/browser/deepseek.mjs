@@ -17,6 +17,8 @@ try {
   let queries = 0;
   await page.route('**/usage', route => { queries++; return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ usage: { provider: 'deepseek', is_available: true, balance_infos: [{ currency: 'CNY', total_balance: '12.30', topped_up_balance: '10.00', granted_balance: '2.30' }] } }) }); });
   await page.goto(`http://127.0.0.1:${port}`);
+  // The button is visible in the static page before the app binds it.
+  await page.waitForFunction(() => document.querySelector('#clear-chat').onclick);
   await page.locator('#account-open').click();
   await page.locator('#add-instance').click();
   await page.locator('#field-provider + .theme-select').click();

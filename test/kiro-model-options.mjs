@@ -93,7 +93,7 @@ assert.deepEqual(discovered, { configOptions: [] });
 assert.equal(attempts, 1, 'empty registry does not trigger display-only polling');
 
 // Exercise the actual composer rendering block for the screenshot's empty-session state.
-const { createModelUsage } = await import('../public/features/session/model-usage.js');
+const { createModelUsage } = await import('../public/features/conversation/model-usage.js');
 for (const [value, effort, label, disabled] of [['auto', '', null, null], ['reasoner', 'low', /低/, false]]) {
   const nodes = new Map();
   const $ = id => {

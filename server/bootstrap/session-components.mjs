@@ -24,7 +24,7 @@ export async function registerSessionComponents(options) {
     }),
     loadOptionalComponent('model-pricing', async () => {
       const [{ createCodexPriceCache }, { sendJson }] = await Promise.all([
-        import('../infrastructure/codex-pricing.mjs'), import('../transport/http.mjs'),
+        import('../infrastructure/providers/codex-pricing.mjs'), import('../transport/http.mjs'),
       ]);
       const read = createCodexPriceCache(options.DATA);
       return async ({ req, res, url }) => {
@@ -35,7 +35,7 @@ export async function registerSessionComponents(options) {
     }),
     loadOptionalComponent('account-usage', async () => {
       const [{ createAccountUsageQuery }, { createAccountUsageRoutes }, { createProviderUsageProtocol }] = await Promise.all([
-        import('../application/queries/account-usage.mjs'), import('../transport/account-usage.mjs'),
+        import('../application/profiles/account-usage.mjs'), import('../transport/account-usage.mjs'),
         import('../infrastructure/providers/usage-protocol.mjs'),
       ]);
       return createAccountUsageRoutes({ execute: createAccountUsageQuery({ readUsage: createProviderUsageProtocol(options) }) });

@@ -19,12 +19,6 @@ export function draftCites(value) {
   });
 }
 
-export function replaceDraftCites(value, items) {
-  return value.replace(citePattern, '') + items
-    .filter(item => item.instruction.trim())
-    .map(item => citeToken({ title: item.graph, items: [item] })).join('');
-}
-
 export function citeLocation(item) {
   return [Number.isFinite(item.seconds) ? `${item.seconds.toFixed(2)} 秒` : '',
     item.line ? `第 ${item.line} 行` : ''].filter(Boolean).join(' · ');

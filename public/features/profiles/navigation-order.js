@@ -1,6 +1,6 @@
-import { api } from '../../modules/api.js';
-import { toast } from '../../modules/ui.js';
-import { bindSortable } from '../../modules/sortable.js';
+import { api } from '../../core/api.js';
+import { toast } from '../../ui/dom.js';
+import { bindSortable } from '../../ui/sortable.js';
 
 export function bindNavigationOrder({ state, refresh, renderList }) {
   bindSortable('#instance-list', '.instance-item', async ids => {

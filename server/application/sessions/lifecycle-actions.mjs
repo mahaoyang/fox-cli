@@ -7,7 +7,7 @@ export function createSessionLifecycleActions({ sessionService, lifecycle, sessi
       if (command === 'clear-preview') return actionResult(200, sessionService.clearPreview(id, query.get('sessionId'), query.get('scope') === 'account'));
       if (command === 'create') {
         const data = input;
-        return actionResult( 200, await sessionService.create(item, data, { clear: variant === 'clear' || variant === 'reset-context', reset: variant === 'reset-context', sessionId: data.sessionId }));
+        return actionResult(200, await sessionService.create(item, data, { clear: variant === 'clear' || variant === 'reset-context', reset: variant === 'reset-context', sessionId: data.sessionId }));
       }
       if (command === 'select-session') {
         const data = input;
@@ -32,7 +32,7 @@ export function createSessionLifecycleActions({ sessionService, lifecycle, sessi
       if (command === 'history-sync') {
         await startAcp(item);
         const count = await lifecycle.sync(id);
-        return actionResult( 200, { imported: count, sessions: lifecycle.history(id) });
+        return actionResult(200, { imported: count, sessions: lifecycle.history(id) });
       }
 
       if (command === 'resume-session') {
@@ -43,17 +43,17 @@ export function createSessionLifecycleActions({ sessionService, lifecycle, sessi
 
       if (command === 'keep-history') {
         const data = input;
-        return actionResult( 200, await lifecycle.keep(id, data.sessionId, data.keep));
+        return actionResult(200, await lifecycle.keep(id, data.sessionId, data.keep));
       }
 
       if (command === 'archive-session') {
         const data = input;
-        return actionResult( 200, await lifecycle.archive(id, data.sessionId || sessions.get(id)));
+        return actionResult(200, await lifecycle.archive(id, data.sessionId || sessions.get(id)));
       }
 
       if (command === 'delete-session') {
         const data = input;
-        return actionResult( 200, await lifecycle.remove(id, data.sessionId, data));
+        return actionResult(200, await lifecycle.remove(id, data.sessionId, data));
       }
 
   };

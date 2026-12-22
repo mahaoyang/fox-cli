@@ -1,4 +1,4 @@
-import { createAnnotationDrafts } from '../public/modules/annotation-drafts.js';
+import { createAnnotationDrafts } from '../public/features/composer/annotation-drafts.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';

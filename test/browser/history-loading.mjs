@@ -12,7 +12,7 @@ try {
   });
   await page.goto('http://fox.test/');
   await page.evaluate(async () => {
-    const { createConversationView } = await import('/modules/conversation-view.js');
+    const { createConversationView } = await import('/features/conversation/conversation-view.js');
     window.item = { id: 'profile', sessionId: 'old', provider: 'kiro' };
     window.state = { messages: [], busy: false };
     window.view = createConversationView({ state, selected: () => item, renderQueue() {}, isCompacting: () => false, compactElapsed: () => '', aiMarker: () => '', icon: () => '', esc: text => text });

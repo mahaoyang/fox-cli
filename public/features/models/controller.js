@@ -1,6 +1,6 @@
-import { restoreRunningTask } from '../../modules/session-activity.js';
-import { $, esc, toast } from '../../modules/ui.js';
-import { api } from '../../modules/api.js';
+import { restoreRunningTask } from '../../core/session-activity.js';
+import { $, esc, toast } from '../../ui/dom.js';
+import { api } from '../../core/api.js';
 import { effortNames, effortChoices, effortOption } from '../../../shared/policies/reasoning.js';
 import { ccrClientFamily } from '../../../shared/policies/providers.js';
 import { bindModelKeyboard } from './keyboard.js';

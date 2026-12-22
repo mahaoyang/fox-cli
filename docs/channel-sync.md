@@ -14,7 +14,7 @@ Fox 决定何时触发，channel-bridge 决定如何取得、校验并保存数�
 | 查视频、字幕、播放列表及成员 | 60 秒内复用快照。详情按 ID 补齐，列表过期后逐页校验 | 只写查询缓存。--refresh 绕过旧快照及条件请求 |
 | 点击同步频道名 | 该频道线上名称 | 显式覆盖本地名称，普通同步保留本地命名 |
 
-调度入口在 `server/infrastructure/channel-bridge/sync.mjs`。同一 Fox 服务中按频道和同步项目合并在途工作。独立 CLI 进程共享 SQLite 快照，可能分别发起 HTTP 请求。网络等待期间不占 SQLite 写事务。
+调度入口在 `server/infrastructure/components/channel-bridge/sync.mjs`。同一 Fox 服务中按频道和同步项目合并在途工作。独立 CLI 进程共享 SQLite 快照，可能分别发起 HTTP 请求。网络等待期间不占 SQLite 写事务。
 
 ## 本地写入队列
 

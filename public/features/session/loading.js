@@ -1,9 +1,9 @@
-import { beginConnection } from '../../modules/connection-state.js';
-import { $, toast } from '../../modules/ui.js';
-import { api } from '../../modules/api.js';
+import { beginConnection } from '../../core/connection-state.js';
+import { $, toast } from '../../ui/dom.js';
+import { api } from '../../core/api.js';
 import { createHistoryPageBuffer } from '../history/page-buffer.js';
 import { createHistoryRestoreQueue } from '../history/restore-queue.js';
-import { createSessionMessageCache } from '../../modules/session-message-cache.js';
+import { createSessionMessageCache } from '../conversation/session-message-cache.js';
 
 // Opening a session: restores its history and work state, connects the CLI, and keeps overlapping loads from racing each other.
 export function createSessionLoading({ acceptInit, acceptSession, applyPendingModelOptions, connectEvents, conversationScope, drainQueue, ensureConnected, historyScope, persistChatWork, refreshCredits, refreshProfileModels, rememberActiveTab, render, renderCreditPlaceholder, renderMessages, renderSessions, renderUsage, replayHistory, resetLogin, resources, restoreLogin, selected, setConfigOptions, setContextUsage, setStatus, showHistoryLoading, closeSlashSearch, state, syncFocusEvents }) {
@@ -89,7 +89,7 @@ export function createSessionLoading({ acceptInit, acceptSession, applyPendingMo
       if (current()) render();
     });
     sessionLoads.set(key, task);
-    if (connect) setStatus(selected()?.status);
+    if (connect) setStatus();
     return task;
   }
   async function restoreSession(sessionId, connect, onHistoryReady) {

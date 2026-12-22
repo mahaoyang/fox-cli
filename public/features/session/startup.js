@@ -1,8 +1,8 @@
-import { reconcileProfiles } from '../../modules/profile-state.js';
-import { exhausted, family, usable } from '../../modules/account-pool.js';
-import { api } from '../../modules/api.js';
-import { toast } from '../../modules/ui.js';
-import { loadFormDefaults } from '../../modules/preferences.js';
+import { reconcileProfiles } from '../../core/profile-state.js';
+import { exhausted, family, usable } from '../navigation/account-pool.js';
+import { api } from '../../core/api.js';
+import { toast } from '../../ui/dom.js';
+import { loadFormDefaults } from '../settings/form-defaults.js';
 
 // Loading the account list from the server, restoring the last open session and warming CLI processes in the background.
 export function createStartup({ tabLayout, request = api, notifyError = toast, reportWarmupFailure = (id, error) => console.warn('CLI 预热失败', id, error), readAccountUsage = () => undefined, acceptInit, activityFor, conversationScope, loadSession, rememberActiveTab, render, renderAccount, renderList, resources, restoreActiveTab, selected, state, syncFocusEvents }) {

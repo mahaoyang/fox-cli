@@ -1,6 +1,6 @@
 import { agentExecution, currentAgentSession } from '../../../shared/policies/agent-features.js';
 import { composerWorkSettings } from '../../../shared/policies/settings.js';
-import { $, toast } from '../../modules/ui.js';
+import { $, toast } from '../../ui/dom.js';
 // Per-session auto-compact and CLI-wide threshold controls in the composer footer, plus the shared compaction clock.
 export function createCompressionSettings({ state, selected, resources, composerDefaults }) {
   function compactElapsed() {

@@ -69,10 +69,6 @@ export function validateProfileEntry(value) {
   return profile;
 }
 
-export function validateProfileBundle(bundle) {
-  return validateProfileBundleHeader(bundle).map(validateProfileEntry);
-}
-
 export async function restoreProfile(profile, home, initializeKiro) {
   if (['deepseek', 'ccr'].includes(profile.provider)) {
     saveDeepseekCredentials(home, profile.apiKey, profile.provider);

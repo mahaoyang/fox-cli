@@ -18,7 +18,7 @@ try {
     catch { await route.fulfill({ status: 404, body: '' }); }
   });
   await page.goto('http://fox.test/');
-  await page.evaluate(async () => { const { initAppUpdate } = await import('/modules/app-update.js'); initAppUpdate(); document.querySelector('#runtime-modal').classList.remove('hidden'); });
+  await page.evaluate(async () => { const { initAppUpdate } = await import('/features/settings/app-update.js'); initAppUpdate(); document.querySelector('#runtime-modal').classList.remove('hidden'); });
   assert.equal(await page.locator('[data-settings-pane=general] #app-update').count(), 1);
   await page.waitForFunction(() => document.querySelector('#app-version').textContent === 'v0.2.0');
   assert.equal(await page.locator('#app-update-note').textContent(), '');
@@ -47,7 +47,7 @@ try {
       install: async () => { window.installCalls++; },
       onStatus: callback => { window.deliverUpdateStatus = status => callback(Object.assign(state, status)); },
     } };
-    const { initAppUpdate } = await import('/modules/app-update.js');
+    const { initAppUpdate } = await import('/features/settings/app-update.js');
     initAppUpdate();
     document.querySelector('#runtime-modal').classList.remove('hidden');
   });

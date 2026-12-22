@@ -8,7 +8,6 @@ export const providers = Object.freeze({
   ccr: { id: 'ccr', name: 'CCR 客户端', binary: '', pathKey: '', protocol: 'Codex App Server / Claude Code', icon: '/github.svg' },
   deepseek: { id: 'deepseek', name: 'DeepSeek', binary: '', pathKey: '', protocol: 'Chat Completions API', icon: '/deepseek.svg' },
 });
-export const providerOrder = Object.freeze(['claude', 'codex', 'antigravity', 'kiro', 'ccr', 'deepseek']);
 export const providerFor = item => providers[item?.provider || 'kiro'] || providers.kiro;
 export function extensions(init) {
   const meta = init?.agentCapabilities?._meta;

@@ -1,7 +1,8 @@
-import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { ccrClientFamily } from '../../../shared/policies/providers.js';
+import { writeAtomic } from '../persistence/atomic-file.mjs';
 import { discoverCcrModels } from './ccr.mjs';
 
 const day = 24 * 60 * 60 * 1000;
@@ -62,14 +63,11 @@ export async function cachedCcrModels(home, options) {
       const partial = !!catalogErrors.size || [...entries.keys()].some(id => !models.has(id));
       for (const [id, client] of models) entries.set(id, { id, client, seenAt: checkedAt });
       const catalog = { scope, checkedAt, partial, sampled: true, entries: [...entries.values()] };
-      const temporary = path.join(directory, `model-catalog-${randomUUID()}.tmp`);
       try {
         await mkdir(directory, { recursive: true, mode: 0o700 });
-        await writeFile(temporary, JSON.stringify(catalog), { mode: 0o600 });
-        await rename(temporary, file);
+        writeAtomic(file, JSON.stringify(catalog));
       } catch {
         // Discovery still works when the profile directory is read-only.
-        await rm(temporary, { force: true }).catch(() => {});
       }
       return catalogResult(catalog.entries, [...catalogErrors]);
     })().finally(() => refreshes.delete(file));

@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { exportProfile, validateProfileBundle, restoreProfile } from '../server/infrastructure/files/profile-transfer.mjs';
+import { exportProfile, validateProfileBundleHeader, validateProfileEntry, restoreProfile } from '../server/infrastructure/files/profile-transfer.mjs';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'fox-profile-transfer-'));
 const relative = '.local/share/kiro-cli/data.sqlite3';
@@ -30,7 +30,7 @@ try {
   for (const row of credentials) db.prepare('INSERT INTO auth_kv VALUES(?,?)').run(row.key, row.value);
   db.exec("INSERT INTO history VALUES('private history')"); db.close();
   const bundle = { format: 'fox-cli-profiles', version: 1, profiles: [exportProfile({ name: 'Kiro', provider: 'kiro' }, source)] };
-  const [profile] = validateProfileBundle(JSON.parse(JSON.stringify(bundle)));
+  const [profile] = validateProfileBundleHeader(JSON.parse(JSON.stringify(bundle))).map(validateProfileEntry);
   const target = path.join(root, 'target'); fs.mkdirSync(target);
   await restoreProfile(profile, target, initialize);
   assert.deepEqual(read(target), [...credentials].sort((a,b) => a.key.localeCompare(b.key)));
@@ -61,7 +61,7 @@ const { body: parseHttpBody, readRawBody } = await import('../server/transport/h
 await assert.rejects(readRawBody(Readable.from([Buffer.alloc(32)]), 16), { status: 413, code: 'payload_too_large' });
 await assert.rejects(parseHttpBody(Readable.from([Buffer.from('{broken')])), { status: 400, code: 'invalid_json' });
 
-const { createAccountRegistrationActions } = await import('../server/application/accounts/registration-actions.mjs');
+const { createAccountRegistrationActions } = await import('../server/application/profiles/registration-actions.mjs');
 let savedRadarText = '';
 const asyncToolSettings = new Map([
   ['github-radar-config', {
@@ -90,7 +90,7 @@ const brokenJsonZip = createZip([{ name: 'profiles.json', data: Buffer.from('{br
 const brokenRes = await regActions({ operation: 'import-profiles', input: { zipBuffer: brokenJsonZip, maxBytes: 1_000_000 } });
 assert.equal(brokenRes.status, 400);
 
-const { resolveRadarTargetUrl } = await import('../server/infrastructure/tools/github-radar-auth.mjs');
+const { resolveRadarTargetUrl } = await import('../server/infrastructure/components/github-radar-auth.mjs');
 assert.equal(resolveRadarTargetUrl('github', 'https://example.com/ops/radar/').url.href, 'https://example.com/ops/radar/github/report.md');
 for (const unsafe of ['https://evil.example/github/report.md', '//evil.example/x', '../secret', '/../../etc/passwd', 'github\\..\\secret']) {
   assert.throws(() => resolveRadarTargetUrl(unsafe, 'https://example.com/ops/radar/'));
@@ -98,8 +98,8 @@ for (const unsafe of ['https://evil.example/github/report.md', '//evil.example/x
 console.log('PASS: HTTP 400/413 guards, application-layer async config ZIP roundtrip, and radar URL boundary checks');
 
 {
-  const { resolveRadarAuth, readRadarResponse, radarHttpsOptions } = await import('../server/infrastructure/tools/github-radar-auth.mjs');
-  const { createGithubRadarComponent } = await import('../server/infrastructure/tools/github-radar.mjs');
+  const { resolveRadarAuth, readRadarResponse, radarHttpsOptions } = await import('../server/infrastructure/components/github-radar-auth.mjs');
+  const { createGithubRadarComponent } = await import('../server/infrastructure/components/github-radar.mjs');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fox-radar-'));
   try {
     const settings = createGithubRadarComponent({DATA: dir}).settings;

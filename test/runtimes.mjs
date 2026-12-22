@@ -4,7 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { createHash } from 'node:crypto';
-import { RuntimeManager, extractBinaries } from '../runtimes.mjs';
+import { RuntimeManager } from '../server/infrastructure/providers/runtimes.mjs';
+import { extractBinaries } from '../server/infrastructure/providers/runtime-archive.mjs';
 function tar(files) {
   const blocks = [];
   for (const [name, content, type = '0'] of files) {

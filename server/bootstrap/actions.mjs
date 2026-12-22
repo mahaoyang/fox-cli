@@ -16,8 +16,8 @@ import { appendReferences, listAttachments, deleteAttachments } from '../infrast
 import { previewFile } from '../infrastructure/files/attachments.mjs';
 import { openInFileManager } from '../infrastructure/files/file-manager.mjs';
 import appUpdate from '../infrastructure/system/app-update.cjs';
-import { guardProfileActions } from '../application/management/profile-action-guard.mjs';
-import { createApplicationActions } from '../application/management/actions.mjs';
+import { guardProfileActions } from '../application/profiles/action-guard.mjs';
+import { createApplicationActions } from '../application/system/actions.mjs';
 import { createSessionActions } from '../application/sessions/actions.mjs';
 import { createTaskActions } from '../application/tasks/actions.mjs';
 import { createProfileActions } from '../application/profiles/actions.mjs';
@@ -44,7 +44,6 @@ export function createBackendActions(deps) {
     importingProfiles: deps.importingProfiles,
     instanceHome: deps.instanceHome,
     ensureProfile: deps.ensureProfile,
-    initializeKiroCredentials: deps.initializeKiroCredentials,
     save: deps.save,
     appSettings: deps.appSettings,
     SETTINGS_STORE: deps.SETTINGS_STORE,

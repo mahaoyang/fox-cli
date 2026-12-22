@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { cliCommands, searchCommands } from '../public/modules/slash-commands.js';
+import { cliCommands, searchCommands } from '../public/features/composer/slash-commands.js';
 const kiro = cliCommands({ provider: 'kiro', compact: true, modes: [{ id: 'plan', name: '规划模式' }], advertised: [{ name: '/help' }, { name: 'tools', description: '管理工具' }, { name: 'context', description: '查看上下文' }] });
 assert.equal(kiro.filter(c => c.name === '/help').length, 1);
 assert.equal(searchCommands(kiro, '/').length, 5);

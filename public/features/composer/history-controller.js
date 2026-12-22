@@ -1,12 +1,11 @@
 import { createPromptHistory } from './prompt-history.js';
-import { renderUserText } from '../../modules/attachment-view.js';
-import { api } from '../../modules/api.js';
-import { toast } from '../../modules/ui.js';
+import { renderUserText } from './attachment-view.js';
+import { api } from '../../core/api.js';
+import { toast } from '../../ui/dom.js';
 
 // Owns history loading, management and preview; the composer only supplies its boundary.
 export function createComposerHistory({ input, selected, confirm }) {
   const cache = new Map(), loads = new Map();
-  let generation = 0;
   const preview = document.createElement('div');
   preview.className = 'prompt-history-preview hidden';
   preview.setAttribute('role', 'status');

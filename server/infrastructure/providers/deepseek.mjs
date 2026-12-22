@@ -14,7 +14,7 @@ import { deepseekTools, executeDeepseekTool, backgroundTaskTool } from './deepse
 import { boundToolOutput, cacheHealth, fadeHistory, layerHistory, memoryTranscript } from './deepseek-memory.mjs';
 import { createPageStore } from './deepseek-pages.mjs';
 
-export const DEEPSEEK_MODELS = ['deepseek-flash', 'deepseek-v4-pro'];
+const DEEPSEEK_MODELS = ['deepseek-flash', 'deepseek-v4-pro'];
 const text = value => ({ type: 'text', text: value });
 const reject = message => Object.assign(new Error(message), { rpcRejected: true });
 export function createDeepseekAdapter({ apiKey, directory, proxy, emit, permission, trustSession = () => false, request: suppliedRequest, startBackgroundTask }) {

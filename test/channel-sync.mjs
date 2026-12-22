@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createChannelSync } from '../server/infrastructure/channel-bridge/sync.mjs';
+import { createChannelSync } from '../server/infrastructure/components/channel-bridge/sync.mjs';
 
 const calls = [];
 const fresh = new Date().toISOString();

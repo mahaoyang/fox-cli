@@ -8,20 +8,20 @@
 - `features/profiles/`、`features/history/`、`features/models/`：账户配置、历史生命周期和模型选择控制器。
 - `features/composer/prompting.js`：提交消息、手动压缩和排队意图。自动压缩由服务端 `application/queues/controller.mjs` 在回复结束后判定，缺少用量时等待更新。
 - `features/composer/queue-view.js`：队列展示、编辑及折叠，位于对话末尾并随消息滚动，按 FIFO 展示和拖动排序，不消费任务、不决定工作区布局。
-- `modules/chat-splitter.js`：分栏拖动、比例持久化和可见面板的最小空间约束；`ui/flow.css` 负责左侧 Bento 布局及队列单列宽度，`ui/queue.css` 负责队列内部样式。
+- `features/navigation/chat-splitter.js`：分栏拖动、比例持久化和可见面板的最小空间约束；`ui/flow.css` 负责左侧 Bento 布局及队列单列宽度，`ui/queue.css` 负责队列内部样式。
 - `core/queue-client.js`：保存编辑缓冲、提交队列意图，接收服务端快照。
 - `shared/policies/`：提供商目录、设置、模型、上下文、附件、路径、代理解析、消息折叠及命令纯规则；服务端不得依赖 public。
 - `shared/contracts/errors.js`：应用错误类别及响应状态。
 - `shared/policies/config-options.js`：ACP 分组选项解析、模型选项标准化。真实模型目录统一排除模拟模型；模拟会话本身仍可显示模拟模型。
-- `modules/template-models.js`：从真实配置、缓存和在线目录汇总创建模板的模型，不为查询启动 CLI。
+- `features/settings/template-models.js`：从真实配置、缓存和在线目录汇总创建模板的模型，不为查询启动 CLI。
 - `shared/policies/reasoning.js`：思维深度名称与 CLI 实际支持选项。
-- `modules/session-transfer.js`：迁移目标选择弹窗；释放连接、迁移与切换会话由主入口编排。
-- `modules/view-scope.js`：视图版本与请求通道；导航后旧请求失效，同一通道只接受最新结果。
-- `modules/session-activity.js`：按配置和会话保存运行状态；当前界面只映射对应状态。
-- `modules/profile-state.js`：合并配置快照，保留事件订阅持有的对象和本地选中的会话。
-- `modules/conversation-view.js`：会话消息渲染、历史回放和滚动加载；消息数据与 CLI 操作仍由主入口管理。
-- `modules/transcript.js`、`shared/policies/history-preview.js`：共用消息显示与历史预览转换。
-- `modules/resource-state.js`、`chat-storage.js`：会话草稿与队列状态，避免视图自行创建另一份持久化来源。
+- `features/navigation/session-transfer.js`：迁移目标选择弹窗；释放连接、迁移与切换会话由主入口编排。
+- `core/view-scope.js`：视图版本与请求通道；导航后旧请求失效，同一通道只接受最新结果。
+- `core/session-activity.js`：按配置和会话保存运行状态；当前界面只映射对应状态。
+- `core/profile-state.js`：合并配置快照，保留事件订阅持有的对象和本地选中的会话。
+- `features/conversation/conversation-view.js`：会话消息渲染、历史回放和滚动加载；消息数据与 CLI 操作仍由主入口管理。
+- `features/conversation/transcript.js`、`shared/policies/history-preview.js`：共用消息显示与历史预览转换。
+- `core/resource-state.js`、`chat-storage.js`：会话草稿与队列状态，避免视图自行创建另一份持久化来源。
 
 ### 可选组件
 
@@ -37,13 +37,15 @@
 - `server/transport/`：账户、会话、任务和应用四组路由，保持原 HTTP 接口兼容。
 - `server/application/sessions/create.mjs`：创建及 /clear 用例，捕获明确目标会话。
 - `server/application/tasks/`：回复、模型、压缩用例，统一 SessionRunner 及服务端队列。
-- `server/application/connections/runtime.mjs`：CLI 启动、发现和恢复，Kiro 在同配置内复用 ACP 进程、不同配置隔离；Codex 原生线程复用。
+- `server/application/connections/runtime.mjs`：CLI 启动、发现和恢复的共用流程，每种客户端的启动步骤在同目录 `start-*.mjs`，Kiro 初始化与模型读取在 `kiro.mjs`。Kiro 在同配置内复用 ACP 进程、不同配置隔离；Codex 原生线程复用。
 - `server/infrastructure/processes/resources.mjs`：账户资源租约、订阅保活、回收去重与释放前复查。
 - `server/infrastructure/network/proxy-diagnostics.mjs`：代理日志分类、计数与有界诊断记录。
 - `server/infrastructure/logging/runtime.mjs`：异步批量写入 ACP 与 sing-box stderr、进程生命周期和 ACP 请求错误到 `DATA/logs/fox-runtime.log`；单文件 2 MiB，最多保留 3 个旧文件，按最旧优先的 FIFO 顺序清理，并过滤常见凭据格式。
-- `server/application/connections/proxy-manager.mjs`：代理配置校验、sing-box 进程启动及环境注入。
+- `server/application/network/proxy-manager.mjs`：代理配置校验、sing-box 进程启动及环境注入。
 - `server/infrastructure/network/proxy.mjs`：代理 URI 解析与端口探测，不管理应用状态。
-- `server/infrastructure/providers/`、`server/bootstrap/acp.mjs`：CLI 协议适配与传输。
+- `server/infrastructure/providers/`、`server/bootstrap/acp.mjs`：CLI 协议适配与传输。Claude 适配器拆为连接（`claude.mjs`）、单轮执行（`claude-turn.mjs`）、模型目录（`claude-models.mjs`）、记录文件（`claude-files.mjs`）；运行时安装拆为版本查找、下载、解包（`runtime-*.mjs`）和 `runtimes.mjs`。
+- `server/infrastructure/components/`：可选组件，彼此不引用。安装包环境、配置读写、技能发布等公用部分在 `components/shared/`。
+- `server/transport/channels.mjs`：频道路由，备份导入导出和评论在 `channel-bundle.mjs`、`channel-comments.mjs`。
 - `server/domain/creation-settings.mjs`：创建时复制设置，启动时规范化 CLI 模板与账号设置；读取局部设置不级联父级。
 - `server/application/sessions/lifecycle.mjs`、`server/application/sessions/transfer-actions.mjs`：会话归档、删除、垃圾回收与迁移。
 
@@ -55,7 +57,7 @@
 
 ## UI 系统
 
-`public/ui/index.css` 是统一样式入口；颜色、尺寸、布局、常用控件和功能块各自管理。`modules/navigation-view.js` 共享导航展示，`modules/ui-metrics.js` 让 JS 定位读取同一套 CSS 尺寸。维护规则和组件边界见 [UI 系统](ui-system.md)，可视化示例为 `/ui/showcase.html`。
+`public/ui/index.css` 是统一样式入口；颜色、尺寸、布局、常用控件和功能块各自管理。`features/navigation/profile-row.js` 共享导航展示，`ui/metrics.js` 让 JS 定位读取同一套 CSS 尺寸。维护规则和组件边界见 [UI 系统](ui-system.md)，可视化示例为 `/ui/showcase.html`。
 
 上下文用量由 `shared/policies/context-usage/` 按 CLI 适配；原生计数/百分比优先，模型窗口表单独兜底，计费累计不参与上下文计算。详见 [上下文用量](context-usage.md)。
 
@@ -74,15 +76,15 @@ Kiro 的 ACP 子进程按会话独立，查询账户信息另用延迟启动的�
 
 这是应用管理连接的故障断连策略，不是操作系统防火墙：自行忽略代理环境的第三方工具，以及在系统浏览器中打开的登录页面，仍需独立配置代理或使用系统级网络隔离。
 
-`shared/policies/local-paths.js` 识别本地路径，`public/output.js` 将 Markdown 路径链接和路径行内代码渲染为按钮。实时对话和历史预览都绑定消息所属的会话。点击时，`shared/policies/tool-paths.js` 从已加载的消息中向前收集最多 32 条已完成工具的执行目录和文件位置，以用户消息、压缩和历史来源切换为界。工具卡片保留结构化路径，避免大文件输入截断后丢失位置。跳转不加载额外历史页，也不解析命令文本。
+`shared/policies/local-paths.js` 识别本地路径，`public/ui/markdown.js` 将 Markdown 路径链接和路径行内代码渲染为按钮。实时对话和历史预览都绑定消息所属的会话。点击时，`shared/policies/tool-paths.js` 从已加载的消息中向前收集最多 32 条已完成工具的执行目录和文件位置，以用户消息、压缩和历史来源切换为界。工具卡片保留结构化路径，避免大文件输入截断后丢失位置。跳转不加载额外历史页，也不解析命令文本。
 
 `server/infrastructure/files/file-manager.mjs` 直接打开绝对路径。相对路径依次检查会话工作目录、本轮工具路径、挂载的视频项目。工具路径按完整路径段匹配，视频项目只检查固定层级的项目根目录。同级多个匹配时由用户选择。文件只显示所在目录，不执行文件。WSL 路径转换为 Windows 驱动器或当前发行版 UNC 路径。
 
 压缩由后台任务执行，界面提交时携带固定会话 ID 和任务编号，再通过短请求查询结果。提交响应丢失时查询同一编号，短暂网络故障只重试查询，不重复发起压缩；持续断线会提示结果未确认并停止后续队列。任务结果在完成后保留 10 分钟。
 
-`public/modules/api.js` 统一负责本地服务请求，`ui.js` 只保留 DOM、提示和确认框等界面工具。调用方直接导入请求模块，不通过 UI 模块转发。公共 API 层合并相同的在途只读请求，对网络断线或超时最多重试 2 次（GET，以及明确只读的 context、usage、检查更新接口）。写入和任务提交不自动重发，连接中断时提示先确认结果；HTTP 业务错误不重试。压缩状态查询由专用轮询器控制重试上限。
+`public/core/api.js` 统一负责本地服务请求，`ui/dom.js` 只保留 DOM、提示和确认框等界面工具。调用方直接导入请求模块，不通过 UI 模块转发。公共 API 层合并相同的在途只读请求，对网络断线或超时最多重试 2 次（GET，以及明确只读的 context、usage、检查更新接口）。写入和任务提交不自动重发，连接中断时提示先确认结果；HTTP 业务错误不重试。压缩状态查询由专用轮询器控制重试上限。
 
-`server/compaction.mjs` 集中管理压缩完成通知、任务结果和过期回收；主路由负责参数校验、会话忙碌检查及状态持久化。附件展示直接使用 `attachment-view.js`，编辑器不再转发展示接口。
+`server/application/tasks/compaction-jobs.mjs` 集中管理压缩完成通知、任务结果和过期回收；主路由负责参数校验、会话忙碌检查及状态持久化。附件展示直接使用 `attachment-view.js`，编辑器不再转发展示接口。
 
 ## 队列与异步快照
 
@@ -102,8 +104,8 @@ architecture 测试检查生产依赖图、跨端规则及缺失导入；session
 
 ## 会话恢复与输入布局
 
-- `server/infrastructure/providers/session-recovery.mjs`：恢复请求合并、恢复期间事件缓冲、失败回滚及配置恢复。`runtime.mjs` 负责运行时接线，`server/infrastructure/providers/codex.mjs` 负责原生线程恢复与替换。
-- `public/modules/prompt-editor.js`：文本与附件节点转换、选区、输入法及撤销；`features/composer/prompt-layout.js`：高度上限处启用滚动，并在节点重建后保持光标可见。
+- `server/application/connections/session-recovery.mjs`：恢复请求合并、恢复期间事件缓冲、失败回滚及配置恢复。`runtime.mjs` 负责运行时接线，`server/infrastructure/providers/codex.mjs` 负责原生线程恢复与替换。
+- `public/features/composer/prompt-editor.js`：文本与附件节点转换、选区、输入法及撤销；`features/composer/prompt-layout.js`：高度上限处启用滚动，并在节点重建后保持光标可见。
 - `public/features/composer/focus.js`：集中管理输入区操作后的焦点与选区恢复；启动层注册输入框、输入区和外置弹层，业务模块只改变自身界面的开合状态。菜单和阈值编辑完成后回焦，Tab 导航、外部点击及其他弹窗保留各自焦点。
 - `public/ui/attachments.css`：输入框两行最小高度、五行最大高度；`chat-storage.js` 只同步草稿，不写高度。
 
@@ -113,7 +115,7 @@ architecture 测试检查生产依赖图、跨端规则及缺失导入；session
 
 会话创建时序、Kiro/Codex 进程差异及排查边界见 [创建协议](session-creation-protocol.md)。
 
-- `server/agent-env.mjs`：构造 CLI 子进程环境。账号状态由 KIRO_HOME/CODEX_HOME/XDG_* 隔离；Linux/WSL 下 HOME 保持真实用户目录，使 agent 能用到本机工具链。`FOX_HOME_MODE=isolated` 恢复 HOME 隔离（测试使用）。
+- `server/infrastructure/processes/agent-env.mjs`：构造 CLI 子进程环境。账号状态由 KIRO_HOME/CODEX_HOME/XDG_* 隔离；Linux/WSL 下 HOME 保持真实用户目录，使 agent 能用到本机工具链。`FOX_HOME_MODE=isolated` 恢复 HOME 隔离（测试使用）。
 
 
 ## 桌面壳

@@ -11,7 +11,7 @@
 | `shared/contracts/session-transfer.js` | 版本、历史正文预算、可迁移对话角色、协议发送文本块 |
 | `shared/policies/transfer-dialogue.js` | 所有助手共用的对话类型白名单 |
 | `server/application/sessions/transfer-context.mjs` | 历史折叠、摘要边界、完整轮次预算、迁移种子与旧格式升级 |
-| `server/session-transfer.mjs` | 源助手原生历史适配、工作目录和附件移动 |
+| `server/application/sessions/transfer-*.mjs` | 源助手原生历史适配、工作目录和附件移动 |
 | `server/application/sessions/transfer-references.mjs` | 引用重定位、文件正文剥离、路径与名称降级 |
 | `server/application/sessions/transfer-settings.mjs` | 设置兼容与待处理状态交接 |
 | `server/transport/sessions.mjs` | 迁移请求、锁、提交与回滚 |

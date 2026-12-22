@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createChannelMountAdapter } from '../server/infrastructure/channel-bridge/tool.mjs';
+import { createChannelMountAdapter } from '../server/infrastructure/components/channel-bridge/tool.mjs';
 import { lastContextKey, normalizeMountsPatch, readMounts, resetInjectedMounts } from '../server/domain/session-mounts.mjs';
 import { buildTransferContext } from '../server/application/sessions/transfer-context.mjs';
 import { previewMessages } from '../shared/policies/history-preview.js';
@@ -66,7 +66,7 @@ assert.equal(entry.workState.mounts.contexts['channel-bridge'].channelId, 'b');
   assert.deepEqual(apply({ channelId: 'a', playlistId: 'old', playlists: [] }, restored).contexts[id].playlists, []);
   assert.equal(adapter.signature(lists([...allIds].reverse())), signature);
   assert.notEqual(adapter.signature(lists(allIds.slice(1))), signature);
-  const { describeChannelMount, publishChannelDocuments } = await import('../server/infrastructure/channel-bridge/tool.mjs');
+  const { describeChannelMount, publishChannelDocuments } = await import('../server/infrastructure/components/channel-bridge/tool.mjs');
   const { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } = await import('node:fs');
   const { tmpdir } = await import('node:os');
   const { join } = await import('node:path');

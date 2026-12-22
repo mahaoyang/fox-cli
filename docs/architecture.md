@@ -108,6 +108,8 @@ Electron 壳 / 浏览器展示 / HTTP 与 SSE 接入
 
 `shared/` 只放跨运行环境确实共用的纯规则、数据契约及主题策略。后端不得依赖 `public/`；前端不得导入后端实现。当前设置规则、提供商元数据、模型选项、名称等跨端引用需逐项辨别并移入 shared，纯展示转换仍留前端。
 
+前端依赖方向为 `core ← ui ← features ← app.js`，功能目录之间只允许单向依赖，反向协作由 `app.js` 传入回调。`test/architecture.mjs` 检查这些方向和目录归属。
+
 组件注册入口负责组合可选能力。前端核心从 `public/app.js` 接收组件回调，组件之间所需的数据读取接口由注册入口注入。可选面板使用宿主提供的插槽，宿主保有队列布局和执行权限。后端组件的路由和可用状态由注册模块组装，账号级操作准入与提供商主动续跑归应用层，ACP 帧处理通过注入端口接收提供商归一化规则。
 
 Electron 的主入口连接窗口与进程生命周期。更新 IPC 层校验当前窗口和页面来源，桌面更新控制器管理版本暂存和安装交接。应用更新是桌面壳和后端共用的系统适配能力。
@@ -117,30 +119,41 @@ Electron 的主入口连接窗口与进程生命周期。更新 IPC 层校验当
 ```text
 public/
   app.js                         # 组装、启动
-  core/                          # API、事件连接、状态容器、视图作用域
+  core/                          # API、事件连接、状态容器、视图作用域，不接触页面
   features/
-    navigation/                  # 账户与会话导航
-    conversation/                # 消息、历史分页、上下文展示
-    composer/                    # 输入、附件、草稿、队列展示
+    navigation/                  # 账户与会话导航、标签、分栏、账号切换
+    conversation/                # 消息渲染、滚动、后台任务、上下文展示
+    composer/                    # 输入、附件、批注、草稿、命令、队列展示
     history/                     # 归档列表、预览、恢复
-    profiles/                    # 登录、账户配置、导入导出
-    settings/                    # 设置、主题入口、更新展示
-  ui/                            # 样式、通用控件与设计变量
+    models/                      # 模型目录与选择
+    profiles/                    # 登录、账户配置与状态、代理、导入导出
+    session/                     # 会话创建、加载、连接、事件订阅、清空
+    settings/                    # 设置、表单默认值、清理、更新展示
+  components/                    # 可选组件，由 index.js 统一注册
+  ui/                            # 样式、通用控件与设计变量，不依赖具体功能
 server/
-  bootstrap.mjs                  # 组装、启动、退出
+  bootstrap/                     # 组装端口、用例、传输与可选组件，启动
   transport/                     # HTTP 路由、SSE、边界校验
-  application/                   # 按业务分组的用例
-    sessions/
-    tasks/
-    profiles/
-    workspaces/
-  domain/                        # 生命周期、任务转换、设置与归属规则
+  application/                   # 按业务分组的用例，外部资源由 bootstrap 注入
+    profiles/                    # 账号增改删、登录、默认设置、额度查询
+    connections/                 # CLI 启动（每种客户端一个 start-*）、发现、恢复、释放
+    sessions/                    # 会话创建、归档、历史查询、迁移
+    tasks/                       # 提问、压缩、模型、模式、任务结果
+    queues/                      # 服务端队列
+    live/                        # 直播会话投递
+    network/                     # 代理配置与 sing-box 进程
+    system/                      # 应用设置、运行时与更新、维护清理、退出
+    state/                       # 账号与会话集合的所有权、页面快照
+  domain/                        # 会话记录、历史、挂载、创建设置等纯规则
+  foundation/                    # 调度、缓存、任务注册等通用机制
   infrastructure/
-    storage/                     # 记录读写、迁移、检查点
-    providers/                   # Kiro/Codex 协议适配
+    persistence/                 # 原子写入、SQLite 会话记录、锁
+    providers/                   # 各 CLI/API 协议适配、运行时安装
     processes/                   # 进程树、租约、保活、退出回收
-    network/                     # 代理配置、进程、故障处理
-    system/                      # 文件管理器、运行时探测
+    durable-tasks/               # 可跨 Fox 退出的后台任务宿主
+    components/                  # 可选组件，彼此独立，公用部分在 shared/
+    tools/                       # 工具注册表与启用偏好
+    network/ rpc/ events/ files/ logging/ system/
 shared/
   contracts/                     # 请求、事件、错误与版本约定
   policies/                      # 跨端纯规则
@@ -152,7 +165,7 @@ test/
   browser/
 ```
 
-这是职责地图，实际迁移允许一个职责先只有一个文件。现有 server.mjs 保持启动兼容入口。调整测试目录前先更新自动发现脚本；调整 shared 路径时同步桌面打包清单、静态路由与 CJS/ESM 加载方式。
+这是职责地图，允许一个职责只有一个文件。server.mjs 只启动后端，不设转发文件；目录名单与组件隔离由 `test/architecture.mjs` 检查。调整测试目录前先更新自动发现脚本；调整 shared 路径时同步桌面打包清单、静态路由与 CJS/ESM 加载方式。
 
 ## 5. 状态所有权
 
@@ -313,6 +326,6 @@ Fox 能安全恢复的情况由应用自行处理，界面展示排队或等待�
 
 连接意图从用户选择配置开始，包含本地历史恢复和 CLI 启动。`connection-state.js` 按配置计数并发意图，派生连接展示状态；SSE 的旧停止快照不能把进行中的连接显示成未连接，也不会因此阻塞其他配置或会话导航。
 
-`notifications.js` 管理视图代次，`ui.js` 负责气泡展示，API 为失败保留发起时的代次。切换配置、会话或弹窗后，旧请求的气泡失效，已显示气泡立即关闭；不排队、不连续替换、相同内容短期去重。请求失败传递 Error 对象，避免先转成字符串丢失所属视图。
+`notifications.js` 管理视图代次，`ui/dom.js` 负责气泡展示，API 为失败保留发起时的代次。切换配置、会话或弹窗后，旧请求的气泡失效，已显示气泡立即关闭；不排队、不连续替换、相同内容短期去重。请求失败传递 Error 对象，避免先转成字符串丢失所属视图。
 
 优先使用所属区域的反馈：连接失败在连接区，任务失败在消息中，队列暂停在队列中，草稿保存失败在输入区，设置结果在设置中。常规创建、保存、删除、切换成功以及原始 CLI 日志不弹气泡。气泡用于缺少自然展示位置且需要用户处理的失败，或归档撤销这类短时操作入口。后台任务不借全局气泡向后来打开的页面补报结果。

@@ -7,12 +7,12 @@ import { normalizeMountsPatch } from '../../domain/session-mounts.mjs';
 import { applyComposerDraft, linkedSessionMembers } from '../../domain/conversation-draft.mjs';
 
 export function createSessionEditActions({ mountContexts, save, lifecycle, conversations, instances, saveConversations, sanitize, publish, queueService }) {
-  return async ({ operation: command, input = {}, query = new URLSearchParams(), id, variant, item }) => {
+  return async ({ operation: command, input = {}, id, item }) => {
       if (command === 'session-title') {
         const data = input, entry = conversations.get(id)?.get(data.sessionId);
-        if (!entry) return actionResult( 404, { error: '会话不存在' });
+        if (!entry) return actionResult(404, { error: '会话不存在' });
         const title = typeof data.title === 'string' ? data.title.trim() : '';
-        if (!title || title.length > 80) return actionResult( 400, { error: '名称需为 1–80 个字符' });
+        if (!title || title.length > 80) return actionResult(400, { error: '名称需为 1–80 个字符' });
         const changedProfiles = new Set([id]);
         entry.title = title;
         for (const [profileId, member] of linkedSessionMembers(conversations, entry.handoffGroup)) {
@@ -24,15 +24,15 @@ export function createSessionEditActions({ mountContexts, save, lifecycle, conve
           const profile = instances.get(profileId);
           if (profile) publish(profileId, 'conversations', sanitize(profile));
         }
-        return actionResult( 200, { title });
+        return actionResult(200, { title });
       }
 
       if (command === 'work-state') {
         const { sessionId, value } = input;
-        if (sessionId === '@new' ? lifecycle.isProfileLocked(id) : lifecycle.isLocked(id, sessionId)) return actionResult( 409, { error: '会话正在处理，请稍后重试' });
+        if (sessionId === '@new' ? lifecycle.isProfileLocked(id) : lifecycle.isLocked(id, sessionId)) return actionResult(409, { error: '会话正在处理，请稍后重试' });
         const target = sessionId === '@new' ? item : conversations.get(id)?.get(sessionId);
-        if (!target) return actionResult( 404, { error: '会话不存在' });
-        if (!value || typeof value !== 'object' || Array.isArray(value)) return actionResult( 400, { error: '状态格式错误' });
+        if (!target) return actionResult(404, { error: '会话不存在' });
+        if (!value || typeof value !== 'object' || Array.isArray(value)) return actionResult(400, { error: '状态格式错误' });
         const clean = {};
         if (value.annotationSubmission === null) clean.annotationSubmission = null;
         else if (value.annotationSubmission && typeof value.annotationSubmission.id === 'string' && typeof value.annotationSubmission.body === 'string' && Array.isArray(value.annotationSubmission.items))
@@ -83,7 +83,7 @@ export function createSessionEditActions({ mountContexts, save, lifecycle, conve
           if (profile) publish(profileId, 'conversations', sanitize(profile));
         }
         if (sessionId !== '@new' && Array.isArray(value.queue)) queueService?.workChanged(id, sessionId);
-        return actionResult( 200, { ok: true, workState: target.workState });
+        return actionResult(200, { ok: true, workState: target.workState });
       }
 
   };

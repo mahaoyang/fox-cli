@@ -33,7 +33,7 @@ try {
   await page.goto(base);
   await page.locator('#storybook-toggle').waitFor();
   const markdown = await page.evaluate(async () => {
-    const { renderMarkdown } = await import('/output.js');
+    const { renderMarkdown } = await import('/ui/markdown.js');
     const body = JSON.stringify({ title: '协议验证', shots: [{ id: 's1', title: '镜头' }] });
     return {
       valid: renderMarkdown('```fox-storybook\n' + body + '\n```'),

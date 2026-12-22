@@ -50,12 +50,12 @@ try {
   let errorStarted;
   const errorPending = new Promise(resolve => { errorStarted = resolve; });
   await page.route('**/api/notification-test', async route => { errorStarted(); await errorHold; await route.fulfill({ status: 500, json: { error: '过期失败' } }); });
-  await page.evaluate(() => { window.notificationRequest = import('/modules/api.js').then(async ({ api }) => { try { await api('/api/notification-test'); } catch (error) { (await import('/modules/ui.js')).toast(error); } }); });
+  await page.evaluate(() => { window.notificationRequest = import('/core/api.js').then(async ({ api }) => { try { await api('/api/notification-test'); } catch (error) { (await import('/ui/dom.js')).toast(error); } }); });
   await errorPending;
   await page.locator(`#session-tabs [data-profile="${a.id}"]`).click();
   releaseError(); await page.evaluate(() => window.notificationRequest);
   assert.equal(await page.locator('#toast').isVisible(), false);
-  await page.evaluate(async () => { const { toast } = await import('/modules/ui.js'); toast('必要错误'); toast('必要错误'); });
+  await page.evaluate(async () => { const { toast } = await import('/ui/dom.js'); toast('必要错误'); toast('必要错误'); });
   assert.equal(await page.locator('#toast').innerText(), '必要错误');
   await page.locator('#runtime-open').click();
   await page.locator('#toast').waitFor({ state: 'hidden' });

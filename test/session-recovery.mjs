@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createSessionRecovery } from '../server/application/connections/session-recovery.mjs';
-import { createNotificationHandler } from '../server/application/runtime/notifications.mjs';
+import { createNotificationHandler } from '../server/application/connections/notifications.mjs';
 
 const packet = (sessionUpdate, fields = {}) => ({ sessionId: 's', update: { sessionUpdate, ...fields } });
 const title = packet('session_info_update', { title: 'Saved' });

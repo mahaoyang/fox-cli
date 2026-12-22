@@ -35,7 +35,7 @@ try {
   await page.locator('[data-example]:visible').click();
   assert.equal(await page.locator('.flow-card').count(), 0, 'return restores the empty current graph');
   await page.evaluate(async () => {
-    const { renderMarkdown } = await import('/output.js');
+    const { renderMarkdown } = await import('/ui/markdown.js');
     const holder = document.createElement('div'); holder.id = 'initial-flow'; holder.style.cssText = 'position:fixed;right:20px;top:100px;z-index:9999'; holder.innerHTML = renderMarkdown('```fox-flow\n' + JSON.stringify({ nodes: [{ id: 'a', title: '开始' }, { id: 'b', title: '分支一' }, { id: 'c', title: '分支二' }, { id: 'd', title: '交付' }], edges: [{ from: 'a', to: 'b' }, { from: 'a', to: 'c' }, { from: 'b', to: 'd' }, { from: 'c', to: 'd' }] }) + '\n```'); document.body.append(holder);
   });
   await page.locator('#initial-flow [data-flow-json]').click();
@@ -72,9 +72,9 @@ try {
   // Isolate the controller to exercise explicit updates and session ownership.
   await page.evaluate(async () => {
     document.body.innerHTML = '<button id="flow-toggle"></button><div class="chat-body" style="--chat-indent:510px;height:850px;position:relative"><div class="composer-wrap"></div><div class="workspace-bento"><template data-component-slot="workspace-panels"></template></div><textarea id="prompt-input"></textarea></div>';
-    const { initPromptEditor } = await import('/modules/prompt-editor.js'); initPromptEditor().style.marginLeft = '520px';
+    const { initPromptEditor } = await import('/features/composer/prompt-editor.js'); initPromptEditor().style.marginLeft = '520px';
     const { createFlowPanel } = await import('/components/session-panels/flow-panel.js');
-    const { createAnnotationDrafts } = await import('/modules/annotation-drafts.js');
+    const { createAnnotationDrafts } = await import('/features/composer/annotation-drafts.js');
     const drafts = new Map();
     window.flowAnnotations = createAnnotationDrafts({
       get: key => drafts.get(key) || {},
@@ -85,7 +85,7 @@ try {
     window.flowMessages = () => [{ role: 'assistant', text: '```fox-flow\n' + JSON.stringify(window.testGraph) + '\n```' }];
     testFlow.sync('A', flowMessages());
     document.querySelector('#flow-toggle').click();
-    const { bindLocalPaths } = await import('/modules/local-paths.js');
+    const { bindLocalPaths } = await import('/features/conversation/local-paths.js');
     window.openedPaths = [];
     bindLocalPaths({ selected: () => ({ id: 'fixture', sessionId: 'A' }), api: async (url, method, data) => {
       openedPaths.push(data.path);
@@ -175,7 +175,7 @@ try {
   assert.equal(await page.locator('.flow-saved-note').count(), 0, 'sending/clearing draft clears card notes');
 
   await page.evaluate(async () => {
-    const { registerMarkdownExtension, renderMarkdown } = await import('/output.js');
+    const { registerMarkdownExtension, renderMarkdown } = await import('/ui/markdown.js');
     registerMarkdownExtension((await import('/components/session-panels/panel-markdown.js')).panelMarkdown({ flow: true }));
     const output = document.createElement('div'); output.id = 'history-flow';
     output.innerHTML = renderMarkdown('```json\n' + JSON.stringify({ title: '历史图', nodes: [{ id: 'old', title: '历史步骤' }] }) + '\n```'); document.body.append(output);

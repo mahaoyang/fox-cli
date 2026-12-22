@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { api } from '../public/modules/api.js';
+import { api } from '../public/core/api.js';
 const original = globalThis.fetch;
 let calls = 0;
 try {

@@ -1,5 +1,5 @@
 import { createSessionDiscovery } from '../server/application/connections/discovery.mjs';
-import { createTaskQueryActions } from '../server/application/queries/task-actions.mjs';
+import { createTaskQueryActions } from '../server/application/tasks/query-actions.mjs';
 import { referencePathExists } from '../server/infrastructure/files/paths.mjs';
 import { createTransferReferenceResolver } from '../server/application/sessions/transfer-references.mjs';
 const transferReferences = createTransferReferenceResolver(referencePathExists);

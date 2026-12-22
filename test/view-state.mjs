@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { createViewScope } from '../public/modules/view-scope.js';
-import { acceptTaskActivity, createSessionActivity, restoreRunningTask } from '../public/modules/session-activity.js';
-import { reconcileProfiles } from '../public/modules/profile-state.js';
+import { createViewScope } from '../public/core/view-scope.js';
+import { acceptTaskActivity, createSessionActivity, restoreRunningTask } from '../public/core/session-activity.js';
+import { reconcileProfiles } from '../public/core/profile-state.js';
 let key = 'a';
 const scope = createViewScope(() => key);
 const firstVisit = scope.capture();

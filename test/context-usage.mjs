@@ -64,7 +64,7 @@ console.log('Context: native ACP/Kiro/Codex counts, baseline, zero/invalidation,
 }
 
 {
-  const { createContextState } = await import('../public/features/session/model-usage.js');
+  const { createContextState } = await import('../public/features/conversation/model-usage.js');
   const state = { configOptions: [{ id: 'model', currentValue: 'gpt-5.6-luna' }] };
   const item = { id: 'p', sessionId: 's' };
   const context = createContextState({ state, selected: () => item });

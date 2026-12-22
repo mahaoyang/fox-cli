@@ -25,7 +25,7 @@ try {
   });
   await page.goto('http://fox.test/');
   const startup = page.waitForResponse('**/api/attachments?references=0');
-  await page.evaluate(async () => { (await import('/modules/attachment-library.js')).initAttachmentLibrary({ sessionId: () => 'new' }); });
+  await page.evaluate(async () => { (await import('/features/composer/attachment-library.js')).initAttachmentLibrary({ sessionId: () => 'new' }); });
   await startup;
   await page.getByRole('button', { name: '管理附件' }).click();
   await page.locator('[data-pick]').first().waitFor();

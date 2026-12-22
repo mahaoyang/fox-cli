@@ -39,7 +39,7 @@ try {
      return rows.map(row => {
        const bubble = row.querySelector('.message-bubble'), marker = row.firstElementChild;
        const style = getComputedStyle(bubble);
-       return { display: getComputedStyle(row).display, background: style.backgroundColor,
+       return { user: row.classList.contains('user'), display: getComputedStyle(row).display, background: style.backgroundColor,
          padding: style.padding, left: bubble.getBoundingClientRect().left,
          markerLeft: marker.getBoundingClientRect().left,
          markerTop: marker.getBoundingClientRect().top - row.getBoundingClientRect().top,
@@ -53,13 +53,13 @@ try {
      assert.equal(row.padding, '0px');
      assert.ok(row.left > row.markerLeft);
      assert.ok(Math.abs(row.bubbleTop - row.markerTop) <= 6);
-     assert.ok(Math.abs(row.left - layout[0].left) < 1, 'all preview messages share the same left alignment');
+     assert.ok(Math.abs(row.left - layout.find(other => other.user === row.user).left) < 1, 'preview messages of one role share the same left alignment');
    }
  }
 
  // Exercise the same renderer in both transcript hosts, with mixed roles and redraws.
  const folds = await page.evaluate(async () => {
-   const { renderTranscriptMessage, enhanceTranscript } = await import('/modules/transcript.js');
+   const { renderTranscriptMessage, enhanceTranscript } = await import('/features/conversation/transcript.js');
    const messages = [
      {role:'user',text:'question'},
      {role:'tool',title:'tool',status:'completed',output:'tool output'},
@@ -95,7 +95,7 @@ try {
  }
 
  const toolLayout = await page.evaluate(async () => {
-   const { renderTranscriptMessage, enhanceTranscript } = await import('/modules/transcript.js');
+   const { renderTranscriptMessage, enhanceTranscript } = await import('/features/conversation/transcript.js');
    const { previewMessages } = await import('/shared/policies/history-preview.js');
    const messages = previewMessages([
      { sessionUpdate: 'tool_call', toolCallId: 'layout', title: '/bin/bash -lc pwd', rawInput: 'pwd' },
@@ -187,4 +187,4 @@ try {
  assert.deepEqual(errors,[]);
  if (process.env.FOX_UI_SCREENSHOT) await page.screenshot({path:process.env.FOX_UI_SCREENSHOT});
  console.log('PASS browser: paginated offline preview, rename/save/cancel, offline restore, original settings/draft/messages, auto-connect, archive undo, history keep/delete and retention');
-} finally { await browser?.close();server.kill();await once(server,'exit');await fs.rm(dir,{recursive:true,force:true,maxRetries:5}); }
+} finally { await browser?.close();if (server.exitCode === null && server.signalCode === null) { server.kill(); await once(server,'exit'); }await fs.rm(dir,{recursive:true,force:true,maxRetries:5}); }

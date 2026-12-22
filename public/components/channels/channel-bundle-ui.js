@@ -1,4 +1,4 @@
-import { uploadWithProgress } from '../../modules/upload.js';
+import { uploadWithProgress } from '../../core/upload.js';
 
 export function bindChannelBundleUi({ $, toast, getStatus, getStatusNote, getDialogRevision, refreshStatus }) {
   const bundleExportBtn = $('#channel-bundle-export');

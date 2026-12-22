@@ -1,4 +1,4 @@
-import { api } from '../../modules/api.js';
+import { api } from '../../core/api.js';
 
 const PREFETCH_DEPTH = 2;
 

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { commandPort, describeCommand } from '../public/modules/background-tasks.js';
+import { commandPort, describeCommand } from '../public/features/conversation/background-tasks.js';
 
 for (const [command, name, port] of [
   ['cd /a/web && PORT=3000 npm run dev', 'npm run dev · web', '3000'],

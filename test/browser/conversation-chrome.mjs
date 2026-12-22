@@ -132,7 +132,7 @@ try {
   await page.locator('.queue-editor:focus').waitFor();
   await shot('queue-edit');
   const kept = await page.evaluate(async () => {
-    const { createTranscriptRenderer, clearTranscript } = await import('/modules/transcript-renderer.js');
+    const { createTranscriptRenderer, clearTranscript } = await import('/features/conversation/transcript-renderer.js');
     const box = document.querySelector('#messages'), panel = document.querySelector('#prompt-queue'), editor = document.activeElement;
     const render = createTranscriptRenderer(), messages = [{ role: 'user', text: 'one' }, { role: 'assistant', text: 'two' }];
     render(box, messages, 0, { busy: true, pending: '<div class="pending-probe"></div>' });

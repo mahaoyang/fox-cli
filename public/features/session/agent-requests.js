@@ -1,5 +1,5 @@
-import { esc, toast, confirmAction } from '../../modules/ui.js';
-import { api } from '../../modules/api.js';
+import { esc, toast, confirmAction } from '../../ui/dom.js';
+import { api } from '../../core/api.js';
 
 // Requests the CLI raises mid-turn: tool permission, questions and links to open.
 export function createAgentRequests() {

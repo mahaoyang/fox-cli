@@ -20,7 +20,7 @@ try {
   });
   await page.goto('http://fox.test/');
   await page.evaluate(async () => {
-    const { initPromptEditor } = await import('/modules/prompt-editor.js');
+    const { initPromptEditor } = await import('/features/composer/prompt-editor.js');
     const { createComposerFocus } = await import('/features/composer/focus.js');
     initPromptEditor();
     const input = document.querySelector('#prompt-input');

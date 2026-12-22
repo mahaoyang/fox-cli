@@ -1,6 +1,6 @@
 import { createCompactionManager } from '../server/application/tasks/compaction-jobs.mjs';
 import assert from 'node:assert/strict';
-import { runCompaction } from '../public/modules/compaction.js';
+import { runCompaction } from '../public/features/composer/compaction.js';
 const sleep = async () => {};
 const options = { sleep, jobId: 'test-job' };
 let posts = 0, reads = 0;

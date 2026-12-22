@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createCredits } from '../public/components/account-usage/credits.js';
-import { acceptTaskActivity } from '../public/modules/session-activity.js';
+import { acceptTaskActivity } from '../public/core/session-activity.js';
 
 let now = 100000, tick, requests = 0, fail = false;
 const realNow = Date.now, realInterval = globalThis.setInterval, realFetch = globalThis.fetch;

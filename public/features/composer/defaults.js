@@ -1,4 +1,4 @@
-import { api } from '../../modules/api.js';
+import { api } from '../../core/api.js';
 import { sessionCreationSettings, liveSettingPatch } from '../../../shared/policies/settings.js';
 import { effortOption } from '../../../shared/policies/reasoning.js';
 

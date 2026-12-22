@@ -6,15 +6,15 @@ const panel = createPlaylistPanel({
   api(url, method, body, options) {
     return new Promise((resolve, reject) => calls.push({ url, method, resolve, reject, signal: options?.signal }));
   },
-  render() {}, updated() {}, toast: message => messages.push(message),
+  render() {}, updated() {}, confirmAction: async () => true, toast: message => messages.push(message),
 });
 const click = (action, id = 'a') => panel.handle({ dataset: { playlistId: 'pl' } }, id, action);
-globalThis.confirm = () => true;
 const open = click('playlists');
 calls[0].resolve({ playlists: ['pl'] });
 await open;
 const refresh = click('playlist-refresh');
 const remove = click('playlist-delete');
+await Promise.resolve();
 assert.equal(calls[2].method, 'DELETE');
 calls[2].resolve({});
 await Promise.resolve();
@@ -33,6 +33,7 @@ await Promise.all([late, other]);
 assert.equal(panel.get('a'), undefined);
 assert.deepEqual(panel.get('b'), ['other']);
 const failure = click('playlist-delete', 'b');
+await Promise.resolve();
 calls[6].resolve({});
 await Promise.resolve();
 calls[7].reject(new Error('offline'));

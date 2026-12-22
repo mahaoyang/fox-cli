@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { flowInstructionToken, omitFlowInstructions } from '../shared/contracts/flow-instruction.js';
 import { promptBlocks } from '../server/infrastructure/files/attachments.mjs';
 import { buildTransferContext } from '../server/application/sessions/transfer-context.mjs';
-import { renderAttachment, renderUserText } from '../public/modules/attachment-view.js';
-import { plainText } from '../public/modules/prompt-clipboard.js';
+import { renderAttachment, renderUserText } from '../public/features/composer/attachment-view.js';
+import { plainText } from '../public/features/composer/prompt-clipboard.js';
 
 const token = flowInstructionToken({ mode: 'analysis', live: false, text: '私有协议正文\n包含路径 /tmp/private' });
 assert.equal(omitFlowInstructions(`正常问题\n${token}`), '正常问题\n');

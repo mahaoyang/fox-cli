@@ -21,7 +21,7 @@
   gap: 14px;
   padding: 10px 12px;
   border-radius: 10px;
-  border: 1px solid var(--border);
+  border: 0;
   background: var(--surface, color-mix(in srgb, var(--overlay-white) 2.5%, transparent));
 }
 
@@ -81,14 +81,14 @@
   align-items: center;
   gap: 8px;
   padding-top: 10px;
-  border-top: 1px solid var(--border);
+  border-top: 0;
 }
 
 .session-tool-add-bar input {
   height: 32px;
   padding: 0 10px;
   border-radius: 8px;
-  border: 1px solid var(--border);
+  border: 0;
   background: var(--surface, color-mix(in srgb, var(--overlay-white) 3%, transparent));
   color: var(--text);
   font-size: 12.5px;

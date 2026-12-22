@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createSessionMessageCache } from '../public/modules/session-message-cache.js';
+import { createSessionMessageCache } from '../public/features/conversation/session-message-cache.js';
 
 const cache = createSessionMessageCache({ maxEntries: 2, maxBytes: 2048 });
 const first = [{ role: 'user', text: 'first' }];

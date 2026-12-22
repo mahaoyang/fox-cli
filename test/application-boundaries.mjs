@@ -6,7 +6,7 @@ import { createTasksRoutes } from '../server/transport/tasks.mjs';
 import { createSessionsRoutes } from '../server/transport/sessions.mjs';
 import { createModelService } from '../server/application/tasks/model.mjs';
 import { createTaskActions } from '../server/application/tasks/actions.mjs';
-import { createProfileQueries } from '../server/application/queries/profiles.mjs';
+import { createProfileQueries } from '../server/application/profiles/queries.mjs';
 const current = { id: 'p', settings: { model: 'current' }, provider: 'kiro' };
 let locked = false, imported = false;
 const actions = createBackendActions({ instances: new Map([['p', current]]), lifecycle: { isLocked: () => locked, isProfileLocked: () => locked }, importingProfiles: { has: () => imported } });

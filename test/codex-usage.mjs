@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { codexLimits, codexRemaining } from '../public/modules/codex-usage.js';
+import { codexRemaining } from '../public/components/account-usage/codex-usage.js';
 import { quotaValues, usageAdapter } from '../public/components/account-usage/adapters.js';
-import { accountQuotaExhausted } from '../shared/policies/account-quota.js';
+import { accountQuotaExhausted, accountRateLimits } from '../shared/policies/account-quota.js';
 import { turnCredits } from '../shared/policies/providers.js';
 const usage = (planType = 'plus', usedPercent = 25) => ({rateLimits:{planType,primary:{windowDurationMins:300,usedPercent:40},secondary:{windowDurationMins:10080,usedPercent,resetsAt:2000000000}}});
 assert.equal(codexRemaining(usage().rateLimits.secondary), '75%');
@@ -11,7 +11,7 @@ assert.equal(codexRemaining({usedPercent: 25.12}), '75%');
 assert.equal(codexRemaining({usedPercent: -5}), '100%');
 assert.equal(codexRemaining({usedPercent: 105}), '0%');
 assert.equal(codexRemaining(), '—%');
-assert.equal(codexLimits({rateLimitsByLimitId:{other:usage().rateLimits}}),null);
+assert.equal(accountRateLimits('codex',{rateLimitsByLimitId:{other:usage().rateLimits}}),null);
 assert.deepEqual(quotaValues('codex',usage()),{top:'60%',bottom:'75%'});
 assert.deepEqual(quotaValues('codex',usage('pro')),{top:'60%',bottom:'75%'});
 assert.deepEqual(quotaValues('codex'),{top:'',bottom:''});

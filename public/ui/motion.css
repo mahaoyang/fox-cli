@@ -12,6 +12,7 @@
 }
 }
 @layer semantics {
+@keyframes history-breathe {
   0%, 100% { opacity: 0.35; }
   50% { opacity: 1; }
 }

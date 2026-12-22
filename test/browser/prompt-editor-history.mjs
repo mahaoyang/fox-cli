@@ -10,7 +10,7 @@ try {
   return route.fulfill(path==='/' ? {contentType:'text/html',body:'<textarea id="prompt-input"></textarea>'} : {contentType:'text/javascript',body:await readPublicAsset(path)});
  });
  await page.goto('http://fox.test/');
- await page.evaluate(async()=>{const {initPromptEditor}=await import('/modules/prompt-editor.js');initPromptEditor();});
+ await page.evaluate(async()=>{const {initPromptEditor}=await import('/features/composer/prompt-editor.js');initPromptEditor();});
  // Use the production editor styles to verify fractional line heights grow naturally.
  const sizingStyle=await page.addStyleTag({content:(await readPublicAsset('/ui/foundation.css')).toString() + (await readPublicAsset('/ui/transcript.css')).toString() + (await readPublicAsset('/ui/composer.css')).toString() + (await readPublicAsset('/ui/attachments.css')).toString()});
  await page.evaluate(html=>{
@@ -48,7 +48,7 @@ try {
  assert.equal(heights.at(-1),heights[2],'deleting lines shrinks the editor');
  // Exercise the actual draft synchronization before typing, as on session switches.
  await page.evaluate(async()=>{
-   const {createChatStorage}=await import('/modules/chat-storage.js');
+   const {createChatStorage}=await import('/features/composer/chat-storage.js');
    const storage=createChatStorage({selected:()=>({id:'profile',sessionId:'session'}),getQueueEditor:()=>null,
      resources:{records:new Map(),set(){},flush(){}}});
    storage.syncDraft();
@@ -154,7 +154,7 @@ try {
  // Finish an upload while Chromium is composing Chinese next to its placeholder.
  const pending='⟦上传中:12345678:image.png⟧', ready='⟦image.png⟧';
  await page.evaluate(async draft=>{
-   const {createChatStorage}=await import('/modules/chat-storage.js');
+   const {createChatStorage}=await import('/features/composer/chat-storage.js');
    const input=document.querySelector('#prompt-input');
    const records=new Map([['p:s',{draft}]]);
    const storage=createChatStorage({selected:()=>({id:'p',sessionId:'s'}),resources:{
@@ -210,7 +210,7 @@ try {
  assert.deepEqual(await bgEmpty(),[true,'输入后台任务']);
  // Sent messages reuse the editor's attachment UI, including decoded folder paths.
  await page.evaluate(async()=>{
-   const {renderUserText}=await import('/modules/attachment-view.js');
+   const {renderUserText}=await import('/features/composer/attachment-view.js');
    const host=document.createElement('div');host.id='sent';
    host.innerHTML=renderUserText('⟦latest.yml (6)⟧⟦目录:'+encodeURIComponent('\\\\wsl.localhost/Ubuntu/中文目录')+'⟧ 你好 <img src=x onerror=alert(1)>\n下一行');
    document.body.append(host);

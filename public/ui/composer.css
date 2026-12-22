@@ -1,18 +1,13 @@
 /* Composer: shared structure, paper skin, then semantic states. */
 @layer structure {
-.composer-wrap { padding: 0px 15px var(--space-12); }
-.composer { border: 1px solid var(--palette-neutral-61); border-radius: 9px; background: var(--palette-neutral-44); padding: var(--space-10) var(--space-10) var(--space-8); }
-.composer:focus-within { border-color: var(--palette-olive-107); }
-.composer textarea { width: 100%; resize: none; outline: none; background: transparent; border: 0px; color: var(--palette-olive-58); font-size: var(--font-size-12); min-height: 27px; max-height: 140px; line-height: 1.6; }
-.composer textarea::placeholder { color: var(--palette-neutral-15); }
-.composer-hint { color: var(--palette-neutral-14); font-size: var(--font-size-9); }
-.composer-hint kbd { font: var(--font-size-9) var(--mono); border: 1px solid var(--palette-neutral-62); border-radius: var(--radius-3); padding: var(--space-2) var(--space-4); color: var(--palette-neutral-35); }
+.composer { border: 1px solid var(--palette-neutral-61); }
+.composer textarea { width: 100%; resize: none; outline: none; background: transparent; border: 0px; max-height: 140px; line-height: 1.6; }
+.composer-hint kbd { font: var(--font-size-9) var(--mono); border: 1px solid var(--palette-neutral-62); border-radius: var(--radius-3); padding: var(--space-2) var(--space-4); }
 .composer-hint span { margin: 0px var(--space-4); color: var(--palette-neutral-63); }
 @media (max-width: 640px) {
 .composer-wrap { padding: 0px var(--space-8) 9px; }
 }
-.composer-wrap { flex: 0 0 auto; padding: var(--space-8) var(--space-20) 14px; }
-.composer { padding: var(--space-12); background: var(--palette-olive-71); border-color: var(--palette-olive-93); border-radius: var(--radius-12); }
+.composer-wrap { flex: 0 0 auto; }
 .composer textarea { font-size: var(--font-size-13); min-height: 40px; }
 .composer-hint { font-size: var(--font-size-10); }
 @media (max-width: 1050px) {
@@ -22,15 +17,13 @@
 .usage-status { font-size: var(--font-size-12); }
 .usage-status .text-button { font-size: var(--font-size-12); padding: 0px; }
 .usage-high { color: var(--palette-red-08); }
-.composer-wrap { padding: var(--space-8) var(--space-16) var(--space-12); }
 @media (max-width: 700px) {
 .composer-wrap { padding: var(--space-6) var(--space-8) var(--space-8); }
 .usage-status { font-size: var(--font-size-11); }
 .usage-status .text-button { font-size: var(--font-size-11); }
 .composer textarea { min-height: 34px; }
 }
-.context-percentage { color: var(--green); font-weight: 600; font-variant-numeric: tabular-nums; }
-.usage-high .context-percentage { color: var(--palette-red-08); }
+.context-percentage { font-weight: 600; font-variant-numeric: tabular-nums; }
 }
 @layer paper {
 .composer-wrap { padding: var(--space-10) var(--space-20) var(--space-16); }
@@ -53,7 +46,7 @@
 .composer-hint > span { color: var(--separator); padding: 0px var(--space-2); }
 .composer-hint .shortcut-plus { color: var(--muted); padding: 0px 1px; }
 .chat-body .composer-wrap { padding-left: calc(var(--chat-indent) + 9px); }
-.chat-body .composer { position: relative; background: var(--palette-amber-32); box-shadow: none; border-color: var(--line); }
+.chat-body .composer { position: relative; box-shadow: none; border-color: var(--line); }
 [data-tone="dark"] .chat-body .composer { border-color: var(--line); }
 .composer-input { position: static; display: grid; grid-template-columns: 14px minmax(0px, 1fr); gap: var(--space-8); align-items: start; font: var(--font-size-12)/1.85 var(--sans); padding-right: var(--space-40); }
 .composer-input > .user-marker { grid-area: 1 / 1; align-self: start; font-size: inherit; line-height: inherit; }
@@ -63,7 +56,7 @@
 .cancel-reply:active:not(:disabled) { transform: scale(0.94); }
 .cancel-reply:disabled { opacity: 0.65; cursor: wait; }
 .cancel-reply .lucide { width: 10px; height: 10px; fill: currentcolor; stroke-width: 1.5; }
-.composer-bottom { display: grid; grid-template-columns: minmax(0px, 1fr); align-items: center; min-width: 0px; gap: 0px; }
+.composer-bottom { display: grid; grid-template-columns: minmax(0px, 1fr); min-width: 0px; gap: 0px; }
 .usage-status { grid-area: 1 / 1; display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-8) var(--space-10); min-width: 0px; margin: 0px; color: var(--muted); }
 .usage-status > * { flex: 0 0 auto; white-space: nowrap; }
 .composer-hint { grid-area: 1 / 1; place-self: end; display: inline-flex; align-items: center; gap: var(--space-4); max-width: 100%; min-width: 0px; white-space: nowrap; visibility: hidden; pointer-events: none; }
@@ -177,8 +170,6 @@ html[data-glass="on"] .scroll-to-bottom {
 @layer semantics {
 :root .usage-high { color: var(--warning-text); }
 :root .usage-high .context-percentage { color: var(--warning-text); }
-:root #current-effort { color: var(--user-accent); font-weight: 700; }
-:root #context-usage .context-percentage { color: var(--user-accent); }
 :root .composer-hint { color: var(--hint-text); }
 :root .composer-input .prompt-placeholder { color: var(--hint-text); }
 :root .composer textarea::placeholder { color: var(--hint-text); }
@@ -238,7 +229,6 @@ html[data-glass="on"] .scroll-to-bottom {
 #background-request .lucide, #compact-button .lucide { width: 14px; height: 14px; }
 #composer-defaults { display: inline-flex; align-items: center; } #composer-defaults .lucide { width: 13px; height: 13px; }
 
-
 @layer semantics {
 .composer-input .prompt-history-preview { grid-area: 1 / 2; min-width: 0; overflow: hidden; white-space: nowrap; color: var(--muted); font: inherit; cursor: pointer; z-index: 1; }
 .composer-input .is-history-preview { opacity: 0; height: 1.85em; min-height: 0; max-height: 1.85em; overflow: hidden; }
@@ -246,10 +236,7 @@ html[data-glass="on"] .scroll-to-bottom {
 }
 
 @layer semantics {
-.prompt-history-dialog { width: min(720px, 90vw); max-height: 80vh; overflow: auto; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 12px; padding: 20px; }
-.prompt-history-list { display: grid; gap: 10px; margin-block: 12px; }
-.prompt-history-list summary { overflow: hidden; white-space: nowrap; cursor: pointer; }
-.prompt-history-list pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 35vh; overflow: auto; }
+.prompt-history-dialog { width: min(720px, 90vw); max-height: 80vh; overflow: auto; background: var(--bg); color: var(--text); padding: 20px; }
 }
 
 .bg-task-open {
@@ -290,4 +277,30 @@ html[data-glass="on"] .scroll-to-bottom {
 }
 .background-tag-body {
   color: var(--green);
+}
+
+/* Placeholder gets breathing room from the caret. */
+.composer-input .prompt-placeholder { padding-left: 2px; }
+.composer-input:focus-within .prompt-placeholder { opacity: .6; }
+
+/* Status bar: neutral colors, accent only for warnings, and dividers between groups. */
+:root #current-effort { color: var(--text); font-weight: 500; }
+:root #context-usage .context-percentage { color: var(--text); font-weight: 500; }
+.usage-status { column-gap: var(--space-8); }
+#credit-usage .credit-countdown { opacity: .6; }
+#credit-usage .credit-percent { color: var(--text); }
+#credit-usage[data-stale] .credit-window { opacity: .45; }
+
+/* Prompt history dialog */
+.prompt-history-dialog {
+  border: 0;
+  border-radius: 14px;
+  box-shadow:
+    0 24px 60px color-mix(in srgb, var(--mask-opaque) 22%, transparent),
+    0 0 0 1px color-mix(in oklch, var(--text) 7%, transparent);
+}
+html[data-glass="on"] .prompt-history-dialog {
+  background: color-mix(in srgb, var(--panel) var(--desktop-bg-opacity, 85%), transparent);
+  backdrop-filter: blur(24px) saturate(1.25);
+  -webkit-backdrop-filter: blur(24px) saturate(1.25);
 }

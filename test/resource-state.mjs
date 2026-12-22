@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createResourceState } from '../public/modules/resource-state.js';
+import { createResourceState } from '../public/core/resource-state.js';
 const values = new Map();
 globalThis.localStorage = {
   getItem: key => values.get(key) ?? null,

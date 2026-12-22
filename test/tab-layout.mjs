@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createTabPreferences } from '../public/features/session/tab-preferences.js';
+import { createTabPreferences } from '../public/features/navigation/tab-preferences.js';
 
 const a = { id: 'a', sessionId: '1', conversations: [{ sessionId: '1' }, { sessionId: '2' }] };
 const b = { id: 'b', sessionId: '3', conversations: [{ sessionId: '3' }] };

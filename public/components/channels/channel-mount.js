@@ -1,15 +1,8 @@
+import { esc } from '../../ui/dom.js';
 import { channelPlaylistId, MAX_CHANNEL_PLAYLISTS, normalizeChannelMount } from '../../../shared/contracts/channel-mount.js';
-import { api } from '../../modules/api.js';
+import { api } from '../../core/api.js';
 import { channelAvatar } from './channel-avatar.js';
 import { mountChannelControls } from './channel-view.js';
-
-function escapeHtml(value) {
-  return String(value ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
 
 // The production tools a channel session needs. Picking a channel switches them on and
 // clearing it switches them off; their own switches stay free in between.
@@ -113,7 +106,7 @@ export function bindChannelMount({ $, toast, currentKey, persistCurrentMounts, l
     for (const item of ctx.playlists) {
       if (!rows.has(item.id)) rows.set(item.id, { ...item, badge: known ? '未列出' : '' });
     }
-    const options = [...rows.values()].map(pl => `<label class="session-playlist-row"><span class="session-playlist-title" title="${escapeHtml(pl.title)}">${escapeHtml(pl.title)}</span>${pl.badge ? `<span class="playlist-kind-badge">${pl.badge}</span>` : ''}<input type="checkbox" role="switch" data-pick-playlist="${escapeHtml(pl.id)}" data-title="${escapeHtml(pl.title)}"${pl.available ? '' : ' data-remove-only'}${selected.has(pl.id) ? ' checked' : ''} /></label>`);
+    const options = [...rows.values()].map(pl => `<label class="session-playlist-row"><span class="session-playlist-title" title="${esc(pl.title)}">${esc(pl.title)}</span>${pl.badge ? `<span class="playlist-kind-badge">${pl.badge}</span>` : ''}<input type="checkbox" role="switch" data-pick-playlist="${esc(pl.id)}" data-title="${esc(pl.title)}"${pl.available ? '' : ' data-remove-only'}${selected.has(pl.id) ? ' checked' : ''} /></label>`);
     const note = !known ? '读取播放列表失败，请重新打开重试'
       : rows.size ? '本期默认投放，可在对话里改' : '没有播放列表';
     return options.join('') + `<span class="session-playlist-note" role="status">${note}</span>`;
@@ -145,7 +138,7 @@ export function bindChannelMount({ $, toast, currentKey, persistCurrentMounts, l
       `<button type="button" class="command-option effort-option" aria-pressed="${!channelId}" data-pick-channel=""><span>无</span></button>`,
       ...channelsCatalog.map(ch => {
         const id = ch.id || ch.channel_id || '';
-        return `<button type="button" class="command-option effort-option" aria-pressed="${channelId === id}" data-pick-channel="${escapeHtml(id)}">${channelAvatar(ch, ch.name || id)}<span>${escapeHtml(ch.name || id)}</span></button>`;
+        return `<button type="button" class="command-option effort-option" aria-pressed="${channelId === id}" data-pick-channel="${esc(id)}">${channelAvatar(ch, ch.name || id)}<span>${esc(ch.name || id)}</span></button>`;
       }),
     ].join('');
   });

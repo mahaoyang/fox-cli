@@ -101,7 +101,7 @@ try{
  const binary=path.join(data,'codex-fixture.mjs');await fs.writeFile(binary,fixture,{mode:0o700});
  const c=(await api('/api/instances',{name:'C',provider:'codex',codexPath:binary})).instance;
  await page.evaluate(async id => {
-   const { rememberBrowserPreference } = await import('/modules/preferences.js');
+   const { rememberBrowserPreference } = await import('/core/preferences.js');
    rememberBrowserPreference('active-tab', JSON.stringify({ instanceId: id, sessionId: null }));
  }, c.id);
  await page.reload();

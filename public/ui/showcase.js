@@ -1,7 +1,7 @@
-import { profileRow } from '../modules/navigation-view.js';
-import { renderAttachment } from '../modules/attachment-view.js';
-import { initSelects } from '../modules/select.js';
-import { initTooltips } from '../modules/hover-cards.js';
+import { profileRow } from '../features/navigation/profile-row.js';
+import { renderAttachment } from '../features/composer/attachment-view.js';
+import { initSelects } from './select.js';
+import { initTooltips } from './hover-cards.js';
 const roles = ['bg', 'panel', 'panel2', 'text', 'muted', 'green', 'surface-selected', 'attachment-link', 'success-text', 'warning-text', 'danger-text', 'user-accent'];
 for (const role of roles) {
   const item = document.createElement('div'); item.className = 'showcase-swatch';

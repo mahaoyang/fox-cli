@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createComposerDefaults } from '../public/features/composer/defaults.js';
-import { reconcileProfiles } from '../public/modules/profile-state.js';
+import { reconcileProfiles } from '../public/core/profile-state.js';
 import { cliSettings } from '../server/domain/creation-settings.mjs';
 
 const state = { instances: ['codex', 'codex', 'claude'].map((provider, id) => ({ provider, id })) };

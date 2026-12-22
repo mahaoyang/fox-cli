@@ -26,7 +26,7 @@
 
 旧账号模板迁为 `remembered` 完整快照，保留原行为；已有会话、草稿、队列和压缩锁不变。重复启动保持来源标记，`global` 账号重新复制全局默认值。配置导出保留来源标记，旧导出文件按 remembered 导入。
 
-`server/session-defaults.mjs` 管理账号默认值复制；`server/creation-settings.mjs` 负责校验和旧数据补齐；`public/features/composer/defaults.js` 管理显式输入、写入顺序及来源展示。GET/PATCH `session-defaults` 与一般 work-state 写入分离，避免程序恢复状态被误记作用户偏好。旧版配置 PATCH settings 仍视为显式保存账号快照。
+`server/domain/session-defaults.mjs` 管理账号默认值复制；`server/domain/creation-settings.mjs` 负责校验和旧数据补齐；`public/features/composer/defaults.js` 管理显式输入、写入顺序及来源展示。GET/PATCH `session-defaults` 与一般 work-state 写入分离，避免程序恢复状态被误记作用户偏好。旧版配置 PATCH settings 仍视为显式保存账号快照。
 
 自动压缩的防重复锁、草稿、任务队列、连接状态均不进入默认快照。`workState` 中的自动压缩字段仅为同会话兼容投影，由服务端同步回本会话 settings。布尔 false 是合法显式值，不能用 `||` 继承。
 

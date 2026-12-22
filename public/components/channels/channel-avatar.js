@@ -1,4 +1,4 @@
-import { esc } from '../../modules/ui.js';
+import { esc } from '../../ui/dom.js';
 
 // Round channel picture; the first character of the name stands in until one is stored.
 export function channelAvatar(channel, name) {

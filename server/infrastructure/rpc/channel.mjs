@@ -54,7 +54,7 @@ export function createRpcChannel({ acpProcesses, pending = new Map(), logRuntime
   }
   function settleCancelledPrompt(id, sessionId) {
     let settled = acpProcesses.get(id)?.settleCancelledPrompt?.(sessionId) || false;
-    for (const [key, request] of pending) {
+    for (const request of pending.values()) {
       if (request.instanceId !== id || request.sessionId !== sessionId) continue;
       const error = pendingResultError(request.method, new Error('提供商未确认停止'));
       if (error.cause && !request.unconfirmed) {

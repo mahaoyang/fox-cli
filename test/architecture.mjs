@@ -8,7 +8,7 @@ async function walk(directory) {
   return (await Promise.all(entries.map(entry => entry.isDirectory() ? walk(path.join(directory, entry.name)) : /\.(?:js|mjs|cjs)$/.test(entry.name) ? [path.join(directory, entry.name)] : []))).flat();
 }
 const files = [
-  ...['server.mjs', 'proxy-tools.mjs', 'runtimes.mjs', 'simulation.mjs'].map(name => path.join(root, name)),
+  path.join(root, 'server.mjs'),
   ...(await Promise.all(['server', 'shared', 'public', 'electron'].map(dir => walk(path.join(root, dir))))).flat(),
 ].filter(file => !file.includes(path.sep + 'vendor' + path.sep));
 
@@ -28,7 +28,7 @@ for (const file of files) {
   const domain = name.startsWith('server/domain/');
   const foundation = name.startsWith('server/foundation/');
   const application = name.startsWith('server/application/');
-  const backend = name.startsWith('server/') || name === 'server.mjs' || name === 'proxy-tools.mjs' || name === 'runtimes.mjs' || name === 'simulation.mjs';
+  const backend = name.startsWith('server/') || name === 'server.mjs';
   const frontend = name.startsWith('public/');
   const desktop = name.startsWith('electron/');
 
@@ -52,6 +52,11 @@ for (const file of files) {
       if (component && name !== 'public/components/index.js') {
         assert.ok(name.startsWith(`public/components/${component}/`), `${name} must use the registered interface for ${component}`);
       }
+      // Transport and state never know the page; generic widgets never know a feature. The showcase is a demo page.
+      const own = name.split('/')[1], used = imported.split('/')[1];
+      if (own === 'core') assert.ok(imported.startsWith('shared/') || used === 'core', `${name} must stay independent of ${imported}`);
+      if (own === 'ui' && name !== 'public/ui/showcase.js') assert.ok(imported.startsWith('shared/') || ['core', 'ui'].includes(used), `${name} must not depend on ${imported}`);
+      if (own === 'features') assert.notEqual(used, 'components', `${name} must receive optional components through the app entry`);
       if (imported === 'public/components/index.js') assert.equal(name, 'public/app.js', 'Only the app entry loads optional components');
     }
     if (desktop && imported.startsWith('server/')) {
@@ -71,6 +76,26 @@ function checkCycles(file, trail = []) {
   visiting.delete(file); visited.add(file);
 }
 for (const file of graph.keys()) checkCycles(file);
+
+// Features may build on each other in one direction only; app.js wires callbacks the other way.
+const featureOf = file => /^public\/features\/([^/]+)\//.exec(relative(file))?.[1];
+const features = new Map();
+for (const [file, imports] of graph) {
+  const own = featureOf(file);
+  if (!own) continue;
+  if (!features.has(own)) features.set(own, new Set());
+  for (const used of imports.map(featureOf)) if (used && used !== own) features.get(own).add(used);
+}
+for (const start of features.keys()) {
+  const reach = new Set(), queue = [...features.get(start)];
+  for (const next of queue) if (!reach.has(next)) { reach.add(next); queue.push(...(features.get(next) || [])); }
+  assert.ok(!reach.has(start), `feature ${start} depends on itself through ${[...reach].join(', ')}`);
+}
+const frontendFolders = new Set(['core', 'features', 'ui', 'components']);
+for (const file of files) {
+  const [top, folder, rest] = relative(file).split('/');
+  if (top === 'public' && rest) assert.ok(frontendFolders.has(folder), `public/${folder} is not a frontend layer`);
+}
 console.log('PASS: acyclic production imports and application/transport boundary');
 
 // Layer directions are a contract, independent of the current directory names.
@@ -91,6 +116,23 @@ for (const [file, imports] of graph) {
     assert.doesNotMatch(source, /\b(?:req|res)\.(?:method|headers|writeHead|end|socket)\b/, 'application use cases must not operate HTTP objects');
     if (!file.includes('/state/')) assert.doesNotMatch(source, /\b(?:instances|conversations|sessions)\.(?:set|delete|clear)\(/, 'business collections must be changed by their state owner');
     assert.doesNotMatch(source, /entry\.events\.(?:push|splice|pop|shift|unshift|sort|reverse)\(/, 'history mutations must use the explicit history boundary');
+  }
+}
+// Business groups and resource kinds are a closed list; optional components never reach into each other.
+const backendFolders = {
+  application: ['profiles', 'connections', 'sessions', 'tasks', 'queues', 'live', 'network', 'system', 'state'],
+  infrastructure: ['persistence', 'providers', 'processes', 'durable-tasks', 'components', 'tools', 'network', 'rpc', 'events', 'files', 'logging', 'system'],
+};
+const componentOf = file => /^server\/infrastructure\/components\/([^/.]+)/.exec(relative(file))?.[1];
+const family = name => name.replace(/-auth$/, '');
+for (const [file, imports] of graph) {
+  const [top, own, folder, rest] = relative(file).split('/');
+  if (top === 'server' && rest && backendFolders[own]) assert.ok(backendFolders[own].includes(folder), `${relative(file)} is not in a known ${own} group`);
+  assert.doesNotMatch(sources.get(file).trim(), /^export \* from '[^']+';?$/, `${relative(file)} only forwards another module`);
+  const component = componentOf(file);
+  for (const used of imports.map(componentOf)) {
+    if (used && component && used !== 'shared') assert.equal(family(used), family(component), `${relative(file)} must not depend on component ${used}`);
+    if (used && !component) assert.equal(own, 'bootstrap', `${relative(file)} must receive optional components through bootstrap`);
   }
 }
 const entry = await fs.readFile(path.join(root, 'server.mjs'), 'utf8');

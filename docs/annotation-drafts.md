@@ -13,13 +13,13 @@
 
 模块边界：
 
-- `modules/annotation-drafts.js`：会话批注数据、持久化、迁移与提交快照，是批注的唯一数据源。
-- `modules/annotation-retention.js`：按会话隔离已删除内容，接收历史引用集合并释放无引用缓存；恢复时优先读取活动内容，缺失则创建空资源。不负责容量、持久化或焦点。
+- `features/composer/annotation-drafts.js`：会话批注数据、持久化、迁移与提交快照，是批注的唯一数据源。
+- `features/composer/annotation-retention.js`：按会话隔离已删除内容，接收历史引用集合并释放无引用缓存；恢复时优先读取活动内容，缺失则创建空资源。不负责容量、持久化或焦点。
 - `features/composer/annotation-cards.js`：无状态卡片视图，只接收数据和编辑、删除回调，不访问会话和框图。
 - `features/composer/annotation-projection.js`：卡片 DOM 的挂载、恢复与选区删除；通过 `annotationremove` 事件请求删除，不读取按钮结构、不修改草稿。卡片按 ID 在原位置替换；选区保护只作用于已聚焦的主输入框，不主动转移焦点。
 - `features/composer/prompt-document.js`：正文 DOM 读取、文本偏移和选区映射，排除批注投影节点。
 - `features/composer/prompt-undo.js`：正文与批注 ID 撤销快照、选区恢复与容量限制，通过回调发布历史仍引用的 ID，不访问 DOM 或批注内容。
-- `modules/prompt-editor.js`：组织正文输入、输入法、撤销和剪贴板，组合文档与投影接口，不操作批注数据。
+- `features/composer/prompt-editor.js`：组织正文输入、输入法、撤销和剪贴板，组合文档与投影接口，不操作批注数据。
 - `public/components/session-panels/flow-panel.js`：框图定位、就地编辑、实时更新，并将批注资源与卡片视图连接起来。
 - `features/composer/prompting.js`：发送编排，负责读取提交快照及处理成功、失败，不由视图清理草稿。
 

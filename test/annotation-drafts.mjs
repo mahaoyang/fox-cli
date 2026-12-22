@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { normalizeAnnotations } from '../shared/contracts/annotation-drafts.js';
-import { createAnnotationDrafts, annotationGraphId } from '../public/modules/annotation-drafts.js';
-import { createChatStorage } from '../public/modules/chat-storage.js';
+import { createAnnotationDrafts, annotationGraphId } from '../public/features/composer/annotation-drafts.js';
+import { createChatStorage } from '../public/features/composer/chat-storage.js';
 import { createSessionEditActions } from '../server/application/sessions/edit-actions.mjs';
 import { transferredWorkState } from '../server/application/sessions/transfer-settings.mjs';
 import { citeToken, draftCites } from '../shared/contracts/flow-cites.js';

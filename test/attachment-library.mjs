@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process';
 import { addFile, promptBlocks, collectAttachments } from '../server/infrastructure/files/attachments.mjs';
 import { listAttachments, deleteAttachments } from '../server/infrastructure/files/attachment-library.mjs';
 import { readAttachmentToken } from '../shared/contracts/attachment.js';
-import { setClipboardAttachments, writePromptClipboard, readPromptClipboard } from '../public/modules/prompt-clipboard.js';
+import { setClipboardAttachments, writePromptClipboard, readPromptClipboard } from '../public/features/composer/prompt-clipboard.js';
 const root = await fs.mkdtemp(path.join(os.tmpdir(), 'fox-library-'));
 let child;
 try {

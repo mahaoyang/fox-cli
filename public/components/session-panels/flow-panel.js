@@ -1,19 +1,19 @@
 import { loadComponentStyle } from '../../core/component-slots.js';
-import { initPromptEditor } from '../../modules/prompt-editor.js';
-import { bindUserInputFiles } from '../../modules/user-input.js';
+import { initPromptEditor } from '../../features/composer/prompt-editor.js';
+import { bindUserInputFiles } from '../../features/composer/user-input.js';
 import { createStorybookViewport } from './storybook-viewport.js';
 import { storybookExample, storybookInstructionRequest } from './storybook-content.js';
 import { normalizeStorybook, latestStorybook, renderStorybook, storybookLines } from './storybook.js';
 import { createAnnotationCards } from '../../features/composer/annotation-cards.js';
-import { annotationGraphId, createAnnotationDrafts } from '../../modules/annotation-drafts.js';
+import { annotationGraphId, createAnnotationDrafts } from '../../features/composer/annotation-drafts.js';
 import { flowInstructionToken } from '../../../shared/contracts/flow-instruction.js';
-import { readCites, citeLocation } from '../../modules/flow-cites.js';
+import { readCites, citeLocation } from '../../../shared/contracts/flow-cites.js';
 import { flowExample, flowInstructionRequest } from './flow-panel-content.js';
-import { api } from '../../modules/api.js';
+import { api } from '../../core/api.js';
 import { createFlowLiveClient } from './flow-live.js';
-import { renderMarkdown } from '../../output.js';
+import { renderMarkdown } from '../../ui/markdown.js';
 import { latestFlow, normalizeFlow } from './flow-data.js';
-import { positionHoverCard } from '../../modules/hover-cards.js';
+import { positionHoverCard } from '../../ui/hover-cards.js';
 
 export function createFlowPanel({ selected = () => null, annotations, realtime = true, storybook = false, liveOnly = false } = {}) {
   const slot = document.querySelector('template[data-component-slot="workspace-panels"]');

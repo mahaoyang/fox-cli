@@ -87,7 +87,7 @@ SSE 慢连接积压超过 1 MiB 后断开，由浏览器重连并恢复持久历
 
 ## 异步视图归属
 
-服务端任务与队列分别由 application/tasks/session-runner.mjs 和 queue.mjs 执行，页面不持有队列消费权；断开页面后继续，重启后不自动恢复执行。
+服务端任务与队列分别由 `foundation/task-runner.mjs` 和 `application/queues/controller.mjs` 执行，页面不持有队列消费权；断开页面后继续，重启后不自动恢复执行。
 
 视图状态、会话运行状态和持久状态的前端投影分别由 `view-scope.js`、`session-activity.js`、`resource-state.js` 管理。异步响应先核对视图版本，再修改消息、选择或加载提示；只核对 sessionId 不能识别 A→B→A 的旧访问。会话任务结束仍更新原任务状态，导航不取消后台工作。快照合并通过 `profile-state.js` 保持对象引用和本地选择。
 

@@ -3,8 +3,8 @@ import { contentText } from '../../shared/policies/content.js';
 
 // ACP streams can emit one update per output chunk. Persist one bounded card per
 // invocation; the live update is still published untouched to the renderer.
-export const TOOL_HISTORY_OUTPUT_BYTES = 16 * 1024;
-export const TOOL_HISTORY_INPUT_BYTES = 8 * 1024;
+const TOOL_HISTORY_OUTPUT_BYTES = 16 * 1024;
+const TOOL_HISTORY_INPUT_BYTES = 8 * 1024;
 const utf8 = new TextEncoder();
 const OUTPUT_MARKER = '\n… (Fox 历史预览已截断)';
 const INPUT_MARKER = '… (Fox 历史输入已截断)';

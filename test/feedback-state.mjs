@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { beginConnection, connectionStatus } from '../public/modules/connection-state.js';
-import { configureNotifications, captureNotificationScope, notificationIsCurrent, scopedNotificationError, syncNotificationScope } from '../public/modules/notifications.js';
-import { api } from '../public/modules/api.js';
+import { beginConnection, connectionStatus } from '../public/core/connection-state.js';
+import { configureNotifications, captureNotificationScope, notificationIsCurrent, scopedNotificationError, syncNotificationScope } from '../public/core/notifications.js';
+import { api } from '../public/core/api.js';
 const a = { id: 'a', status: 'stopped' }, b = { id: 'b', status: 'stopped' };
 const first = beginConnection(a.id), second = beginConnection(a.id);
 assert.equal(connectionStatus(a), 'connecting');

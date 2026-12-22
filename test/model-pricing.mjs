@@ -43,7 +43,7 @@ assert.equal(await cached.refreshMissingCodexPrices(missing, load), false);
 assert.equal(requests, 1);
 console.log('PASS: missing-only fetch, concurrent requests, persistent cooldown and cached prices');
 
-const { createCodexPriceCache } = await import('../server/infrastructure/codex-pricing.mjs');
+const { createCodexPriceCache } = await import('../server/infrastructure/providers/codex-pricing.mjs');
 const { mkdtemp, rm } = await import('node:fs/promises');
 const { tmpdir } = await import('node:os');
 const { join } = await import('node:path');
@@ -136,7 +136,7 @@ assert.equal(antigravityModelRate(agyChoices[6], agyChoices), '1×');
 assert.equal(antigravityModelRate(agyChoices[7], agyChoices), '0.5×');
 console.log('PASS: Antigravity static reference prices and Orchestrator unknown pricing');
 
-const { createViewScope } = await import('../public/modules/view-scope.js');
+const { createViewScope } = await import('../public/core/view-scope.js');
 try {
   const controls = new Map();
   let renders = 0;

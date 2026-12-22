@@ -1,7 +1,7 @@
-import { bindMessagePaths } from '../../modules/local-paths.js';
-import { $ } from '../../modules/ui.js';
-import { api } from '../../modules/api.js';
-import { renderTranscriptMessage, enhanceTranscript } from '../../modules/transcript.js';
+import { bindMessagePaths } from '../conversation/local-paths.js';
+import { $ } from '../../ui/dom.js';
+import { api } from '../../core/api.js';
+import { renderTranscriptMessage, enhanceTranscript } from '../conversation/transcript.js';
 import { createHistoryPageBuffer } from './page-buffer.js';
 
 export function initHistoryPreview() {

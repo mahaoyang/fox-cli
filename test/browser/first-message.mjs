@@ -72,7 +72,7 @@ try {
   // Empty template choices remain CLI defaults in both paths, rather than
   // automatic creation borrowing model/effort from the connected runtime.
   await page.evaluate(async instanceId => {
-    const { rememberBrowserPreference } = await import('/modules/preferences.js');
+    const { rememberBrowserPreference } = await import('/core/preferences.js');
     rememberBrowserPreference('active-tab', JSON.stringify({ instanceId, sessionId: null }));
   }, other.id);
   await page.reload();

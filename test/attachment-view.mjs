@@ -1,6 +1,6 @@
 import { attachmentToken } from '../shared/contracts/attachment.js';
 import assert from 'node:assert/strict';
-import { renderTranscriptMessage } from '../public/modules/transcript.js';
+import { renderTranscriptMessage } from '../public/features/conversation/transcript.js';
 const path='\\\\wsl.localhost\\Ubuntu\\home\\中文目录';
 const text=`⟦latest.yml (6)⟧⟦目录:${encodeURIComponent(path)}⟧ 你好\n<script>alert(1)</script>`;
 const html=renderTranscriptMessage({role:'user',text},0);

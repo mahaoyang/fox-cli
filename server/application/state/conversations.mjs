@@ -1,7 +1,7 @@
 import { copySettings } from '../../domain/creation-settings.mjs';
 import { sessionWorkSettings } from '../../../shared/policies/settings.js';
 
-export function createConversationCatalog({ conversationState, conversations, sessions, instances, changed, checkpoint }) {
+export function createConversationCatalog({ conversationState, conversations, instances, changed, checkpoint }) {
 // Default names use the first free positive number across all accounts.
 function nextSessionTitle() {
   const used = new Set();

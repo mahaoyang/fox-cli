@@ -57,7 +57,7 @@ try {
   });
   await page.goto(base + '/background-fixture');
   await page.evaluate(async () => {
-    window.renderBackgroundTasks = (await import('/modules/background-tasks.js')).createBackgroundTasksView(scope => { window.modelLock = scope; });
+    window.renderBackgroundTasks = (await import('/features/conversation/background-tasks.js')).createBackgroundTasksView(scope => { window.modelLock = scope; });
     window.renderBackgroundTasks(undefined, 0);
   });
   const dialog = page.getByRole('dialog', { name: '后台任务' });

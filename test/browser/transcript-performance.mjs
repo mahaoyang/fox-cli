@@ -13,7 +13,7 @@ try {
   });
   await page.goto('http://fox.test/');
   const links = await page.evaluate(async () => {
-    const { renderMarkdown } = await import('/output.js');
+    const { renderMarkdown } = await import('/ui/markdown.js');
     const output = document.createElement('div');
     output.innerHTML = renderMarkdown('访问 https://example.com/指南，继续。 www.example.com！ user@example.com。 [详情](https://example.com/甲，乙) https://example.com/ａｂ。');
     return {
@@ -30,7 +30,7 @@ try {
     'https://example.com/ａｂ',
   ]);
   const result = await page.evaluate(async () => {
-    const { createTranscriptRenderer } = await import('/modules/transcript-renderer.js');
+    const { createTranscriptRenderer } = await import('/features/conversation/transcript-renderer.js');
     const render = createTranscriptRenderer(), box = document.querySelector('#messages');
     let parses = 0;
     const parse = marked.parse;
@@ -61,7 +61,7 @@ try {
   });
   assert.deepEqual(result, { initialParses: 100, extraParses: 0, retained: true, open: true, restored: true, liveStable: true, liveRemoved:true, switched: true });
   const layouts = await page.evaluate(async () => {
-    const { createTranscriptRenderer } = await import('/modules/transcript-renderer.js');
+    const { createTranscriptRenderer } = await import('/features/conversation/transcript-renderer.js');
     const previous = document.querySelector('#messages');
     const box = previous.cloneNode(false);
     delete box.dataset.quietBound;
@@ -102,7 +102,7 @@ try {
     assert.ok(Math.abs((group.textX - group.iconX) - (steps[0].textX - steps[0].iconX)) < 0.5);
   }
   const quietRun = await page.evaluate(async () => {
-    const { createTranscriptRenderer } = await import('/modules/transcript-renderer.js');
+    const { createTranscriptRenderer } = await import('/features/conversation/transcript-renderer.js');
     const box = document.createElement('div');
     box.className = 'messages';
     document.body.append(box);
@@ -134,7 +134,7 @@ try {
   });
   assert.deepEqual(quietRun, { folded: true, expanded: true, collapsed: true });
   const markerOffsets = await page.evaluate(async () => {
-    const { renderTranscriptMessage } = await import('/modules/transcript.js');
+    const { renderTranscriptMessage } = await import('/features/conversation/transcript.js');
     const messages = document.querySelector('#messages');
     messages.innerHTML = renderTranscriptMessage({ role: 'user', text: '第一行\n第二行' }, 0);
     const marker = messages.querySelector('.user-marker .lucide');

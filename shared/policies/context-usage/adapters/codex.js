@@ -3,7 +3,7 @@ import { requestUsage } from '../request-usage.js';
 import { modelWindow } from './model-windows.js';
 // Matches Codex 0.165.0 protocol/TUI percent_of_context_window_remaining.
 // https://github.com/openai/codex/blob/rust-v0.165.0/codex-rs/protocol/src/protocol.rs
-export const CODEX_BASELINE_TOKENS = 12000;
+const CODEX_BASELINE_TOKENS = 12000;
 export function codexRequestUsage(last) {
   const input = count(last?.inputTokens), cacheRead = count(last?.cachedInputTokens);
   return requestUsage({

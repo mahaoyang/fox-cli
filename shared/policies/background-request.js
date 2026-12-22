@@ -50,7 +50,3 @@ export function parseBackgrounds(text) {
 export function backgroundError(text) {
   return parseBackgrounds(text).find(task => task.error)?.error || '';
 }
-
-export function parseBackground(text) {
-  return parseBackgrounds(text)[0] || null;
-}

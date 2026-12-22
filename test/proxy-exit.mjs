@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { initProxy } from '../public/modules/proxy.js';
+import { initProxy } from '../public/features/profiles/proxy.js';
 
 const nodes = new Map();
 globalThis.document = { createElement: () => ({}), querySelector(selector) {

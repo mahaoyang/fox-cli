@@ -1,0 +1,103 @@
+import { contextTooltip } from '../../../shared/policies/context-usage/index.js';
+import { agentAccountCapabilities } from '../../../shared/policies/agent-features.js';
+import { effortNames, effortChoices, effortOption } from '../../../shared/policies/reasoning.js';
+
+const CONTEXT_SNAPSHOT_LIMIT = 64;
+// The bar drops provider and family prefixes that carry little; the menu and hover keep full names.
+const barModelName = name => String(name)
+  .replace(/^.*[\/,](?=.)/, '')
+  .replace(/^(gpt|gemini|claude)[- ](?=.)/i, '')
+  .replace(/^deepseek(?=$|[- ])/i, 'ds')
+  .replace(/^Orchestrator \((.+)\)$/i, 'Orch $1')
+  .replace(/\b(\d)-(\d)\b/g, '$1.$2') // a hyphenated version number, as in sonnet-4-6
+  .replace(/-/g, ' ');
+
+export function createContextState({ state, selected }) {
+  const contextSnapshots = new Map();
+  function currentModel() {
+    return state.configOptions.find(option => option.id === 'model')?.currentValue;
+  }
+  function contextKey(item, sessionId, model) { return `${item.id}:${sessionId}:${model || ''}`; }
+
+  // Keep model changes, context invalidation and queued choices on the same state path.
+  function setContextUsage(context, { invalidate = false } = {}) {
+    state.contextDetails = context;
+    state.contextUsage = context?.percentage ?? null;
+    const item = selected(), sessionId = item?.sessionId;
+    if (!item || !sessionId || (!context && !invalidate)) return;
+    const key = contextKey(item, sessionId, currentModel());
+    contextSnapshots.delete(key);
+    if (!context) return;
+    contextSnapshots.set(key, context);
+    while (contextSnapshots.size > CONTEXT_SNAPSHOT_LIMIT) contextSnapshots.delete(contextSnapshots.keys().next().value);
+  }
+  function restoreContextUsage() {
+    const item = selected();
+    if (!item?.sessionId) return false;
+    const key = contextKey(item, item.sessionId, currentModel());
+    const cached = contextSnapshots.get(key);
+    if (!cached) return false;
+    setContextUsage(cached);
+    return true;
+  }
+  function setConfigOptions(options) {
+    const model = currentModel();
+    state.configOptions = options || [];
+    if (model !== currentModel()) setContextUsage(null);
+  }
+  return { currentModel, setContextUsage, restoreContextUsage, setConfigOptions };
+}
+
+export function createModelUsage({ modelBlocked = () => false, $, state, selected, modelChoices, supports, pendingModelOptions, modelRate, renderChatTarget, renderCreditPlaceholder }) {
+  function composerModel() {
+    const option = state.configOptions.find(o => o.id === 'model');
+    const value = pendingModelOptions()?.model || (!selected()?.sessionId && selected()?.settings?.model) || option?.currentValue;
+    return modelChoices().find(o => o.value === value) || { value };
+  }
+  function renderUsage() {
+    renderChatTarget();
+    $('#composer-defaults').disabled = !selected();
+    const hasSession = !!selected()?.sessionId;
+    const option = state.configOptions.find(o => o.id === 'model');
+    const pending = pendingModelOptions();
+    const model = composerModel();
+    const { value } = model;
+    if (selected()?.provider === 'antigravity') renderCreditPlaceholder();
+    const modelName = model?.name || value || '模型待确认';
+    const modelLabel = barModelName(modelName);
+    const rate = value ? modelRate(model) : '';
+    $('#model-label').textContent = modelLabel;
+    $('#model-rate').textContent = rate ? `· ${rate}` : '';
+    $('#current-model').title = value ? `${value}${rate ? ` · ${selected()?.provider === 'codex' ? '价格估算' : '积分倍率'} ${rate}` : ''} · ${pending?.model ? '待当前任务结束后生效' : '点击切换模型'}` : '切换模型';
+    const depth = effortOption(state.configOptions);
+    $('#current-effort').classList.toggle('hidden', !effortChoices(depth).length || !!(pending?.model && pending.model !== option?.currentValue));
+    $('#current-model').classList.toggle('setting-pending', !!pending?.model && pending.model !== option?.currentValue);
+    $('#current-effort').classList.toggle('setting-pending', !!pending?.effort && pending.effort !== depth?.currentValue);
+    const depthValue = pending?.effort || (hasSession ? depth?.currentValue : selected()?.settings?.reasoningEffort || depth?.currentValue);
+    const effortLabel = effortNames[depthValue] || (depthValue && depthValue !== 'default' ? depthValue : '深度待确认');
+    $('#effort-label').textContent = effortLabel;
+    $('#current-effort').title = `${effortLabel} · ${pending?.effort ? '待当前任务结束后生效' : '选择思维深度'}`;
+    const locked = modelBlocked();
+    const modelLocked = locked && selected()?.provider !== 'ccr';
+    const hint = '后台任务运行中，结束后可切换';
+    if (locked) {
+      $('#current-effort').title = hint;
+      $('#effort-menu').classList.add('hidden');
+    }
+    if (modelLocked) {
+      $('#current-model').title = hint;
+      document.querySelectorAll('.model-surface').forEach(el => el.classList.add('hidden'));
+    }
+    $('#current-effort').disabled = locked || (state.busy && !state.replyPending && !state.compacting) || (!hasSession && selected()?.status !== 'running');
+    // Without a session the list comes from the profile catalog. A running profile can open the picker, which re-requests the catalog when the list is still empty.
+    $('#current-model').disabled = modelLocked || (!hasSession && selected()?.status !== 'running');
+    $('#compact-button').disabled = !hasSession || selected()?.status !== 'running' || !supports('compact');
+    const percentage = hasSession ? state.contextUsage : null;
+    const showEstimatedPercentage = state.contextDetails?.percentageEstimated && !state.contextDetails.hideEstimateMark;
+    $('#context-usage').innerHTML = percentage == null ? '上下文 —' : `上下文 <strong class="context-percentage">${showEstimatedPercentage ? '≈' : ''}${percentage.toFixed(1)}%</strong>`;
+    const context = hasSession ? state.contextDetails : null;
+    $('#context-usage').title = contextTooltip(context, { brief: agentAccountCapabilities(selected()?.provider).briefContext });
+    $('#context-usage').classList.toggle('usage-high', percentage >= 80);
+  }
+  return { composerModel, render: renderUsage };
+}

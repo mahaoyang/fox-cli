@@ -1,8 +1,7 @@
 import { connectProfileEvents } from '../../core/profile-events.js';
-import { acceptTaskActivity } from '../../modules/session-activity.js';
-import { clearConnection } from '../../modules/connection-state.js';
-import { api } from '../../modules/api.js';
-import { $ } from '../../modules/ui.js';
+import { acceptTaskActivity } from '../../core/session-activity.js';
+import { clearConnection } from '../../core/connection-state.js';
+import { api } from '../../core/api.js';
 
 // The per-account server-sent event stream: tasks, activity, queue, status and ACP updates for the selected account.
 export function createSessionEvents({ bindProfileExtensions, acceptInit, acceptQueueSnapshot, acceptSession, activityFor, applyCreatedSession, composerDefaults, conversationScope, focused, handleUpdate, hasSessionLoad, loginInfo, openModels, queueKey, rebuildCommands, refreshProfileModels, reportQueueAttention, renderCancelReply, renderCreditPlaceholder, renderList, renderMessages, renderQueue, renderSessions, replaceHistory, resetLogin, resources, sessionActivity, setConfigOptions, setContextUsage, setStatus, showExternalUrl, showLogin, showPermission, dismissPermission, state }) {
@@ -73,7 +72,7 @@ export function createSessionEvents({ bindProfileExtensions, acceptInit, acceptQ
       }
       for (const task of data.tasks || []) acceptTaskSnapshot(item, task);
       for (const queue of data.queues || []) acceptQueueSnapshot(item, queue);
-      setStatus(data.status); renderSessions(); renderMessages(); if (data.status === 'running') void refreshProfileModels(item);  });
+      setStatus(); renderSessions(); renderMessages(); if (data.status === 'running') void refreshProfileModels(item);  });
     // Status broadcasts describe runtime state; navigation belongs to explicit
     // selection/creation acknowledgements, which also migrate drafts atomically.
     onEvent('status', data => {
@@ -97,7 +96,7 @@ export function createSessionEvents({ bindProfileExtensions, acceptInit, acceptQ
         renderCreditPlaceholder(); setContextUsage(null); renderCancelReply();
       }
       renderSessions();
-      if (data.init) acceptInit(data.init); if (data.session && data.sessionId === item.sessionId && !hasSessionLoad(item.id)) acceptSession(data.session); setStatus(data.status); renderList();
+      if (data.init) acceptInit(data.init); if (data.session && data.sessionId === item.sessionId && !hasSessionLoad(item.id)) acceptSession(data.session); setStatus(); renderList();
     });
     onEvent('conversations', data => {
       // Hydrate work before publishing selection: rendering an empty queue/draft can

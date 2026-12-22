@@ -1,27 +1,12 @@
-import { readJson, writeJson } from '../persistence/json.mjs';
+import { readJson } from '../persistence/json.mjs';
 import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
+import { describeBundledTool, publishBundledFiles } from './shared/bundled-skill.mjs';
+import { maskSecret, parseAssignments, parseJsonObject, parseSingleToken, toolConfigPath, writeToolConfig } from './shared/tool-config.mjs';
 
-export const BUILTIN_FISH_AUDIO_ID = 'builtin:fish-audio';
+const BUILTIN_FISH_AUDIO_ID = 'builtin:fish-audio';
 const DEFAULT_BASE_URL = 'https://api.fish.audio';
 
-export function getFishAudioConfigPath(env = process.env) {
-  const override = String(env.FISH_AUDIO_CONFIG_FILE || '').trim();
-  if (override) {
-    return override.startsWith('~') ? path.join(os.homedir(), override.slice(1)) : path.resolve(override);
-  }
-  const xdg = String(env.XDG_CONFIG_HOME || '').trim();
-  const root = xdg || path.join(os.homedir(), '.config');
-  return path.join(root, 'fish-audio', 'config.json');
-}
-
-function maskSecret(value) {
-  const s = String(value || '').trim();
-  if (!s) return '';
-  if (s.length <= 8) return `${s.slice(0, 2)}****`;
-  return `${s.slice(0, 4)}****${s.slice(-4)}`;
-}
+const getFishAudioConfigPath = (env = process.env) => toolConfigPath(env, 'FISH_AUDIO_CONFIG_FILE', 'fish-audio');
 
 function readConfigFile(filePath) {
   const data = readJson(filePath, {});
@@ -29,12 +14,7 @@ function readConfigFile(filePath) {
   return data;
 }
 
-function writeConfigFile(filePath, data) {
-  fs.mkdirSync(path.dirname(filePath), { recursive: true });
-  writeJson(filePath, data);
-}
-
-export function resolveFishAudioCredentials(env = process.env) {
+function resolveFishAudioCredentials(env = process.env) {
   const filePath = getFishAudioConfigPath(env);
   const data = readConfigFile(filePath);
   const fileKey = String(data.api_key || '').trim();
@@ -58,7 +38,7 @@ export function fishAudioAgentEnv(base = process.env) {
   return out;
 }
 
-export function getFishAudioConfig() {
+function getFishAudioConfig() {
   const creds = resolveFishAudioCredentials();
   return {
     configPath: creds.configPath,
@@ -69,7 +49,7 @@ export function getFishAudioConfig() {
   };
 }
 
-export function exportFishAudioConfig() {
+function exportFishAudioConfig() {
   const creds = resolveFishAudioCredentials();
   if (!creds.apiKey) throw new Error('Fish Audio 尚未配置');
   return {
@@ -78,7 +58,7 @@ export function exportFishAudioConfig() {
   };
 }
 
-export function saveFishAudioConfig({ apiKey, baseUrl } = {}) {
+function saveFishAudioConfig({ apiKey, baseUrl } = {}) {
   const key = String(apiKey || '').trim();
   if (!key) {
     throw new Error('请填写 Fish Audio API Key');
@@ -88,73 +68,56 @@ export function saveFishAudioConfig({ apiKey, baseUrl } = {}) {
   data.api_key = key;
   data.base_url = String(baseUrl || data.base_url || DEFAULT_BASE_URL).trim().replace(/\/+$/, '') || DEFAULT_BASE_URL;
   delete data.updated_at;
-  writeConfigFile(filePath, data);
+  writeToolConfig(filePath, data);
   return getFishAudioConfig();
 }
 
-export function parseFishAudioImportText(rawText) {
+function parseFishAudioImportText(rawText) {
   const text = String(rawText || '').trim();
   if (!text) throw new Error('请粘贴或选择包含 Fish Audio API Key 的内容');
 
-  try {
-    const parsed = JSON.parse(text);
-    if (parsed && typeof parsed === 'object') {
-      const key = parsed.api_key ?? parsed.apiKey ?? parsed.ApiKey ?? parsed.token ?? parsed.FISH_AUDIO_API_KEY;
-      const baseUrl = parsed.base_url ?? parsed.baseUrl ?? parsed.FISH_AUDIO_BASE_URL;
-      if (key) {
-        return {
-          apiKey: String(key).trim(),
-          baseUrl: baseUrl ? String(baseUrl).trim() : undefined,
-        };
-      }
+  const parsed = parseJsonObject(text);
+  if (parsed) {
+    const key = parsed.api_key ?? parsed.apiKey ?? parsed.ApiKey ?? parsed.token ?? parsed.FISH_AUDIO_API_KEY;
+    const baseUrl = parsed.base_url ?? parsed.baseUrl ?? parsed.FISH_AUDIO_BASE_URL;
+    if (key) {
+      return {
+        apiKey: String(key).trim(),
+        baseUrl: baseUrl ? String(baseUrl).trim() : undefined,
+      };
     }
-  } catch {
-    // not JSON, continue
   }
 
-  let apiKey = '';
-  let baseUrl = '';
-  for (const rawLine of text.split(/\r?\n/)) {
-    const line = rawLine.trim().replace(/^export\s+/i, '');
-    if (!line || line.startsWith('#')) continue;
-    const match = line.match(/^([A-Za-z0-9_.-]+)\s*[:=]\s*(.+)$/);
-    if (!match) continue;
-    const key = match[1].toLowerCase();
-    const val = match[2].trim().replace(/^['"]|['"]$/g, '');
-    if (['fish_audio_api_key', 'api_key', 'apikey', 'token'].includes(key)) {
-      apiKey = val;
-    } else if (['fish_audio_base_url', 'base_url', 'baseurl'].includes(key)) {
-      baseUrl = val;
-    }
-  }
+  const { apiKey, baseUrl } = parseAssignments(text, {
+    apiKey: ['fish_audio_api_key', 'api_key', 'apikey', 'token'],
+    baseUrl: ['fish_audio_base_url', 'base_url', 'baseurl'],
+  });
   if (apiKey) {
     return { apiKey, baseUrl: baseUrl || undefined };
   }
 
-  const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
-  if (lines.length === 1 && !/\s/.test(lines[0]) && lines[0].length >= 8) {
-    return { apiKey: lines[0] };
-  }
+  const token = parseSingleToken(text);
+  if (token) return { apiKey: token };
 
   throw new Error('未能识别 Fish Audio API Key，请提供包含 api_key 的 JSON、.env 或单行 Key');
 }
 
-export function importFishAudioConfig({ text } = {}) {
+function importFishAudioConfig({ text } = {}) {
   const parsed = parseFishAudioImportText(text);
   return saveFishAudioConfig(parsed);
 }
 
-export function clearFishAudioConfig() {
+function clearFishAudioConfig() {
   const filePath = getFishAudioConfigPath();
   if (!fs.existsSync(filePath)) return getFishAudioConfig();
   const data = readConfigFile(filePath);
   delete data.api_key;
   delete data.updated_at;
-  writeConfigFile(filePath, data);
+  writeToolConfig(filePath, data);
   return getFishAudioConfig();
 }
 
-export async function testFishAudioConnection({ fetchImpl = fetch } = {}) {
+async function testFishAudioConnection({ fetchImpl = fetch } = {}) {
   const creds = resolveFishAudioCredentials();
   if (!creds.apiKey) {
     throw new Error('尚未配置 Fish Audio API Key');
@@ -173,7 +136,7 @@ export async function testFishAudioConnection({ fetchImpl = fetch } = {}) {
   return { ok: true, status: resp.status };
 }
 
-export async function synthesizeFishAudioPreview({ referenceId, text, model = 's1', fetchImpl = fetch } = {}) {
+async function synthesizeFishAudioPreview({ referenceId, text, model = 's1', fetchImpl = fetch } = {}) {
   const creds = resolveFishAudioCredentials();
   if (!creds.apiKey) {
     throw new Error('尚未配置 Fish Audio API Key，请先在设置 → 云厂商 → Fish Audio 中配置');
@@ -208,7 +171,7 @@ export async function synthesizeFishAudioPreview({ referenceId, text, model = 's
   return { buffer: buf, contentType: resp.headers.get('content-type') || 'audio/mpeg' };
 }
 
-export function createFishAudioRoutes() {
+function createFishAudioRoutes() {
   return async ({ req, res, url, body, sendJson }) => {
     if (url.pathname === '/api/fish-audio/test' && req.method === 'POST') {
       try {
@@ -236,46 +199,17 @@ export function createFishAudioRoutes() {
   };
 }
 
-function publishSkill({ ROOT = '', DATA }) {
-  const homeDir = path.join(DATA, 'fish-audio');
-  const skillPath = path.join(homeDir, 'SKILL.md');
-  const bundledPath = ROOT ? path.join(ROOT, 'vendor', 'fish-audio', 'SKILL.md') : '';
-  try {
-    if (bundledPath && fs.existsSync(bundledPath)) {
-      fs.mkdirSync(homeDir, { recursive: true });
-      const content = fs.readFileSync(bundledPath, 'utf8');
-      if (!fs.existsSync(skillPath) || fs.readFileSync(skillPath, 'utf8') !== content) {
-        fs.writeFileSync(skillPath, content, 'utf8');
-      }
-    }
-  } catch {
-    // ignore sync errors
-  }
-}
-
-export function getBuiltinFishAudioTool({ ROOT = '', DATA }) {
-  const homeDir = path.join(DATA, 'fish-audio');
-  const skillPath = path.join(homeDir, 'SKILL.md');
-  const bundledPath = ROOT ? path.join(ROOT, 'vendor', 'fish-audio', 'SKILL.md') : '';
-  const effectiveSkillPath = fs.existsSync(skillPath) ? skillPath : (bundledPath && fs.existsSync(bundledPath) ? bundledPath : '');
-  return {
-    id: BUILTIN_FISH_AUDIO_ID,
-    name: 'fish-audio',
-    displayName: 'Fish Audio',
-    path: fs.existsSync(homeDir) ? homeDir : path.dirname(effectiveSkillPath || homeDir),
-    description: 'Fish Audio 语音合成（TTS）与频道音色管理，支持音色试听',
-    contractPath: effectiveSkillPath,
-    exists: Boolean(effectiveSkillPath),
-    builtin: true,
-  };
-}
+const describe = paths => describeBundledTool({
+  ...paths, id: BUILTIN_FISH_AUDIO_ID, name: 'fish-audio', displayName: 'Fish Audio',
+  description: 'Fish Audio 语音合成（TTS）与频道音色管理，支持音色试听',
+});
 
 export function createFishAudioComponent(paths) {
-  publishSkill(paths);
+  publishBundledFiles({ ...paths, name: 'fish-audio' });
   return {
     id: BUILTIN_FISH_AUDIO_ID,
     route: createFishAudioRoutes(),
-    describe: () => getBuiltinFishAudioTool(paths),
+    describe: () => describe(paths),
     settings: {
       key: 'fish-audio-config',
       read: getFishAudioConfig,

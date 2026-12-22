@@ -1,7 +1,7 @@
 import { quotaValues, usageAdapter } from './adapters.js';
 import { storeProfileUsage, usageFor } from './profile-quota.js';
-import { $, esc } from '../../modules/ui.js';
-import { api } from '../../modules/api.js';
+import { $, esc } from '../../ui/dom.js';
+import { api } from '../../core/api.js';
 export const accountUsage = {
   read: usageFor,
   row(item) {

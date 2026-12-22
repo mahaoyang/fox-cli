@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createRpcChannel } from '../server/infrastructure/rpc/channel.mjs';
 import { createLazyHistory } from '../server/foundation/lazy-history.mjs';
 import { createPeriodicTask } from '../server/foundation/periodic-task.mjs';
-import { createShutdown } from '../server/application/maintenance/shutdown.mjs';
+import { createShutdown } from '../server/application/system/shutdown.mjs';
 import { createConversationState, createProfileState } from '../server/application/state/catalog.mjs';
 import { editHistory } from '../server/domain/history.mjs';
 

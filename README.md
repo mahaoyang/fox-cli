@@ -120,17 +120,19 @@ Enter 在空闲时发送，当前任务执行中或已有待处理消息时追�
 ## 代码结构与维护
 
 - `server.mjs`：HTTP 路由、运行进程与会话生命周期的编排。
-- `server/acp.mjs`：JSON-RPC 请求、通知、权限和更新分发。
-- `server/profiles.mjs`：配置导入、用户目录、会话目录登记与删除沙箱；目录清理统一经过这里。
-- `server/login.mjs`：登录暂存、凭据事务提交；取消或失败保留旧凭据。
-- `server/proxy.mjs`、`proxy-tools.mjs`：SS/HY2 解析、代理节点与出口检测。
-- `server/http.mjs`：JSON 响应、请求体与静态资源类型。
-- `public/app.js`：对话、会话选择、消息流、队列与压缩的编排。
-- `public/modules/`：公共 UI/API 工具、状态图标（`indicators.js`）、设置、代理、布局和草稿/队列持久化。
-- `public/output.js`：ACP 内容格式化、Markdown 清洗与长输出折叠。
+- `server/bootstrap/acp.mjs`：JSON-RPC 请求、通知、权限和更新分发。
+- `server/infrastructure/files/profiles.mjs`：配置导入、用户目录、会话目录登记与删除沙箱；目录清理统一经过这里。
+- `server/application/profiles/login-actions.mjs`：登录暂存、凭据事务提交；取消或失败保留旧凭据。
+- `server/infrastructure/network/proxy.mjs`、`proxy-tools.mjs`：SS/HY2 解析、代理节点与出口检测。
+- `server/transport/http.mjs`：JSON 响应、请求体与静态资源类型。
+- `public/app.js`：组装功能模块并启动界面。
+- `public/core/`、`public/ui/`：请求、状态与事件；通用控件、提示和样式。
+- `public/features/`：导航、对话、输入、历史、模型、账户、会话和设置。
+- `public/components/`：可选组件。目录约定见 [整体架构](docs/architecture.md)。
+- `public/ui/markdown.js`：ACP 内容格式化、Markdown 清洗与长输出折叠。
 - `runtimes.mjs`、`simulation.mjs`：运行时版本管理与模拟 ACP。
 
-模块通过显式参数接收状态与回调，不复制全局状态。入口负责初始化和加载；公共 DOM、转义、API 请求与提示复用 `modules/ui.js`。新增删除路径应复用现有沙箱校验，不能仅凭前端勾选判断权限。
+模块通过显式参数接收状态与回调，不复制全局状态。入口负责初始化和加载；公共 DOM、转义、API 请求与提示复用 `ui/dom.js`。新增删除路径应复用现有沙箱校验，不能仅凭前端勾选判断权限。
 
 运行 `npm run test:full` 检查运行时、ACP 集成、模拟、自动压缩、压缩队列和草稿持久化。集成测试使用隔离的数据目录与模拟 CLI，不操作正式账号。
 
@@ -158,7 +160,7 @@ Windows 原生数据保存于 Windows 用户目录 `.fox-cli-manager`；WSL 模�
 
 代码职责：`electron/` 负责 Windows 窗口、原生目录桥接和后端生命周期；
 `server/` 负责 ACP、配置沙箱、进程、登录、HTTP 及原子存储；
-`server/infrastructure/files/paths.mjs` 统一目录规范化；`public/modules/` 负责前端交互；`resource-state.js` 统一配置/会话状态的保存，`preferences.js` 区分应用默认值与浏览器界面偏好。
+`server/infrastructure/files/paths.mjs` 统一目录规范化；`public/core/resource-state.js` 统一配置/会话状态的保存，`public/core/preferences.js` 保存浏览器界面偏好，`public/features/settings/form-defaults.js` 保存应用默认值。
 Kiro 品牌图标来源：https://kiro.dev/icon.svg 。
 
 对话历史首次仅渲染约三屏（估算 60–150 行），接近顶部时分批展开更早消息，显示呼吸加载提示并保持视口位置。
@@ -193,7 +195,7 @@ requires_openai_auth = true
 
 获取登录链接采用设备码登录，显示链接和验证码。账号须允许设备码登录；在临时独立目录授权成功后才替换原凭据，取消或失败保留旧账号。也可导入已有登录。
 
-通信采用官方推荐的 `codex app-server --listen stdio://`，独立 JSON Lines 适配器，不套用 Kiro ACP 协议。共享界面消费统一的消息、工具、上下文与压缩状态；每种 CLI 的协议和登录实现在 `server/providers/`，能力与图标目录在 `public/modules/providers.js`。
+通信采用官方推荐的 `codex app-server --listen stdio://`，独立 JSON Lines 适配器，不套用 Kiro ACP 协议。共享界面消费统一的消息、工具、上下文与压缩状态；每种 CLI 的协议和登录实现在 `server/infrastructure/providers/`，能力与图标目录在 `shared/policies/providers.js`。
 
 支持动态模型列表、模型选择与恢复、线程历史、恢复与永久删除、流式 Markdown、思考与工具输出、Enter 插话、停止、额度窗口和上下文百分比。额度按 Codex 返回的窗口显示剩余比例，不转换成 Kiro 积分倍率。模型列表来自当前 CLI，具体可用性取决于账号。
 

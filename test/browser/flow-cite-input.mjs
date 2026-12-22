@@ -15,11 +15,11 @@ try {
   await page.route('**/', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><html><body></body></html>' }));
   await page.goto('http://127.0.0.1:' + String(ready).match(/FOX_READY:(\d+)/)[1]);
   await page.evaluate(async () => {
-    const { initPromptEditor } = await import('/modules/prompt-editor.js');
+    const { initPromptEditor } = await import('/features/composer/prompt-editor.js');
     const { createFlowPanel } = await import('/components/session-panels/flow-panel.js');
     document.body.innerHTML = '<button id="flow-toggle"></button><div class="chat-body"><div class="workspace-bento"><template data-component-slot="workspace-panels"></template></div><textarea id="prompt-input"></textarea></div>';
     initPromptEditor();
-    const { createAnnotationDrafts } = await import('/modules/annotation-drafts.js');
+    const { createAnnotationDrafts } = await import('/features/composer/annotation-drafts.js');
     const records = new Map(JSON.parse(localStorage.getItem('annotation-fixture') || '[]'));
     window.annotations = createAnnotationDrafts({ get: key => records.get(key) || {}, set(key, patch) { records.set(key, { ...records.get(key), ...patch }); localStorage.setItem('annotation-fixture', JSON.stringify([...records])); } });
     const panel = window.panel = createFlowPanel({ selected: () => window.liveTarget, annotations: window.annotations });

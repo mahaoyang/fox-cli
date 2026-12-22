@@ -18,5 +18,5 @@
 
 - **首页卡在 0 会话状态（`fd07521` 修复）**：
   - **现象**：打开首页一直停在 0 会话，无法加载实例与会话列表。
-  - **根因**：`public/modules/channels.js` 中为代理配置绑定 `dragover`/`dragleave`/`drop`/`paste`/`change` 事件时误写了未声明变量 `channelsListEl`（实际变量名为 `listEl`）。`public/app.js` 在拉取 `/api/state` 之前同步调用 `setupChannels()`，抛出 `ReferenceError` 直接中断了后续初始化流程。
-  - **修复与预防**：将 5 处 `channelsListEl` 改为 `listEl`；修改 `public/modules/` 下在启动阶段同步执行的模块时，务必核对变量声明并检查控制台报错，避免单个模块异常拖垮首页初始化。
+  - **根因**：`public/components/channels/channels.js`（当时在 `public/modules/`）中为代理配置绑定 `dragover`/`dragleave`/`drop`/`paste`/`change` 事件时误写了未声明变量 `channelsListEl`（实际变量名为 `listEl`）。`public/app.js` 在拉取 `/api/state` 之前同步调用 `setupChannels()`，抛出 `ReferenceError` 直接中断了后续初始化流程。
+  - **修复与预防**：将 5 处 `channelsListEl` 改为 `listEl`；修改 `public/` 下在启动阶段同步执行的模块时，务必核对变量声明并检查控制台报错，避免单个模块异常拖垮首页初始化。

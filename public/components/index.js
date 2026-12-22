@@ -1,5 +1,5 @@
-import { api } from '../modules/api.js';
-import { registerMarkdownExtension } from '../output.js';
+import { api } from '../core/api.js';
+import { registerMarkdownExtension } from '../ui/markdown.js';
 import { insertComponent } from '../core/component-slots.js';
 
 function reportComponentError(id, error) {

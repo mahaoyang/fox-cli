@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { PROMPT_MIME, plainText, writePromptClipboard, readPromptClipboard } from '../public/modules/prompt-clipboard.js';
+import { PROMPT_MIME, plainText, writePromptClipboard, readPromptClipboard } from '../public/features/composer/prompt-clipboard.js';
 const store = () => { const m = new Map(); return { setData: (k, v) => m.set(k, v), getData: k => m.get(k) || '', m }; };
 const text = `看 ⟦路径:${encodeURIComponent('/home/a b/dist/Fox CLI Setup.exe')}⟧ 和 ⟦目录:${encodeURIComponent('/tmp/日志')}⟧ 与 ⟦note.md⟧`;
 assert.equal(plainText(text), '看 /home/a b/dist/Fox CLI Setup.exe 和 /tmp/日志 与 note.md');

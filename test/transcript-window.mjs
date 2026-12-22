@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createTranscriptWindow } from '../public/modules/transcript-window.js';
+import { createTranscriptWindow } from '../public/features/conversation/transcript-window.js';
 const messages = Array.from({ length: 500 }, (_, index) => ({ text: `message ${index}` }));
 const window = createTranscriptWindow();
 const initial = window.range(messages, 600, 800);

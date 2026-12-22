@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createPromptHistoryStore } from '../server/infrastructure/persistence/prompt-history.mjs';
-import { createPromptHistoryActions } from '../server/application/management/prompt-history.mjs';
+import { createPromptHistoryActions } from '../server/application/sessions/prompt-history.mjs';
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'fox-prompt-history-'));
 try {
   const file = path.join(directory, 'history.json');

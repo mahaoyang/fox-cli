@@ -22,7 +22,7 @@
 .flow-card strong { font-size: var(--font-size-12); flex: 1; }
 .flow-card small { font-size: var(--font-size-10); color: var(--muted); }
 .flow-card .flow-summary { flex-basis: 100%; margin: 0; color: var(--muted); font-size: var(--font-size-12); line-height: 1.6; white-space: pre-wrap; }
-.flow-detail { padding: 10px 12px; border-top: 1px solid var(--line); font-size: var(--font-size-12); line-height: 1.7; white-space: normal; }
+.flow-detail { padding: 10px 12px; font-size: var(--font-size-12); line-height: 1.7; white-space: normal; }
 .flow-detail p { margin: 0 0 8px; }
 .flow-detail .local-path { overflow-wrap: anywhere; text-align: left; }
 .flow-artifact { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
@@ -53,7 +53,6 @@
 .flow-artifact .flow-saved-notes { margin-left: 10px; }
 .flow-cite-editor .prompt-editor:focus { outline: none; box-shadow: none; background: color-mix(in srgb, currentColor 8%, transparent); }
 }
-
 
 .flow-facts { font-size:var(--font-size-12); line-height:1.6; margin-bottom:8px; }
 .flow-facts p { white-space:pre-wrap; overflow-wrap:anywhere; }

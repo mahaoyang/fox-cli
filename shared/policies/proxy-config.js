@@ -271,13 +271,3 @@ export function extractHy2ProxyNodes(input) {
     };
   });
 }
-
-export function parseHy2ProxyJson(input) {
-  const nodes = extractHy2ProxyNodes(input);
-  return {
-    label: nodes[0].label,
-    name: nodes[0].name,
-    outbound: nodes[0].outbound,
-    nodes,
-  };
-}

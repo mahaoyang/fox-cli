@@ -1,10 +1,10 @@
-import { browserPreference, rememberBrowserPreference } from '../../modules/preferences.js';
+import { browserPreference, rememberBrowserPreference } from '../../core/preferences.js';
 
 // The compact picker shows a few models; the rest expand in place.
 // Nothing here is a hand-kept list: order and selection come from the catalog itself
 // (routing aliases first, then newest versioned releases across brands/families, then other unversioned modes)
 // plus what this browser actually used.
-export const FEATURED_LIMIT = 5;
+const FEATURED_LIMIT = 5;
 const RECENT_LIMIT = 3;
 const ROUTING_ALIAS = /^(?:auto|default)$/i;
 

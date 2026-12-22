@@ -7,7 +7,6 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   clearElevenLabsConfig,
-  createElevenLabsOAuthManager,
   deleteElevenLabsAccount,
   elevenlabsAgentEnv,
   exportElevenLabsConfig,
@@ -19,7 +18,8 @@ import {
   updateElevenLabsAccount,
   updateElevenLabsAccountProxy,
   updateElevenLabsSettings,
-} from '../server/infrastructure/components/elevenlabs.mjs';
+} from '../server/infrastructure/components/elevenlabs/accounts.mjs';
+import { createElevenLabsOAuthManager } from '../server/infrastructure/components/elevenlabs/oauth.mjs';
 import {
   callMcpTool,
   createHttpProxyFetch,

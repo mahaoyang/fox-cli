@@ -1,9 +1,8 @@
 import { actionResult } from '../result.mjs';
 import { readMounts } from '../../domain/session-mounts.mjs';
-import path from 'node:path';
 
 export function createSessionFileActions({ listTools, openInFileManager, addFile, searchFiles, previewFile, DATA, lifecycle, conversations, saveConversations }) {
-  return async ({ operation: command, input = {}, query = new URLSearchParams(), id, variant, item }) => {
+  return async ({ operation: command, input = {}, query = new URLSearchParams(), id, item }) => {
       if (['search-files', 'preview-file', 'add-file'].includes(command)) {
         const entry = conversations.get(id)?.get(query.get('sessionId'));
         if (!entry || entry.archivedAt) return actionResult(409,{error:'请先选择可用会话'});
@@ -12,11 +11,11 @@ export function createSessionFileActions({ listTools, openInFileManager, addFile
         const data = input;
         return await lifecycle.writeSession(id, entry.sessionId, async () => {
           if (conversations.get(id)?.get(entry.sessionId) !== entry || entry.archivedAt) {
-            return actionResult( 409, { error: '会话已更改，请重试' });
+            return actionResult(409, { error: '会话已更改，请重试' });
           }
           const result = await addFile(entry, DATA, data, item.provider);
           await saveConversations();
-          return actionResult( 201, result);
+          return actionResult(201, result);
         });
       }
 
@@ -24,7 +23,7 @@ export function createSessionFileActions({ listTools, openInFileManager, addFile
         const data = input;
         const entry = conversations.get(id)?.get(data.sessionId);
         if (data.target === 'path') {
-          if (!entry) return actionResult( 400, { error: '会话不存在' });
+          if (!entry) return actionResult(400, { error: '会话不存在' });
           const { selectedTools, contexts } = readMounts(entry.workState?.mounts);
           try {
             await openInFileManager(data.path, {
@@ -37,10 +36,10 @@ export function createSessionFileActions({ listTools, openInFileManager, addFile
           }
         } else {
           const directory = data.target === 'workspace' ? item.cwd : data.target === 'session' ? entry?.cwd : null;
-          if (!directory) return actionResult( 400, { error: '目录不存在或未选择会话' });
+          if (!directory) return actionResult(400, { error: '目录不存在或未选择会话' });
           await openInFileManager(directory, { cwd: item.cwd });
         }
-        return actionResult( 200, { ok: true });
+        return actionResult(200, { ok: true });
       }
 
   };

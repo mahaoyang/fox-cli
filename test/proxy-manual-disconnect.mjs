@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process';
 import { EventEmitter, once } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { createInterface } from 'node:readline';
-import { beginConnection, clearConnection, connectionStatus } from '../public/modules/connection-state.js';
+import { beginConnection, clearConnection, connectionStatus } from '../public/core/connection-state.js';
 import { createCodexAdapter } from '../server/infrastructure/providers/codex.mjs';
 
 // 1. Frontend connection-state: manual disconnect clears pending intents immediately.

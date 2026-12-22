@@ -45,7 +45,7 @@ assert.equal(ownedProfile.autoCompact,true);
 ownedProfile.autoCompact=false;
 assert.equal(ownedSession.autoCompact,true);
 const { sessionWorkSettings, liveSettingPatch, persistedSwitches } = await import('../shared/policies/settings.js');
-const { settingSwitches } = await import('../public/modules/setting-schema.js');
+const { settingSwitches } = await import('../public/features/settings/setting-schema.js');
 assert.deepEqual(sessionWorkSettings(ownedSession),{autoCompact:true});
 assert.deepEqual(liveSettingPatch({autoResize:false,trustAllTools:true,autoCompact:'false'}),{});
 assert.deepEqual(liveSettingPatch({autoCompact:false}),{autoCompact:false});

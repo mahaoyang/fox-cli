@@ -3,7 +3,7 @@ import { promptBlocks } from '../server/infrastructure/files/attachments.mjs';
 import assert from 'node:assert/strict';
 import { createQueueClient } from '../public/core/queue-client.js';
 import { createTaskControlActions as createControl } from '../server/application/tasks/control-actions.mjs';
-import { acceptTaskActivity } from '../public/modules/session-activity.js';
+import { acceptTaskActivity } from '../public/core/session-activity.js';
 
 const createTaskControlActions = deps => createControl({ ...deps, providerTasks: createProviderTaskProtocol(deps) });
 

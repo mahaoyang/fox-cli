@@ -31,16 +31,18 @@
 - 控件：`--control-size-sm/md/lg`；图标：`--icon-size-sm/md/provider`。
 - 几何：`--sidebar-profiles`、`--sidebar-sessions`、`--rail-profiles`、`--rail-sessions`、`--preview-width`、`--preview-image-height`、`--tooltip-max-width`。
 - 层级：`--layer-guide/queue/popover/chrome/fullscreen/dialog/history-preview/toast/composer-menu/confirmation/select/drag/tooltip`。相同数值在不同叠放上下文中仍需结合父级判断。
-- JS 需要参与定位时，通过 `modules/ui-metrics.js` 读取 CSS token。hover 定位与 CSS 共用间距值。
+- JS 需要参与定位时，通过 `ui/metrics.js` 读取 CSS token。hover 定位与 CSS 共用间距值。
 
 `ui/layout.css` 负责应用外壳、双侧栏、折叠、全屏和响应式。媒体查询保留固定断点，因为原生 CSS 的媒体查询不能读取运行时 CSS 变量。特殊几何（如原子附件的基线微调）仍属于对应组件，不应变成全局密度值。
+
+覆盖规则与被覆盖的元素放在同一文件。不设置“最后加载”的修正样式表。
 
 `ui/primitives.css` 提供低优先级布局块：`ui-row` 水平居中、`ui-cluster` 自动换行、`ui-stack` 纵向排列、`ui-grid` 自适应网格、`ui-fill` 剩余空间、`ui-scroll` 独立滚动、`ui-truncate` 单行省略、`ui-surface` 通用面板。优先用于真正重复的组合；有专属交互的布局保留语义类名。
 
 ## 常用块与模块
 
 - `controls.css`：按钮、图标、选择器、开关、状态、toast；保持原生键盘和禁用行为。
-- `navigation.css` / `modules/navigation-view.js`：配置/会话行、提供商图标、文字块、拖拽手柄；迁移目标也复用相同图标与文字块。组件只渲染，操作与持久化由调用方管理。
+- `navigation.css` / `features/navigation/profile-row.js`：配置/会话行、提供商图标、文字块、拖拽手柄；迁移目标也复用相同图标与文字块。组件只渲染，操作与持久化由调用方管理。
 - `dialogs.css` / `history.css`：弹窗、表单、创建模板与历史浏览。
 - `settings.css`：账号、代理、运行时与目录管理。
 - `transcript.css` / `composer.css` / `queue.css`：消息、输入框、任务队列。
@@ -54,6 +56,6 @@
 
 ## 验证与打包
 
-`test/ui-system.mjs` 检查入口、依赖和颜色边界；`test/browser/ui-system.mjs` 验证主题、共享尺寸传播、布局块和组件示例。现有浏览器测试覆盖 hover、附件、撤销、拖拽、回复动态行等交互。重构额外对比了浅/深色、390/800/1280 宽度下的主界面、折叠侧栏与配置弹窗的实际计算样式。
+`test/ui-system.mjs` 检查入口、依赖、括号配对和颜色边界；`test/browser/ui-system.mjs` 验证主题、共享尺寸传播、布局块和组件示例。现有浏览器测试覆盖 hover、附件、撤销、拖拽、回复动态行等交互。重构额外对比了浅/深色、390/800/1280 宽度下的主界面、折叠侧栏与配置弹窗的实际计算样式。
 
 桌面构建递归复制 `public/`，新模块与示例页自动随包进入，不维护第二份样式白名单。

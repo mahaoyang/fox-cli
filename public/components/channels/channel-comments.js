@@ -1,4 +1,4 @@
-import { api } from '../../modules/api.js';
+import { api } from '../../core/api.js';
 
 export function bindChannelComments(modal, parent) {
   const list = modal.querySelector('[data-comments-list]');

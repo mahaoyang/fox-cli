@@ -1,9 +1,9 @@
 // What differs per CLI about account quota. credits.js (the standard layer) owns
 // fetching, caching and failure display, and never names a CLI.
-import { antigravityQuotaForModel, antigravityQuotaGroups } from '../../modules/antigravity-usage.js';
-import { codexRemaining } from '../../modules/codex-usage.js';
+import { antigravityQuotaForModel, antigravityQuotaGroups } from './antigravity-usage.js';
+import { codexRemaining } from './codex-usage.js';
 import { accountRateLimits, creditAllowance, creditRemaining, quotaResetPassed } from '../../../shared/policies/account-quota.js';
-import { resetCountdown, billingResetCountdown } from '../../modules/usage.js';
+import { resetCountdown, billingResetCountdown } from './countdown.js';
 
 const MINUTE = 60000;
 
@@ -84,7 +84,7 @@ function ccrQuota(usage) {
 // refresh policy: onView = re-query when shown and older than this; whileActive =
 // poll during recent dialogue; whileIdle = poll the selected account at that same
 // onView age; afterReply = query when a reply finishes.
-export const USAGE_ADAPTERS = {
+const USAGE_ADAPTERS = {
   claude: {
     ...windowed('claude', limits => [limits?.primary || EMPTY_WINDOWS[0], limits?.secondary || EMPTY_WINDOWS[1]]),
     // Replies report quota themselves; only ask the CLI once that goes stale.

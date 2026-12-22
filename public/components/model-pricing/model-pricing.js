@@ -1,5 +1,5 @@
 import { claudeModelPrice, claudePriceKey } from './claude-pricing.js';
-import { api } from '../../modules/api.js';
+import { api } from '../../core/api.js';
 import { codexModelRate, codexModelPrice, antigravityModelRate, antigravityModelPrice, formatDollarPrice, refreshMissingCodexPrices } from './prices.js';
 export function createPricing(readUsage = () => null) {
   return {

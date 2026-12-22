@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createTokenTicker } from '../public/modules/token-ticker.js';
+import { createTokenTicker } from '../public/features/conversation/token-ticker.js';
 const ticker = createTokenTicker();
 const value = () => Number(ticker.text().match(/≈([\d,]+)/)?.[1].replaceAll(',', '') || 0);
 const run = n => { for (let i = 0; i < n; i++) { const before = value(); ticker.tick(); assert.ok(value() >= before); } };

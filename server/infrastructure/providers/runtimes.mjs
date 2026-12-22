@@ -1,65 +1,18 @@
 import { probeRuntime } from './runtime-probe.mjs';
 import { installedBinary } from '../processes/installed-binary.mjs';
 import { inspectStandaloneSystemTarget, replaceStandaloneSystemBinary, standaloneSystemTargetForNewInstall, systemRuntimeEnvironment, uninstallSystemRuntime, updateSystemRuntime } from './system-runtime-update.mjs';
-import { fetchRuntime } from './runtime-download.mjs';
+import { extractBinaries } from './runtime-archive.mjs';
+import { downloadPackage, fetchRuntime, packageDigest } from './runtime-download.mjs';
+import { findRelease, validVersion } from './runtime-releases.mjs';
 import { writeJson } from '../persistence/json.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
-import { createHash } from 'node:crypto';
-import { createGunzip } from 'node:zlib';
-import { Readable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
 import { execFile, execFileSync } from 'node:child_process';
 import { promisify } from 'node:util';
 const execute = promisify(execFile);
+const expandZip = (zip, target) => execute('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', 'Expand-Archive -LiteralPath $env:FOX_ARCHIVE -DestinationPath $env:FOX_EXTRACT'], { env: { ...process.env, FOX_ARCHIVE: zip, FOX_EXTRACT: target }, windowsHide: true, timeout: 180000 });
 const names = ['kiro-cli', 'sing-box', 'codex', 'claude', 'agy'];
-const validVersion = v => /^\d+\.\d+\.\d+$/.test(v);
 
-async function packageDigest(file, algorithm) {
-  const hash = createHash(algorithm);
-  for await (const chunk of fs.createReadStream(file)) hash.update(chunk);
-  return hash.digest('hex');
-}
-
-
-// Extract only regular executable files to fixed destinations; never trust archive paths.
-export async function extractBinaries(archive, destination, wanted) {
-  let buffer = Buffer.alloc(0), remaining = 0, padding = 0, output = null, total = 0;
-  const found = new Set();
-  try {
-    for await (const chunk of fs.createReadStream(archive).pipe(createGunzip())) {
-      total += chunk.length;
-      if (total > 2 * 1024 ** 3) throw new Error('解压大小超出限制');
-      buffer = Buffer.concat([buffer, chunk]);
-      while (true) {
-        if (remaining) {
-          const size = Math.min(remaining, buffer.length);
-          if (!size) break;
-          if (output) await output.write(buffer.subarray(0, size));
-          buffer = buffer.subarray(size); remaining -= size;
-          if (remaining) break;
-          if (output) { await output.close(); output = null; }
-        }
-        if (padding) { const size = Math.min(padding, buffer.length); buffer = buffer.subarray(size); padding -= size; if (padding) break; }
-        if (buffer.length < 512) break;
-        const header = buffer.subarray(0, 512); buffer = buffer.subarray(512);
-        if (header.every(b => b === 0)) continue;
-        const text = (start, end) => header.subarray(start, end).toString().split('\0')[0];
-        const size = parseInt(text(124, 136).trim() || '0', 8);
-        if (!Number.isSafeInteger(size) || size < 0 || size > 1024 ** 3) throw new Error('无效的压缩包');
-        remaining = size; padding = (512 - size % 512) % 512;
-        const name = path.posix.basename(text(0, 100));
-        if (wanted.includes(name) && [0, 48].includes(header[156])) {
-          if (found.has(name) || !size) throw new Error('压缩包包含重复或空程序');
-          found.add(name); output = await fs.promises.open(path.join(destination, name), 'wx', 0o700);
-        }
-      }
-    }
-    if (remaining || padding || output) throw new Error('压缩包不完整');
-    if (!found.has(wanted[0])) throw new Error('压缩包缺少程序');
-    return found;
-  } finally { if (output) await output.close(); }
-}
 
 export class RuntimeManager {
   constructor(data, { fetcher = fetchRuntime, platform = process.platform, arch = process.arch, runtimeProbe = probeRuntime, findSystemBinary = installedBinary, runSystemUpdate = updateSystemRuntime, runSystemUninstall = uninstallSystemRuntime } = {}) {
@@ -294,66 +247,7 @@ export class RuntimeManager {
     }
     return { cleaned, skipped, errors };
   }
-  async json(url) { const r = await this.fetch(url, { signal: AbortSignal.timeout(30000), headers: { 'user-agent': 'fox-cli-manager', accept: 'application/json' } }); if (!r.ok) throw new Error(`版本查询失败 HTTP ${r.status}`); return r.json(); }
-  async release(name, versionOverride) {
-    this.check(name);
-    if (!['linux', 'win32'].includes(this.platform) || !['x64', 'arm64'].includes(this.arch)) throw new Error('当前平台暂不支持自动下载');
-    if (name === 'agy') {
-      const arch = this.arch === 'x64' ? 'amd64' : 'arm64';
-      const libc = this.platform === 'linux' && process.report?.getReport().header.glibcVersionRuntime === undefined ? '_musl' : '';
-      const platform = `${this.platform === 'win32' ? 'windows' : 'linux'}_${arch}${libc}`;
-      const manifest = await this.json(`https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/${platform}.json`);
-      if (!validVersion(manifest.version || '')) throw new Error('Antigravity CLI 版本无效');
-      if (!manifest.url?.startsWith('https://storage.googleapis.com/antigravity-public/antigravity-cli/')) throw new Error('未找到 Antigravity CLI 官方安装包');
-      return { version: manifest.version, url: manifest.url, sha512: manifest.sha512, hashAlgo: 'sha512', raw: !manifest.url.endsWith('.tar.gz'), executable: 'antigravity' };
-    }
-    if (name === 'claude') {
-      const base = 'https://downloads.claude.ai/claude-code-releases';
-      const response = await this.fetch(base + '/latest', { signal: AbortSignal.timeout(30000) });
-      if (!response.ok) throw new Error(`Claude Code 版本查询失败 HTTP ${response.status}`);
-      const version = (await response.text()).trim();
-      if (!validVersion(version)) throw new Error('Claude Code 版本无效');
-      const manifest = await this.json(`${base}/${version}/manifest.json`);
-      const libc = this.platform === 'linux' && process.report?.getReport().header.glibcVersionRuntime === undefined ? '-musl' : '';
-      const platform = `${this.platform}-${this.arch}${libc}`;
-      const executable = this.platform === 'win32' ? 'claude.exe' : 'claude';
-      return { version, url: `${base}/${version}/${platform}/${executable}`, sha256: manifest.platforms?.[platform]?.checksum, raw: true };
-    }
-    if (name === 'kiro-cli') {
-      const base = 'https://prod.download.cli.kiro.dev/stable/';
-      const m = await this.json(base + 'latest/manifest.json');
-      const arch = this.arch === 'x64' ? 'x86_64' : 'aarch64';
-      const p = m.packages.find(p => this.platform === 'win32' ? p.os === 'windows' && p.architecture === arch && p.fileType === 'msi' : p.fileType === 'tarGz' && p.architecture === arch && p.targetTriple.endsWith('-linux-musl'));
-      if (!p || !/^[\w./-]+$/.test(p.download) || p.download.includes('..')) throw new Error('未找到官方安装包');
-      return { version: m.version, url: base + p.download, sha256: p.sha256 };
-    }
-    if (name === 'codex') {
-      const r = await this.json('https://api.github.com/repos/openai/codex/releases/' + (versionOverride ? 'tags/rust-v' + versionOverride : 'latest'));
-      const version = r.tag_name?.replace(/^rust-v/, '');
-      if (!validVersion(version || '') || (versionOverride && version !== versionOverride)) throw new Error('Codex 配套程序版本不匹配');
-      const triple = `${this.arch === 'x64' ? 'x86_64' : 'aarch64'}-${this.platform === 'win32' ? 'pc-windows-msvc.exe.zip' : 'unknown-linux-musl.tar.gz'}`;
-      const a = r.assets?.find(a => a.name === `codex-${triple}`);
-      if (r.prerelease || r.draft || !a?.browser_download_url.startsWith('https://github.com/openai/codex/releases/download/')) throw new Error('未找到 Codex 官方稳定版');
-      return { version, companions: ['codex-code-mode-host', ...(this.platform === 'linux' ? ['bwrap'] : [])].flatMap(name => {
-        const asset = r.assets.find(a => a.name === `${name}-${triple}`);
-        if (!asset) { if (name === 'codex-code-mode-host' && (Number(version.split('.')[0]) > 0 || Number(version.split('.')[1]) >= 165)) throw new Error('官方发布缺少 Code Mode Host'); return []; }
-        return [{ name, url: asset.browser_download_url, sha256: asset.digest?.replace(/^sha256:/, ''), executable: `${name}-${triple.replace(/\.(tar\.gz|zip)$/, '')}` }];
-      }), url: a.browser_download_url, sha256: a.digest?.replace(/^sha256:/, ''), executable: `codex-${this.arch === 'x64' ? 'x86_64' : 'aarch64'}-unknown-linux-musl` };
-    }
-    const r = await this.json('https://api.github.com/repos/SagerNet/sing-box/releases/latest');
-    const version = r.tag_name?.replace(/^v/, ''), arch = this.arch === 'x64' ? 'amd64' : 'arm64';
-    const a = r.assets?.find(a => a.name === `sing-box-${version}-${this.platform === 'win32' ? 'windows' : 'linux'}-${arch}.${this.platform === 'win32' ? 'zip' : 'tar.gz'}`);
-    if (r.prerelease || r.draft || !a || !a.browser_download_url.startsWith('https://github.com/SagerNet/sing-box/releases/download/')) throw new Error('未找到官方稳定版');
-    let sha256 = a.digest?.replace(/^sha256:/, '');
-    if (!sha256) {
-      const checksum = r.assets.find(a => /checksums.*\.txt$/.test(a.name));
-      if (checksum?.browser_download_url.startsWith('https://github.com/SagerNet/sing-box/releases/download/')) {
-        const response = await this.fetch(checksum.browser_download_url, { signal: AbortSignal.timeout(30000) });
-        if (response.ok) sha256 = (await response.text()).split('\n').find(line => line.trim().split(/\s+/).at(-1)?.replace(/^\*/, '') === a.name)?.split(/\s+/)[0];
-      }
-    }
-    return { version, url: a.browser_download_url, sha256 };
-  }
+  release(name, version) { this.check(name); return findRelease(name, this, version); }
   async ensureCompanions(name, directory, version, release, activity) {
     if (name !== 'codex') return;
     const marker = path.join(directory, '.companions.json');
@@ -373,11 +267,11 @@ export class RuntimeManager {
         const archive = path.join(stage, asset.name + '.part');
         const download = activity || {};
         Object.assign(download, { phase: '下载配套程序', downloaded: 0, total: null });
-        await this.downloadPackage(asset, archive, download);
+        await downloadPackage(this.fetch, asset, archive, download);
         download.phase = '安装配套程序';
         if (this.platform === 'win32') {
           const zip = archive + '.zip'; await fs.promises.rename(archive, zip);
-          await execute('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', 'Expand-Archive -LiteralPath $env:FOX_ARCHIVE -DestinationPath $env:FOX_EXTRACT'], { env: { ...process.env, FOX_ARCHIVE: zip, FOX_EXTRACT: stage }, windowsHide: true, timeout: 180000 });
+          await expandZip(zip, stage);
         } else await extractBinaries(archive, stage, [asset.executable]);
         const file = asset.name + (this.platform === 'win32' ? '.exe' : '');
         await fs.promises.rename(path.join(stage, asset.executable), path.join(directory, file));
@@ -453,53 +347,6 @@ export class RuntimeManager {
     await this.evictStalePackages(name, release.version);
     this.activity[name] = { phase: '系统更新完成', systemOperation: true };
   }
-  async downloadPackage(release, file, activity) {
-    const algo = release.hashAlgo === 'sha512' ? 'sha512' : 'sha256';
-    const expected = (algo === 'sha512' ? release.sha512 : release.sha256).toLowerCase();
-    for (let attempt = 0; attempt < 3; attempt++) {
-      let offset = 0;
-      const stat = await fs.promises.lstat(file).catch(error => { if (error.code !== 'ENOENT') throw error; });
-      if (stat?.isFile() && stat.nlink === 1) offset = stat.size;
-      else if (stat) await fs.promises.unlink(file);
-      if (offset && await packageDigest(file, algo) === expected) return;
-      const controller = new AbortController();
-      let timer;
-      const touch = () => { clearTimeout(timer); timer = setTimeout(() => controller.abort(new Error('下载连续 90 秒无进展，已保留断点，请重试')), 90000); };
-      touch();
-      try {
-        activity.downloaded = offset;
-        const response = await this.fetch(release.url, { signal: controller.signal, headers: offset ? { Range: `bytes=${offset}-` } : {} });
-        if (response.status === 416) { await fs.promises.rm(file, { force: true }); throw new Error('下载断点已失效，重新下载'); }
-        if (!response.ok || !response.body) throw new Error(`下载失败 HTTP ${response.status}`);
-        if (response.status === 206) {
-          const range = response.headers.get('content-range')?.match(/^bytes (\d+)-(\d+)\/(\d+)$/);
-          if (!range || Number(range[1]) !== offset || Number(range[2]) < offset || Number(range[2]) >= Number(range[3])) throw new Error('服务器返回的续传范围无效');
-          activity.total = Number(range[3]);
-        } else {
-          offset = 0;
-          activity.total = Number(response.headers.get('content-length')) || null;
-        }
-        let received = offset;
-        activity.downloaded = received;
-        await pipeline(Readable.from((async function* () {
-          for await (const part of response.body) {
-            touch(); received += part.length;
-            if (received > 1024 ** 3) throw new Error('下载文件过大');
-            activity.downloaded = received; yield part;
-          }
-        })()), fs.createWriteStream(file, { flags: offset ? 'a' : 'w', mode: 0o600 }));
-        if (await packageDigest(file, algo) !== expected) {
-          await fs.promises.rm(file, { force: true });
-          throw new Error(`${algo.toUpperCase()} 校验失败，重新下载；已保留原版本`);
-        }
-        return;
-      } catch (error) {
-        controller.abort();
-        if (attempt === 2) throw error;
-        activity.phase = '下载重试中（保留断点）';
-      } finally { clearTimeout(timer); }
-    }
-  }
   async clearDownloads(parent, exclude) {
     if (!fs.existsSync(parent)) return;
     for (const entry of await fs.promises.readdir(parent)) {
@@ -546,7 +393,7 @@ export class RuntimeManager {
         if (!useCache) await fs.promises.unlink(cached);
       }
       if (!useCache) {
-        await this.downloadPackage(release, partial, this.activity[name]);
+        await downloadPackage(this.fetch, release, partial, this.activity[name]);
         await fs.promises.rename(partial, cached);
       }
       await fs.promises.copyFile(cached, archive, fs.constants.COPYFILE_FICLONE);
@@ -564,7 +411,7 @@ export class RuntimeManager {
           await execute('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `$p=Start-Process msiexec.exe -ArgumentList @('/a', ('"'+$env:FOX_ARCHIVE+'"'), '/qn', ('TARGETDIR="'+$env:FOX_EXTRACT+'"')) -Wait -PassThru; exit $p.ExitCode`], { env: { ...process.env, FOX_ARCHIVE: msi, FOX_EXTRACT: extracted }, windowsHide: true, timeout: 180000 });
         } else {
           const zip = path.join(stage, 'package.zip'); await fs.promises.rename(archive, zip);
-          await execute('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', 'Expand-Archive -LiteralPath $env:FOX_ARCHIVE -DestinationPath $env:FOX_EXTRACT'], { env: { ...process.env, FOX_ARCHIVE: zip, FOX_EXTRACT: extracted }, windowsHide: true, timeout: 180000 });
+          await expandZip(zip, extracted);
         }
         const copy = async directory => { for (const item of await fs.promises.readdir(directory, { withFileTypes: true })) { const file = path.join(directory, item.name); if (item.isDirectory()) await copy(file); else if (/\.dll$/i.test(item.name) || name === 'kiro-cli' && /^kiro-cli\.exe$/i.test(item.name) || name === 'sing-box' && /^sing-box\.exe$/i.test(item.name) || name === 'codex' && /^codex(?:-[^-]+-pc-windows-msvc)?\.exe$/i.test(item.name)) await fs.promises.copyFile(file, path.join(unpacked, name === 'codex' ? 'codex.exe' : item.name)); } };
         await copy(extracted);

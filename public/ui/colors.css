@@ -11,7 +11,6 @@
   --text: var(--palette-olive-05);
   --green: var(--palette-olive-10);
   --green-dark: var(--palette-olive-08);
-  --orange: var(--palette-amber-03);
   color-scheme: light;
   --dot-selected-connected: var(--palette-green-03);
   --dot-connected: var(--success-text);
@@ -20,7 +19,6 @@
   --dot-idle: var(--palette-neutral-09);
   --separator: var(--palette-amber-05);
   --hover-bg: var(--palette-amber-16);
-  --hover-border: var(--palette-amber-08);
   --hover-text: var(--palette-olive-05);
   --hover-muted: var(--palette-amber-02);
   --hover-shadow: 0 4px 16px var(--palette-olive-06);
@@ -32,13 +30,10 @@
   --danger-soft: var(--palette-semantic-12);
   --warning-text: var(--palette-semantic-14);
   --warning-bg: var(--palette-semantic-30);
-  --warning-border: var(--palette-semantic-20);
   --success-text: var(--palette-semantic-11);
   --success-bg: var(--palette-semantic-28);
   --user-accent: var(--palette-semantic-16);
   --hint-text: var(--palette-semantic-15);
-  --danger: var(--danger-text);
-  --red: var(--danger-text);
   --accent: var(--green);
 }
 :root[data-tone="dark"] {
@@ -50,7 +45,6 @@
   --text: var(--palette-amber-15);
   --green: var(--palette-olive-14);
   --green-dark: var(--palette-olive-16);
-  --orange: var(--palette-amber-11);
   color-scheme: dark;
   --dot-connected: var(--palette-green-02);
   --dot-pending: var(--palette-amber-10);
@@ -58,7 +52,6 @@
   --dot-idle: var(--palette-neutral-07);
   --separator: var(--palette-amber-04);
   --hover-bg: var(--palette-olive-03);
-  --hover-border: var(--palette-olive-07);
   --hover-text: var(--palette-amber-15);
   --hover-muted: var(--palette-amber-06);
   --hover-shadow: 0 4px 18px var(--palette-neutral-02);
@@ -70,7 +63,6 @@
   --danger-soft: var(--palette-semantic-24);
   --warning-text: var(--palette-semantic-26);
   --warning-bg: var(--palette-semantic-09);
-  --warning-border: var(--palette-semantic-18);
   --success-text: var(--palette-semantic-23);
   --success-bg: var(--palette-semantic-07);
   --user-accent: var(--palette-semantic-22);
@@ -85,9 +77,6 @@
   --border-action-hover: var(--palette-olive-34);
   --surface-primary: var(--green);
   --text-primary-action: var(--palette-amber-33);
-  --model-current: var(--palette-semantic-03);
-  --model-selected: var(--palette-semantic-06);
-  --model-selected-hover: var(--palette-semantic-05);
   --composer-tint: 12%;
 }
 
@@ -99,9 +88,6 @@
   --border-action-hover: var(--palette-olive-109);
   --surface-primary: var(--palette-olive-35);
   --text-primary-action: var(--palette-olive-78);
-  --model-current: var(--palette-semantic-04);
-  --model-selected: var(--palette-semantic-01);
-  --model-selected-hover: var(--palette-semantic-02);
   --composer-tint: 16%;
 }
 

@@ -13,9 +13,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { systemAgentEnv } from '../server/infrastructure/processes/agent-env.mjs';
 import { claudeSystemEnv } from '../server/infrastructure/providers/claude-runtime.mjs';
-import { createAccountRegistrationActions } from '../server/application/accounts/registration-actions.mjs';
-import { createAccountProfileActions } from '../server/application/accounts/profile-actions.mjs';
-import { createRuntimeActions } from '../server/application/management/runtime-actions.mjs';
+import { createAccountRegistrationActions } from '../server/application/profiles/registration-actions.mjs';
+import { createAccountProfileActions } from '../server/application/profiles/edit-actions.mjs';
+import { createRuntimeActions } from '../server/application/system/runtime-actions.mjs';
 
 // 1. systemAgentEnv preserves host env without injecting isolated dirs
 {
@@ -51,7 +51,7 @@ try {
   const register = createAccountRegistrationActions({ ensureWorkspace,
     ccrOrigin, saveDeepseekCredentials, exportProfile, validateProfileBundleHeader, validateProfileEntry, restoreProfile, parseProxy,
     profileState, sharedWorkspace, instances, loginProcesses: new Map(), importingProfiles: new Set(),
-    instanceHome, ensureProfile, initializeKiroCredentials: async () => {}, save: () => {},
+    instanceHome, ensureProfile, save: () => {},
     appSettings, importProfile: async () => ({}), sanitize: item => item,
   });
 

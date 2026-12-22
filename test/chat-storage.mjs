@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { createResourceState } from '../public/modules/resource-state.js';
-import { createChatStorage } from '../public/modules/chat-storage.js';
+import { createResourceState } from '../public/core/resource-state.js';
+import { createChatStorage } from '../public/features/composer/chat-storage.js';
 
 const values = new Map();
 const input = { value: '', style: {}, scrollHeight: 24 };

@@ -1,10 +1,11 @@
-import { createViewScope } from '../../modules/view-scope.js';
+import { createViewScope } from '../../core/view-scope.js';
 import { providerFor } from '../../../shared/policies/providers.js';
-import { previousAfterDeletion } from '../../modules/selection.js';
+import { previousAfterDeletion } from './selection.js';
 import { defaultProfileName } from '../../../shared/policies/names.js';
-import { $, icon, esc, toast, confirmAction } from '../../modules/ui.js';
-import { api } from '../../modules/api.js';
-import { switchPreference, rememberSwitch, browserPreference, rememberBrowserPreference } from '../../modules/preferences.js';
+import { $, icon, esc, toast, confirmAction } from '../../ui/dom.js';
+import { api } from '../../core/api.js';
+import { browserPreference, rememberBrowserPreference } from '../../core/preferences.js';
+import { switchPreference, rememberSwitch } from '../settings/form-defaults.js';
 
 export function createProfilesController({ state, selected, focusAccount, resources, selectInstance, render, clearChatWork, refresh, copyCliCommand }) {
   const modalScope = createViewScope(() => $('#modal-save').dataset.id);

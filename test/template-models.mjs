@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 
-const source = await fs.readFile(new URL('../public/modules/template-models.js', import.meta.url), 'utf8');
+const source = await fs.readFile(new URL('../public/features/settings/template-models.js', import.meta.url), 'utf8');
 const calls = [];
 const model = (value, name = value) => ({ id: 'model', options: [{ value, name }] });
 let instances = [
@@ -16,7 +16,7 @@ globalThis.__templateModelApi = async path => {
   throw new Error('Unexpected API request: ' + path);
 };
 try {
-  const isolated = source.replace("'../../shared/policies/config-options.js'", JSON.stringify(new URL('../shared/policies/config-options.js', import.meta.url).href)).replace("import { esc } from './ui.js';", 'const esc = s => String(s);').replace("import { api } from './api.js';", 'const api = globalThis.__templateModelApi;');
+  const isolated = source.replace("'../../../shared/policies/config-options.js'", JSON.stringify(new URL('../shared/policies/config-options.js', import.meta.url).href)).replace("import { esc } from '../../ui/dom.js';", 'const esc = s => String(s);').replace("import { api } from '../../core/api.js';", 'const api = globalThis.__templateModelApi;');
   const { templateModels } = await import('data:text/javascript;base64,' + Buffer.from(isolated).toString('base64'));
   const options = await templateModels('kiro', 'simulation');
   assert.match(options, /real-model/);

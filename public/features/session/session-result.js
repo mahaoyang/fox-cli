@@ -1,4 +1,4 @@
-import { logicalKey, tabKey } from './tab-layout.js';
+import { logicalKey, tabKey } from '../navigation/tab-layout.js';
 
 export function createSessionResultHandler({
   $, state, resources, tabLayout, renderSessions,

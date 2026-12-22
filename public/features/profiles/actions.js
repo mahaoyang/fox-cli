@@ -1,5 +1,5 @@
-import { api } from '../../modules/api.js';
-import { $, toast } from '../../modules/ui.js';
+import { api } from '../../core/api.js';
+import { $, toast } from '../../ui/dom.js';
 
 async function copyText(text) {
   try {

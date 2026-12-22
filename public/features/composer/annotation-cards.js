@@ -1,4 +1,4 @@
-import { renderAttachment } from '../../modules/attachment-view.js';
+import { renderAttachment } from './attachment-view.js';
 import { citeToken } from '../../../shared/contracts/flow-cites.js';
 
 // Stateless card view: editing and removal are delegated to the owning resource.

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createPromptUndo } from '../public/features/composer/prompt-undo.js';
-import { createAnnotationDrafts } from '../public/modules/annotation-drafts.js';
+import { createAnnotationDrafts } from '../public/features/composer/annotation-drafts.js';
 
 function setup() {
   const records = new Map();
