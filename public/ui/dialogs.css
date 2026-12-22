@@ -146,12 +146,12 @@ html[data-glass="on"][data-tone="dark"] .modal-backdrop {
     0 0 0 1px color-mix(in srgb, var(--overlay-white) 8%, transparent),
     inset 0 1px 0 color-mix(in srgb, var(--overlay-white) 8%, transparent);
 }
-/* Every overlay over window glass (ui/glass.js): what it covers is cut away, so a light lift is all it needs. */
+/* Every overlay over window glass (ui/glass.js): what it covers is cut away, so a tint is all it needs: lighter on light themes, deeper on dark ones. */
 html[data-glass="on"] {
   --glass-sheet: color-mix(in srgb, var(--overlay-white) 30%, transparent);
 }
 html[data-glass="on"][data-tone="dark"] {
-  --glass-sheet: color-mix(in srgb, var(--overlay-white) 6%, transparent);
+  --glass-sheet: color-mix(in srgb, var(--bg) 35%, transparent);
 }
 html[data-glass="on"] [data-glass-sheet] {
   --panel2: color-mix(in oklch, var(--text) 9%, transparent);

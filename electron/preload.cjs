@@ -47,7 +47,6 @@ const desktopChromeCss = `
     html, body, .app-shell, .workspace { background: var(--tier-card) !important; }
     html[data-glass="on"], html[data-glass="on"] body, html[data-glass="on"] .workspace { background: transparent !important; }
     html[data-glass="on"] .app-shell { background: color-mix(in srgb, var(--tier-card) var(--desktop-bg-opacity), transparent) !important; }
-    html[data-glass="on"] .sidebar { background: color-mix(in srgb, var(--bg) var(--desktop-bg-opacity), transparent) !important; }
     /* A separate layer, so ui/glass.js can cut the menus that open over it out of the fill alone. */
     html[data-glass="on"] .composer { isolation: isolate; background: transparent !important; }
     html[data-glass="on"] .composer:has(:is(.effort-menu, .slash-search, .file-search):not(.hidden)) { z-index: var(--layer-composer-menu); }

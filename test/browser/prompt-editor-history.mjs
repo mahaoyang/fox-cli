@@ -250,8 +250,12 @@ try {
    input.focus();
    await history.record(text);
  },historyText);
+ const boxHeight=()=>page.locator('.composer-input').evaluate(node=>node.getBoundingClientRect().height);
+ const restingHeight=await boxHeight();
  await page.keyboard.press('ArrowUp');
  const preview=page.locator('.prompt-history-preview');
+ await preview.waitFor();
+ assert.equal(await boxHeight(),restingHeight,'browsing history keeps the input height');
  const chip=preview.locator('.prompt-file[data-kind=image]');
  assert.equal(await chip.locator('.prompt-file-name').textContent(),'图片');
  assert.equal(await chip.getAttribute('data-path'),filePath);
