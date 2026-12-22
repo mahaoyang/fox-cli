@@ -2,8 +2,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { finished, pipeline } from 'node:stream/promises';
-import { once } from 'node:events';
+import { pipeline } from 'node:stream/promises';
+import { Transform } from 'node:stream';
 import { sendJson, body } from './http.mjs';
 
 const MAX_BUNDLE_IMPORT_BYTES = 10 * 1024 * 1024 * 1024; // 10 GB
@@ -41,25 +41,31 @@ export function createChannelBundleRoutes({ channelBridge }) {
   async function saveRequestToTempFile(req) {
     const tmpPath = path.join(os.tmpdir(), `fox-channel-import-${randomUUID()}.zip`);
     const ws = fs.createWriteStream(tmpPath, { flags: 'wx', mode: 0o600 });
-    const completion = finished(ws, { cleanup: true });
-    completion.catch(() => {});
     let total = 0;
-    try {
-      for await (const chunk of req) {
+    const limit = new Transform({
+      transform(chunk, encoding, done) {
         total += chunk.length;
         if (total > MAX_BUNDLE_IMPORT_BYTES) {
-          throw Object.assign(new Error('备份文件过大（最大 10 GB）'), { status: 413 });
+          return done(Object.assign(new Error('备份文件过大（最大 10 GB）'), { status: 413 }));
         }
-        if (!ws.write(chunk)) await once(ws, 'drain');
-      }
-      ws.end();
-      await completion;
+        done(null, chunk);
+      },
+    });
+    // Keep the request socket available for the error response.
+    const abort = error => limit.destroy(error || new Error('上传中断'));
+    req.once('error', abort);
+    req.once('aborted', abort);
+    try {
+      await pipeline(req.pipe(limit), ws);
       return tmpPath;
     } catch (err) {
-      ws.destroy();
-      await completion.catch(() => {});
+      req.unpipe(limit);
+      req.resume();
       await fs.promises.unlink(tmpPath).catch(() => {});
       throw err;
+    } finally {
+      req.off('error', abort);
+      req.off('aborted', abort);
     }
   }
 

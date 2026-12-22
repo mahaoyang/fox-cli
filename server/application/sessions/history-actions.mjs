@@ -1,8 +1,35 @@
 import { omitFlowInstructions } from '../../../shared/contracts/flow-instruction.js';
 import { contentText } from '../../../shared/policies/content.js';
 import { previewMessages } from '../../../shared/policies/history-preview.js';
+import { updateMetadata } from '../../../shared/policies/providers.js';
 import { readContextUpdate } from '../../../shared/policies/context-usage/index.js';
 import { actionResult } from '../result.mjs';
+
+// User and assistant messages as separate texts, joined from chunks by the same rules as previewMessages.
+function searchableMessages(events = [], cap) {
+  const messages = [], byId = new Map();
+  let last = null, size = 0;
+  for (const packet of events) {
+    const u = packet.update || packet, kind = u.sessionUpdate;
+    if (kind === 'user_message_chunk') {
+      const text = omitFlowInstructions(contentText(packet.historyText ?? u.content));
+      messages.push({ text }); size += text.length; last = null;
+    } else if (kind === 'agent_message_chunk') {
+      const text = contentText(u.content), key = u.messageId && JSON.stringify([packet.historyOrigin, u.messageId]);
+      let message = key ? byId.get(key) : last?.origin === packet.historyOrigin ? last : null;
+      if (!message) {
+        message = { text: '', origin: packet.historyOrigin };
+        messages.push(message);
+        if (key) byId.set(key, message);
+      }
+      message.text = u.replace ? text : message.text + text;
+      size += text.length; last = message;
+    } else if (['agent_thought_chunk', 'tool_call', 'fox_compaction'].includes(kind)
+      || ['message_completed', 'turn_completion'].includes(updateMetadata(u).kind)) last = null;
+    if (size > cap) break;
+  }
+  return messages;
+}
 
 export function createHistoryQueryActions({ lifecycle, conversations, readTranscriptPage }) {
   async function pageResponse(id, entry, query, project = page => page) {
@@ -64,7 +91,8 @@ export function createHistoryQueryActions({ lifecycle, conversations, readTransc
       // History body search is bounded: newest sessions first, a time budget and a text cap per session.
       // `scanned` lets the client continue with `skip` instead of the server ever scanning everything in one request.
       if (command === 'history-search') {
-        const text = (query.get('q') || '').trim().toLowerCase().slice(0, 100);
+        const text = (query.get('q') || '').trim().toLowerCase();
+        if (text.length > 1000) return actionResult(400, { error: '搜索内容过长，最多 1000 个字' });
         if (text.length < 2) return actionResult(200, { keys: [], scanned: 0, total: 0 });
         const skip = Math.max(0, Number(query.get('skip')) || 0);
         const archived = [...(conversations.get(id)?.values() || [])].filter(e => e.archivedAt).sort((a, b) => b.archivedAt.localeCompare(a.archivedAt));
@@ -74,15 +102,7 @@ export function createHistoryQueryActions({ lifecycle, conversations, readTransc
         for (const entry of archived.slice(skip, skip + MAX_SESSIONS)) {
           if (performance.now() - started > BUDGET_MS) break;
           scanned++;
-          let content = '';
-          for (const packet of entry.events || []) {
-            const u = packet.update || packet, kind = u.sessionUpdate;
-            if (kind !== 'user_message_chunk' && kind !== 'agent_message_chunk') continue;
-            const body = contentText(packet.historyText ?? u.content);
-            content += kind === 'user_message_chunk' ? omitFlowInstructions(body) : body;
-            if (content.length > TEXT_CAP) break;
-          }
-          if (content.toLowerCase().includes(text)) keys.push(entry.sessionId);
+          if (searchableMessages(entry.events, TEXT_CAP).some(message => message.text.toLowerCase().includes(text))) keys.push(entry.sessionId);
         }
         return actionResult(200, { keys, scanned, total: archived.length });
       }

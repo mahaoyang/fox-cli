@@ -10,8 +10,7 @@ export function createChannelBundleService({
   dataDir,
   ensureDirs,
   readAllPlatformKeys,
-  writeAllPlatformKeys,
-  syncActiveYoutubeFiles,
+  updatePlatformKeys,
   readChannelMeta,
   updateChannelMeta,
   stopChannelProxy,
@@ -261,33 +260,31 @@ export function createChannelBundleService({
       let channelsAdded = 0, channelsOverwritten = 0, channelsRenamed = 0, channelsSkipped = 0;
       let assetsAdded = 0, assetsOverwritten = 0, assetsRenamed = 0, assetsSkipped = 0;
 
-      const nextKeys = [...existingKeys];
-      for (const item of incomingKeys) {
-        if (!item || typeof item !== 'object' || !item.value) continue;
-        const keyId = item.id || `${item.platform || 'youtube'}:${item.kind || 'api_key'}:${item.name || ''}`;
-        const idx = findMatchingKeyIndex(nextKeys, item);
-        if (idx >= 0) {
-          const action = keyDecisions[keyId] || 'skip';
-          if (action === 'overwrite') {
-            nextKeys[idx] = { ...nextKeys[idx], ...item, id: nextKeys[idx].id };
-            keysOverwritten++;
-          } else if (action === 'rename') {
-            const baseName = item.name || nextKeys[idx].name || item.platform || 'Key';
-            nextKeys.push({ ...item, id: randomUUID(), name: `${baseName} (导入)`, active: false });
-            keysRenamed++;
+      if (incomingKeys.length) await updatePlatformKeys(nextKeys => {
+        for (const item of incomingKeys) {
+          if (!item || typeof item !== 'object' || !item.value) continue;
+          const keyId = item.id || `${item.platform || 'youtube'}:${item.kind || 'api_key'}:${item.name || ''}`;
+          const idx = findMatchingKeyIndex(nextKeys, item);
+          if (idx >= 0) {
+            const action = keyDecisions[keyId] || 'skip';
+            if (action === 'overwrite') {
+              nextKeys[idx] = { ...nextKeys[idx], ...item, id: nextKeys[idx].id };
+              keysOverwritten++;
+            } else if (action === 'rename') {
+              const baseName = item.name || nextKeys[idx].name || item.platform || 'Key';
+              nextKeys.push({ ...item, id: randomUUID(), name: `${baseName} (导入)`, active: false });
+              keysRenamed++;
+            } else {
+              keysSkipped++;
+              continue;
+            }
           } else {
-            keysSkipped++;
-            continue;
+            nextKeys.push({ ...item, id: item.id || randomUUID() });
+            keysAdded++;
           }
-        } else {
-          nextKeys.push({ ...item, id: item.id || randomUUID() });
-          keysAdded++;
         }
-      }
-      if (keysAdded || keysOverwritten || keysRenamed) {
-        await writeAllPlatformKeys(nextKeys);
-        await syncActiveYoutubeFiles(nextKeys);
-      }
+        return keysAdded || keysOverwritten || keysRenamed;
+      });
 
       const usedChannelIds = new Set([
         ...existingChannelMap.keys(),

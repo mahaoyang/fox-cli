@@ -1,12 +1,14 @@
 // The assembled channel service behind its real HTTP routes; only the bridge command is a stand-in.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import nodeFs from 'node:fs';
 import fs from 'node:fs/promises';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { createZip } from '../server/infrastructure/files/zip.mjs';
 import { createChannelBridgeService } from '../server/infrastructure/components/channel-bridge/index.mjs';
+import { createChannelCredentials } from '../server/infrastructure/components/channel-bridge/credentials.mjs';
 import { createChannelsRoutes } from '../server/transport/channels.mjs';
 
 if (process.platform === 'win32') { console.log('SKIP: the stand-in bridge is a shell script'); process.exit(0); }
@@ -54,8 +56,70 @@ try {
   // Channel names may equal a route word.
   assert.equal((await request('GET', '/bundle/playlists')).status, 200);
   assert.equal((await request('DELETE', '/comments')).status, 200);
+
+  // A disk error in the middle of an upload is answered instead of leaving the import waiting.
+  const createWriteStream = nodeFs.createWriteStream;
+  let failedPath;
+  nodeFs.createWriteStream = (file, options) => {
+    failedPath = file;
+    const stream = createWriteStream(file, options);
+    stream._write = (chunk, encoding, done) => setImmediate(done, Object.assign(new Error('磁盘空间不足'), { code: 'ENOSPC' }));
+    stream._writev = null;
+    return stream;
+  };
+  try {
+    const failed = await new Promise((resolve, reject) => {
+      const req = http.request(`http://127.0.0.1:${server.address().port}/api/channels/bundle/import?dryRun=1`, { method: 'POST', signal: AbortSignal.timeout(5000) }, async res => {
+        let text = '';
+        for await (const part of res) text += part;
+        resolve({ status: res.statusCode, data: JSON.parse(text) });
+      });
+      req.on('error', reject);
+      req.write(Buffer.alloc(1000));
+      setTimeout(() => req.end(Buffer.alloc(200_000)), 200);
+    });
+    assert.equal(failed.status, 400);
+    assert.match(failed.data.error, /磁盘空间不足/);
+    await assert.rejects(fs.access(failedPath));
+  } finally { nodeFs.createWriteStream = createWriteStream; }
+
+  // Concurrent key edits all survive, and a failed one does not block the rest.
+  const keyStore = async (name, files = {}) => {
+    const keysDir = path.join(root, name), tokensDir = path.join(keysDir, 'tokens');
+    await fs.mkdir(tokensDir, { recursive: true });
+    for (const [file, text] of Object.entries(files)) await fs.writeFile(path.join(keysDir, file), text);
+    return createChannelCredentials({ keysDir, tokensDir, ensureDirs: async () => {} });
+  };
+  const ids = status => status.platformKeys.map(key => key.id).sort();
+  const store = await keyStore('concurrent');
+  const edits = await Promise.allSettled([
+    store.savePlatformKey({ id: 'a', value: '1234567890' }), store.activatePlatformKey('missing'),
+    store.savePlatformKey({ id: 'b', platform: 'other', value: 'abcdefghijklmnopqrst' }),
+    store.savePlatformKey({ platform: 'youtube', value: JSON.stringify({ schema_version: 1, api_key: 'bundled', oauth_client: { client_id: 'c', client_secret: 's' } }) }),
+  ]);
+  assert.deepEqual(edits.map(edit => edit.status), ['fulfilled', 'rejected', 'fulfilled', 'fulfilled']);
+  const status = await store.getCredentialsStatus();
+  assert.equal(status.platformKeys.length, 4);
+  assert.deepEqual(['a', 'b'].map(id => status.platformKeys.find(key => key.id === id).preview), ['••••90', 'abcdef••••••qrst']);
+
+  // Legacy files are imported once: deleting the entry sticks, also for installs that predate the marker.
+  const secret = JSON.stringify({ installed: { client_id: 'c', client_secret: 's' } });
+  const legacy = { 'YTAPI.txt': 'legacy-key', 'client_secret_1.json': secret };
+  const fresh = await keyStore('legacy', legacy);
+  assert.deepEqual(ids(await fresh.getCredentialsStatus()), ['yt-api-default', 'yt-oauth-default']);
+  assert.deepEqual(ids(await fresh.deletePlatformKey('yt-api-default')), ['yt-oauth-default']);
+  assert.deepEqual(ids(await fresh.deletePlatformKey('yt-oauth-default')), []);
+  assert.deepEqual(ids(await (await keyStore('legacy')).getCredentialsStatus()), []);
+  assert.equal(await fs.readFile(path.join(root, 'legacy', 'YTAPI.txt'), 'utf8'), 'legacy-key');
+  const upgraded = await keyStore('upgraded', { ...legacy, 'platform-keys.json': JSON.stringify([
+    { id: 'yt-api-default', platform: 'youtube', kind: 'api_key', value: 'legacy-key', active: true },
+  ]) });
+  assert.deepEqual(ids(await upgraded.deletePlatformKey('yt-api-default')), ['yt-oauth-default']);
+  // A damaged marker must not take the channel page down; a lost key list still recovers from youtube.json.
+  const damaged = await keyStore('damaged', { 'legacy-migrations.json': '{', 'youtube.json': JSON.stringify({ schema_version: 1, api_key: 'kept' }) });
+  assert.deepEqual(ids(await damaged.getCredentialsStatus()), ['yt-api-default']);
 } finally {
   server.close(); server.closeAllConnections();
   await fs.rm(root, { recursive: true, force: true });
 }
-console.log('PASS: channel voice is saved and cleared over HTTP; importing a channel without an avatar fetches it later');
+console.log('PASS: channel voice is saved and cleared over HTTP; importing a channel without an avatar fetches it later; failed uploads are answered; platform keys survive concurrent edits and stay deleted');

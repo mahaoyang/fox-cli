@@ -14,7 +14,7 @@ try {
   const sentReplies = [];
   let finishReply;
   const heldReply = new Promise(resolve => { finishReply = resolve; });
-  let channel, authDone = false;
+  let channel, authDone = false, categoryFails = true;
   await page.addInitScript(() => {
     window.openedAuthWindows = [];
     window.open = url => window.openedAuthWindows.push(url);
@@ -128,6 +128,9 @@ try {
       }
       return route.fulfill({ json: { asset: asset(filename) } });
     }
+    if (url.pathname === '/api/channels/assets/visible' && route.request().method() === 'PATCH') {
+      return categoryFails ? route.fulfill({ status: 503, json: { error: '分类保存失败' } }) : route.fulfill({ json: {} });
+    }
     if (url.pathname === '/api/channels/assets/audit') {
       return route.fulfill({ json: { orphans: [{ name: '旧素材', channel_id: 'old' }], missing: [], unassigned: [], unreferenced: ['/managed/orphan'] } });
     }
@@ -162,6 +165,19 @@ try {
   await late;
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   assert.equal(await assets.getByText('outdated').count(), 0);
+
+  // A category that was not saved must not stay selected.
+  const assetCategory = assets.locator('[data-asset-cat-select="visible"]');
+  const savedCategory = await assetCategory.inputValue();
+  const nextCategory = await assetCategory.locator('option').evaluateAll((options, saved) => options.find(o => o.value !== saved).value, savedCategory);
+  await assetCategory.selectOption(nextCategory);
+  await page.waitForFunction(() => window.messages.some(message => message.includes('分类保存失败')));
+  assert.equal(await assetCategory.inputValue(), savedCategory);
+  categoryFails = false;
+  await assetCategory.selectOption(nextCategory);
+  await page.waitForFunction(() => window.messages.some(message => message.includes('已归类为')));
+  await assets.getByText('visible', { exact: true }).waitFor();
+  await page.evaluate(() => { window.messages.length = 0; });
 
   await page.locator('#asset-open-add-btn').click();
   const input = page.locator('#asset-file-input');

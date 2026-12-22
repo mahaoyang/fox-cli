@@ -123,14 +123,14 @@ Enter 在空闲时发送，当前任务执行中或已有待处理消息时追�
 - `server/bootstrap/acp.mjs`：JSON-RPC 请求、通知、权限和更新分发。
 - `server/infrastructure/files/profiles.mjs`：配置导入、用户目录、会话目录登记与删除沙箱；目录清理统一经过这里。
 - `server/application/profiles/login-actions.mjs`：登录暂存、凭据事务提交；取消或失败保留旧凭据。
-- `server/infrastructure/network/proxy.mjs`、`proxy-tools.mjs`：SS/HY2 解析、代理节点与出口检测。
+- `server/infrastructure/network/proxy.mjs`、`server/infrastructure/network/proxy-tools.mjs`：SS/HY2 解析、代理节点与出口检测。
 - `server/transport/http.mjs`：JSON 响应、请求体与静态资源类型。
 - `public/app.js`：组装功能模块并启动界面。
 - `public/core/`、`public/ui/`：请求、状态与事件；通用控件、提示和样式。
 - `public/features/`：导航、对话、输入、历史、模型、账户、会话和设置。
 - `public/components/`：可选组件。目录约定见 [整体架构](docs/architecture.md)。
 - `public/ui/markdown.js`：ACP 内容格式化、Markdown 清洗与长输出折叠。
-- `runtimes.mjs`、`simulation.mjs`：运行时版本管理与模拟 ACP。
+- `server/infrastructure/providers/runtimes.mjs`、`server/infrastructure/providers/simulation.mjs`：运行时版本管理与模拟 ACP。
 
 模块通过显式参数接收状态与回调，不复制全局状态。入口负责初始化和加载；公共 DOM、转义、API 请求与提示复用 `ui/dom.js`。新增删除路径应复用现有沙箱校验，不能仅凭前端勾选判断权限。
 

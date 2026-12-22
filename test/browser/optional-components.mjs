@@ -84,6 +84,33 @@ try {
       assert.equal(data.accounts[0].oauth.refresh_token, 'sample-token');
     }
   }
+  // OAuth polling: a late reply for a cancelled job leaves the next job alone, and a lost job ends the wait.
+  let started = 0, releaseFirst;
+  const firstHeld = new Promise(resolve => { releaseFirst = resolve; });
+  await transferPage.route('**/api/elevenlabs/oauth/start', route => route.fulfill({ json: { jobId: `job${++started}`, authUrl: `https://auth.example.test/${started}` } }));
+  await transferPage.route('**/api/elevenlabs/oauth/jobs/*/cancel', route => route.fulfill({ json: {} }));
+  let lost = false;
+  await transferPage.route(/oauth\/jobs\/job\d$/, async route => {
+    if (route.request().url().endsWith('job1')) { await firstHeld; return route.fulfill({ json: { status: 'failed', error: '旧任务结果' } }); }
+    return lost ? route.fulfill({ status: 404, json: { error: 'OAuth 授权任务不存在' } }) : route.fulfill({ json: { status: 'pending' } });
+  });
+  const oauthBox = transferPage.locator('#elevenlabs-oauth-box:not(.hidden)');
+  const authorize = () => transferPage.locator('[data-el-action="oauth"]').first().dispatchEvent('click');
+  const firstPoll = transferPage.waitForRequest(/jobs\/job1$/);
+  await authorize();
+  await firstPoll;
+  await transferPage.locator('#elevenlabs-oauth-cancel').dispatchEvent('click');
+  await authorize();
+  await oauthBox.waitFor({ state: 'attached' });
+  const lateReply = transferPage.waitForResponse(/jobs\/job1$/);
+  releaseFirst();
+  await (await lateReply).finished();
+  await transferPage.waitForResponse(/jobs\/job2$/);
+  assert.equal(await oauthBox.count(), 1);
+  assert.equal(await transferPage.locator('#elevenlabs-oauth-url').inputValue(), 'https://auth.example.test/2');
+  lost = true;
+  await transferPage.getByText('授权任务已失效，请重新发起授权').waitFor({ state: 'attached' });
+  assert.equal(await oauthBox.count(), 0);
   await transferPage.close();
   await mountPage.addInitScript(() => localStorage.setItem('fox:ui:video-tools', '1'));
   const other = await request(`${profile}/sessions`, 'POST', {});

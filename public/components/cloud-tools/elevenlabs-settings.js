@@ -560,28 +560,38 @@ export function bindElevenLabsSettings($, transfers) {
       oauthBox?.classList.remove('hidden');
       if (noteEl) noteEl.textContent = '等待浏览器完成 ElevenLabs OAuth 授权…';
 
+      const active = () => activeOAuthJobId === job.jobId;
       const poll = async () => {
-        if (!activeOAuthJobId || activeOAuthJobId !== job.jobId) return;
+        if (!active()) return;
         try {
           const state = await api(`/api/elevenlabs/oauth/jobs/${encodeURIComponent(job.jobId)}`, 'GET', undefined, { timeout: 10000, retry: false });
+          // Cancelled or replaced while the request was in flight.
+          if (!active()) return;
           if (state.status === 'pending') {
             oauthPollTimer = setTimeout(() => void poll(), 1500);
             return;
           }
-          hideOAuthBox();
           if (state.status === 'completed') {
-            if (state.config) render(state.config);
-            else render(await api('/api/elevenlabs/accounts'));
+            const config = state.config || await api('/api/elevenlabs/accounts');
+            if (!active()) return;
+            hideOAuthBox();
+            render(config);
             if (labelInput) labelInput.value = '';
             if (expiresInput) expiresInput.value = '';
             if (noteEl) noteEl.textContent = 'ElevenLabs MCP OAuth 授权成功并已完成额度自省';
           } else {
+            hideOAuthBox();
             if (noteEl) noteEl.textContent = state.error || 'OAuth 授权未完成';
           }
-        } catch {
-          if (activeOAuthJobId === job.jobId) {
-            oauthPollTimer = setTimeout(() => void poll(), 2000);
+        } catch (error) {
+          if (!active()) return;
+          // Jobs live in the backend process: after a restart this one never comes back.
+          if (error.status === 404) {
+            hideOAuthBox();
+            if (noteEl) noteEl.textContent = '授权任务已失效，请重新发起授权';
+            return;
           }
+          oauthPollTimer = setTimeout(() => void poll(), 2000);
         }
       };
       oauthPollTimer = setTimeout(() => void poll(), 1500);

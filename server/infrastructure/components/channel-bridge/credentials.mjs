@@ -6,7 +6,7 @@ import { exists } from '../shared/python-venv.mjs';
 function maskSecret(value) {
   const s = String(value || '').trim();
   if (!s) return '';
-  if (s.length <= 8) return '••••' + s.slice(-2);
+  if (s.length < 16) return '••••' + s.slice(-2);
   return `${s.slice(0, 6)}••••••${s.slice(-4)}`;
 }
 
@@ -37,6 +37,15 @@ function extractClientSecretPreview(raw) {
 // Platform keys and channel tokens. youtube.json mirrors the active entries for the bridge.
 export function createChannelCredentials({ keysDir, tokensDir, ensureDirs }) {
   const platformKeysPath = path.join(keysDir, 'platform-keys.json');
+  // Kinds whose legacy file was imported once; deleting the entry later must not bring it back.
+  const migrationPath = path.join(keysDir, 'legacy-migrations.json');
+  let pending = Promise.resolve();
+  // Only public entry points enqueue. Internal calls share the current operation.
+  const queued = operation => (...args) => {
+    const result = pending.then(() => operation(...args));
+    pending = result.catch(() => {});
+    return result;
+  };
 
   async function readAllPlatformKeys() {
     await ensureDirs();
@@ -87,8 +96,12 @@ export function createChannelCredentials({ keysDir, tokensDir, ensureDirs }) {
       }
     }
 
+    // A missing or damaged marker only means a legacy file may be imported again.
+    const migrated = { ...await fs.readFile(migrationPath, 'utf8').then(JSON.parse).catch(() => null) };
+    const hasKind = kind => list.some(k => k.platform === 'youtube' && k.kind === kind);
     const apiKeyPath = path.join(keysDir, 'YTAPI.txt');
-    if ((await exists(apiKeyPath)) && !list.some(k => k.platform === 'youtube' && k.kind === 'api_key')) {
+    const hasApiKeyFile = await exists(apiKeyPath);
+    if (hasApiKeyFile && !migrated.api_key && !hasKind('api_key')) {
       const val = (await fs.readFile(apiKeyPath, 'utf8')).trim();
       if (val) {
         list.push({
@@ -106,7 +119,7 @@ export function createChannelCredentials({ keysDir, tokensDir, ensureDirs }) {
     }
     const entries = await fs.readdir(keysDir).catch(() => []);
     const clientSecretFile = entries.find(f => f.startsWith('client_secret') && f.endsWith('.json')) || null;
-    if (clientSecretFile && !list.some(k => k.platform === 'youtube' && k.kind === 'oauth_json')) {
+    if (clientSecretFile && !migrated.oauth_json && !hasKind('oauth_json')) {
       const val = (await fs.readFile(path.join(keysDir, clientSecretFile), 'utf8')).trim();
       if (val) {
         list.push({
@@ -125,6 +138,13 @@ export function createChannelCredentials({ keysDir, tokensDir, ensureDirs }) {
     if (changed) {
       await writeAllPlatformKeys(list);
       await syncActiveYoutubeFiles(list);
+    }
+    // Installs that imported before the marker existed are marked on their first read.
+    const imported = Object.entries({ api_key: hasApiKeyFile, oauth_json: clientSecretFile })
+      .filter(([kind, file]) => file && !migrated[kind] && hasKind(kind));
+    if (imported.length) {
+      for (const [kind] of imported) migrated[kind] = true;
+      writeAtomic(migrationPath, JSON.stringify(migrated) + '\n');
     }
     return list;
   }
@@ -349,9 +369,23 @@ export function createChannelCredentials({ keysDir, tokensDir, ensureDirs }) {
     return exists(path.join(tokensDir, `${channelId}.json`));
   }
 
+  async function updatePlatformKeys(update) {
+    const list = await readAllPlatformKeys();
+    if (!update(list)) return;
+    await writeAllPlatformKeys(list);
+    await syncActiveYoutubeFiles(list);
+  }
+
   return {
-    getCredentialsStatus, saveCredentials, savePlatformKey, activatePlatformKey, deletePlatformKey, revealPlatformKey,
-    exportYoutubeCredentials, readAllPlatformKeys, writeAllPlatformKeys, syncActiveYoutubeFiles,
+    getCredentialsStatus: queued(getCredentialsStatus),
+    saveCredentials: queued(saveCredentials),
+    savePlatformKey: queued(savePlatformKey),
+    activatePlatformKey: queued(activatePlatformKey),
+    deletePlatformKey: queued(deletePlatformKey),
+    revealPlatformKey: queued(revealPlatformKey),
+    exportYoutubeCredentials: queued(exportYoutubeCredentials),
+    readAllPlatformKeys: queued(readAllPlatformKeys),
+    updatePlatformKeys: queued(updatePlatformKeys),
     hasChannelToken, readChannelToken, writeChannelToken,
   };
 }

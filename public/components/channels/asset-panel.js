@@ -692,6 +692,17 @@ export function createAssetPanel({ panel: panelAssets, toast, getStatus }) {
     }
   }
 
+  // `defaultSelected` holds the category the server last confirmed.
+  function confirmAssetCategory(assetId, category) {
+    for (const root of [assetsListEl, assetRecentImportedEl]) {
+      for (const sel of root?.querySelectorAll('select[data-asset-cat-select]') || []) {
+        if (sel.dataset.assetCatSelect !== assetId) continue;
+        for (const option of sel.options) option.defaultSelected = option.value === category;
+        sel.value = category;
+      }
+    }
+  }
+
   async function handleAssetCatChange(event) {
     const sel = event.target.closest?.('select[data-asset-cat-select]');
     if (!sel) return;
@@ -701,9 +712,11 @@ export function createAssetPanel({ panel: panelAssets, toast, getStatus }) {
     sel.disabled = true;
     try {
       await api(`/api/channels/assets/${encodeURIComponent(assetId)}`, 'PATCH', { category });
+      confirmAssetCategory(assetId, category);
       toast(`已归类为「${ASSET_CATEGORY_LABELS[category] || category}」`);
       await refreshAssets();
     } catch (error) {
+      sel.selectedIndex = Math.max(0, [...sel.options].findIndex(option => option.defaultSelected));
       toast(error);
     } finally {
       sel.disabled = false;

@@ -1,3 +1,4 @@
+import { pipeline } from 'node:stream/promises';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createGunzip } from 'node:zlib';
@@ -6,8 +7,8 @@ import { createGunzip } from 'node:zlib';
 export async function extractBinaries(archive, destination, wanted) {
   let buffer = Buffer.alloc(0), remaining = 0, padding = 0, output = null, total = 0;
   const found = new Set();
-  try {
-    for await (const chunk of fs.createReadStream(archive).pipe(createGunzip())) {
+  async function extract(chunks) {
+    for await (const chunk of chunks) {
       total += chunk.length;
       if (total > 2 * 1024 ** 3) throw new Error('解压大小超出限制');
       buffer = Buffer.concat([buffer, chunk]);
@@ -37,6 +38,9 @@ export async function extractBinaries(archive, destination, wanted) {
     }
     if (remaining || padding || output) throw new Error('压缩包不完整');
     if (!found.has(wanted[0])) throw new Error('压缩包缺少程序');
+  }
+  try {
+    await pipeline(fs.createReadStream(archive), createGunzip(), extract);
     return found;
   } finally { if (output) await output.close(); }
 }

@@ -57,7 +57,7 @@
 
 本机本轮规模样本：500 会话中提交一份历史约 9.9 ms，主线程定时器延迟约 0.9 ms；5,000 个活跃账号下，100,000 次按账号 busy/list 查询组合约 21.5 ms。这是单次样本，不是固定性能保证。Windows/WSL 图形实机与安装包未在本环境验收。
 
-根目录的 `runtimes.mjs`、`simulation.mjs`、`proxy-tools.mjs` 仅保留兼容导出，实际实现归入 infrastructure；现有外部工具的导入路径仍可使用。
+根目录兼容导出已删除，实际实现位于 `server/infrastructure/providers/runtimes.mjs`、`server/infrastructure/providers/simulation.mjs`、`server/infrastructure/network/proxy-tools.mjs`。
 
 下文保留前轮优化与验收记录；旧测试数量和测量数值属于对应轮次。
 
