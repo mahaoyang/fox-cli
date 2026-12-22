@@ -275,7 +275,12 @@ else {
     if (await desktopUpdates.applyOnStartup()) { app.quit(); return; }
     await startBackend();
     desktopUpdates.start();
-  }).catch(error => { logStartup(`failed ${error.stack || error.message}`); dialog.showErrorBox('无法启动 Fox CLI', error.message); app.quit(); });
+  }).catch(error => {
+    logStartup(`failed ${error.stack || error.message}`);
+    // Closing the app during startup stops the backend; that is not a startup failure.
+    if (quitting) return;
+    dialog.showErrorBox('无法启动 Fox CLI', error.message); app.quit();
+  });
   app.on('before-quit', event => {
     if (quitting) return;
     if (!backend || backend.exitCode !== null) { quitting = true; destroyTray(); return; }

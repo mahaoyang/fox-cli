@@ -34,7 +34,7 @@ const suite = smoke ? [
   ['optional-components', 'conversation-chrome'],
   ['session-operations', 'first-message'],
   ['concurrent-sessions', 'context-usage'],
-  ['navigation-races', 'sorting'],
+  ['navigation-races', 'sorting', 'queue-edit-recovery'],
   ['channel-assets', 'app-update', 'prompt-editor-history'],
   ['prompt-files', 'background-tasks', 'local-paths', 'flow-panel'],
 ].map(group => group.map(name => 'browser/' + name + '.mjs'))

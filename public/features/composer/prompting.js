@@ -240,6 +240,8 @@ export function createPrompting({ clearConversation, isClearing, annotations, st
   function queueKey() { const item = selected(); return item?.sessionId ? `${item.id}:${item.sessionId}` : null; }
   function activeQueue() { return promptQueues.get(queueKey()) || []; }
   function pendingQueue() { return stagingQueue.list(queueKey()); }
+  // Edit locks the server still holds because saving or releasing them failed.
+  const heldEdits = new Map();
   const queueView = createQueueView({ state, selected, activityFor, activeQueue, pendingQueue, cancelPending: entry => stagingQueue.cancel(queueKey(), entry.id), captureView: conversationScope.capture, persistChatWork, ensureSession, beginEdit: async entry => {
     const item = selected(), sessionId = item.sessionId, editToken = crypto.randomUUID();
     try { await queueClient.pause(item, sessionId, 'editing', entry?.id, editToken); }
@@ -251,7 +253,8 @@ export function createPrompting({ clearConversation, isClearing, annotations, st
         await queueClient.finishEditing(item, sessionId, editToken);
         if (failure) reportQueueAttention(key, `队列编辑未保存：${failure.message}`);
       } catch (error) {
-        reportQueueAttention(key, error.message);
+        heldEdits.set(key, editToken);
+        reportQueueAttention(key, `队列编辑未保存，点击继续可重试：${error.message}`);
       }
     };
   } });
@@ -263,7 +266,14 @@ export function createPrompting({ clearConversation, isClearing, annotations, st
     button.disabled = true;
     try {
       if (activityFor(`${item.id}:${sid}`).queueMayContinue !== false) await queueClient.pause(item, sid);
-      else await queueClient.resume(item, sid);
+      else {
+        const key = `${item.id}:${sid}`, held = heldEdits.get(key);
+        if (held) {
+          await queueClient.finishEditing(item, sid, held);
+          if (heldEdits.get(key) === held) heldEdits.delete(key);
+        }
+        await queueClient.resume(item, sid);
+      }
     } catch (error) { toast(error); }
     finally { button.disabled = false; }
   };

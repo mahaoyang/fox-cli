@@ -5,6 +5,8 @@ const { createHash } = require('node:crypto');
 const updates = require('../server/infrastructure/system/app-update.cjs');
 
 const AUTO_UPDATE_INTERVAL = 7 * 24 * 60 * 60 * 1000;
+// Installing takes minutes. An older record was left by a crash, and Windows may have reused its PID.
+const WORKER_MAX_AGE = 30 * 60 * 1000;
 
 function createDesktopUpdates({
   current, installable, userData, legacyDirectory, executable, spawn, quit,
@@ -62,6 +64,7 @@ function createDesktopUpdates({
 
   function workerRunning() {
     try {
+      if (Date.now() - fs.statSync(workerFile).mtimeMs > WORKER_MAX_AGE) return false;
       const pid = Number(fs.readFileSync(workerFile, 'utf8'));
       if (!Number.isSafeInteger(pid) || pid < 1) return false;
       process.kill(pid, 0);

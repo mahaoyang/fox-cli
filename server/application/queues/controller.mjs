@@ -11,11 +11,16 @@ function commandKind(command) {
   return command.text.match(/^\/(model|mode|help|clear)(?:\s|$)/)?.[1] || 'prompt';
 }
 
+// Only ordinary messages may be joined: a CLI command must open its own message.
+function joinable(command) {
+  return commandKind(command) === 'prompt' && !command.text.trimStart().startsWith('/');
+}
+
 function nextBatch(queue, control) {
   const first = queue[0], entries = [first], seen = new Set([first.id]);
-  if (commandKind(first) === 'prompt') {
+  if (joinable(first)) {
     for (const next of queue.slice(1)) {
-      if (commandKind(next) !== 'prompt' || next.id === control.editingId || hasPendingAttachments(next.text)) break;
+      if (!joinable(next) || next.id === control.editingId || hasPendingAttachments(next.text)) break;
       if (!seen.has(next.id)) entries.push(next);
       seen.add(next.id);
     }
@@ -272,7 +277,7 @@ export function createQueueService({ cliThreshold = () => 80, steer, runner, ins
   }
   async function steerPending(item, sid, entry, control) {
     const id = item.id, first = entry.workState.queue[0];
-    if (commandKind(first) !== 'prompt' || first.text.trimStart().startsWith('/') ||
+    if (!joinable(first) ||
         editingNext(control, entry) || hasPendingAttachments(first.text) ||
         lifecycle.isLocked(id, sid) || !operation(id, 'steer', sid)) return;
     const active = () => runner.list(id).find(task => task.sessionId === sid && task.kind === 'prompt');

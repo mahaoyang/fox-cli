@@ -129,6 +129,11 @@ assert.throws(() => readInfo({ sender, senderFrame: { url: origin + '/other' } }
     assert.equal(await restarted.applyOnStartup(), true);
     assert.equal(launches, 1);
     assert.equal(await createDesktopUpdates(config).applyOnStartup(), true, 'old version stays closed while installing');
+    const workerPid = path.join(userData, 'app-updates', 'installing.pid');
+    const stale = new Date(Date.now() - 60 * 60 * 1000);
+    await fs.utimes(workerPid, stale, stale);
+    assert.equal(await createDesktopUpdates(config).applyOnStartup(), false, 'a stale worker record with a reused PID cannot keep the app closed');
+    await fs.utimes(workerPid, new Date(), new Date());
     const reopened = createDesktopUpdates({ ...config, current: '0.3.0' });
     const manifestFile = path.join(userData, 'app-updates', 'pending.json');
     const kept = await fs.readFile(manifestFile);

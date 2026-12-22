@@ -7,6 +7,8 @@ const settings=transferSettings(source,target,entry);
 assert.equal(settings.model,'target-model');assert.equal(settings.reasoningEffort,'low');assert.equal(settings.trustAllTools,false);assert.equal(settings.threshold,undefined);
 const work=transferredWorkState(entry.workState,settings);
 assert.equal(work.pendingModelOptions,null);assert.equal(work.compactionBlocked,false);assert.equal(work.draft,'keep');assert.equal(work.queue[0].editing,undefined);assert.equal(work.queueConsumed,undefined);assert.equal(work.revision,undefined);
+assert.equal(Object.hasOwn(work,'queueEnabled'),false);
+assert.equal(transferredWorkState({...entry.workState,queueEnabled:false},settings).queueEnabled,false,'a paused queue stays paused on the target');
 const original=JSON.stringify(target);
 const created={configOptions:[{id:'model',currentValue:'supported-model',options:[{value:'supported-model'}]},{id:'new-effort-id',type:'select',category:'thought_level',currentValue:'medium',options:[{value:'medium'},{value:'low'}]}]};
 const calls=[];

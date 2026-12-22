@@ -30,7 +30,8 @@ export function createSessionTransferActions({ transferReferences, transferConte
           await providerSessions.prepareCreate(target, target.settings.model, { transfer: true });
           let settings = transferSettings(item, target, original);
           const cwd = original.cwd;
-          let created, entry, transfer, committed = false;
+          const previousSelection = sessions.get(target.id);
+          let created, entry, transfer, registered = false, committed = false;
           try {
             if (hasActivePrompt(id, data.sessionId)) throw new Error('请先停止回复，再迁移会话');
             await lifecycle.closeRuntime(id, original);
@@ -45,21 +46,33 @@ export function createSessionTransferActions({ transferReferences, transferConte
             const references = await transferReferences(original, files, cwd);
             const formatter = referenceFormatter(references);
             const contextPlan = await transferContextPlan(original, instanceHome(id), item.provider, references);
-            entry = rememberSession(target.id, created);
+            entry = rememberSession(target.id, created, { notify: false });
             Object.assign(entry, { source: original.source === 'imported' ? 'imported' : 'project', title: original.title, settings, trustAllTools: settings.trustAllTools, files,
               backgroundTaskOrigins: original.backgroundTaskOrigins,
               events: structuredClone(original.events).map(event => ({ ...event, ...((event.update || event).sessionUpdate === 'user_message_chunk' ? { historyText: formatter.format(contentText((event.update || event).content)).text } : {}), historyOnly: true, historyOrigin: event.historyOrigin || `${id}:${original.sessionId}`, historyProvider: event.historyProvider || item.provider, sessionId: created.sessionId })),
               workState: transferredWorkState(original.workState, settings, text => formatter.format(text).text),
               transferReferences: references, transferSeed: contextPlan.seed,
               continuation: contextPlan.context, continuationVersion: TRANSFER_PROTOCOL_VERSION, transferContextInfo: contextPlan.info, transferHops: (original.transferHops || 0) + 1, transferredFrom: { provider: item.provider, cwd: original.cwd } });
-            const registry = sessionRegistry(); registry[created.sessionId] = cwd; saveSessionRegistry(registry);
+            const registry = sessionRegistry(); registry[created.sessionId] = cwd; registered = true; saveSessionRegistry(registry);
             await saveConversations(); committed = true;
             await lifecycle.retireTransferred(id, original);
             publish(target.id, 'conversations', sanitize(target));
             return actionResult(200, { targetId: target.id, sessionId: created.sessionId });
           } catch (error) {
             if (!committed) {
-              if (entry) conversationState.remove(target.id, entry.sessionId);
+              if (entry) {
+                conversationState.remove(target.id, entry.sessionId);
+                conversationState.select(target.id, previousSelection);
+              }
+              if (registered) {
+                try {
+                  const registry = sessionRegistry(); delete registry[created.sessionId]; saveSessionRegistry(registry);
+                } catch (rollbackError) { console.error('无法撤销迁移目标的工作目录登记:', rollbackError.message); }
+              }
+              if (created) {
+                try { await lifecycle.closeRuntime(target.id, entry || created); }
+                catch (rollbackError) { console.error('无法关闭迁移失败的 CLI 会话:', rollbackError.message); }
+              }
               await transfer?.rollback();
             }
             throw error;
