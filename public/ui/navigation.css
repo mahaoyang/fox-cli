@@ -64,9 +64,10 @@
 .instance-item-copy small { overflow: hidden; white-space: nowrap; }
 .instance-item .mini-status { margin: 0px; justify-self: center; }
 .instance-list > .instance-item { position: relative; }
-.sortable-ghost { opacity: 0.72 !important; background: color-mix(in srgb,var(--green) 14%,var(--panel)) !important; border: 1px dashed color-mix(in srgb,var(--green) 60%,var(--line)) !important; }
+.sortable-ghost:not(.session-tab) { opacity: 0.72 !important; background: color-mix(in srgb,var(--green) 14%,var(--panel)) !important; border: 1px dashed color-mix(in srgb,var(--green) 60%,var(--line)) !important; }
 .sortable-chosen { cursor: grabbing !important; }
-.sortable-fallback { z-index: var(--layer-drag) !important; opacity: 0.96 !important; box-shadow: color-mix(in srgb, var(--palette-neutral-01) 30%, transparent) 0px 10px 28px !important; cursor: grabbing !important; }
+.sortable-fallback { z-index: var(--layer-drag) !important; opacity: 0.96 !important; cursor: grabbing !important; }
+.sortable-fallback:not(.session-tab), .session-tab.sortable-fallback::before { box-shadow: color-mix(in srgb, var(--palette-neutral-01) 30%, transparent) 0px 10px 28px !important; }
 .sortable-fallback { pointer-events: none !important; }
 .sortable-fallback * { pointer-events: none !important; }
 .sortable-drag { opacity: 0.9 !important; }
@@ -101,14 +102,18 @@
 .session-tabs[data-overflow-start="true"] { --fade-start: 24px; }
 .session-tabs[data-overflow-end="true"] { --fade-end: 24px; }
 .session-tabs::-webkit-scrollbar { display: none; }
-/* A 24px marker column, then text. */
-.session-tab { position: relative; box-sizing: border-box; display: flex; align-items: center; flex: 0 0 32px; width: 100%; height: 32px; padding: 0 8px 0 24px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font-size: var(--font-size-13); text-align: left; cursor: pointer; transition: background 120ms ease, color 120ms ease; }
-.session-tab:not(.active):is(:hover, .is-menu-open), .tab-add:hover:not(:disabled) { background: color-mix(in oklch, var(--text) 6%, transparent); color: var(--text); }
+/* A 14px marker gutter, then the fill, which shares its edges and height with the plus and search boxes above. The whole row stays clickable. */
+.session-tab { position: relative; box-sizing: border-box; display: flex; align-items: center; flex: 0 0 32px; width: 100%; height: 32px; padding: 0 8px 0 24px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font-size: var(--font-size-13); text-align: left; cursor: pointer; isolation: isolate; transition: color 120ms ease; }
+.session-tab::before { content: ""; position: absolute; z-index: -1; inset: 2px 0 2px 14px; border-radius: 8px; transition: background 120ms ease; }
+.session-tab:not(.active):is(:hover, .is-menu-open) { color: var(--text); }
+.session-tab:not(.active):is(:hover, .is-menu-open)::before, .tab-add:hover:not(:disabled) { background: color-mix(in oklch, var(--text) 6%, transparent); }
 /* Translucent lift, not an opaque --bg mix: it must stay visible over acrylic / mica backdrops. */
-.session-tab.active { background: color-mix(in oklch, var(--text) 15%, transparent); color: var(--text); font-weight: 500; }
-.session-tab:focus-visible, .tab-add:focus-visible { outline: 0; box-shadow: inset 0 0 0 2px color-mix(in oklch, var(--green) 55%, transparent); }
+.session-tab.active { color: var(--text); font-weight: 500; }
+.session-tab.active::before { background: color-mix(in oklch, var(--text) 12%, transparent); }
+.session-tab:focus-visible, .tab-add:focus-visible { outline: 0; }
+.session-tab:focus-visible::before, .tab-add:focus-visible { box-shadow: inset 0 0 0 2px color-mix(in oklch, var(--green) 55%, transparent); }
 .session-tab .tab-label { overflow: hidden; white-space: nowrap; flex: 1 1 auto; min-width: 0; }
-.session-tab .tab-dot { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); display: none; box-sizing: border-box; width: 4px; min-width: 4px; max-width: 4px; height: 4px; min-height: 4px; max-height: 4px; aspect-ratio: 1 / 1; padding: 0; border-radius: 50%; background: var(--dot-selected-connected); }
+.session-tab .tab-dot { position: absolute; left: 5px; top: 50%; transform: translateY(-50%); display: none; box-sizing: border-box; width: 4px; min-width: 4px; max-width: 4px; height: 4px; min-height: 4px; max-height: 4px; aspect-ratio: 1 / 1; padding: 0; border-radius: 50%; background: var(--dot-selected-connected); }
 .session-tab .tab-dot:is([data-state="running"], [data-state="background"]) { display: block; animation: tab-dot-breathe 2.2s ease-in-out infinite; }
 .session-tab .tab-dot[data-state="unread"] { display: block; }
 @keyframes tab-dot-breathe {
@@ -117,8 +122,10 @@
 }
 @media (prefers-reduced-motion: reduce) { .session-tab .tab-dot:is([data-state="running"], [data-state="background"]) { animation: none; box-shadow: 0 0 5px 1px color-mix(in oklch, var(--dot-selected-connected) 55%, transparent); } }
 .session-tab .tab-label-input { width: 100%; box-sizing: border-box; padding: 1px 4px; font: inherit; }
-:is(.session-tab, .instance-item, .history-row).sortable-ghost { border: 0 !important; border-radius: 8px; opacity: .45 !important; }
-:is(.session-tab, .instance-item, .history-row).sortable-drag { background: color-mix(in srgb, var(--text) 8%, var(--panel)); box-shadow: 0 4px 14px color-mix(in oklch, var(--text) 18%, transparent); }
+.session-tab.sortable-ghost { opacity: .45; }
+.session-tab.sortable-ghost::before { background: color-mix(in oklch, var(--text) 8%, transparent); }
+:is(.instance-item, .history-row).sortable-ghost { border: 0 !important; border-radius: 8px; opacity: .45 !important; }
+.session-tab.sortable-drag::before, .instance-item.sortable-drag, .history-row.sortable-drag { background: color-mix(in srgb, var(--text) 8%, var(--panel)); box-shadow: 0 4px 14px color-mix(in oklch, var(--text) 18%, transparent); }
 /* Pinned above the scrolling list, so it stays put however many sessions there are. The plus sign sits above the session names. */
 .session-head { display: flex; align-items: center; flex: none; gap: 6px; height: 28px; margin: 2px 0 10px 14px; }
 /* Dashed frame: an empty slot waiting for a session. */
