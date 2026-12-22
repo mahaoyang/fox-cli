@@ -9,12 +9,12 @@ try {
   const { sessionId } = await api(route+'/sessions',{}); await api(route+'/prompt',{sessionId,text:'context counters'});
   const page=await browser.newPage({viewport:{width:1200,height:900}});
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
-  await page.goto(base);await page.waitForFunction(()=>document.querySelector('#context-usage').getAttribute('aria-label')==='上下文 12.0%');
+  await page.goto(base);await page.waitForFunction(()=>document.querySelector('#context-usage').getAttribute('aria-label')==='压缩上下文，已用 12.0%');
   const title=await page.locator('#context-usage').getAttribute('title');
-  assert.equal(title,'上下文已用 12.0%\n22.6K / 100K tokens\n本轮：1 次请求，输入 20K（缓存 95%），输出 2.6K\n百分比同 Codex 终端，不计固定占用的 12K');
-  await page.reload();await page.waitForFunction(()=>document.querySelector('#context-usage').getAttribute('aria-label')==='上下文 12.0%');
+  assert.equal(title,'上下文已用 12.0%\n22.6K / 100K tokens\n本轮：1 次请求，输入 20K（缓存 95%），输出 2.6K\n百分比同 Codex 终端，不计固定占用的 12K\n点击压缩');
+  await page.reload();await page.waitForFunction(()=>document.querySelector('#context-usage').getAttribute('aria-label')==='压缩上下文，已用 12.0%');
   await page.locator('#current-model').click();await page.locator('#model-menu [data-model-pick]').filter({hasText:'Model B'}).click();
-  await page.waitForFunction(()=>document.querySelector('#context-usage').getAttribute('aria-label')==='上下文 —');
+  await page.waitForFunction(()=>document.querySelector('#context-usage').getAttribute('aria-label')==='压缩上下文，已用 —');
   assert.deepEqual(errors,[]);
   console.log('Context UI: native counters and Codex percentage, reload/resume and model invalidation PASS');
 } finally { await close(); }

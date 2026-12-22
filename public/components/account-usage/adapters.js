@@ -3,7 +3,7 @@
 import { antigravityQuotaForModel, antigravityQuotaGroups } from './antigravity-usage.js';
 import { codexRemaining } from './codex-usage.js';
 import { accountRateLimits, billingResetSeconds, creditAllowance, creditRemaining, quotaResetPassed } from '../../../shared/policies/account-quota.js';
-import { exactCountdown, resetCountdown, billingResetCountdown, shortCountdown, shortTime } from './countdown.js';
+import { exactCountdown, resetCountdown, billingResetCountdown, shortCountdown } from './countdown.js';
 
 const MINUTE = 60000;
 
@@ -24,9 +24,10 @@ function renderWindows(button, windows) {
 const EMPTY_WINDOWS = [{ windowDurationMins: 300 }, { windowDurationMins: 10080 }];
 const windowLabel = minutes => minutes === 300 ? '5H' : minutes === 10080 ? '周' : minutes >= 1440 ? Math.floor(minutes / 1440) + '天' : (minutes || '') + '分钟';
 const windowName = minutes => minutes === 300 ? '5 小时' : minutes === 10080 ? '每周' : windowLabel(minutes);
+// Tabs make the tooltip line the windows up in columns.
 const quotaLine = (name, remaining, resetsAt) => {
   const left = exactCountdown(resetsAt / 1000);
-  return [`${name} ${remaining}`, resetsAt > 0 ? `${shortTime(resetsAt)} 重置` : '', left ? `还有${left}` : ''].filter(Boolean).join('，');
+  return [name, remaining, ...(left ? [`${left}后重置`] : [])].join('\t');
 };
 
 // Rate-limit windows (percent of an allowance that resets), shared by two CLIs.
@@ -56,7 +57,6 @@ function windowed(provider, pickWindows) {
       return usage ? [
         limits?.planType ? `剩余额度 · ${limits.planType}` : '剩余额度',
         ...rows.map(row => quotaLine(windowName(row.minutes), row.remaining, row.resetsAt * 1000)),
-        '点击刷新',
       ].join('\n') : '';
     },
     // Turns report one window at a time; keep the others.
@@ -109,7 +109,7 @@ const USAGE_ADAPTERS = {
   ccr: {
     ...balance('积分', '剩余积分\n点击刷新', (button, usage) => {
       button.textContent = `积分 ${ccrQuota(usage).bottom}`;
-      return `剩余积分 ${ccrQuota(usage).bottom}\n此 Key 已用 ${formatCcrPoints(usage.used_micros)}\n点击刷新`;
+      return `剩余积分 ${ccrQuota(usage).bottom}\n此 Key 已用 ${formatCcrPoints(usage.used_micros)}`;
     }),
     quota: ccrQuota,
     bottomTitle: '剩余积分',
@@ -119,7 +119,7 @@ const USAGE_ADAPTERS = {
     ...balance('余额', '账户余额\n点击刷新', (button, usage) => {
       const balances = usage.balance_infos || [];
       button.textContent = balances.length ? balances.map(b => `余额 ${b.currency} ${b.total_balance}`).join(' · ') : '余额 —';
-      return ['账户余额', ...balances.map(b => `${b.currency} 充值余额 ${b.topped_up_balance}，赠送 ${b.granted_balance}`), '点击刷新'].join('\n');
+      return ['账户余额', ...balances.map(b => `${b.currency} 充值余额 ${b.topped_up_balance}，赠送 ${b.granted_balance}`)].join('\n');
     }),
     quota(usage) {
       const balance = usage?.balance_infos?.[0];
@@ -140,7 +140,7 @@ const USAGE_ADAPTERS = {
           countdown: resetCountdown(bucket.resetsAt / 1000),
         })));
       } else button.textContent = '额度 —';
-      return [group ? `剩余额度 · ${group.name}` : '剩余额度', ...(group?.buckets || []).map(bucket => quotaLine(bucket.label, bucket.remaining, bucket.resetsAt)), error || '点击刷新'].join('\n');
+      return [group ? `剩余额度 · ${group.name}` : '剩余额度', ...(group?.buckets || []).map(bucket => quotaLine(bucket.label, bucket.remaining, bucket.resetsAt)), ...(error ? [error] : [])].join('\n');
     },
     cells: () => [],
     groups: antigravityQuotaGroups,
@@ -158,9 +158,8 @@ const USAGE_ADAPTERS = {
       return [
         usage.planName ? `积分 · ${usage.planName}` : '积分',
         valid && credit.hasLimit !== false ? `已用 ${[credit.used, credit.limit].map(n => n.toLocaleString('zh-CN', { maximumFractionDigits: 2 })).join(' / ')}` : '',
-        left ? `还有${left}重置` : '',
+        left ? `${left}后重置` : '',
         extra.length ? `另有${extra.join('、')}` : '',
-        '点击刷新',
       ].filter(Boolean).join('\n');
     }),
     // An incomplete answer must not replace a good one.

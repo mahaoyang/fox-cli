@@ -105,8 +105,8 @@ export function initPromptEditor(old = document.querySelector('#prompt-input')) 
     el.className = isEmpty ? 'bg-task-open is-empty' : 'bg-task-open';
     el.contentEditable = 'false';
     el.dataset.token = backgroundPrefix;
-    el.title = '后台执行任务（填完后将光标移到右侧继续输入普通内容）';
-    el.innerHTML = '<span class="bg-task-bracket">「</span><span class="bg-task-label">后台执行 · </span>';
+    el.title = '后台任务';
+    el.innerHTML = '<svg class="lucide" aria-hidden="true"><use href="/icons.svg#layers"></use></svg>';
     return el;
   }
   function makeBackgroundClose(isEmpty) {
@@ -116,7 +116,6 @@ export function initPromptEditor(old = document.querySelector('#prompt-input')) 
     el.dataset.token = '】';
     el.setAttribute('aria-hidden', 'true');
     if (isEmpty) el.dataset.placeholder = '输入后台任务';
-    el.innerHTML = '<span class="bg-task-bracket">」</span>';
     return el;
   }
   function render(text, caret) {
@@ -202,10 +201,10 @@ export function initPromptEditor(old = document.querySelector('#prompt-input')) 
     const targetEl = openEl || closeEl;
     const nodeIndex = children.indexOf(targetEl);
     if (nodeIndex < 0) return;
-    const bracket = targetEl.querySelector('.bg-task-bracket')?.getBoundingClientRect();
-    const childOffset = openEl
-      ? (bracket && e.clientX <= bracket.left + bracket.width / 2 ? nodeIndex : nodeIndex + 1)
-      : (bracket && e.clientX >= bracket.left + bracket.width / 2 ? nodeIndex + 1 : nodeIndex);
+    // Only the outer edge of either rounded end puts the caret outside the task.
+    const box = targetEl.getBoundingClientRect();
+    const outside = openEl ? e.clientX <= box.left + 6 : e.clientX >= box.right - 5;
+    const childOffset = nodeIndex + Number(openEl ? !outside : outside);
     e.preventDefault();
     input.focus();
     const range = document.createRange();

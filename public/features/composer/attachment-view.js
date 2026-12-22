@@ -63,8 +63,8 @@ export function renderUserText(text) {
   let out = '', cursor = 0;
   for (const task of tasks) {
     if (task.start > cursor) out += renderInline(text.slice(cursor, task.start));
-    out += '<span class="background-tag"><span class="background-tag-bracket">「</span><span class="background-tag-label">后台执行 · </span><span class="background-tag-body">' +
-      renderInline(task.body) + '</span><span class="background-tag-bracket">」</span></span>';
+    out += '<span class="background-tag" title="后台任务"><svg class="lucide" aria-hidden="true"><use href="/icons.svg#layers"></use></svg>' +
+      renderInline(task.body) + '</span>';
     cursor = task.end;
   }
   return out + renderInline(text.slice(cursor));

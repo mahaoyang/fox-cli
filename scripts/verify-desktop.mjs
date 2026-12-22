@@ -45,7 +45,7 @@ const outputDir = path.resolve(process.env.FOX_WIN_BUILD_DIR || 'release/windows
 const unpacked = path.join(outputDir, 'win-unpacked');
 const root = path.join(unpacked, 'resources');
 const backend = path.join(root, 'backend');
-for (const file of ['server.mjs', 'node-linux', 'package.json', 'server', 'shared', 'public']) {
+for (const file of ['server.mjs', 'files.pack.json', 'node-linux', 'package.json', 'server', 'shared', 'public']) {
   await fs.access(path.join(backend, file));
 }
 const header = Buffer.alloc(4);

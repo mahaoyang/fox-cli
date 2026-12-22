@@ -88,7 +88,7 @@ try {
  assert.equal(during.instances.find(i=>i.id===instance.id).conversations.find(c=>c.sessionId===session.sessionId).session.configOptions[1].currentValue,'low');
  await page.waitForFunction(()=>!document.querySelector('#current-effort').classList.contains('setting-pending') && document.querySelector('#current-effort').textContent.includes('高'),null,{timeout:60000});
  // Compaction follows the same rule and persists the new session setting.
- await page.locator('#compact-button').click();
+ await page.locator('#context-usage').click();
  await page.locator('#compact-elapsed').waitFor({state:'visible'});
  await page.locator('#current-effort').click();
  await page.locator('[data-depth="low"]').click();

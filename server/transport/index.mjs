@@ -10,9 +10,9 @@ import { createToolsRoutes } from './tools.mjs';
 import { SESSION_REPLY_STREAM } from './events.mjs';
 
 export function createHttpHandler(deps) {
-  const { ROOT, queries, eventStreams } = deps;
+  const { ROOT, packedAssets, queries, eventStreams } = deps;
   const promptHistoryRoutes = createPromptHistoryRoutes({ execute: deps.promptHistory });
-  const serveStatic = createStaticHandler(ROOT);
+  const serveStatic = createStaticHandler(ROOT, packedAssets);
   const applicationRoutes = createApplicationRoutes({ execute: deps.actions?.application });
   const componentRoutes = deps.componentRoutes ?? [];
   const toolsRoutes = createToolsRoutes(deps);

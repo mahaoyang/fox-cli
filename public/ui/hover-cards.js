@@ -13,6 +13,16 @@ export function positionHoverCard(card, anchor) {
   card.style.left=`${Math.max(gap,Math.min(rect.left,innerWidth-box.width-gap))}px`;
   card.style.top=`${Math.max(gap,rect.top-box.height-gap>=gap ? rect.top-box.height-gap : Math.min(rect.bottom+gap,innerHeight-box.height-gap))}px`;
 }
+// Lines whose fields are separated by tabs line up as columns; other lines stay plain text.
+function fillNote(note,text) {
+  if(!text.includes('\t'))return void (note.textContent=text);
+  note.classList.add('tip-grid');
+  for(const line of text.split('\n')) {
+    const cells=line.split('\t'),row=document.createElement('span');row.className='tip-row';
+    for(const cell of cells) {const span=document.createElement('span');span.textContent=cell;row.append(span);}
+    note.append(row);
+  }
+}
 export function initTooltips() {
   const tip=document.createElement('div');tip.id='app-tooltip';tip.className='hover-card text-tooltip hidden';tip.setAttribute('role','tooltip');document.body.append(tip);
   let target=null,text='',timer,described=false;
@@ -33,7 +43,7 @@ export function initTooltips() {
     tip.classList.toggle('has-lead',lead>0);
     if(lead>0) {
       const name=document.createElement('b'),note=document.createElement('small');
-      name.textContent=shown.slice(0,lead);note.textContent=shown.slice(lead+1);
+      name.textContent=shown.slice(0,lead);fillNote(note,shown.slice(lead+1));
       tip.replaceChildren(name,'\n',note);
     } else tip.textContent=shown;
     positionHoverCard(tip,target);

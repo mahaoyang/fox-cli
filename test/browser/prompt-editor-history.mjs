@@ -184,15 +184,13 @@ try {
  // Clicking an empty background block places the caret inside, and IME clears/restores its placeholder.
  await select('【后台执行：】',7);
  const bgCloseBox=await page.locator('#prompt-input .bg-task-close').boundingBox();
- const bgCloseBracket=await page.locator('#prompt-input .bg-task-close .bg-task-bracket').boundingBox();
  const bgOpenBox=await page.locator('#prompt-input .bg-task-open').boundingBox();
- const bgOpenBracket=await page.locator('#prompt-input .bg-task-open .bg-task-bracket').boundingBox();
  const bgEmpty=()=>page.evaluate(()=>{const c=document.querySelector('#prompt-input .bg-task-close');return [c.classList.contains('is-empty'),c.dataset.placeholder??null];});
  await page.mouse.click(bgCloseBox.x+20,bgCloseBox.y+bgCloseBox.height/2);
  assert.deepEqual(await state(),['【后台执行：】',6,6]);
- await page.mouse.click(bgCloseBracket.x+bgCloseBracket.width*0.8,bgCloseBracket.y+bgCloseBracket.height/2);
+ await page.mouse.click(bgCloseBox.x+bgCloseBox.width-2,bgCloseBox.y+bgCloseBox.height/2);
  assert.deepEqual(await state(),['【后台执行：】',7,7]);
- await page.mouse.click(bgOpenBracket.x+2,bgOpenBracket.y+bgOpenBracket.height/2);
+ await page.mouse.click(bgOpenBox.x+2,bgOpenBox.y+bgOpenBox.height/2);
  assert.deepEqual(await state(),['【后台执行：】',0,0]);
  await page.mouse.click(bgOpenBox.x+bgOpenBox.width*0.6,bgOpenBox.y+bgOpenBox.height/2);
  assert.deepEqual(await state(),['【后台执行：】',6,6]);

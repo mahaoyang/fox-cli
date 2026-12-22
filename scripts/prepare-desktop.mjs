@@ -2,12 +2,14 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
+import { packFiles } from './pack-files.mjs';
 if (process.platform !== 'linux' || process.arch !== 'x64') throw new Error('Windows 双模式包请在 Linux x64 中构建');
 const destination = path.resolve('.desktop/backend');
 await fs.rm(destination, { recursive: true, force: true });
 await fs.mkdir(destination, { recursive: true });
 for (const item of ['server.mjs', 'server', 'shared', 'public', 'vendor']) await fs.cp(item, path.join(destination, item), { recursive: true });
 await fs.writeFile(path.join(destination, 'package.json'), JSON.stringify({ type: 'module', version: JSON.parse(await fs.readFile('package.json', 'utf8')).version }));
+await packFiles(destination);
 
 // WSL mode has its own Linux runtime and does not depend on the distro's Node install.
 const digest = createHash('sha256').update(await fs.readFile(process.execPath)).digest('hex');

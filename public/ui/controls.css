@@ -16,7 +16,7 @@ button { color: inherit; cursor: pointer; }
 .checkbox-label input:not([role="switch"]) { width: 13px; height: 13px; accent-color: var(--green); }
 .form-error { font-size: var(--font-size-10); color: var(--palette-red-10); background: var(--palette-red-11); border-radius: var(--radius-6); padding: var(--space-8); }
 /* Notices sit in the title bar, between the window title (left) and the title-bar buttons (right). The container ignores the pointer so the bar stays draggable; only the action button takes clicks. */
-.toast { position: fixed; top: 5px; left: 92px; z-index: var(--layer-toast); display: block; box-sizing: border-box; max-width: calc(100vw - 462px); height: 26px; padding: 0px 10px; border-radius: 6px; background: color-mix(in oklch, var(--green) 18%, var(--bg)); color: var(--text); font: 600 13px/26px var(--sans); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; user-select: none; -webkit-user-select: none; -webkit-app-region: drag; }
+.toast { position: fixed; top: calc((var(--desktop-title-height, 36px) - 26px) / 2); left: 92px; z-index: var(--layer-toast); display: block; box-sizing: border-box; max-width: calc(100vw - 462px); height: 26px; padding: 0px 10px; border-radius: 6px; background: color-mix(in oklch, var(--green) 18%, var(--bg)); color: var(--text); font: 600 13px/26px var(--sans); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; user-select: none; -webkit-user-select: none; -webkit-app-region: drag; }
 .toast.hidden { display: none; }
 @media (max-width: 640px) {
 .status-chip { font-size: 0px; padding: var(--space-8); }

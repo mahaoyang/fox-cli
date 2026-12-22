@@ -100,15 +100,15 @@ try {
   completeRefresh({ ok: true, json: async () => ({ usage }) });
   await refresh;
   assert.equal(visible.textContent, '5H40%周30%', 'refresh uses the model selected when it completes');
-  assert.match(visible.title, /^剩余额度 · Claude and GPT models\n5 小时 40%\n每周 30%\n点击刷新$/);
+  assert.match(visible.title, /^剩余额度 · Claude and GPT models\n5 小时\t40%\n每周\t30%$/);
   model = { value: 'gemini-3.1-pro' };
   credits.renderCreditPlaceholder();
   assert.equal(visible.textContent, '5H80%2h周70%6d', 'model changes use the existing quota snapshot');
-  assert.match(visible.title, /\n5 小时 80%，.+ 重置，还有2小时\n每周 70%，.+ 重置，还有6天\n/);
+  assert.match(visible.title, /\n5 小时\t80%\t2小时后重置\n每周\t70%\t6天后重置$/);
   now += 46 * 60000;
   tick();
   assert.equal(visible.textContent, '5H80%74m周70%5d', 'the countdown keeps moving while idle');
-  assert.match(visible.title, /还有1小时14分\n每周 70%，.+还有5天23小时14分/);
+  assert.match(visible.title, /\t1小时14分后重置\n每周\t70%\t5天23小时后重置$/);
   now -= 46 * 60000;
   model = { value: 'unknown' };
   credits.renderCreditPlaceholder();

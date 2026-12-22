@@ -79,7 +79,7 @@ export function createPrompting({ clearConversation, isClearing, annotations, st
     if (start === end) input.setSelectionRange(start + backgroundPrefix.length);
     input.dispatchEvent(new Event('input', { bubbles: true }));
   };
-  $('#compact-button').onclick = requestCompression;
+  $('#context-usage').onclick = requestCompression;
   const stagingQueue = createStagingQueue({
     onChange: key => { if (queueKey() === key) renderQueue(); },
   });

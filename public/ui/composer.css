@@ -185,7 +185,6 @@ html[data-glass="on"] .scroll-to-bottom {
 #model-rate { --fade-width: .75em; }
 #model-rate:empty { display: none; }
 #credit-usage { min-block-size: 20px; line-height: 20px; }
-#context-usage { min-block-size: 20px; line-height: 20px; }
 #credit-usage[aria-busy="true"] { opacity: 1; }
 #credit-usage:is([data-provider="codex"], [data-provider="claude"], [data-provider="antigravity"]) { text-align: start; white-space: nowrap; }
 .credit-window { display: inline-flex; gap: 4px; align-items: baseline; white-space: nowrap; }
@@ -213,11 +212,19 @@ html[data-glass="on"] .scroll-to-bottom {
 .usage-status > .background-tasks.is-idle { display: none; }
 .background-tasks:has(> span:empty) { opacity: .55; }
 /* Used / limit read as one phrase. Both keep the same size and line box, so they share a baseline at any display scale. */
-.usage-status > .compact-threshold { margin-inline-start: -4px; line-height: 20px; }
-.compact-threshold::before { content: '/'; opacity: .6; }
-.usage-status > #compact-button { margin-inline-start: -5px; }
-#context-usage { display: inline-flex; align-items: center; gap: 5px; }
-.context-ring { flex: none; width: 12px; height: 12px; border-radius: 50%; background: conic-gradient(var(--ring-color, var(--dot-selected-connected)) var(--used, 0%), color-mix(in oklch, var(--text) 20%, transparent) 0); mask: radial-gradient(closest-side, transparent 58%, var(--mask-opaque) 62%); }
+.usage-status > .compact-threshold { margin-inline-start: -7px; line-height: 20px; }
+.compact-threshold::before { content: '/'; opacity: .5; }
+/* The used share is the compaction button: pointing at it folds the ring into the icon in the same place. */
+.usage-status > #context-usage { gap: 5px; margin-inline-start: 6px; line-height: 20px; }
+.usage-status > #context-usage::before { inset-inline-start: -6px; }
+.usage-status > #context-usage:disabled { opacity: 1; cursor: default; }
+.context-gauge { flex: none; display: grid; place-items: center; width: 14px; height: 14px; }
+.context-gauge > * { grid-area: 1 / 1; transition: opacity 120ms ease; }
+.usage-status .context-gauge .lucide { opacity: 0; }
+#context-usage:is(:hover, :focus-visible):enabled .context-ring { opacity: 0; }
+#context-usage:is(:hover, :focus-visible):enabled .context-gauge .lucide { opacity: 1; }
+.context-ring { width: 14px; height: 14px; border-radius: 50%; background: conic-gradient(var(--ring-color, var(--dot-selected-connected)) var(--used, 0%), color-mix(in oklch, var(--text) 20%, transparent) 0); mask: radial-gradient(closest-side, transparent 60%, var(--mask-opaque) 64%); }
+.has-limit .context-ring { background: conic-gradient(from calc(var(--limit) * 3.6deg - 12deg), var(--text) 24deg, transparent 0), conic-gradient(var(--ring-color, var(--dot-selected-connected)) var(--used, 0%), color-mix(in oklch, var(--text) 20%, transparent) 0); }
 .usage-high .context-ring { --ring-color: var(--warning-text); }
 
 @layer semantics {
@@ -230,45 +237,17 @@ html[data-glass="on"] .scroll-to-bottom {
 .prompt-history-dialog { width: min(720px, 90vw); max-height: 80vh; overflow: auto; background: var(--bg); color: var(--text); padding: 20px; }
 }
 
-.bg-task-open {
-  display: inline;
-  color: var(--green);
-  user-select: none;
-}
-.bg-task-bracket {
-  color: var(--green);
-}
-.bg-task-label {
-  font-weight: 500;
-}
-.bg-task-close {
-  display: inline;
-  color: var(--green);
-  user-select: none;
-}
-.bg-task-close.is-empty::before {
-  content: attr(data-placeholder);
-  color: color-mix(in srgb, var(--green) 42%, transparent);
-  font-size: 0.94em;
-  pointer-events: none;
-}
-.prompt-editor::highlight(fox-task-body) {
-  color: var(--green);
-}
-.background-tag {
-  display: inline;
-  color: var(--green);
-}
-.background-tag-bracket {
-  color: var(--green);
-}
-.background-tag-label {
-  color: var(--green);
-  font-weight: 500;
-}
-.background-tag-body {
-  color: var(--green);
-}
+/* A background task is one tinted strip: icon, text, rounded ends. The text stays plain editable text, so its tint is a
+   highlight, as tall as the text itself; the end caps are inline without block padding so that they match it. */
+.prompt-editor { --task-tint: color-mix(in srgb, var(--green) 14%, transparent); }
+.bg-task-open, .bg-task-close { display: inline; background: var(--task-tint); color: var(--green); user-select: none; }
+.bg-task-open { margin-inline-start: 2px; padding-inline: 5px; border-radius: 5px 0 0 5px; }
+.bg-task-close { margin-inline-end: 2px; padding-inline-end: 6px; border-radius: 0 5px 5px 0; }
+.bg-task-open .lucide, .background-tag > .lucide { width: 1.1em; height: 1.1em; vertical-align: -.21em; }
+.bg-task-close.is-empty::before { content: attr(data-placeholder); color: color-mix(in srgb, var(--green) 60%, transparent); pointer-events: none; }
+.prompt-editor::highlight(fox-task-body) { background-color: var(--task-tint); }
+.background-tag { margin-inline: 2px; padding: 2px 7px 2px 6px; border-radius: 6px; background: color-mix(in srgb, var(--green) 14%, transparent); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.background-tag > .lucide { margin-inline-end: 5px; color: var(--green); }
 
 /* Placeholder gets breathing room from the caret. */
 .composer-input .prompt-placeholder { padding-left: 2px; }

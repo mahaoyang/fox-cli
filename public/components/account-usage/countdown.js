@@ -17,13 +17,15 @@ export function resetCountdown(resetsAt, now = Date.now()) {
   return `${Math.floor(minutes)}分钟`;
 }
 
-// Hover text: every unit down to the minute, e.g. 3天5小时12分, short enough for one line. Empty once the reset has passed.
+// Hover text: the two units that matter, 3天5小时 or 2小时14分. Empty once the reset has passed.
 export function exactCountdown(resetsAt, now = Date.now()) {
   const left = resetsAt * 1000 - now;
   if (!Number.isFinite(left) || resetsAt <= 0 || left <= 0) return '';
   const minutes = Math.floor(left / 60000);
   if (!minutes) return '不到1分钟';
-  return [[Math.floor(minutes / 1440), '天'], [Math.floor(minutes / 60) % 24, '小时'], [minutes % 60, '分']]
+  const days = Math.floor(minutes / 1440), hours = Math.floor(minutes / 60) % 24;
+  if (minutes < 60) return `${minutes}分钟`;
+  return (days ? [[days, '天'], [hours, '小时']] : [[hours, '小时'], [minutes % 60, '分']])
     .filter(([count]) => count).map(([count, unit]) => count + unit).join('');
 }
 

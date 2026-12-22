@@ -5,7 +5,8 @@ import { mime, sendJson } from './http.mjs';
 
 // Open first, then stat and stream the same descriptor. Memory is bounded by
 // stream backpressure, even for large assets; no unbounded content cache.
-export function createStaticHandler(root) {
+// `packed` holds the installed app's own page files, already in memory (see bootstrap/file-pack.mjs).
+export function createStaticHandler(root, packed = new Map()) {
   return async (req, res, url) => {
     let base = path.join(root, 'public');
     let relative = url.pathname === '/' ? 'index.html' : decodeURIComponent(url.pathname).slice(1);
@@ -22,6 +23,13 @@ export function createStaticHandler(root) {
     }
     const file = path.resolve(base, relative);
     if (!file.startsWith(base + path.sep)) return sendJson(res, 403, { error: 'forbidden' });
+    const ready = packed.get(file);
+    if (ready) {
+      const headers = { 'content-type': mime(file), 'cache-control': 'no-cache', etag: ready.etag };
+      if (req.headers['if-none-match']?.split(/\s*,\s*/).includes(ready.etag)) { res.writeHead(304, headers); return res.end(); }
+      res.writeHead(200, { ...headers, 'content-length': ready.body.length });
+      return res.end(req.method === 'HEAD' ? undefined : ready.body);
+    }
     let handle;
     try {
       handle = await fs.promises.open(file, 'r');

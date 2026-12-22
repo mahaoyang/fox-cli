@@ -96,15 +96,17 @@ export function createModelUsage({ modelBlocked = () => false, $, state, selecte
     $('#current-effort').disabled = locked || (state.busy && !state.replyPending && !state.compacting) || (!hasSession && selected()?.status !== 'running');
     // Without a session the list comes from the profile catalog. A running profile can open the picker, which re-requests the catalog when the list is still empty.
     $('#current-model').disabled = modelLocked || (!hasSession && selected()?.status !== 'running');
-    $('#compact-button').disabled = !hasSession || selected()?.status !== 'running' || !supports('compact');
     const percentage = hasSession ? state.contextUsage : null;
     const showEstimatedPercentage = state.contextDetails?.percentageEstimated && !state.contextDetails.hideEstimateMark;
     const shown = percentage == null ? '—' : `${showEstimatedPercentage ? '≈' : ''}${percentage.toFixed(1)}%`;
-    $('#context-usage').innerHTML = `<i class="context-ring" style="--used: ${Math.min(100, percentage || 0)}%" aria-hidden="true"></i><strong class="context-percentage">${shown}</strong>`;
-    $('#context-usage').ariaLabel = `上下文 ${shown}`;
+    const button = $('#context-usage'), canCompact = hasSession && selected()?.status === 'running' && supports('compact');
+    button.disabled = !canCompact;
+    button.style.setProperty('--used', `${Math.min(100, percentage || 0)}%`);
+    button.querySelector('.context-percentage').textContent = shown;
+    button.ariaLabel = `压缩上下文，已用 ${shown}`;
     const context = hasSession ? state.contextDetails : null;
-    $('#context-usage').title = contextTooltip(context, { brief: agentAccountCapabilities(selected()?.provider).briefContext });
-    $('#context-usage').classList.toggle('usage-high', percentage >= 80);
+    button.title = contextTooltip(context, { brief: agentAccountCapabilities(selected()?.provider).briefContext }) + (canCompact && context ? '\n点击压缩' : '');
+    button.classList.toggle('usage-high', percentage >= 80);
   }
   return { composerModel, render: renderUsage };
 }

@@ -27,13 +27,16 @@ contextBridge.exposeInMainWorld('foxDesktop', {
 // Desktop override CSS. index.html injects it synchronously after index.css (see foxDesktopStartup),
 // so the first painted frame already has these rules. Injecting on DOMContentLoaded let the unstyled
 // frame (index.css borders and lines) paint first.
+const TITLE_HEIGHT = 44;
 const desktopChromeCss = `
-    html { --desktop-title-height: 36px; }
+    html { --desktop-title-height: ${TITLE_HEIGHT}px; }
     .app-shell { min-height: 0; }
-    .workspace { padding-top: 40px !important; }
+    .workspace { padding-top: calc(var(--desktop-title-height) + 4px) !important; }
     .topbar { display: block !important; height: 0 !important; min-height: 0 !important; margin: 0 !important; padding: 0 !important; border: 0 !important; overflow: visible !important; }
     .topbar .breadcrumb { display: none !important; }
-    .topbar .top-actions { position: fixed; top: 0; right: 146px; height: var(--desktop-title-height); align-items: center; gap: 2px; padding-right: 10px; z-index: 1001; -webkit-app-region: no-drag; }
+    .topbar .top-actions { position: fixed; top: 0; right: 146px; height: var(--desktop-title-height); align-items: center; gap: 2px; padding-right: 10px; z-index: 1001; }
+    /* Only the buttons take clicks; the space around them drags the window. */
+    .topbar .top-actions > * { -webkit-app-region: no-drag; }
     .topbar .top-actions::after { content: ""; position: absolute; right: 0; top: 50%; width: 1px; height: 14px; transform: translateY(-50%); background: color-mix(in oklch, var(--text) 14%, transparent); pointer-events: none; }
     .topbar .top-actions button, .topbar .top-actions .icon-button { border: 0 !important; box-shadow: none !important; outline: 0; }
 
@@ -144,12 +147,12 @@ const desktopChromeCss = `
 // Keep the window chrome available during startup as well as in the workspace.
 window.addEventListener('DOMContentLoaded', () => {
   const host = document.createElement('div');
-  host.style.cssText = 'position:fixed;inset:0 0 auto;height:36px;z-index:1000;pointer-events:auto;-webkit-app-region:drag;';
+  host.style.cssText = 'position:fixed;inset:0 0 auto;height:' + TITLE_HEIGHT + 'px;z-index:1000;pointer-events:auto;-webkit-app-region:drag;';
   const shadow = host.attachShadow({ mode: 'closed' });
   shadow.innerHTML = `
     <style>
       :host { color:var(--muted,#716d5c); font:12px system-ui,sans-serif; }
-      header { height:36px; display:flex; align-items:center; background:transparent; user-select:none; }
+      header { height:${TITLE_HEIGHT}px; display:flex; align-items:center; background:transparent; user-select:none; }
       .label { flex:1; display:flex; align-items:center; gap:6px; height:100%; min-width:0; padding-left:14px; pointer-events:auto; -webkit-app-region:drag; }
       .label img { width:16px; height:16px; flex:none; display:block; margin-top:-1px; border-radius:22%; }
       .label b { font:600 13px/1 system-ui,sans-serif; letter-spacing:.2px; color:var(--text,#292b23); white-space:nowrap; }

@@ -70,7 +70,7 @@ try {
   const started = new Promise(resolve => { compactStarted = resolve; });
   const hold = new Promise(resolve => { releaseCompact = resolve; });
   await page.route('**/compact', async intercepted => { compactStarted(); await hold; await intercepted.continue(); });
-  await page.locator('#compact-button').click();
+  await page.locator('#context-usage').click();
   await started;
   // Creating while compact request is held must finish without releasing it.
   await page.locator('#session-tab-new').click();

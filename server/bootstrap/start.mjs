@@ -89,7 +89,7 @@ import { createTaskLaunchEndpoint } from '../infrastructure/durable-tasks/endpoi
 import { createDurableTaskLaunch } from '../application/tasks/durable-launch.mjs';
 import { createBackgroundActivity } from '../application/tasks/background-activity.mjs';
 
-export async function startBackend({ ROOT }) {
+export async function startBackend({ ROOT, packedAssets }) {
 // The desktop app keeps the established store path so upgrades retain user data.
 // Running the backend directly (tests, tooling) requires an explicit data directory.
 if (process.env.FOX_DESKTOP !== '1' && !process.env.FOX_DATA_DIR) { console.error('FOX_DATA_DIR is required outside the desktop app'); process.exit(1); }
@@ -320,7 +320,7 @@ const httpDrain = createHttpDrain(createHttpHandler({
   componentProfileRoutes: sessionComponents.profileRoutes,
   componentAvailability: () => ({ ...availability, ...sessionComponents.availability() }),
   toolsService, toolSettings, toolCatalogFields,
-  ROOT, accessToken, promptHistory, actions, queries, eventStreams,
+  ROOT, packedAssets, accessToken, promptHistory, actions, queries, eventStreams,
   conversationWriteStatus: conversationPersistence.writeStatus, backgroundActivity: backgroundActivity.list,
   orderProfiles: ids => { profileState.reorder(ids); save(); },
 }));

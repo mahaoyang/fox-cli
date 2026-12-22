@@ -135,7 +135,7 @@ try {
   assert.equal(await page.locator('.session-tab .tab-close').count(), 0);
   // Every footer hover says what it is on the first line and stays short enough to read at a glance.
   const hovers = await page.locator('.usage-status :is(button, #context-usage)[title]').evaluateAll(nodes => nodes.filter(node => node.offsetWidth && !node.closest('.effort-menu')).map(node => [node.id, node.title]));
-  assert.ok(hovers.length >= 9, JSON.stringify(hovers));
+  assert.ok(hovers.length >= 8, JSON.stringify(hovers));
   for (const [id, title] of hovers) {
     const lines = title.split('\n');
     assert.ok(lines.length <= 6 && lines[0].length <= 32 && lines.every(line => line && line.length <= 44), `${id}: ${title}`);
@@ -145,11 +145,11 @@ try {
     await page.locator('#app-tooltip:not(.hidden)').waitFor({ timeout: 3000 });
     if (id === 'credit-usage') {
       const tip = await page.locator('#app-tooltip').evaluate(node => {
-        const note = node.querySelector('small'), range = document.createRange(); range.selectNodeContents(note);
-        return { text: node.textContent, rows: new Set([...range.getClientRects()].filter(rect => rect.width).map(rect => Math.round(rect.top))).size, lines: note.textContent.split('\n').length };
+        const rows = [...node.querySelectorAll('.tip-row')].map(row => [...row.children]);
+        return { rows: rows.map(row => row.map(cell => cell.textContent)), lefts: rows.map(row => Math.round(row[2].getBoundingClientRect().left)), heights: rows.flat().map(cell => cell.getClientRects().length) };
       });
-      assert.match(tip.text, /还有2小时1\d分\n每周 40%，.+还有5天23小时4\d分/);
-      assert.equal(tip.rows, tip.lines, 'quota lines never wrap');
+      assert.deepEqual(tip.rows.map(row => row.map(cell => cell.replace(/1\d分/, '1x分'))), [['5 小时', '62%', '2小时1x分后重置'], ['每周', '40%', '5天23小时后重置']]);
+      assert.ok(tip.lefts[0] === tip.lefts[1] && tip.heights.every(count => count === 1), 'countdowns line up in one column and never wrap: ' + JSON.stringify(tip));
     }
     await shot('hover-' + id);
     await page.mouse.move(700, 300);

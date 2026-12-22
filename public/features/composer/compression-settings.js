@@ -22,6 +22,9 @@ export function createCompressionSettings({ state, selected, resources, composer
     thresholdDisplay.textContent = `${compactThreshold}%`;
     thresholdDisplay.setAttribute('aria-pressed', String(autoCompactEnabled));
     thresholdDisplay.classList.toggle('is-active', autoCompactEnabled);
+    // The ring marks where automatic compaction starts.
+    $('#context-usage').classList.toggle('has-limit', autoCompactEnabled);
+    $('#context-usage').style.setProperty('--limit', compactThreshold);
     thresholdDisplay.title = [
       autoCompactEnabled ? `自动压缩：用到 ${compactThreshold}% 时` : '自动压缩：关',
       nativeCompaction && 'CLI 自带压缩，这里是额外触发',
