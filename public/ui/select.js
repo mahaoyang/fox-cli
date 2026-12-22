@@ -20,7 +20,7 @@ function optionContent(select, option) {
 // Keep native values/change events as the data API; render every menu ourselves.
 export function initSelects() {
   const controls = new Map();
-  let active = null;
+  let active = null, refocus = null;
   const menu = document.createElement('div');
   menu.className = 'theme-select-menu hidden';
   menu.id = 'theme-select-menu';
@@ -33,7 +33,9 @@ export function initSelects() {
     button?.setAttribute('aria-expanded', 'false');
     active = null;
     menu.classList.add('hidden');
-    if (restore) button?.focus();
+    // Saving a choice disables the control for a moment; it gets the focus back once enabled.
+    if (restore && button?.disabled) refocus = button;
+    else if (restore) button?.focus();
   }
   function position() {
     if (!active?.isConnected || active.closest('.hidden')) return close();
@@ -58,6 +60,8 @@ export function initSelects() {
       row.disabled = option.disabled || !!option.closest('optgroup')?.disabled;
       row.append(optionContent(select, option)); row.insertAdjacentHTML('beforeend', icon('check'));
       row.onclick = () => {
+        // Like a native select, choosing the current value changes nothing.
+        if (select.selectedIndex === index) return close(true);
         select.selectedIndex = index;
         select.dispatchEvent(new Event('input', { bubbles: true }));
         select.dispatchEvent(new Event('change', { bubbles: true }));
@@ -77,6 +81,8 @@ export function initSelects() {
       select.after(button); select.classList.add('theme-native-select'); select.tabIndex = -1;
       controls.set(select, button);
       button.onclick = () => active === select ? close() : open(select);
+      // A press would focus the button only for the menu to take focus on release, flashing the focus ring.
+      button.onmousedown = event => event.preventDefault();
       button.onkeydown = event => {
         if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) { event.preventDefault(); open(select); }
       };
@@ -84,6 +90,10 @@ export function initSelects() {
     }
     button.classList.toggle('hidden', select.hidden || select.classList.contains('hidden'));
     button.disabled = select.disabled;
+    if (!select.disabled && refocus === button) {
+      refocus = null;
+      if (document.activeElement === document.body) button.focus();
+    }
     button.setAttribute('aria-label', select.getAttribute('aria-label') || select.options[select.selectedIndex]?.textContent || '选择');
     const option = select.options[select.selectedIndex];
     const label = button.querySelector(':scope > span');

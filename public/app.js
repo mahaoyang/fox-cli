@@ -9,6 +9,7 @@ import { createViewScope } from './core/view-scope.js';
 import { bindDirectoryDrop } from './ui/directory-drop.js';
 import { $, icon, esc, toast, dismissToast } from './ui/dom.js';
 import { initTooltips } from './ui/hover-cards.js';
+import { initGlassOverlays } from './ui/glass.js';
 import { aiMarker } from './ui/indicators.js';
 import { calibrateFontMetrics } from './ui/metrics.js';
 import { initSelects } from './ui/select.js';
@@ -62,6 +63,7 @@ import { loadComponents } from './components/index.js';
 calibrateFontMetrics();
 document.fonts?.ready?.then(() => calibrateFontMetrics());
 initTooltips();
+initGlassOverlays();
 // Begin the local state read while optional components load. Its result is
 // applied only after the UI controllers and event listeners are initialized.
 const firstState = api('/api/state').then(data => ({ data }), error => ({ error }));

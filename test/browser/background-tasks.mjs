@@ -78,12 +78,12 @@ try {
   await dialog.getByText('预览 · 5173', { exact: true }).waitFor();
   failList = true;
   await show('current', 2);
-  await dialog.getByText('后台任务读取失败，请重新打开面板重试').waitFor();
+  await dialog.getByText('后台任务读取失败，请重新打开').waitFor();
   await dialog.getByText('预览 · 5173', { exact: true }).waitFor();
   await close.click();
   failList = false;
   await page.getByRole('button', { name: /后台任务读取失败/ }).click();
-  await dialog.getByText('后台任务读取失败，请重新打开面板重试').waitFor({ state: 'hidden' });
+  await dialog.getByText('后台任务读取失败，请重新打开').waitFor({ state: 'hidden' });
   await dialog.getByRole('button', { name: '查看输出' }).click();
   await dialog.getByText('ready on 5173').waitFor();
   await dialog.getByRole('button', { name: '结束', exact: true }).click();

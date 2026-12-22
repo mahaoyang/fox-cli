@@ -115,7 +115,8 @@ input[role="switch"] { transition: none; }
 :root .theme-select:hover:not(:disabled) { border-color: var(--green); background: var(--panel2); }
 :root .theme-select[aria-expanded="true"] { border-color: var(--green); background: var(--panel2); }
 :root .theme-select:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
-:root .theme-select:disabled { opacity: 0.5; cursor: not-allowed; }
+/* The delay keeps a quick save from blinking. */
+:root .theme-select:disabled { opacity: 0.5; cursor: not-allowed; transition: opacity 120ms ease 300ms; }
 .theme-select-menu { position: fixed; z-index: var(--layer-select); box-sizing: border-box; overflow: auto; padding: var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-3); background: var(--panel); color: var(--text); box-shadow: var(--palette-neutral-66) 0px 6px 18px; }
 :root .theme-select-option { display: flex; align-items: center; justify-content: space-between; gap: 14px; width: 100%; min-height: var(--control-size-md); padding: 7px var(--space-8); border: 0px; border-radius: var(--radius-2); background: transparent; color: var(--text); font-style: inherit; font-variant: inherit; font-weight: inherit; font-stretch: inherit; line-height: inherit; font-family: inherit; font-optical-sizing: inherit; font-size-adjust: inherit; font-kerning: inherit; font-feature-settings: inherit; font-variation-settings: inherit; font-language-override: inherit; font-size: var(--font-size-12); text-align: left; cursor: pointer; }
 .theme-select-option > span { min-width: 0px; overflow-wrap: anywhere; }
@@ -267,14 +268,6 @@ input[role="switch"] { transition: none; }
     0 16px 40px color-mix(in srgb, var(--mask-opaque) 48%, transparent),
     0 4px 12px color-mix(in srgb, var(--mask-opaque) 24%, transparent),
     0 0 0 1px color-mix(in srgb, var(--overlay-white) 8%, transparent);
-}
-html[data-glass="on"] .tab-menu,
-html[data-glass="on"] .effort-menu,
-html[data-glass="on"] .file-search {
-  /* Menus sit on top of text, so they stay nearly solid however transparent the window is. */
-  background: color-mix(in srgb, var(--panel) max(var(--desktop-bg-opacity, 85%), 94%), transparent);
-  backdrop-filter: blur(22px) saturate(1.25);
-  -webkit-backdrop-filter: blur(22px) saturate(1.25);
 }
 
 /* Single-line overflow fades out. The end padding holds the fade, so text that fits stays solid. */

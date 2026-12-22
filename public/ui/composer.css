@@ -294,8 +294,3 @@ html[data-glass="on"] .scroll-to-bottom {
     0 24px 60px color-mix(in srgb, var(--mask-opaque) 22%, transparent),
     0 0 0 1px color-mix(in oklch, var(--text) 7%, transparent);
 }
-html[data-glass="on"] .prompt-history-dialog {
-  background: color-mix(in srgb, var(--panel) var(--desktop-bg-opacity, 85%), transparent);
-  backdrop-filter: blur(24px) saturate(1.25);
-  -webkit-backdrop-filter: blur(24px) saturate(1.25);
-}

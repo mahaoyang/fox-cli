@@ -63,7 +63,7 @@ try {
   await post(`/api/instances/${peer.id}/prompt`, { sessionId: peerSession, text: 'previous peer dialogue' });
   await page.getByText('previous peer dialogue', { exact: true }).first().waitFor();
   await page.locator('#account-select').click();
-  await page.getByRole('button', { name: '重置当前账户上下文' }).click();
+  await page.getByRole('button', { name: '重置上下文', exact: true }).click();
   await page.getByRole('button', { name: '重置上下文', exact: true }).click();
   await page.waitForFunction(id => document.querySelector('#session-tabs [role=tab].active')?.dataset.tabSession !== id, peerSession);
   await page.getByText('previous peer dialogue', { exact: true }).first().waitFor();

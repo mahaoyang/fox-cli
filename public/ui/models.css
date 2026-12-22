@@ -46,5 +46,4 @@
 .model-menu .model-menu-meta { flex: 0 0 auto; margin: 0; color: var(--muted); font-size: var(--font-size-11); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .model-menu .model-menu-check { margin-inline-start: 0; width: 14px; flex: 0 0 14px; display: inline-flex; align-items: center; justify-content: center; }
 .model-menu .model-menu-check[aria-hidden="true"] { visibility: hidden; }
-.model-menu-note { margin: 0; padding: 6px var(--space-8) 4px; color: var(--muted); font-size: var(--font-size-11); }
 .model-menu-empty { margin: 0; padding: var(--space-8); color: var(--muted); font-size: var(--font-size-12); white-space: nowrap; }

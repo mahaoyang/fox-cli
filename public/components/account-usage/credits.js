@@ -111,8 +111,9 @@ export function createCredits({ state, selected, currentModel, activityFor, focu
     const item = selected();
     if (!item) return;
     const policy = usageAdapter(item.provider).refresh;
+    // Countdowns keep moving between quota reads.
+    if ($('#credit-usage').dataset.profile === item.id) renderCreditPlaceholder();
     if (policy.whileIdle) {
-      if ($('#credit-usage').dataset.profile === item.id) renderCreditPlaceholder();
       if (item.status === 'running') void refreshCredits(false, item, true);
       return;
     }

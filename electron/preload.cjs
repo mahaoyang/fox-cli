@@ -48,14 +48,13 @@ const desktopChromeCss = `
     html[data-glass="on"], html[data-glass="on"] body, html[data-glass="on"] .workspace { background: transparent !important; }
     html[data-glass="on"] .app-shell { background: color-mix(in srgb, var(--tier-card) var(--desktop-bg-opacity), transparent) !important; }
     html[data-glass="on"] .sidebar { background: color-mix(in srgb, var(--bg) var(--desktop-bg-opacity), transparent) !important; }
-    html[data-glass="on"] .composer { background: color-mix(in srgb, var(--tier-input) var(--desktop-bg-opacity), transparent) !important; }
-    html[data-glass="on"] .composer:focus-within { background: color-mix(in srgb, color-mix(in oklch, var(--bg) 90%, var(--text) 10%) var(--desktop-bg-opacity), transparent) !important; }
-    html[data-glass="on"] .modal-card,
-    html[data-glass="on"] #model-modal .modal-card,
-    html[data-glass="on"] .prompt-history-dialog { background: color-mix(in srgb, var(--panel) var(--desktop-bg-opacity), transparent) !important; backdrop-filter: blur(24px) saturate(1.25); -webkit-backdrop-filter: blur(24px) saturate(1.25); }
-    html[data-glass="on"] #effort-menu,
-    html[data-glass="on"] .tab-menu,
-    html[data-glass="on"] .file-search { background: color-mix(in srgb, var(--panel) max(var(--desktop-bg-opacity), 94%), transparent) !important; backdrop-filter: blur(22px) saturate(1.25); -webkit-backdrop-filter: blur(22px) saturate(1.25); }
+    /* A separate layer, so ui/glass.js can cut the menus that open over it out of the fill alone. */
+    html[data-glass="on"] .composer { isolation: isolate; background: transparent !important; }
+    html[data-glass="on"] .composer:has(:is(.effort-menu, .slash-search, .file-search):not(.hidden)) { z-index: var(--layer-composer-menu); }
+    html[data-glass="on"] .composer::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: color-mix(in srgb, var(--tier-input) var(--desktop-bg-opacity), transparent); clip-path: var(--glass-cut, none); transition: background .15s; pointer-events: none; }
+    html[data-glass="on"] .composer:focus-within::before { background: color-mix(in srgb, color-mix(in oklch, var(--bg) 90%, var(--text) 10%) var(--desktop-bg-opacity), transparent); }
+    html[data-glass="on"] #model-modal .modal-card[data-glass-sheet],
+    html[data-glass="on"] #effort-menu[data-glass-sheet] { background: var(--glass-sheet) !important; }
     .session-layout { border: 0 !important; background: transparent !important; }
     .chat-panel { background: transparent !important; }
     /* Only the full screen button lives there, and the window has its own. */

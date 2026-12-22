@@ -89,13 +89,14 @@ export function createModelsController({ state, selected, conversationScope, res
       : featuredModels(models, currentValue, { recent: recentModels(item?.provider) });
     const shown = expanded ? sortByRelease(models) : featured, hidden = models.length - shown.length;
     const showPrices = !!pricing?.hasPrices(item), showRate = showRateOf(item);
-    const caption = showPrices ? `${showRate ? '倍率估算 · ' : ''}官方参考价 · 输入 / 输出 · USD / 百万 token` : showRate ? '倍率为估算' : '';
     const rows = shown.map(o => {
       const active = o.value === currentValue;
       const price = showPrices ? pricing.modelPrice(item, o) : null, rate = showRate ? modelRate(o) : '';
-      const cost = showPrices ? `${pricing.formatPrice(item, price?.[0], o)} / ${pricing.formatPrice(item, price?.[1], o)}` : '';
+      const costs = showPrices ? [price?.[0], price?.[1]].map(value => pricing.formatPrice(item, value, o)) : [];
+      // "价格未知" already says it; do not follow it with two dashes.
+      const cost = rate && costs.every(value => value === '—') ? '' : costs.join(' / ');
       const meta = [rate, cost].filter(Boolean).join(' · ');
-      const detail = showPrices ? `输入 ${pricing.formatPrice(item, price?.[0], o)} · 输出 ${pricing.formatPrice(item, price?.[1], o)} · 缓存输入 ${pricing.formatPrice(item, price?.[2], o)}${rate ? ` · 倍率 ${rate}` : ''}` : rate;
+      const detail = showPrices ? `输入 ${pricing.formatPrice(item, price?.[0], o)} · 输出 ${pricing.formatPrice(item, price?.[1], o)} · 缓存输入 ${pricing.formatPrice(item, price?.[2], o)}（美元/百万 token，参考价）${rate ? `\n估算倍率 ${rate}` : ''}` : rate && `估算倍率 ${rate}`;
       const mark = o.isDefault === true ? '<span class="model-default-badge" role="img" aria-label="CLI 默认" title="CLI 默认">◇</span>' : '';
       return `<button type="button" role="menuitemradio" aria-checked="${active}" class="command-option model-menu-item" data-model-pick="${esc(o.value)}" ${blocked(o.value) ? 'disabled' : ''} aria-pressed="${active}"${detail ? ` title="${esc(detail)}"` : ''}><span>${esc(o.name || o.value)}</span>${mark}${meta ? `<small class="model-menu-meta">${esc(meta)}</small>` : ''}<span class="effort-selected-badge model-menu-check" ${active ? 'role="img" aria-label="已选中"' : 'aria-hidden="true"'}>✓</span></button>`;
     }).join('');
@@ -104,8 +105,7 @@ export function createModelsController({ state, selected, conversationScope, res
       : expanded && models.length > featured.length
         ? '<div class="model-menu-divider" role="separator"></div><button type="button" class="command-option model-menu-more is-expanded" data-model-toggle aria-expanded="true"><span class="model-menu-more-label">收起</span><svg class="lucide model-menu-chevron" aria-hidden="true"><use href="/icons.svg#chevron-down"></use></svg></button>'
         : '';
-    const note = item?.provider === 'ccr' && item?.sessionId ? '<p class="model-menu-note">Codex 和 Claude 各自保留对话上下文</p>' : '';
-    $('#model-menu').innerHTML = rows ? `${caption ? `<p class="model-menu-note">${caption}</p>` : ''}${rows}${toggle}${note}` : '<p class="model-menu-empty">当前 CLI 未提供模型列表</p>';
+    $('#model-menu').innerHTML = rows ? `${rows}${toggle}` : '<p class="model-menu-empty">没有可选模型</p>';
   }
   $('#model-menu').onclick = event => {
     const pick = event.target.closest?.('[data-model-pick]');

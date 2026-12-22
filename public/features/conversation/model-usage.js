@@ -73,7 +73,7 @@ export function createModelUsage({ modelBlocked = () => false, $, state, selecte
     $('#model-label').textContent = modelLabel;
     // An unknown price is worth a hover, not room in the bar.
     $('#model-rate').textContent = /\d/.test(rate) ? rate : '';
-    $('#current-model').title = value ? [value, rateHint(selected()?.provider, rate), pending?.model ? '当前任务结束后生效' : '点击切换模型'].filter(Boolean).join('\n') : '切换模型';
+    $('#current-model').title = value ? [value, rateHint(selected()?.provider, rate), pending?.model ? '当前任务结束后生效' : ''].filter(Boolean).join('\n') : '切换模型';
     const depth = effortOption(state.configOptions);
     $('#current-effort').classList.toggle('hidden', !effortChoices(depth).length || !!(pending?.model && pending.model !== option?.currentValue));
     $('#current-model').classList.toggle('setting-pending', !!pending?.model && pending.model !== option?.currentValue);

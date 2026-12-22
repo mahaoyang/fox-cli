@@ -22,6 +22,11 @@ try {
     (function (require, process) { ${preload}
     })(() => electron, { platform: 'win32' });
   })()`);
+  const seconds = Math.floor(Date.now() / 1000);
+  await page.addInitScript(([id, usage]) => localStorage.setItem('fox-profile-usage', JSON.stringify({ [id]: usage })), [instance.id, { provider: 'codex', fetchedAt: Date.now(), rateLimits: {
+    primary: { usedPercent: 38, windowDurationMins: 300, resetsAt: seconds + 2 * 3600 + 14 * 60 + 50 },
+    secondary: { usedPercent: 60, windowDurationMins: 10080, resetsAt: seconds + 5 * 86400 + 23 * 3600 + 45 * 60 + 50 },
+  } }]);
   await page.goto(base);
   const tabs = page.locator('#session-tabs > .session-tab');
   await tabs.nth(7).waitFor();
@@ -105,7 +110,15 @@ try {
   }
   for (const id of ['current-model', 'credit-usage', 'context-usage', 'compact-threshold-display']) {
     await page.locator('#' + id).hover();
-    await page.locator('#app-tooltip.has-lead:not(.hidden) b').waitFor({ timeout: 3000 });
+    await page.locator('#app-tooltip:not(.hidden)').waitFor({ timeout: 3000 });
+    if (id === 'credit-usage') {
+      const tip = await page.locator('#app-tooltip').evaluate(node => {
+        const note = node.querySelector('small'), range = document.createRange(); range.selectNodeContents(note);
+        return { text: node.textContent, rows: new Set([...range.getClientRects()].filter(rect => rect.width).map(rect => Math.round(rect.top))).size, lines: note.textContent.split('\n').length };
+      });
+      assert.match(tip.text, /还有2小时1\d分\n每周 40%，.+还有5天23小时4\d分/);
+      assert.equal(tip.rows, tip.lines, 'quota lines never wrap');
+    }
     await shot('hover-' + id);
     await page.mouse.move(700, 300);
   }
@@ -122,23 +135,77 @@ try {
   await tabs.nth(2).click({ button: 'right' });
   await menu.waitFor();
   await shot('tab-menu');
-  // See-through windows must not let the tabs underneath show through the menu.
-  const alpha = await page.evaluate(() => {
-    const root = document.documentElement, glass = root.dataset.glass, opacity = root.style.getPropertyValue('--desktop-bg-opacity');
-    root.dataset.glass = 'on'; root.style.setProperty('--desktop-bg-opacity', '30%');
-    const probe = document.createElement('canvas').getContext('2d');
-    probe.fillStyle = getComputedStyle(document.querySelector('#session-tab-menu')).backgroundColor; probe.fillRect(0, 0, 1, 1);
-    const value = probe.getImageData(0, 0, 1, 1).data[3] / 255;
-    if (glass === undefined) delete root.dataset.glass; else root.dataset.glass = glass;
-    root.style.setProperty('--desktop-bg-opacity', opacity);
-    return value;
-  });
-  assert.ok(alpha >= .92, `the menu stays readable over glass (${alpha})`);
+  // Over window glass every overlay is about as see-through as the window, and nothing underneath shows through it.
+  const pixels = async selector => {
+    const box = await page.locator(selector).boundingBox();
+    const image = (await page.screenshot({ omitBackground: true, animations: 'disabled' })).toString('base64');
+    return page.evaluate(async ([image, box]) => {
+      const picture = new Image(); picture.src = 'data:image/png;base64,' + image; await picture.decode();
+      const canvas = document.createElement('canvas'); canvas.width = picture.width; canvas.height = picture.height;
+      const context = canvas.getContext('2d'); context.drawImage(picture, 0, 0);
+      // A strip along the inner left edge: clear of the overlay's own text, but on top of what lies beneath.
+      const strip = context.getImageData(Math.ceil(box.x) + 1, box.y + 14, 2, box.height - 28).data, alpha = [];
+      for (let i = 3; i < strip.length; i += 4) alpha.push(strip[i] / 255);
+      return { min: Math.min(...alpha), max: Math.max(...alpha) };
+    }, [image, box]);
+  };
+  const glass = on => page.evaluate(on => {
+    const root = document.documentElement;
+    if (on) root.dataset.glass = 'on'; else delete root.dataset.glass;
+    root.style.setProperty('--desktop-bg-opacity', on ? '50%' : '100%');
+    return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  }, on);
+  const seeThrough = async selector => {
+    const { min, max } = await pixels(selector);
+    assert.ok(min >= .48 && max <= .7 && max - min < .02, `${selector} is one clear sheet over glass (${min}–${max})`);
+  };
+  await glass(true);
+  await seeThrough('#session-tab-menu');
+  await glass(false);
   assert.ok((await page.request.patch(`${base}/api/instances/${instance.id}/session-title`, { data: { sessionId: await tabs.first().getAttribute('data-tab-session'), title: '后台刷新' } })).ok());
   await tabs.first().getByText('后台刷新').waitFor();
   assert.ok(await menu.isVisible(), 'a background refresh keeps the menu open');
   await page.keyboard.press('Escape');
   await menu.waitFor({ state: 'hidden' });
+  await glass(true);
+  await page.locator('#current-model').click();
+  await page.locator('#model-menu:not(.hidden)').waitFor();
+  await seeThrough('#model-menu');
+  await shot('glass-model');
+  await page.keyboard.press('Escape');
+  await page.locator('#context-usage').hover();
+  await page.locator('#app-tooltip:not(.hidden)').waitFor();
+  await seeThrough('#app-tooltip');
+  await page.locator('#runtime-open').click();
+  await page.locator('#runtime-modal .modal-card').waitFor();
+  await seeThrough('#runtime-modal .modal-card');
+  // Pressing, opening and picking with the mouse never flashes the focus ring; the keyboard still gets one.
+  await page.locator('[data-settings-tab=sessions]').click();
+  const select = page.locator('#cli-templates .theme-select').nth(1);
+  await select.hover();
+  const looks = [];
+  const look = async () => { await page.waitForTimeout(200); looks.push(await select.evaluate(node => { const { borderColor, backgroundColor, boxShadow, outlineStyle } = getComputedStyle(node); return [borderColor, backgroundColor, boxShadow, outlineStyle].join(' | '); })); };
+  await look();
+  await page.mouse.down(); await look();
+  await page.mouse.up(); await look();
+  await seeThrough('#theme-select-menu');
+  await page.locator('#theme-select-menu [aria-selected=true]').click(); await select.hover(); await look();
+  // Saving briefly disables the control: it must not blink, and the keyboard focus returns.
+  await page.route('**/api/settings', async route => { if (route.request().method() === 'PATCH') await new Promise(resolve => setTimeout(resolve, 100)); await route.continue(); });
+  await select.click();
+  await page.evaluate(() => { const node = document.querySelectorAll('#cli-templates .theme-select')[1]; window.dimmest = 1; window.wasDisabled = false;
+    (function watch() { window.dimmest = Math.min(window.dimmest, Number(getComputedStyle(node).opacity)); window.wasDisabled ||= node.disabled; if (!window.stopWatch) requestAnimationFrame(watch); })(); });
+  await page.locator('#theme-select-menu [aria-selected=false]').first().click(); await select.hover();
+  await page.waitForFunction(() => window.wasDisabled && !document.querySelectorAll('#cli-templates .theme-select')[1].disabled);
+  await look();
+  assert.deepEqual(await page.evaluate(() => { window.stopWatch = true; return [window.dimmest, document.activeElement === document.querySelectorAll('#cli-templates .theme-select')[1]]; }), [1, true]);
+  await page.unroute('**/api/settings');
+  assert.equal(new Set(looks).size, 1, looks.join('\n'));
+  await page.keyboard.press('ArrowDown'); await page.keyboard.press('Escape'); await look();
+  assert.notEqual(looks.at(-1), looks[0], 'keyboard focus stays visible');
+  await page.locator('#runtime-close').click();
+  await glass(false);
+  assert.equal(await page.locator('[style*="clip-path: path"], [style*="--glass-cut"], [data-glass-sheet], [data-glass-under]').count(), 0, 'closing overlays restores what they cut');
   assert.equal(await tabs.count(), 8);
   await tabs.nth(2).click({ button: 'right' });
   await menu.locator('[data-action=rename]').click();

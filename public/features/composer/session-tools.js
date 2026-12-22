@@ -152,12 +152,11 @@ export function createSessionTools({ $, toast, selected, bindMountContext }) {
 
   function formatToolsTooltip(activeTools) {
     if (!activeTools.length) {
-      return '会话工具：未启用\n点击选择';
+      return '会话工具：未启用';
     }
     return [
       `会话工具：已启用 ${activeTools.length} 个`,
       activeTools.map(displayToolName).join('、'),
-      '点击管理',
     ].join('\n');
   }
 
@@ -182,7 +181,7 @@ export function createSessionTools({ $, toast, selected, bindMountContext }) {
     if (!listEl) return;
     const available = catalog.filter(t => t.exists !== false);
     if (!available.length) {
-      listEl.innerHTML = '<p class="settings-note">当前环境未检测到可用本地工具。可点击右上角「全局管理」或在设置 → 本地工具库中添加。</p>';
+      listEl.innerHTML = '<p class="settings-note">还没有工具，点「全局管理」添加。</p>';
       return;
     }
     const key = currentKey();
@@ -198,7 +197,7 @@ export function createSessionTools({ $, toast, selected, bindMountContext }) {
             </div>
           </div>
           <div class="session-tool-controls">
-            <label class="checkbox-label inline-switch" title="挂载到当前会话">
+            <label class="checkbox-label inline-switch">
               <input type="checkbox" role="switch" data-toggle-tool="${esc(t.id)}" ${checked ? 'checked' : ''} />
             </label>
           </div>
@@ -210,7 +209,7 @@ export function createSessionTools({ $, toast, selected, bindMountContext }) {
   function renderGlobalList() {
     if (!globalListEl) return;
     if (!catalog.length) {
-      globalListEl.innerHTML = '<p class="settings-note">还没有注册本地工具。请在下方输入工具目录路径添加。</p>';
+      globalListEl.innerHTML = '<p class="settings-note">还没有工具，在下方填入目录添加。</p>';
       return;
     }
     globalListEl.innerHTML = catalog.map(t => `

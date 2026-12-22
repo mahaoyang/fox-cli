@@ -145,7 +145,7 @@ export function initSettings({ onProfilesImported = () => {} } = {}) {
       const update = () => { $('#desktop-distro').classList.toggle('hidden', $('#desktop-mode').value !== 'wsl'); };
       $('#desktop-mode').onchange = update; update();
       $('#desktop-runtime-current').textContent = info.mode === 'wsl' ? `WSL · ${info.distro}` : 'Windows';
-      $('#desktop-runtime-note').textContent = (info.notice ? info.notice + ' ' : '') + '首次优先 WSL；不可用时使用 Windows。切换不迁移数据。';
+      $('#desktop-runtime-note').textContent = (info.notice ? info.notice + ' ' : '') + '切换不会迁移数据。';
       $('#desktop-runtime-save').onclick = async () => { try { await window.foxDesktop.setRuntime({ mode: $('#desktop-mode').value, distro: $('#desktop-distro').value }); } catch(e) { settingsNotice(e); } };
     } catch(e) { settingsNotice(e); }
   }
@@ -427,7 +427,7 @@ export function initSettings({ onProfilesImported = () => {} } = {}) {
     try { await ensureSettingsLoaded(); } catch { return; }
     await confirmAction({
       title: '清理内容', confirmLabel: '完成', cancelLabel: '关闭',
-      body: cleanupItems.map(item => `<div><label class="checkbox-label"><input type="checkbox" role="switch" data-cleanup-kind="${item.kind}" ${item.enabled ? 'checked' : ''}>${item.name}</label><p class="settings-note">${item.detail}</p></div>`).join('') + '<p class="settings-note">开关即时保存。保留现有配置、会话及外部目录。</p>',
+      body: cleanupItems.map(item => `<div><label class="checkbox-label"><input type="checkbox" role="switch" data-cleanup-kind="${item.kind}" ${item.enabled ? 'checked' : ''}>${item.name}</label><p class="settings-note">${item.detail}</p></div>`).join('') + '<p class="settings-note">不会删除现有配置、会话和外部目录。</p>',
     });
   };
   $('#cleanup-run').onclick = async () => {

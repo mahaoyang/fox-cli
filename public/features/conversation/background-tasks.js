@@ -20,7 +20,7 @@ export function describeCommand(command) {
 
 const element = (tag, className = '', text = '') => Object.assign(document.createElement(tag), { className, textContent: text });
 
-const loading = '正在读取后台任务…';
+const loading = '正在读取…';
 const durableStatus = {
   accepted: '已登记', starting: '启动中', running: '运行中', stopping: '正在结束',
   completed: '已完成', failed: '失败', stopped: '已停止', interrupted: '已中断', unknown: '状态未知',
@@ -83,7 +83,7 @@ export function createBackgroundTasksView(onModelLock = () => {}) {
     const active = tasks.filter(inProgress).length;
     trigger.querySelector('span').textContent = active ? String(active) : '';
     const status = listStatus || (active ? `后台任务 ${active} 个进行中` : tasks.length ? '后台任务已全部结束' : '暂无后台任务');
-    trigger.title = !listStatus && tasks.length ? `${status}\n点击查看` : status;
+    trigger.title = status;
     trigger.setAttribute('aria-label', status);
     trigger.classList.toggle('is-idle', !tasks.length && (!listStatus || listStatus === loading));
     dialog?.sync(tasks, listStatus);
@@ -117,7 +117,7 @@ export function createBackgroundTasksView(onModelLock = () => {}) {
       draw(trigger);
     } catch {
       if (controller.signal.aborted) return;
-      listStatus = '后台任务读取失败，请重新打开面板重试';
+      listStatus = '后台任务读取失败，请重新打开';
       draw(trigger);
     } finally {
       if (refreshRequest === controller) {

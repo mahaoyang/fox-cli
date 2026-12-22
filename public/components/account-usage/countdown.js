@@ -5,7 +5,7 @@ export function billingResetCountdown(value, now = Date.now()) {
   return resetCountdown(billingResetSeconds(value), now);
 }
 
-// The composer bar has no room for Chinese units: 2小时 -> 2h. Hover text keeps exact reset times.
+// The composer bar has no room for Chinese units: 2小时 -> 2h. Hover text has the exact countdown.
 export const shortCountdown = text => text.replace('分钟', 'm').replace('小时', 'h').replace('天', 'd');
 
 // Choose the unit from exact remaining time; truncate only the displayed value.
@@ -15,6 +15,16 @@ export function resetCountdown(resetsAt, now = Date.now()) {
   if (minutes >= 1.5 * 1440) return `${Math.floor(minutes / 1440)}天`;
   if (minutes >= 1.5 * 60) return `${Math.floor(minutes / 60)}小时`;
   return `${Math.floor(minutes)}分钟`;
+}
+
+// Hover text: every unit down to the minute, e.g. 3天5小时12分, short enough for one line. Empty once the reset has passed.
+export function exactCountdown(resetsAt, now = Date.now()) {
+  const left = resetsAt * 1000 - now;
+  if (!Number.isFinite(left) || resetsAt <= 0 || left <= 0) return '';
+  const minutes = Math.floor(left / 60000);
+  if (!minutes) return '不到1分钟';
+  return [[Math.floor(minutes / 1440), '天'], [Math.floor(minutes / 60) % 24, '小时'], [minutes % 60, '分']]
+    .filter(([count]) => count).map(([count, unit]) => count + unit).join('');
 }
 
 // Hover text: the clock alone today, the day by name tomorrow, otherwise the date.

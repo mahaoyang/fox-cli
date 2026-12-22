@@ -162,7 +162,7 @@ try {
   await mountPage.reload();
   failCatalog = true;
   await playlistButton.click();
-  await menu.getByText('读取播放列表失败，请重新打开重试').waitFor();
+  await menu.getByText('读取失败，请重新打开').waitFor();
   assert.ok(await listA.isChecked());
   assert.ok(await listB.isChecked());
   failCatalog = false;

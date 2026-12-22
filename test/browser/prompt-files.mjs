@@ -43,6 +43,12 @@ try {
  }
  for (const icon of ['bell-off', 'bell', 'bell-minus', 'bell-off']) {
    await page.click('#quiet-toggle');
+   await page.mouse.move(600, 450);
+   await page.waitForFunction(lit => {
+     const color = id => getComputedStyle(document.querySelector(id)).color;
+     return (color('#quiet-toggle') !== color('#account-open')) === lit;
+   }, icon === 'bell', {timeout: 5000});
+   if (process.env.FOX_SCREENSHOT_DIR) await page.screenshot({path: path.join(process.env.FOX_SCREENSHOT_DIR, icon + '.png'), clip: {x: 900, y: 0, width: 300, height: 50}});
    assert.equal(await page.locator('#quiet-toggle use').getAttribute('href'), '/icons.svg#' + icon);
  }
  await page.reload();

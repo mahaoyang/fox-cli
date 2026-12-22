@@ -104,6 +104,12 @@ try {
   model = { value: 'gemini-3.1-pro' };
   credits.renderCreditPlaceholder();
   assert.equal(visible.textContent, '5H80%2h周70%6d', 'model changes use the existing quota snapshot');
+  assert.match(visible.title, /\n5 小时 80%，.+ 重置，还有2小时\n每周 70%，.+ 重置，还有6天\n/);
+  now += 46 * 60000;
+  tick();
+  assert.equal(visible.textContent, '5H80%74m周70%5d', 'the countdown keeps moving while idle');
+  assert.match(visible.title, /还有1小时14分\n每周 70%，.+还有5天23小时14分/);
+  now -= 46 * 60000;
   model = { value: 'unknown' };
   credits.renderCreditPlaceholder();
   assert.equal(visible.textContent, '额度 —');

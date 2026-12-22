@@ -2,10 +2,10 @@ import { api } from '../../core/api.js';
 
 // Single cleanup logic shared by the history-bar button and Settings → 缓存清理.
 export const cleanupItems = [
-  { kind: 'attachments', name: '无引用附件', detail: '按附件管理中设置的时间删除无引用附件（默认 72 小时）', enabled: true },
-  { kind: 'packages', name: '安装包缓存', detail: '删除下载、解压残留', enabled: true },
-  { kind: 'orphans', name: '配置与会话残留', detail: '删除已移除配置、已永久删除会话及无主会话目录；保留历史、共享及外部目录', enabled: true },
-  { kind: 'versions', name: '非当前版本', detail: '删除历史及已校验版本，仅保留当前版本；运行中的组件跳过', enabled: false },
+  { kind: 'attachments', name: '无引用附件', detail: '超过「附件管理」里设定时间的才删除', enabled: true },
+  { kind: 'packages', name: '安装包缓存', detail: '下载和解压的残留文件', enabled: true },
+  { kind: 'orphans', name: '配置与会话残留', detail: '已删除的配置和会话留下的目录', enabled: true },
+  { kind: 'versions', name: '非当前版本', detail: '只保留当前版本，正在运行的跳过', enabled: false },
 ];
 const routes = {
   attachments: [['/api/attachments/cleanup']],

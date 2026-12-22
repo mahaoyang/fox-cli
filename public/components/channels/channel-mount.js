@@ -81,7 +81,7 @@ export function bindChannelMount({ $, toast, currentKey, persistCurrentMounts, l
     }
     channelBtn.setAttribute('aria-label', chLabel ? `当前会话频道：${chLabel}，点击切换` : '关联频道');
     channelBtn.classList.toggle('is-active', Boolean(ctx.channelId));
-    channelBtn.title = chLabel ? `频道：${chLabel}\n点击切换` : '关联频道\n选择这个会话要发布到的频道';
+    channelBtn.title = chLabel ? `频道：${chLabel}` : '关联频道';
 
     const selected = ctx.channelId ? ctx.playlists : [];
     const plLabel = selected.length ? `${selected[0].title}${selected.length > 1 ? ` +${selected.length - 1}` : ''}` : '';
@@ -90,7 +90,7 @@ export function bindChannelMount({ $, toast, currentKey, persistCurrentMounts, l
     else playlistBtn.textContent = plLabel || '列表';
     playlistBtn.title = selected.length
       ? `本期播放列表\n${selected.map(item => item.title).join('、')}`
-      : ctx.channelId ? '播放列表\n选择本期默认加入的列表' : '播放列表\n先关联频道';
+      : ctx.channelId ? '播放列表' : '播放列表\n先关联频道';
     playlistBtn.disabled = !ctx.channelId;
     playlistBtn.classList.toggle('is-active', selected.length > 0);
   }
@@ -107,9 +107,8 @@ export function bindChannelMount({ $, toast, currentKey, persistCurrentMounts, l
       if (!rows.has(item.id)) rows.set(item.id, { ...item, badge: known ? '未列出' : '' });
     }
     const options = [...rows.values()].map(pl => `<label class="session-playlist-row"><span class="session-playlist-title" title="${esc(pl.title)}">${esc(pl.title)}</span>${pl.badge ? `<span class="playlist-kind-badge">${pl.badge}</span>` : ''}<input type="checkbox" role="switch" data-pick-playlist="${esc(pl.id)}" data-title="${esc(pl.title)}"${pl.available ? '' : ' data-remove-only'}${selected.has(pl.id) ? ' checked' : ''} /></label>`);
-    const note = !known ? '读取播放列表失败，请重新打开重试'
-      : rows.size ? '本期默认投放，可在对话里改' : '没有播放列表';
-    return options.join('') + `<span class="session-playlist-note" role="status">${note}</span>`;
+    const note = !known ? '读取失败，请重新打开' : rows.size ? '' : '没有播放列表';
+    return options.join('') + (note && `<span class="session-playlist-note" role="status">${note}</span>`);
   }
 
   function openChannelMenu(kind, key, channelId) {
@@ -150,7 +149,7 @@ export function bindChannelMount({ $, toast, currentKey, persistCurrentMounts, l
     const ctx = channelCtxBySession.get(key);
     if (!ctx || !openChannelMenu('playlist', key, ctx.channelId)) return;
     const revision = menuRevision;
-    channelMenu.innerHTML = '<span class="session-playlist-note" role="status">正在读取播放列表…</span>';
+    channelMenu.innerHTML = '<span class="session-playlist-note" role="status">正在读取…</span>';
     let known;
     try {
       // The bridge owns the catalog cache, including confirmed empty lists.

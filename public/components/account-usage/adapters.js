@@ -2,8 +2,8 @@
 // fetching, caching and failure display, and never names a CLI.
 import { antigravityQuotaForModel, antigravityQuotaGroups } from './antigravity-usage.js';
 import { codexRemaining } from './codex-usage.js';
-import { accountRateLimits, creditAllowance, creditRemaining, quotaResetPassed } from '../../../shared/policies/account-quota.js';
-import { resetCountdown, billingResetCountdown, shortCountdown, shortTime } from './countdown.js';
+import { accountRateLimits, billingResetSeconds, creditAllowance, creditRemaining, quotaResetPassed } from '../../../shared/policies/account-quota.js';
+import { exactCountdown, resetCountdown, billingResetCountdown, shortCountdown, shortTime } from './countdown.js';
 
 const MINUTE = 60000;
 
@@ -24,7 +24,10 @@ function renderWindows(button, windows) {
 const EMPTY_WINDOWS = [{ windowDurationMins: 300 }, { windowDurationMins: 10080 }];
 const windowLabel = minutes => minutes === 300 ? '5H' : minutes === 10080 ? '周' : minutes >= 1440 ? Math.floor(minutes / 1440) + '天' : (minutes || '') + '分钟';
 const windowName = minutes => minutes === 300 ? '5 小时' : minutes === 10080 ? '每周' : windowLabel(minutes);
-const quotaLine = (name, remaining, resetsAt) => `${name} ${remaining}${resetsAt > 0 ? `，${shortTime(resetsAt)} 重置` : ''}`;
+const quotaLine = (name, remaining, resetsAt) => {
+  const left = exactCountdown(resetsAt / 1000);
+  return [`${name} ${remaining}`, resetsAt > 0 ? `${shortTime(resetsAt)} 重置` : '', left ? `还有${left}` : ''].filter(Boolean).join('，');
+};
 
 // Rate-limit windows (percent of an allowance that resets), shared by two CLIs.
 function windowed(provider, pickWindows) {
@@ -150,11 +153,12 @@ const USAGE_ADAPTERS = {
       button.textContent = !credit ? '积分 —' : credit.hasLimit === false ? '积分 ∞' : valid ? `${usage.bonusCredits?.length || usage.addOnCredits?.length ? '套餐余量' : '积分'} ${remaining.toLocaleString('zh-CN', { maximumFractionDigits: 2 })}` : '积分 —';
       const countdown = billingResetCountdown(usage.billingCycleReset);
       if (countdown) button.append(` ${shortCountdown(countdown)}`);
+      const left = exactCountdown(billingResetSeconds(usage.billingCycleReset));
       const extra = [['奖励', usage.bonusCredits], ['加购', usage.addOnCredits]].filter(([, list]) => list?.length).map(([name, list]) => `${name}积分 ${list.length} 笔`);
       return [
         usage.planName ? `积分 · ${usage.planName}` : '积分',
         valid && credit.hasLimit !== false ? `已用 ${[credit.used, credit.limit].map(n => n.toLocaleString('zh-CN', { maximumFractionDigits: 2 })).join(' / ')}` : '',
-        countdown ? `${countdown}后重置` : '',
+        left ? `还有${left}重置` : '',
         extra.length ? `另有${extra.join('、')}` : '',
         '点击刷新',
       ].filter(Boolean).join('\n');

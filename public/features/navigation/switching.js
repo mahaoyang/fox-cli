@@ -123,12 +123,12 @@ export function createAccountSwitching({ renderAccountUsage, readAccountUsage = 
     const swap = '<svg class="lucide switch-icon" aria-hidden="true"><use href="/icons.svg#arrow-right-left"></use></svg>';
     $('#cli-select').innerHTML = item ? `<img class="provider-icon ${esc(cli.id)}-icon" src="${esc(cli.icon)}" alt="${esc(cli.name)}">${busyKind('cli') ? swap : ''}` : '—';
     $('#cli-select').classList.toggle('is-switching', !!item && busyKind('cli'));
-    $('#cli-select').title = item ? `${cli.name}\n点击切换 CLI` : '切换 CLI';
+    $('#cli-select').title = item ? cli.name : '切换 CLI';
     $('#account-select').innerHTML = item ? `${esc(target ? `${barAccountName(item)} → ${barAccountName(target)}` : barAccountName(shown || item))}${busyKind('account') ? swap : ''}` : '—';
     $('#account-select').classList.toggle('is-switching', !!item && busyKind('account'));
     $('#cli-select').disabled = $('#account-select').disabled = !item;
     $('#cli-select').setAttribute('aria-busy', String(!!item && busyKind('cli'))); $('#account-select').setAttribute('aria-busy', String(!!item && busyKind('account')));
-    $('#account-select').title = !item ? '切换账号' : target ? `任务完成后切换到 ${target.name}\n再选一次当前账号可取消` : `${item.name}\n点击切换账号`;
+    $('#account-select').title = !item ? '切换账号' : target ? `任务完成后切换到 ${target.name}\n再选一次当前账号可取消` : item.name;
   }
   function openTargetMenu(kind) {
     const menu = $('#target-menu'), item = selected();
@@ -155,11 +155,11 @@ export function createAccountSwitching({ renderAccountUsage, readAccountUsage = 
         return { label: p.name, target: p, active: mine, hint: queued ? '完成后切换' : reason || (mine ? '' : hintFor(p)), disabled: !!reason, pick: () => switchChatAccount(p) };
       });
     }
-    const note = !idle() && item.sessionId ? '<div class="target-note">任务进行中：选择后将在完成时自动切换</div>' : '';
+    const note = !idle() && item.sessionId ? '<div class="target-note">当前任务完成后切换</div>' : '';
     menu.dataset.kind = kind;
     menu.innerHTML = rows.map((row, i) => `<button type="button" class="command-option" data-row="${i}" aria-pressed="${row.active}" ${row.disabled ? 'disabled' : ''}>${row.icon ? `<img class="provider-icon" src="${esc(row.icon)}" alt=""> ` : ''}<span>${esc(row.label)}</span>${row.hint ? `<small class="target-hint">${esc(row.hint)}</small>` : ''}</button>`).join('') + note || '<span class="muted">无可选项</span>';
     if (item.sessionId) {
-      menu.insertAdjacentHTML('beforeend', '<button type="button" class="command-option" data-reset-context>重置当前账户上下文</button>');
+      menu.insertAdjacentHTML('beforeend', '<button type="button" class="command-option" data-reset-context>重置上下文</button>');
       menu.querySelector('[data-reset-context]').onclick = () => { menu.classList.add('hidden'); void resetContext(); };
     }
     menu.querySelectorAll('[data-row]').forEach(b => b.onclick = () => {
