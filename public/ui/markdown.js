@@ -68,6 +68,11 @@ export function foldOutput(container, outputIndex, openDetails = new Set()) {
     const hint = document.createElement('span'); hint.className = 'output-expand-hint'; hint.textContent = '展开';
     title.append(arrow, labelEl, hint);
     summary.append(title);
+    // Dragging across the title can also fire a click on the summary.
+    summary.addEventListener("click", event => {
+      const selection = document.getSelection();
+      if (event.detail && selection?.rangeCount && !selection.isCollapsed && selection.getRangeAt(0).intersectsNode(summary)) event.preventDefault();
+    });
     nodes[0].before(details);
     const body = document.createElement('div'); body.className = 'output-fold-body';
     body.append(...nodes); details.append(summary, body);

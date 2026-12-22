@@ -134,7 +134,7 @@
 .tool-status[data-status="completed"] { color: var(--green); }
 .tool-status[data-status="in_progress"] { color: var(--green); animation: 1s ease-in-out 0s infinite normal none running cli-pulse; }
 .output-fold { margin: 0.65em 0px; }
-.output-fold > summary { cursor: pointer; list-style: none; font-weight: 600; color: var(--text); }
+.output-fold > summary { user-select: text; cursor: pointer; list-style: none; font-weight: 600; color: var(--text); }
 .output-fold > summary::-webkit-details-marker { display: none; }
 .output-fold-title { display: inline-flex; align-items: center; gap: 5px; min-height: 22px; }
 .output-fold-arrow { width: 12px; height: 12px; flex: 0 0 12px; color: var(--muted); transform-origin: center center; transition: transform 0.14s ease, color 0.14s ease; }

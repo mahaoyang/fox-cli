@@ -20,8 +20,33 @@ try {
  const page=await lease.browser.newPage({viewport:{width:1200,height:900}}), errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto(base);
  await page.waitForFunction(() => document.querySelector('#status-chip').textContent.includes('已连接'));
+ await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+ await page.evaluate(async () => {
+   const { foldOutput } = await import('/ui/markdown.js');
+   const box = document.createElement('div');
+   box.id = 'copy-fold';
+   box.className = 'messages';
+   box.style.cssText = 'position:fixed;top:300px;left:200px;width:500px;height:150px;z-index:99999;display:block';
+   box.innerHTML = '<h2>九、云机注意事项</h2><p>' + '隐藏正文'.repeat(110) + '</p>';
+   document.body.append(box);
+   foldOutput(box, 0);
+ });
  for (const quiet of [false, 'fold', 'hide']) {
    if (quiet) await page.click('#quiet-toggle');
+   const hint = await page.locator('#copy-fold .output-expand-hint').boundingBox();
+   const title = await page.locator('#copy-fold .output-fold-label').boundingBox();
+   for (const start of [title, hint]) {
+     await page.evaluate(() => getSelection().removeAllRanges());
+     await page.mouse.move(start.x + (start === hint ? 7 : 1), start.y + start.height / 2);
+     await page.mouse.down();
+     await page.mouse.move(hint.x + hint.width - 1, hint.y + hint.height / 2, {steps: 12});
+     await page.mouse.up();
+     assert.match(await page.evaluate(() => getSelection().toString()), /展开/);
+     await page.keyboard.press('Control+c');
+     const copied = await page.evaluate(() => navigator.clipboard.readText());
+     assert.equal(copied.trim().replace(/\n+/g, "\n"), (start === title ? '九、云机注意事项\n' : '') + '隐藏正文'.repeat(110));
+     assert.equal(await page.locator('#copy-fold details').evaluate(el => el.open), false);
+   }
    const result = await page.evaluate(() => {
      const box = document.createElement('div');
      box.className = 'messages';
@@ -44,6 +69,9 @@ try {
    assert.equal(result.text.includes('tool'), !quiet);
    assert.equal(result.text.includes("manual"), quiet !== "hide");
  }
+ await page.locator("#copy-fold .output-expand-hint").click();
+ assert.equal(await page.locator("#copy-fold details").evaluate(el => el.open), true);
+ await page.locator("#copy-fold").evaluate(el => el.remove());
  for (const icon of ['bell', 'bell-minus', 'bell-off']) {
    await page.click('#quiet-toggle');
    await page.mouse.move(600, 450);

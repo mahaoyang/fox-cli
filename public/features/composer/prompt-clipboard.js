@@ -74,9 +74,12 @@ export function bindTranscriptCopy({ roots = '.messages, #history-preview-messag
     // A selection ending on the last collapsed title misses its hidden siblings.
     const copy = range.cloneRange();
     const end = copy.endContainer;
-    const label = end.parentElement?.closest('.output-fold-label');
-    const fold = label?.closest('details.output-fold:not([open])');
-    if (fold && end === label.lastChild && copy.endOffset === label.textContent.length) {
+    const endElement = end.nodeType === 1 ? end : end.parentElement;
+    const label = endElement.closest('.output-fold-label');
+    const fold = endElement.closest('details.output-fold:not([open])');
+    const hint = fold?.querySelector(':scope > summary .output-expand-hint')?.firstChild;
+    const coversHint = hint && copy.comparePoint(hint, 0) === 0 && copy.comparePoint(hint, hint.length) === 0;
+    if (fold && (coversHint || (label && end === label.lastChild && copy.endOffset === label.textContent.length))) {
       copy.setEndAfter(fold);
     }
     const fragment = copy.cloneContents();
@@ -84,7 +87,7 @@ export function bindTranscriptCopy({ roots = '.messages, #history-preview-messag
     for (const node of omitted) node.remove();
     // Expand only the detached copy so the transcript keeps its scroll and disclosure state.
     const folded = fragment.querySelectorAll('details:not([open])');
-    if (!omitted.length && !folded.length && !fragment.querySelector('.prompt-file[data-token]')) return;
+    if (!coversHint && !omitted.length && !folded.length && !fragment.querySelector('.prompt-file[data-token]')) return;
     for (const detail of folded) detail.open = true;
     fragment.querySelectorAll('.output-expand-hint').forEach(node => node.remove());
     for (const chip of fragment.querySelectorAll('.prompt-file[data-token]')) chip.replaceWith(doc.createTextNode(chip.dataset.copyText || chip.dataset.token));
