@@ -53,7 +53,7 @@ export function parseKeyValueAuth(text) {
   return out;
 }
 
-export function readJsonFile(filePath) {
+function readJsonFile(filePath) {
   if (!filePath || !fs.existsSync(filePath)) return {};
   try {
     const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));

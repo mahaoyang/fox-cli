@@ -72,13 +72,15 @@ try {
   const writerReply = post(`/api/instances/${writer.id}/prompt`, { sessionId, text: 'old background reply', queued: true });
   const writerPreview = `/api/instances/${writer.id}/clear?sessionId=${sessionId}`;
   await page.waitForFunction(async url => (await (await fetch(url)).json()).running === 1, writerPreview);
-  await page.locator('#clear-chat').click();
-  const clear = page.getByRole('dialog', { name: '清空当前对话' });
+  await active(peer).click({ button: 'right' });
+  await page.locator('#session-tab-menu [data-action=clear]').click();
+  const clear = page.getByRole('dialog', { name: /^清空「/ });
   assert.match(await clear.textContent(), /3 个 CLI／账户/);
   assert.match(await clear.textContent(), /将停止 1 个/);
   await clear.getByRole('button', { name: '取消' }).click();
   await page.getByText('previous peer dialogue', { exact: true }).first().waitFor();
-  await page.locator('#clear-chat').click();
+  await active(peer).click({ button: 'right' });
+  await page.locator('#session-tab-menu [data-action=clear]').click();
   await clear.getByRole('button', { name: '清空消息' }).click();
   assert.equal((await writerReply).result.stopReason, 'cancelled');
   await page.getByText('previous peer dialogue', { exact: true }).first().waitFor({ state: 'hidden' });

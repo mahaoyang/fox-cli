@@ -55,11 +55,11 @@ const desktopChromeCss = `
     html[data-glass="on"] .prompt-history-dialog { background: color-mix(in srgb, var(--panel) var(--desktop-bg-opacity), transparent) !important; backdrop-filter: blur(24px) saturate(1.25); -webkit-backdrop-filter: blur(24px) saturate(1.25); }
     html[data-glass="on"] #effort-menu,
     html[data-glass="on"] .tab-menu,
-    html[data-glass="on"] .command-menu,
-    html[data-glass="on"] .file-search { background: color-mix(in srgb, var(--panel) var(--desktop-bg-opacity), transparent) !important; backdrop-filter: blur(22px) saturate(1.25); -webkit-backdrop-filter: blur(22px) saturate(1.25); }
+    html[data-glass="on"] .file-search { background: color-mix(in srgb, var(--panel) max(var(--desktop-bg-opacity), 94%), transparent) !important; backdrop-filter: blur(22px) saturate(1.25); -webkit-backdrop-filter: blur(22px) saturate(1.25); }
     .session-layout { border: 0 !important; background: transparent !important; }
     .chat-panel { background: transparent !important; }
-    .chat-toolbar { border: 0 !important; }
+    /* Only the full screen button lives there, and the window has its own. */
+    .chat-toolbar { height: 0 !important; min-height: 0 !important; padding: 0 !important; border: 0 !important; }
     .directory-menu { display: none !important; }
 
     /* The window itself is full screen already. */

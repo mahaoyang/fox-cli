@@ -11,7 +11,7 @@ export function mountPanels({ selected, annotations, realtime, flow, storybook }
     ...(realtime && !flow ? [{ id: 'fox-live-toggle', label: 'Fox Live', icon: 'network', liveOnly: true }] : []),
   ];
   insertComponent('conversation-tools', views.map(({ id, label, icon }) =>
-    `<button id="${id}" class="directory-shortcut" type="button" title="${label}" aria-label="${label}" aria-expanded="false"><svg class="lucide" aria-hidden="true"><use href="/icons.svg#${icon}"></use></svg></button>`
+    `<button id="${id}" class="text-button composer-action session-tools-trigger" type="button" title="${label}" aria-label="${label}" aria-expanded="false"><svg class="lucide" aria-hidden="true"><use href="/icons.svg#${icon}"></use></svg></button>`
   ).join(''), 'session-panels');
   const panels = views.map(({ storybook, liveOnly }) => createFlowPanel({ selected, annotations, storybook, liveOnly, realtime }));
   return (key, messages) => {

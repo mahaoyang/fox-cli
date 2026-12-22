@@ -951,11 +951,9 @@
 }
 
 .session-channel-controls {
-  padding-inline-start: var(--space-10);
-  background: linear-gradient(var(--line), var(--line)) left center / 1px 12px no-repeat;
   display: inline-flex;
   align-items: center;
-  gap: var(--space-8);
+  gap: 2px;
 }
 
 #session-channel-btn,

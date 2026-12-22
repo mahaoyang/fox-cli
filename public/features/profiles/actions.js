@@ -41,7 +41,7 @@ export function createCliCommandCopy({ focused, accountScope }) {
   };
 }
 
-export function bindProfileActions({ state, focused, selected, connectSelected, ensureConnected, disconnectProfile, renderAccountStatus, renderList, accountScope, conversationScope, copyCliCommand }) {
+export function bindProfileActions({ state, focused, connectSelected, ensureConnected, disconnectProfile, renderAccountStatus, renderList, accountScope, copyCliCommand }) {
   $('#start-button').onclick = connectSelected;
   $('#connect-button').onclick = async () => {
     const item = focused();
@@ -52,10 +52,10 @@ export function bindProfileActions({ state, focused, selected, connectSelected, 
   $('#stop-button').onclick = () => disconnectProfile(focused());
   $('#copy-login').onclick = () => copyText($('#login-link').href);
   $('#copy-code').onclick = () => copyText($('#login-code').textContent);
-  for (const [button, target, chat] of [['#open-workspace', 'workspace'], ['#workspace-directory-shortcut', 'workspace'], ['#open-session-directory', 'session'], ['#session-directory-shortcut', 'session', true]]) {
+  for (const [button, target] of [['#open-workspace', 'workspace'], ['#workspace-directory-shortcut', 'workspace'], ['#open-session-directory', 'session']]) {
     $(button).onclick = async () => {
-      const item = chat ? selected() : focused(); if (!item || (target === 'session' && !item.sessionId)) return;
-      const current = (chat ? conversationScope : accountScope).capture();
+      const item = focused(); if (!item || (target === 'session' && !item.sessionId)) return;
+      const current = accountScope.capture();
       try { await api(`/api/instances/${item.id}/open-directory`, 'POST', { target, sessionId: item.sessionId }); }
       catch (e) { if (current()) toast(e); }
     };

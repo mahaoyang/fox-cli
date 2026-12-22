@@ -1,11 +1,12 @@
 import { $, toast } from '../../ui/dom.js';
+import { api } from '../../core/api.js';
 import { bindSortable } from '../../ui/sortable.js';
 import { tabKey } from './tab-layout.js';
 import { createTabReplies } from './tab-replies.js';
 // Vertical session list left of the splitter: one ordered list across accounts, kept in a browser preference.
 // Closing lives only in the context menu, so a stray click can never archive a session.
-export function createSessionTabs({ state, tabLayout, selectInstance, loadSession, archiveSessionTab, switchLinkedTab }) {
-  bindSortable('#session-tabs', '.session-tab', tabLayout.reorder, { handle: null, onSettled: renderSessionTabs });
+export function createSessionTabs({ state, tabLayout, selectInstance, loadSession, archiveSessionTab, clearSession, switchLinkedTab }) {
+  bindSortable('#session-tabs', '.session-tab', tabLayout.reorder, { onSettled: renderSessionTabs });
   const replies = createTabReplies({
     tabKey,
     selectedKey: () => tabKey(state.selected, state.instances.find(profile => profile.id === state.selected)?.sessionId),
@@ -56,7 +57,7 @@ export function createSessionTabs({ state, tabLayout, selectInstance, loadSessio
     }
     for (const [index, { key, profile, session, active }] of tabs.entries()) {
       const node = nodes.get(key) || createTab(key);
-      const name = session.title || '会话', title = `${name} · ${profile.name}\n右键可重命名、关闭会话`;
+      const name = session.title || '会话', title = `${name} · ${profile.name}\n右键可重命名、打开目录、清空、关闭`;
       if (node.dataset.profile !== profile.id || node.dataset.tabSession !== session.sessionId ||
           node.title !== title || node.classList.contains('active') !== active) {
         node.dataset.profile = profile.id;
@@ -90,6 +91,10 @@ export function createSessionTabs({ state, tabLayout, selectInstance, loadSessio
     box.addEventListener('scroll', () => { closeMenu(); updateOverflow(box); }, { passive: true });
     new ResizeObserver(() => updateOverflow(box)).observe(box);
   }
+  async function openDirectory(profileId, sessionId) {
+    try { await api(`/api/instances/${profileId}/open-directory`, 'POST', { target: 'session', sessionId }); }
+    catch (error) { toast(error); }
+  }
   let menu, menuTab;
   function closeMenu() {
     if (!menuTab) return;
@@ -102,13 +107,16 @@ export function createSessionTabs({ state, tabLayout, selectInstance, loadSessio
     if (!menu) {
       menu = document.createElement('div');
       menu.id = 'session-tab-menu'; menu.className = 'tab-menu hidden'; menu.setAttribute('role', 'menu');
-      menu.innerHTML = '<button type="button" role="menuitem" data-action="rename">重命名</button><button type="button" role="menuitem" data-action="close">关闭会话</button>';
+      const entry = (action, icon, label) => `<button type="button" role="menuitem" data-action="${action}"><svg class="lucide" aria-hidden="true"><use href="/icons.svg#${icon}"></use></svg><span>${label}</span></button>`;
+      menu.innerHTML = entry('rename', 'pencil', '重命名') + entry('folder', 'folder', '打开目录') + entry('clear', 'eraser', '清空消息') + entry('close', 'x', '关闭会话');
       menu.oncontextmenu = event => event.preventDefault();
       menu.onclick = event => {
         const action = event.target.closest('[data-action]')?.dataset.action, tab = menuTab;
         if (!action || !tab) return;
         closeMenu();
         if (action === 'rename') tab.dispatchEvent(new Event('session-rename', { bubbles: true }));
+        else if (action === 'folder') void openDirectory(tab.dataset.profile, tab.dataset.tabSession);
+        else if (action === 'clear') void clearSession({ item: state.instances.find(profile => profile.id === tab.dataset.profile), sessionId: tab.dataset.tabSession, confirm: true });
         else void archiveSessionTab(tab.dataset.profile, tab.dataset.tabSession);
       };
       document.body.append(menu);

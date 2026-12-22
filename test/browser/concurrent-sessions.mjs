@@ -178,7 +178,7 @@ try {
   await api(route + '/queue', { sessionId: first.sessionId, action: 'pause' });
   await api(route + '/work-state', { sessionId: first.sessionId, value: { queue: [{ id: 'edit-upload', text: '队列原任务' }] } }, 'PATCH');
   const row = page.locator('[data-queue-id="edit-upload"]');
-  await row.locator('.queue-edit').click();
+  await row.locator('.queue-edit').dblclick();
   const queueEditor = row.locator('.queue-editor');
   await queueEditor.fill('队列编辑草稿 ');
   let releaseEditUpload, startEditUpload;
@@ -222,7 +222,7 @@ try {
       await intercepted.fulfill({ status: 400, json: { error: '测试上传失败' } });
     } else await intercepted.continue();
   });
-  await row.locator('.queue-edit').click();
+  await row.locator('.queue-edit').dblclick();
   await queueEditor.fill('不能覆盖原任务');
   await queueEditor.evaluate(el => {
     const transfer = new DataTransfer();

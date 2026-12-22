@@ -1,14 +1,8 @@
 import { connectionStatus } from '../../core/connection-state.js';
 import { $ } from '../../ui/dom.js';
 
-// Connection state of the open conversation: title dot and the retry overlay.
+// Connection state of the open conversation: the retry overlay.
 export function createSessionStatus({ selected, renderAccountStatus }) {
-  function updateSessionDot() {
-    const item = selected(), dot = $('.live-dot');
-    const active = item?.status === 'running' && !!item.sessionId;
-    dot.dataset.state = active ? 'connected' : 'idle';
-    dot.title = active ? '会话已连接' : '无活动会话';
-  }
   function updateConnectionGate() {
     const item = selected();
     const failed = connectionStatus(item) === 'error';
@@ -18,6 +12,6 @@ export function createSessionStatus({ selected, renderAccountStatus }) {
     $('.session-connect-overlay').classList.toggle('hidden', !failed);
     $('#start-button').textContent = '重试连接';
   }
-  function setStatus() { updateConnectionGate(); updateSessionDot(); renderAccountStatus(); }
-  return { updateSessionDot, updateConnectionGate, setStatus };
+  function setStatus() { updateConnectionGate(); renderAccountStatus(); }
+  return { updateConnectionGate, setStatus };
 }

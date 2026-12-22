@@ -33,11 +33,6 @@
 .instance-icon { display: none; }
 .mini-status { display: none; }
 }
-.transfer-targets .instance-item { position: relative; display: flex; align-items: center; gap: var(--space-10); width: 100%; max-width: none; margin: 0px; padding: var(--space-10) var(--space-12); border: 1px solid var(--line); border-radius: var(--radius-4); cursor: pointer; color: var(--text); }
-.transfer-targets .instance-icon { display: flex; flex: 0 0 auto; }
-.transfer-targets .mini-status { display: flex; flex: 0 0 auto; }
-.transfer-targets .provider-icon { width: var(--icon-size-provider); height: var(--icon-size-provider); }
-.transfer-targets .instance-item-copy small { display: block; }
 .template-provider .provider-icon { width: var(--icon-size-md); height: var(--icon-size-md); flex: 0 0 auto; }
 }
 @layer paper {
@@ -69,26 +64,12 @@
 .instance-item-copy small { overflow: hidden; white-space: nowrap; }
 .instance-item .mini-status { margin: 0px; justify-self: center; }
 .instance-list > .instance-item { position: relative; }
-.sort-handle { position: absolute; z-index: var(--layer-guide); right: 4px; top: 50%; display: grid; place-items: center; width: 24px; height: 30px; padding: 0px; box-sizing: border-box; border: 1px solid transparent; border-radius: var(--radius-3); color: var(--muted); opacity: 0; pointer-events: none; transform: translateY(-50%); transition: opacity 0.12s, color 0.12s, background-color 0.12s, border-color 0.12s; cursor: grab; }
-.sort-handle svg { display: block; width: 12px; height: 16px; fill: currentcolor; }
-.instance-item:hover .sort-handle { color: var(--text); background: color-mix(in srgb,var(--text) 10%,transparent); border-color: color-mix(in srgb,var(--text) 28%,transparent); opacity: 1; pointer-events: auto; }
-.instance-item:focus-visible .sort-handle { color: var(--text); background: color-mix(in srgb,var(--text) 10%,transparent); border-color: color-mix(in srgb,var(--text) 28%,transparent); opacity: 1; pointer-events: auto; }
-.instance-item.active:hover .sort-handle { color: var(--palette-neutral-42); background: var(--palette-neutral-76); border-color: var(--palette-neutral-80); }
-.instance-item.active:focus-visible .sort-handle { color: var(--palette-neutral-42); background: var(--palette-neutral-76); border-color: var(--palette-neutral-80); }
-.sort-handle:hover { color: var(--text); background: color-mix(in srgb,var(--text) 16%,transparent); border-color: color-mix(in srgb,var(--text) 38%,transparent); }
-.instance-item.active .sort-handle:hover { color: var(--palette-neutral-42); background: var(--palette-neutral-78); border-color: var(--palette-neutral-81); }
-.sort-handle:active { cursor: grabbing; }
-.instance-item:hover .mini-status { opacity: 0; }
-.instance-item:focus-visible .mini-status { opacity: 0; }
 .sortable-ghost { opacity: 0.72 !important; background: color-mix(in srgb,var(--green) 14%,var(--panel)) !important; border: 1px dashed color-mix(in srgb,var(--green) 60%,var(--line)) !important; }
 .sortable-chosen { cursor: grabbing !important; }
 .sortable-fallback { z-index: var(--layer-drag) !important; opacity: 0.96 !important; box-shadow: color-mix(in srgb, var(--palette-neutral-01) 30%, transparent) 0px 10px 28px !important; cursor: grabbing !important; }
 .sortable-fallback { pointer-events: none !important; }
 .sortable-fallback * { pointer-events: none !important; }
 .sortable-drag { opacity: 0.9 !important; }
-@media (prefers-reduced-motion: reduce) {
-.sort-handle { transition: none !important; }
-}
 .instance-item:has(.profile-quota) { position: relative; padding-right: var(--space-48); }
 .instance-list > .instance-item:has(.profile-quota) { grid-template-columns: 29px minmax(0px, 1fr); }
 .profile-quota { position: absolute; right: 10px; top: 7px; bottom: 7px; width: 34px; pointer-events: auto; font: var(--font-size-9) var(--mono); font-variant-numeric: tabular-nums; line-height: 14px; text-align: right; color: var(--muted); }
@@ -98,11 +79,7 @@
 .instance-list > .instance-item .mini-status { position: absolute; right: 18px; top: 50%; transform: translateY(-50%); }
 .instance-list > .instance-item .profile-quota { right: 4px; text-align: center; }
 .instance-list > .instance-item :is(.profile-quota-top, .profile-quota-bottom) { width: 100%; }
-.instance-list > .instance-item:is(:hover, :focus-visible, .sortable-chosen) :is(.mini-status, .profile-quota) { opacity: 0; pointer-events: none; }
-.instance-list > .instance-item.sortable-chosen .sort-handle { opacity: 1; pointer-events: auto; }
 .instance-list > .instance-item { padding-top: var(--space-12); padding-bottom: var(--space-12); }
-.transfer-targets .instance-item:has(.profile-quota) { padding-right: 62px; }
-.transfer-targets .profile-quota { display: block; }
 }
 @layer semantics {
 .theme-select-label .provider-icon { width: 14px; height: 14px; }
@@ -120,9 +97,6 @@
 .chat-body:has(> .session-strip) { --session-tabs-width: max(0px, min(200px, calc(var(--chat-indent) - 18px))); }
 .chat-body.flow-open:has(> .session-strip) { --session-tabs-width: max(0px, min(140px, calc(var(--chat-indent) - 18px))); }
 .session-strip { position: absolute; z-index: var(--layer-guide); top: 12px; bottom: 12px; right: calc(100% - var(--chat-indent) + 8px); width: var(--session-tabs-width); display: flex; flex-direction: column; gap: 2px; }
-.chat-toolbar { background: transparent; padding-top: 6px; padding-bottom: 0; align-items: stretch; }
-.chat-toolbar > .chat-heading { display: flex; align-items: flex-end; gap: 2px; margin-right: 12px; }
-.chat-toolbar .chat-heading .chat-caption, .chat-toolbar .chat-heading .live-dot { display: none !important; }
 .session-tabs { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 2px; overflow: hidden auto; scrollbar-width: none; --fade-start: 0px; --fade-end: 0px; mask-image: linear-gradient(to bottom, transparent, var(--mask-opaque) var(--fade-start), var(--mask-opaque) calc(100% - var(--fade-end)), transparent); }
 .session-tabs[data-overflow-start="true"] { --fade-start: 24px; }
 .session-tabs[data-overflow-end="true"] { --fade-end: 24px; }
@@ -130,7 +104,6 @@
 /* Tabs and the new-session row share one geometry: a 24px marker column, then text. */
 .session-tab, .tab-add { position: relative; box-sizing: border-box; display: flex; align-items: center; flex: 0 0 32px; width: 100%; height: 32px; padding: 0 8px 0 24px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font-size: var(--font-size-13); text-align: left; cursor: pointer; transition: background 120ms ease, color 120ms ease; }
 .session-tab:not(.active):is(:hover, .is-menu-open), .tab-add:hover:not(:disabled) { background: color-mix(in oklch, var(--text) 6%, transparent); color: var(--text); }
-.tab-add:hover:not(:disabled) { background: color-mix(in oklch, var(--text) 12%, transparent); }
 /* Translucent lift, not an opaque --bg mix: it must stay visible over acrylic / mica backdrops. */
 .session-tab.active { background: color-mix(in oklch, var(--text) 15%, transparent); color: var(--text); font-weight: 500; }
 .session-tab:focus-visible, .tab-add:focus-visible { outline: 0; box-shadow: inset 0 0 0 2px color-mix(in oklch, var(--green) 55%, transparent); }
@@ -144,12 +117,13 @@
 }
 @media (prefers-reduced-motion: reduce) { .session-tab .tab-dot[data-state="running"] { animation: none; box-shadow: 0 0 5px 1px color-mix(in oklch, var(--dot-selected-connected) 55%, transparent); } }
 .session-tab .tab-label-input { width: 100%; box-sizing: border-box; padding: 1px 4px; font: inherit; }
-.session-tab.sortable-ghost { border: 0 !important; border-radius: 8px; opacity: .45 !important; }
-.session-tab.sortable-drag { box-shadow: 0 4px 14px color-mix(in oklch, var(--text) 18%, transparent); }
-/* Pinned above the scrolling list, so it stays put however many sessions there are. The resting fill marks it as an action. */
-.tab-add { margin-bottom: 6px; background: color-mix(in oklch, var(--text) 7%, transparent); }
+:is(.session-tab, .instance-item, .history-row).sortable-ghost { border: 0 !important; border-radius: 8px; opacity: .45 !important; }
+:is(.session-tab, .instance-item, .history-row).sortable-drag { box-shadow: 0 4px 14px color-mix(in oklch, var(--text) 18%, transparent); }
+/* Pinned above the scrolling list, so it stays put however many sessions there are. A fill would read as a selected tab, so only the green plus marks it as an action. */
+.tab-add { margin-bottom: 8px; color: var(--text); font-weight: 500; }
 .tab-add:disabled { opacity: .45; cursor: default; }
-.tab-add .lucide { position: absolute; left: 5px; width: 14px; height: 14px; }
+.tab-add .lucide { position: absolute; left: 5px; top: 50%; width: 14px; height: 14px; transform: translateY(-50%); color: color-mix(in oklch, var(--dot-selected-connected) 72%, var(--text)); stroke-width: 2.25; }
+.tab-add:active:not(:disabled) { background: color-mix(in oklch, var(--text) 10%, transparent); }
 .tab-add > span { overflow: hidden; white-space: nowrap; }
 
 /* Account selection and quota refresh are separate keyboard-accessible actions. */
@@ -170,11 +144,14 @@
   .font-size-toggle[data-size="large"] > span { font-size: var(--font-size-16); }
 }
 
-.chat-toolbar > .chat-heading { flex: 1 1 0; min-width: 0; }
-.chat-toolbar > .chat-tools { flex: 0 0 auto; align-self: flex-end; height: 32px; padding-bottom: 0; align-items: center; }
-.chat-tools > .tool-button { height: 26px; min-height: 26px; padding: 0 8px; border: 0; border-radius: 6px; background: transparent; box-shadow: none; color: var(--muted); font-size: var(--font-size-12); }
-.chat-tools > .tool-button:hover:not(:disabled) { background: color-mix(in oklch, var(--bg), var(--text) 7%); color: var(--text); }
-.chat-tools > .tool-button:disabled { opacity: .45; }
-.tab-menu { position: fixed; z-index: var(--layer-select); min-width: 132px; padding: 4px; display: grid; gap: 1px; background: var(--panel); }
-.tab-menu > button { display: block; width: 100%; padding: 6px 10px; border: 0; border-radius: 5px; background: transparent; color: var(--muted); font-size: var(--font-size-13); text-align: left; white-space: nowrap; overflow: hidden; cursor: pointer; }
-.tab-menu > button:hover { background: color-mix(in oklch, var(--bg), var(--text) 6%); color: var(--text); }
+.tab-menu { position: fixed; z-index: var(--layer-select); min-width: 152px; padding: 5px; display: grid; gap: 2px; background: var(--panel); transform-origin: top left; animation: tab-menu-in 110ms ease-out; }
+.tab-menu > button { display: flex; align-items: center; gap: 10px; width: 100%; height: 32px; padding: 0 12px 0 10px; border: 0; border-radius: 7px; background: transparent; color: var(--text); font-size: var(--font-size-13); text-align: left; white-space: nowrap; cursor: pointer; transition: background 100ms ease, color 100ms ease; }
+.tab-menu > button .lucide { flex: none; width: 14px; height: 14px; color: var(--muted); transition: color 100ms ease; }
+.tab-menu > button:is(:hover, :focus-visible) { outline: 0; background: color-mix(in oklch, var(--text) 9%, transparent); }
+.tab-menu > button:is(:hover, :focus-visible) .lucide { color: color-mix(in oklch, var(--dot-selected-connected) 72%, var(--text)); }
+.tab-menu > button:active { background: color-mix(in oklch, var(--text) 14%, transparent); }
+.tab-menu > button:is([data-action="clear"], [data-action="close"]):is(:hover, :focus-visible) { background: color-mix(in oklch, var(--danger-text) 11%, transparent); }
+.tab-menu > button:is([data-action="clear"], [data-action="close"]):is(:hover, :focus-visible, :active), .tab-menu > button:is([data-action="clear"], [data-action="close"]):is(:hover, :focus-visible) .lucide { color: var(--danger-text); }
+.tab-menu > button:is([data-action="clear"], [data-action="close"]):active { background: color-mix(in oklch, var(--danger-text) 18%, transparent); }
+@keyframes tab-menu-in { from { opacity: 0; transform: scale(.97); } }
+@media (prefers-reduced-motion: reduce) { .tab-menu { animation: none; } }

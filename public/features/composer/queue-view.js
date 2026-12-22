@@ -10,9 +10,10 @@ export function createQueueView({ state, selected, activeQueue, pendingQueue = (
   try { queueCollapsed = browserPreference('queue-collapsed') === 'true'; } catch {}
   let activeQueueEditor = null, openingEditor = false;
   function bindQueueEditButton(button, entry, row) {
-    button.onpointerdown = async event => {
-      if (event.button !== 0) return;
-      event.preventDefault();
+    // A press starts a drag, so editing takes a double click; from the keyboard Enter or Space opens it directly.
+    button.onclick = event => { if (event.detail === 0) void edit(); };
+    button.ondblclick = event => { event.preventDefault(); void edit(); };
+    async function edit() {
       if (openingEditor || entry.editing || entry.staging || entry.kind === 'compact') return;
       openingEditor = true;
       const isCurrent = captureView();
@@ -90,7 +91,7 @@ export function createQueueView({ state, selected, activeQueue, pendingQueue = (
         fitEditor();
         row.scrollIntoView({ block: 'nearest' });
       });
-    };
+    }
   }
   function renderQueue() {
     const panel = $('#prompt-queue');
@@ -104,7 +105,6 @@ export function createQueueView({ state, selected, activeQueue, pendingQueue = (
     notice.textContent = message; notice.classList.toggle('hidden', !message);
     panel.classList.toggle('hidden', !entries.length && !message);
     panel.classList.toggle('is-collapsed', queueCollapsed);
-    panel.classList.toggle('is-single', entries.length < 2);
     const collapse = $('#queue-collapse');
     collapse.setAttribute('aria-expanded', String(!queueCollapsed));
     collapse.title = queueCollapsed ? '展开队列' : '折叠队列';
@@ -126,10 +126,8 @@ export function createQueueView({ state, selected, activeQueue, pendingQueue = (
         row = document.createElement('div'); row.className = 'queue-row'; row.dataset.queueId = entry.id;
         const edit = document.createElement('button'); edit.className = 'queue-edit';
         const cancel = document.createElement('button'); cancel.className = 'queue-cancel'; cancel.setAttribute('aria-label', '取消此条队列'); cancel.innerHTML = icon('x');
-        const grip = document.createElement('span'); grip.className = 'queue-grip'; grip.title = '拖动排序'; grip.setAttribute('aria-hidden', 'true');
-        grip.innerHTML = '<svg viewBox="0 0 12 16"><circle cx="4" cy="3" r="1"/><circle cx="8" cy="3" r="1"/><circle cx="4" cy="8" r="1"/><circle cx="8" cy="8" r="1"/><circle cx="4" cy="13" r="1"/><circle cx="8" cy="13" r="1"/></svg>';
         const marker = document.createElement('span'); marker.className = 'user-marker'; marker.setAttribute('aria-hidden', 'true'); marker.innerHTML = icon('chevron-right');
-        row.append(marker, grip, edit, cancel);
+        row.append(marker, edit, cancel);
         cancel.onclick = () => {
           if (entry.staging) { cancelPending(entry); return; }
           if (activeQueueEditor?.entry === entry) void activeQueueEditor.finish(false);
@@ -141,6 +139,7 @@ export function createQueueView({ state, selected, activeQueue, pendingQueue = (
         };
         bindQueueEditButton(edit, entry, row);
       }
+      row.classList.toggle('is-staging', !!entry.staging);
       row.classList.toggle('is-next', entry.id === entries[0]?.id && !entry.editing);
       kept.add(entry.id);
       if (!entry.editing && row.querySelector('.queue-editor')) {
@@ -154,10 +153,9 @@ export function createQueueView({ state, selected, activeQueue, pendingQueue = (
           button.innerHTML = `<span class="queue-text">${renderUserText(entry.text)}</span>`;
           button.dataset.sourceText = entry.text;
         }
-        button.title = entry.staging ? '附件上传中，完成后按序自动入队' : entry.text;
+        button.title = entry.staging ? '附件上传中，完成后按序自动入队' : entry.kind === 'compact' ? entry.text : `双击编辑，拖动排序\n${entry.text}`;
         button.disabled = entry.kind === 'compact' || !!entry.staging;
-        const gripEl = row.querySelector('.queue-grip');
-        if (gripEl) gripEl.style.visibility = entry.staging || activeQueueEditor ? 'hidden' : '';
+        row.title = button.disabled ? button.title : '';
       }
       if (nextRow !== row) panel.insertBefore(row, nextRow || null);
       nextRow = row.nextElementSibling;
@@ -171,7 +169,7 @@ export function createQueueView({ state, selected, activeQueue, pendingQueue = (
     renderQueue();
   };
 
-  // Drag a row by its grip to reorder. The server queue is paused around the change, like a text edit.
+  // Drag a row anywhere to reorder; uploads in progress and the open editor stay put. The server queue is paused around the change, like a text edit.
   bindSortable('#prompt-queue', '.queue-row', async ids => {
     const order = new Map(ids.map((id, index) => [id, index]));
     const isCurrent = captureView();
@@ -190,7 +188,7 @@ export function createQueueView({ state, selected, activeQueue, pendingQueue = (
     } finally {
       openingEditor = false;
     }
-  }, { handle: '.queue-grip', idOf: row => row.dataset.queueId });
+  }, { filter: '.queue-editor, .is-staging', idOf: row => row.dataset.queueId });
 
   return { renderQueue, getEditor: () => activeQueueEditor, clearEditor: () => { activeQueueEditor = null; } };
 }

@@ -94,7 +94,9 @@ export function createModelUsage({ modelBlocked = () => false, $, state, selecte
     $('#compact-button').disabled = !hasSession || selected()?.status !== 'running' || !supports('compact');
     const percentage = hasSession ? state.contextUsage : null;
     const showEstimatedPercentage = state.contextDetails?.percentageEstimated && !state.contextDetails.hideEstimateMark;
-    $('#context-usage').innerHTML = percentage == null ? '上下文 —' : `上下文 <strong class="context-percentage">${showEstimatedPercentage ? '≈' : ''}${percentage.toFixed(1)}%</strong>`;
+    const shown = percentage == null ? '—' : `${showEstimatedPercentage ? '≈' : ''}${percentage.toFixed(1)}%`;
+    $('#context-usage').innerHTML = `<i class="context-ring" style="--used: ${Math.min(100, percentage || 0)}%" aria-hidden="true"></i><strong class="context-percentage">${shown}</strong>`;
+    $('#context-usage').ariaLabel = `上下文 ${shown}`;
     const context = hasSession ? state.contextDetails : null;
     $('#context-usage').title = contextTooltip(context, { brief: agentAccountCapabilities(selected()?.provider).briefContext });
     $('#context-usage').classList.toggle('usage-high', percentage >= 80);

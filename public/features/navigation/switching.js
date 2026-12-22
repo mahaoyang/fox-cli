@@ -1,6 +1,5 @@
 import { logicalKey, tabKey } from './tab-layout.js';
 import { hashOrder, exhausted, nextAccount, promote, family, usable } from './account-pool.js';
-import { chooseTransferTarget } from './session-transfer.js';
 import { providerFor, providers } from '../../../shared/policies/providers.js';
 import { $, esc, toast } from '../../ui/dom.js';
 import { api } from '../../core/api.js';
@@ -8,7 +7,7 @@ import { reconcileProfiles } from '../../core/profile-state.js';
 import { browserPreference, rememberBrowserPreference } from '../../core/preferences.js';
 
 // Account pool order and cross-agent handoff from the composer and session tabs.
-export function createAccountSwitching({ renderAccountUsage, readAccountUsage = () => undefined, state, selected, activityFor, composerDefaults, conversationScope, resources, focusPromptInput, loadSession, renderList, renderSessions, selectInstance, tabLayout, carryNewDraft, clearChatWork, resetContext, isClearing }) {
+export function createAccountSwitching({ renderAccountUsage, readAccountUsage = () => undefined, state, selected, activityFor, composerDefaults, conversationScope, resources, focusPromptInput, renderList, renderSessions, selectInstance, tabLayout, carryNewDraft, resetContext, isClearing }) {
   // Pool order is the account list order; promoting persists it like a manual drag.
   let orderSeq = 0, orderInflight = 0, orderConfirmed = [];
   function applyAccountOrder(ids) {
@@ -31,33 +30,22 @@ export function createAccountSwitching({ renderAccountUsage, readAccountUsage = 
   }
   const poolAuto = () => browserPreference('pool-auto', '1') !== '0';
   let transferring = false;
-  async function transferSession(item, sessionId, targetId, isCurrent, onActivate, mode = 'handoff') {
+  async function transferSession(item, sessionId, targetId, isCurrent, onActivate) {
     if (transferring || isClearing(item)) return false;
     transferring = true;
     const activity = activityFor(`${item.id}:${sessionId}`);
-    const button = $('#transfer-chat'); button.disabled = true; activity.busy = true;
+    activity.busy = true;
     state.queueMayContinue = false;
     try {
       await composerDefaults.flush(item);
       if (!await resources.flush()) throw new Error('草稿或队列尚未保存，请重试');
       if (!isCurrent()) return false;
-      button.textContent = '切换中…';
-      const result = await api(`/api/instances/${item.id}/transfer`, 'POST', { sessionId, targetId, mode });
-      if (mode === 'handoff') {
-        const entry = result.profiles.find(p => p.id === result.targetId)?.conversations?.find(row => row.sessionId === result.sessionId);
-        if (entry) tabLayout.replace(tabKey(item.id, sessionId), logicalKey(result.targetId, entry));
-      } else {
-        clearChatWork(item.id, sessionId);
-        tabLayout.replace(tabKey(item.id, sessionId), tabKey(result.targetId, result.sessionId));
-      }
-      const profiles = mode === 'handoff' ? result.profiles : (await api('/api/state')).instances;
+      const result = await api(`/api/instances/${item.id}/transfer`, 'POST', { sessionId, targetId, mode: 'handoff' });
+      const entry = result.profiles.find(p => p.id === result.targetId)?.conversations?.find(row => row.sessionId === result.sessionId);
+      if (entry) tabLayout.replace(tabKey(item.id, sessionId), logicalKey(result.targetId, entry));
       const activate = isCurrent();
-      const updates = new Map(profiles.map(profile => [profile.id, profile]));
-      const incoming = mode === 'handoff' ? state.instances.map(profile => updates.get(profile.id) || profile) : profiles;
-      state.instances = reconcileProfiles(state.instances, incoming); resources.hydrate();
-      const sourceRemoved = mode === 'move' && item.sessionId === sessionId;
-      const viewingRemoved = sourceRemoved && selected()?.id === item.id && selected()?.sessionId === sessionId;
-      if (sourceRemoved) item.sessionId = updates.get(item.id)?.sessionId || null;
+      const updates = new Map(result.profiles.map(profile => [profile.id, profile]));
+      state.instances = reconcileProfiles(state.instances, state.instances.map(profile => updates.get(profile.id) || profile)); resources.hydrate();
       activity.busy = false;
       if (activate) {
         const target = state.instances.find(profile => profile.id === result.targetId);
@@ -66,23 +54,10 @@ export function createAccountSwitching({ renderAccountUsage, readAccountUsage = 
         focusPromptInput();
         onActivate?.();
       }
-      else if (viewingRemoved) await loadSession(item.sessionId);
       return true;
     } catch (error) { if (isCurrent()) toast(error, { prefix: '切换账号失败：', suffix: '' }); return false; }
-    finally { transferring = false; activity.busy = false; button.textContent = '迁移会话'; renderSessions(); }
+    finally { transferring = false; activity.busy = false; renderSessions(); }
   }
-  $('#transfer-chat').onclick = async () => {
-    if (state.busy || state.queueDraining) return toast('请先停止当前任务');
-    const item = selected(), sessionId = item?.sessionId;
-    if (!sessionId) return;
-    const targets = state.instances.filter(profile => profile.id !== item.id && usable(profile));
-    if (!targets.length) return toast('请先添加另一份配置');
-    const isCurrent = conversationScope.capture();
-    const targetId = await chooseTransferTarget(targets, renderAccountUsage);
-    if (!targetId || !isCurrent()) return;
-    // A manual pick moves the account to the front of the pool.
-    if (await transferSession(item, sessionId, targetId, isCurrent, undefined, 'move')) void saveAccountOrder(promote(state.instances.map(x => x.id), targetId));
-  };
   // Composer CLI / account pickers reuse a linked native conversation when one exists.
   // The pickers never block: while the session is busy a pick is remembered and applied as soon as it goes idle.
   let pending = null, pendingTimer = null; // { itemId, sessionId, targetId, kind }

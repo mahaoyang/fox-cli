@@ -235,6 +235,25 @@ console.log('PASS: editing waits only at dispatch; terminal stop reasons continu
  service.finishEditing(profile.id, 's', 'new');
  assert.equal(service.snapshot(profile.id, 's').pauseReason, 'user');
 }
+{
+ const conversation = { workState: { queue: [{ id: 'a', text: 'a' }] } };
+ const service = createQueueService({ editLeaseMs: 80, runner: createSessionRunner(), instances: new Map(), conversations: new Map([['lease', new Map([['s', conversation]])]]), lifecycle: { isLocked: () => false }, saveConversations() {}, publish() {} });
+ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+ const editing = () => service.snapshot('lease', 's').pauseReason === 'editing';
+ let released = 0;
+ service.pause('lease', 's', 'editing', 'a', 'gone');
+ assert.equal(editing(), true);
+ for (let n = 0; n < 6; n++) { await wait(25); service.renewEditing('lease', 's', 'a', 'gone'); if (!editing()) released++; }
+ assert.equal(released, 0, 'renewals keep the lock');
+ service.renewEditing('lease', 's', 'a', 'other');
+ await wait(200);
+ assert.equal(editing(), false, 'an abandoned edit lapses');
+ service.renewEditing('lease', 's', 'a', 'gone');
+ assert.equal(editing(), true, 'an open editor takes a lost lock again');
+ service.finishEditing('lease', 's', 'gone');
+ assert.equal(editing(), false);
+}
+console.log('PASS: an edit lock lapses when its page is gone');
 console.log('PASS: stale edit completion cannot release a newer editor or override a user stop');
 
 // Only a successful reply completion checks passive context usage. It inserts

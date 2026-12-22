@@ -42,7 +42,7 @@ function recordResult(work, command, status, error, task) {
 }
 
 // Queue execution has one owner on the server. No browser callback consumes entries.
-export function createQueueService({ cliThreshold = () => 80, steer, runner, instances, conversations, lifecycle, modelService, compactService, promptService, sessionService, rpc, operation = () => undefined, saveConversations, publish, reconnectSession, startAcp, modeService = createModeService({ runner, conversations, lifecycle, reconnectSession, rpc }) }) {
+export function createQueueService({ editLeaseMs = 180_000, cliThreshold = () => 80, steer, runner, instances, conversations, lifecycle, modelService, compactService, promptService, sessionService, rpc, operation = () => undefined, saveConversations, publish, reconnectSession, startAcp, modeService = createModeService({ runner, conversations, lifecycle, reconnectSession, rpc }) }) {
   const controllers = new Map(), versions = new Map(), profiles = new Map();
   const generation = randomUUID();
   let revision = 0;
@@ -72,7 +72,8 @@ export function createQueueService({ cliThreshold = () => 80, steer, runner, ins
     return controllers.get(key);
   }
   function drop(id, sid) {
-    clearTimeout(controllers.get(keyFor(id, sid))?.wake);
+    const control = controllers.get(keyFor(id, sid));
+    clearTimeout(control?.wake); clearTimeout(control?.editLease);
     controllers.delete(keyFor(id, sid));
     const profile = profiles.get(id);
     profile?.delete(sid);
@@ -106,6 +107,19 @@ export function createQueueService({ cliThreshold = () => 80, steer, runner, ins
       if (controllers.get(keyFor(id, sid)) === control) void drain(id, sid);
     }, 250).unref();
   }
+  // An open editor renews its lock. A page that was reloaded or crashed cannot, so its lock lapses.
+  function leaseEdit(id, sid, control) {
+    clearTimeout(control.editLease);
+    control.editLease = setTimeout(() => {
+      if (controllers.get(keyFor(id, sid)) === control && control.editing) finishEditing(id, sid, control.editToken);
+    }, editLeaseMs).unref();
+  }
+  function renewEditing(id, sid, commandId = null, editToken = null) {
+    const control = state(id, sid);
+    // The lock is gone after a restart or a long sleep; the editor is still open, so take it again.
+    if (!control.editing) pause(id, sid, 'editing', commandId, editToken);
+    else if (control.editToken === editToken) leaseEdit(id, sid, control);
+  }
   function pause(id, sid, reason = 'user', commandId = null, editToken = null) {
     const control = state(id, sid);
     const entry = get(id, sid);
@@ -113,6 +127,7 @@ export function createQueueService({ cliThreshold = () => 80, steer, runner, ins
     if (reason === 'editing') {
       control.editingId = commandId; control.editToken = editToken;
       control.editing = true;
+      leaseEdit(id, sid, control);
       if (control.pauseReason !== 'user') control.pauseReason = editingNext(control, entry) ? 'editing' : null;
     } else { control.enabled = false; control.pauseReason = 'user';
       if (entry) { entry.workState ||= {}; entry.workState.queueEnabled = false; }
@@ -140,6 +155,7 @@ export function createQueueService({ cliThreshold = () => 80, steer, runner, ins
   function finishEditing(id, sid, editToken = null) {
     const control = state(id, sid);
     if (control.editToken !== editToken) return snapshot(id, sid);
+    clearTimeout(control.editLease);
     control.editing = false; control.editingId = null; control.editToken = null;
     if (control.pauseReason === 'editing') control.pauseReason = null;
     emit(id, sid);
@@ -440,7 +456,7 @@ export function createQueueService({ cliThreshold = () => 80, steer, runner, ins
         // Keep the controller through persistence so a concurrent resume can reuse it.
         const next = entry.workState?.queue?.[0];
         const waitingForAttachment = control.pauseReason === 'attachment' && hasPendingAttachments(next?.text);
-        if (control.enabled && next && !entry.archivedAt && !editingNext(control, entry) && !waitingForAttachment && !runner.busy(id, sid)) {
+        if (item && control.enabled && next && !entry.archivedAt && !editingNext(control, entry) && !waitingForAttachment && !runner.busy(id, sid)) {
           if (unavailable || lifecycle.isLocked(id, sid)) waitForLifecycle(id, sid, control);
           else queueMicrotask(() => { void drain(id, sid); });
         }
@@ -480,5 +496,5 @@ export function createQueueService({ cliThreshold = () => 80, steer, runner, ins
     for (const [sid, entry] of conversations.get(id) || []) if (!entry.archivedAt) state(id, sid);
     return [...(profiles.get(id)?.keys() || [])].map(sid => { const { workState, ...runtime } = snapshot(id, sid); return { ...runtime, result: workState.lastQueueResult }; });
   }
-  return { workChanged, saveControl: persist, resume, pause, pauseProfile, finishEditing, snapshot, taskChanged, contextChanged, busy, forget, list, getTask };
+  return { workChanged, saveControl: persist, resume, pause, pauseProfile, finishEditing, renewEditing, snapshot, taskChanged, contextChanged, busy, forget, list, getTask };
 }

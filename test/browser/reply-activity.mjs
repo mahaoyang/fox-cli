@@ -35,6 +35,14 @@ try {
  }), 'marker and label share a vertical center');
  assert.equal(await page.locator('[data-live-status]').evaluate(el => getComputedStyle(el).animationName), 'reply-breathe');
  await page.screenshot({path:'/tmp/fox-reply-activity.png'});
+ const fadeGap=()=>page.locator('.receiving-text').evaluate(el=>({start:el.querySelector('.reply-tail').getBoundingClientRect().left-el.getBoundingClientRect().left,fade:parseFloat(getComputedStyle(el).paddingLeft)}));
+ let gap=await fadeGap();
+ assert.ok(gap.start<0,'long text overflows into the fade');
+ await page.evaluate(()=>{window.longText=replyState.messages.at(-1).text;replyState.messages.at(-1).text='Read';replyView.renderMessages();});
+ gap=await fadeGap();
+ assert.ok(gap.start>=gap.fade-.5,'text that fits stays clear of the fade');
+ await page.screenshot({path:'/tmp/fox-reply-short.png'});
+ await page.evaluate(()=>{replyState.messages.at(-1).text=longText;replyView.renderMessages();});
  await page.evaluate(()=>{replyState.messages.at(-1).text+='，继续输出';replyView.renderMessages();});
  assert.equal(await page.evaluate(()=>liveNode===document.querySelector('[data-live-status]')),true);
  await page.evaluate(()=>{replyState.messages.at(-1).final=true;compacting=true;replyView.renderMessages();});

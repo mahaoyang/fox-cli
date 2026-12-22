@@ -246,14 +246,20 @@ export function createPrompting({ clearConversation, isClearing, annotations, st
     const item = selected(), sessionId = item.sessionId, editToken = crypto.randomUUID();
     try { await queueClient.pause(item, sessionId, 'editing', entry?.id, editToken); }
     catch (error) { toast(error); return null; }
+    // The server drops the lock of a page that stops renewing it (reload, crash).
+    let renewal;
+    const renew = () => { clearInterval(renewal); renewal = setInterval(() => queueClient.renewEditing(item, sessionId, entry?.id, editToken).catch(() => {}), 30_000); };
+    renew();
     return async (failure = null) => {
+      clearInterval(renewal);
       const key = `${item.id}:${sessionId}`;
       try {
         if (failure) await queueClient.pause(item, sessionId);
         await queueClient.finishEditing(item, sessionId, editToken);
         if (failure) reportQueueAttention(key, `队列编辑未保存：${failure.message}`);
       } catch (error) {
-        heldEdits.set(key, editToken);
+        renew();
+        heldEdits.set(key, { editToken, renew, stop: () => clearInterval(renewal) });
         reportQueueAttention(key, `队列编辑未保存，点击继续可重试：${error.message}`);
       }
     };
@@ -269,7 +275,9 @@ export function createPrompting({ clearConversation, isClearing, annotations, st
       else {
         const key = `${item.id}:${sid}`, held = heldEdits.get(key);
         if (held) {
-          await queueClient.finishEditing(item, sid, held);
+          held.stop();
+          try { await queueClient.finishEditing(item, sid, held.editToken); }
+          catch (error) { held.renew(); throw error; }
           if (heldEdits.get(key) === held) heldEdits.delete(key);
         }
         await queueClient.resume(item, sid);

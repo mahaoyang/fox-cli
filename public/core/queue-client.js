@@ -32,5 +32,6 @@ export function createQueueClient({ api, resources, persist, onSnapshot, report 
   }
   function pause(item, sessionId, reason, commandId, editToken) { return schedule(item, sessionId, 'pause', reason, commandId, editToken); }
   function finishEditing(item, sessionId, editToken) { return schedule(item, sessionId, 'finish-edit', null, null, editToken); }
-  return { resume, pause, finishEditing, wake: (item, sid) => schedule(item, sid, 'wake').catch(error => report(error, `${item?.id}:${sid}`)) };
+  function renewEditing(item, sessionId, commandId, editToken) { return schedule(item, sessionId, 'renew-edit', null, commandId, editToken); }
+  return { resume, pause, finishEditing, renewEditing, wake: (item, sid) => schedule(item, sid, 'wake').catch(error => report(error, `${item?.id}:${sid}`)) };
 }

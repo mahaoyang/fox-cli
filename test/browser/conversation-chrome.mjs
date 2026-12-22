@@ -37,6 +37,9 @@ try {
     }, null, { timeout: 3000 });
     const boxes = await tabs.evaluateAll(items => items.map(item => { const r = item.getBoundingClientRect(); return [r.left, r.top]; }));
     assert.ok(boxes.every(([x, y], i) => !i || (x === boxes[i - 1][0] && y > boxes[i - 1][1])), 'tabs stack in one column');
+    // No toolbar row pushes the list and transcript down.
+    const bar = await page.evaluate(() => ({ row: document.querySelector('.chat-toolbar').getBoundingClientRect().height, list: document.querySelector('#session-tab-new').getBoundingClientRect().top }));
+    assert.ok(bar.row === 0 && bar.list < 70, `${width}: ${JSON.stringify(bar)}`);
     await shot('tabs-' + width);
   }
   // The new-session button stays pinned at the top while a long list scrolls beneath it.
@@ -75,15 +78,30 @@ try {
   // Closing and renaming live in the context menu; a plain or middle click never closes.
   assert.equal(await page.locator('.session-tab .tab-close').count(), 0);
   await tabs.nth(2).hover();
-  const hint = page.locator('#app-tooltip').filter({ hasText: '右键可重命名、关闭会话' });
+  const hint = page.locator('#app-tooltip').filter({ hasText: '右键可重命名、打开目录、清空、关闭' });
   await hint.waitFor();
   assert.ok((await hint.boundingBox()).x >= (await tabs.nth(2).boundingBox()).x + (await tabs.nth(2).boundingBox()).width, 'the hint never covers neighbouring tabs');
+  const parts = await hint.evaluate(tip => ({ name: tip.querySelector('b')?.textContent, note: tip.querySelector('small')?.textContent, left: tip.getBoundingClientRect().left,
+    rail: (r => r.left + r.width / 2)(document.querySelector('#chat-align').getBoundingClientRect()) }));
+  assert.ok(/ · a$/.test(parts.name) && parts.note === '右键可重命名、打开目录、清空、关闭' && parts.left > parts.rail, JSON.stringify(parts));
   await shot('tab-hint');
   await tabs.nth(2).click({ button: 'middle' });
   const menu = page.locator('#session-tab-menu');
   await tabs.nth(2).click({ button: 'right' });
   await menu.waitFor();
   await shot('tab-menu');
+  // See-through windows must not let the tabs underneath show through the menu.
+  const alpha = await page.evaluate(() => {
+    const root = document.documentElement, glass = root.dataset.glass, opacity = root.style.getPropertyValue('--desktop-bg-opacity');
+    root.dataset.glass = 'on'; root.style.setProperty('--desktop-bg-opacity', '30%');
+    const probe = document.createElement('canvas').getContext('2d');
+    probe.fillStyle = getComputedStyle(document.querySelector('#session-tab-menu')).backgroundColor; probe.fillRect(0, 0, 1, 1);
+    const value = probe.getImageData(0, 0, 1, 1).data[3] / 255;
+    if (glass === undefined) delete root.dataset.glass; else root.dataset.glass = glass;
+    root.style.setProperty('--desktop-bg-opacity', opacity);
+    return value;
+  });
+  assert.ok(alpha >= .92, `the menu stays readable over glass (${alpha})`);
   assert.ok((await page.request.patch(`${base}/api/instances/${instance.id}/session-title`, { data: { sessionId: await tabs.first().getAttribute('data-tab-session'), title: '后台刷新' } })).ok());
   await tabs.first().getByText('后台刷新').waitFor();
   assert.ok(await menu.isVisible(), 'a background refresh keeps the menu open');
@@ -96,6 +114,23 @@ try {
   await page.locator('.tab-label-input').press('Enter');
   await tabs.nth(2).getByText('后台改名').waitFor();
   assert.equal(await page.locator('#session-tabs > .active').getAttribute('data-tab-session'), sessionId, 'renaming a background tab does not select it');
+  // Folder and clear act on the tab under the pointer, never on the open conversation.
+  const target = await tabs.nth(2).getAttribute('data-tab-session'), opened = [];
+  await page.route('**/open-directory', route => { opened.push(route.request().postDataJSON()); return route.fulfill({ json: {} }); });
+  await tabs.nth(2).click({ button: 'right' });
+  await menu.locator('[data-action=folder]').click();
+  await page.waitForTimeout(100);
+  assert.deepEqual(opened, [{ target: 'session', sessionId: target }]);
+  const dialog = page.getByRole('dialog', { name: '清空「后台改名」' });
+  await tabs.nth(2).click({ button: 'right' });
+  await menu.locator('[data-action=clear]').click();
+  await dialog.getByRole('button', { name: '取消' }).click();
+  assert.equal(await tabs.nth(2).getAttribute('data-tab-session'), target, 'cancelling keeps the conversation');
+  await tabs.nth(2).click({ button: 'right' });
+  await menu.locator('[data-action=clear]').click();
+  await dialog.getByRole('button', { name: '清空消息' }).click();
+  await page.waitForFunction(old => { const tab = document.querySelectorAll('.session-tab')[2]; return tab.dataset.tabSession !== old && tab.textContent === '后台改名' && !tab.classList.contains('is-working'); }, target);
+  assert.equal(await page.locator('#session-tabs > .active').getAttribute('data-tab-session'), sessionId, 'clearing a background tab keeps the open conversation');
   await tabs.nth(3).click({ button: 'right' });
   await menu.locator('[data-action=close]').click();
   await page.waitForFunction(() => document.querySelectorAll('.session-tab').length === 7);
@@ -127,8 +162,27 @@ try {
     await shot('queue-' + tone);
   }
 
-  // Rebuilding the transcript must not detach the queue: that would drop focus from an open editor.
+  // One click does nothing: the row itself drags, and editing takes a double click.
+  const rowIds = () => page.locator('.queue-row').evaluateAll(rows => rows.map(row => row.dataset.queueId));
   await page.locator('.queue-row').first().locator('.queue-edit').click();
+  await page.waitForTimeout(200);
+  assert.equal(await page.locator('.queue-editor').count(), 0, 'one click never opens the editor');
+  for (const expected of [['q2', 'q1'], ['q1', 'q2']]) {
+    const from = await page.locator('.queue-row').first().locator('.queue-text').boundingBox(), to = await page.locator('.queue-row').last().boundingBox();
+    await page.mouse.move(from.x + 20, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(to.x + 30, to.y + to.height * .9, { steps: 25 });
+    await page.waitForTimeout(250);
+    await page.mouse.up();
+    await page.waitForFunction(ids => [...document.querySelectorAll('.queue-row')].map(row => row.dataset.queueId).join() === ids, expected.join(), { timeout: 5000 });
+    // Wait out the pause and resume around the saved order.
+    await page.waitForTimeout(400);
+    assert.deepEqual(await rowIds(), expected, 'the dropped order sticks');
+    assert.equal(await page.locator('.queue-editor').count(), 0, 'dropping never opens the editor');
+  }
+
+  // Rebuilding the transcript must not detach the queue: that would drop focus from an open editor.
+  await page.locator('.queue-row').first().locator('.queue-edit').dblclick();
   await page.locator('.queue-editor:focus').waitFor();
   await shot('queue-edit');
   const kept = await page.evaluate(async () => {

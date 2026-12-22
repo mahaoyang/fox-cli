@@ -15,8 +15,9 @@
 /* Same rail, bleed and fill as .message.user, one step quieter because it has not been sent yet. */
 .queue-row { position: relative; display: grid; grid-template-columns: var(--transcript-rail) minmax(0px, 1fr) 20px; align-items: start; gap: var(--transcript-gap); margin: 6px -10px 0px; padding: 8px 10px; border-radius: 6px; background: color-mix(in srgb, var(--text) 4%, transparent); font-size: var(--font-size-12); line-height: 1.85; }
 .queue-row:hover, .queue-row.is-editing { background: color-mix(in srgb, var(--text) 7%, transparent); }
+.queue-row:not(.is-editing, .is-staging) { cursor: grab; }
 .queue-row > .user-marker { opacity: .5; }
-.queue-edit { min-width: 0px; padding: 0px; border: 0px; background: transparent; color: var(--muted); font: inherit; text-align: left; }
+.queue-edit { min-width: 0px; padding: 0px; border: 0px; background: transparent; color: var(--muted); font: inherit; text-align: left; cursor: inherit; }
 .queue-edit:hover { color: var(--text); }
 /* Long prompts stop at three whole lines; editing or the tooltip shows the rest. */
 .queue-text { display: block; max-height: 3lh; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -24,15 +25,10 @@
 .queue-cancel:hover, .queue-cancel:focus-visible { color: var(--text); opacity: 1; }
 .queue-cancel .lucide { width: var(--icon-size-sm); height: var(--icon-size-sm); }
 .queue-row .queue-editor { min-width: 0px; max-height: 65vh; overflow-x: hidden; background: transparent; color: var(--text); border: 0px; font: inherit; padding: 0px; box-sizing: border-box; outline: none; box-shadow: none; white-space: pre-wrap; overflow-wrap: anywhere; }
-/* The grip takes the marker's place on hover. */
-.queue-grip { position: absolute; z-index: 1; left: 11px; top: 8px; display: grid; place-items: center; width: 14px; height: 1lh; color: var(--text); opacity: 0; cursor: grab; touch-action: none; }
-.queue-grip svg { display: block; width: 10px; height: 14px; fill: currentcolor; }
-.queue-row:is(:hover, .sortable-chosen) .queue-grip { opacity: 1; }
-.prompt-queue:not(.is-single) .queue-row:is(:hover, .sortable-chosen):not(.is-editing) > .user-marker { opacity: 0; }
-.queue-grip:active { cursor: grabbing; }
-.prompt-queue.is-single .queue-grip, .queue-row:has(.queue-editor) .queue-grip { display: none; }
-.queue-row.sortable-ghost { opacity: .4; }
-.queue-edit:disabled { opacity: 1; cursor: default; }
+.queue-row.sortable-ghost { border: 0 !important; opacity: .4 !important; }
+.queue-row.sortable-drag { box-shadow: 0 4px 14px color-mix(in oklch, var(--text) 18%, transparent); }
+/* A disabled button swallows the press; let the row take it so the row can still be dragged. */
+.queue-edit:disabled { opacity: 1; cursor: default; pointer-events: none; }
 }
 @layer semantics {
 :root .queue-edit:disabled { color: var(--green); }
@@ -50,7 +46,6 @@
   0%, 100% { opacity: 1; }
   50% { opacity: .35; }
 }
-.prompt-queue:not(.is-single) .queue-row.is-next:is(:hover, .sortable-chosen):not(.is-editing) > .user-marker { animation: none; }
 @media (prefers-reduced-motion: reduce) {
   .queue-row.is-next > .user-marker { animation: none; }
 }

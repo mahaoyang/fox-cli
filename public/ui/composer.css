@@ -132,12 +132,8 @@ html[data-glass="on"] .scroll-to-bottom {
   .scroll-to-bottom, .scroll-to-bottom .lucide { transition: none; }
 }
 .composer-bottom { container: composer-toolbar / inline-size; align-items: end; margin-top: var(--space-8); }
-/* Separators belong to control groups, in the composer toolbar. */
-.usage-status > :is(#credit-usage, #context-usage, .model-controls:not(.chat-target)) {
-  position: relative;
-  padding-inline-start: var(--space-10);
-  background: linear-gradient(var(--line), var(--line)) left center / 1px 12px no-repeat;
-}
+/* Whitespace separates the groups; there are no divider lines. */
+.usage-status > :is(#credit-usage, #context-usage, .model-controls:not(.chat-target)) { margin-inline-start: 6px; }
 /* Long names fade out instead of ending in "…"; each sets --name-max, hover shows the full name. */
 .session-playlist-label {
   max-inline-size: var(--name-max);
@@ -200,34 +196,19 @@ html[data-glass="on"] .scroll-to-bottom {
 .session-creating-overlay button { cursor: pointer; }
 .usage-status .composer-action { color: var(--muted); }
 .usage-status .composer-action:is(:hover, :focus-visible):enabled { color: var(--text); }
-#background-request, #compact-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  block-size: 20px;
-  margin-inline-start: -4px;
-}
-#background-request {
-  position: relative;
-  inline-size: 22px;
-  padding: 0;
-  margin-inline-start: var(--space-10);
-  border-radius: var(--radius-6, 6px);
-  transition: color 0.14s ease, background-color 0.14s ease, box-shadow 0.14s ease;
-}
-#background-request::before {
-  content: '';
-  position: absolute;
-  inset-inline-start: calc(var(--space-10) * -0.5);
-  top: 50%;
-  width: 1px;
-  height: 12px;
-  transform: translateY(-50%);
-  background: var(--line);
-  pointer-events: none;
-}
-#background-request .lucide, #compact-button .lucide { width: 14px; height: 14px; }
-#composer-defaults { display: inline-flex; align-items: center; } #composer-defaults .lucide { width: 13px; height: 13px; }
+/* Icon buttons share one 20px box, so the row stays dense and hover areas line up. */
+.usage-status .composer-action { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 3px; min-inline-size: 20px; block-size: 20px; padding: 0 3px; border-radius: 6px; transition: color 120ms ease, background 120ms ease; }
+.usage-status .composer-action:is(:hover, :focus-visible):enabled { background: color-mix(in oklch, var(--text) 8%, transparent); }
+.usage-status .composer-action .lucide { flex: none; width: 14px; height: 14px; }
+.usage-status > .composer-action + .composer-action { margin-inline-start: -6px; }
+.usage-status > #background-request { margin-inline-start: 6px; }
+.background-tasks:has(> span:empty) { opacity: .55; }
+/* The arrow and its limit read as one phrase: compact at N%. */
+.usage-status > #compact-button { margin-inline-start: -4px; }
+.usage-status > .compact-threshold { margin-inline-start: -7px; }
+#context-usage { display: inline-flex; align-items: center; gap: 5px; }
+.context-ring { flex: none; width: 12px; height: 12px; border-radius: 50%; background: conic-gradient(var(--ring-color, var(--dot-selected-connected)) var(--used, 0%), color-mix(in oklch, var(--text) 20%, transparent) 0); mask: radial-gradient(closest-side, transparent 58%, var(--mask-opaque) 62%); }
+.usage-high .context-ring { --ring-color: var(--warning-text); }
 
 @layer semantics {
 .composer-input .prompt-history-preview { grid-area: 1 / 2; min-width: 0; overflow: hidden; white-space: nowrap; color: var(--muted); font: inherit; cursor: pointer; z-index: 1; }
@@ -283,12 +264,10 @@ html[data-glass="on"] .scroll-to-bottom {
 .composer-input .prompt-placeholder { padding-left: 2px; }
 .composer-input:focus-within .prompt-placeholder { opacity: .6; }
 
-/* Status bar: neutral colors, accent only for warnings, and dividers between groups. */
+/* Status bar: neutral colors, accent only for warnings. */
 :root #current-effort { color: var(--text); font-weight: 500; }
 :root #context-usage .context-percentage { color: var(--text); font-weight: 500; }
 .usage-status { column-gap: var(--space-8); }
-#credit-usage .credit-countdown { opacity: .6; }
-#credit-usage .credit-percent { color: var(--text); }
 #credit-usage[data-stale] .credit-window { opacity: .45; }
 
 /* Prompt history dialog */

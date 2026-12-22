@@ -68,10 +68,9 @@ export function createHistoryController({ tabLayout, openSessionTab, state, conv
   // Manual order of history rows is a browser preference (like tab order); rows without a stored rank fall back to newest-closed first.
   const historyKey = s => `${s.profileId}:${s.sessionId}`;
   const historyOrder = () => { try { const value = JSON.parse(browserPreference('history-order', '[]')); return Array.isArray(value) ? value : []; } catch { return []; } };
-  const GRIP = '<svg viewBox="0 0 12 16"><circle cx="4" cy="3" r="1"/><circle cx="8" cy="3" r="1"/><circle cx="4" cy="8" r="1"/><circle cx="8" cy="8" r="1"/><circle cx="4" cy="13" r="1"/><circle cx="8" cy="13" r="1"/></svg>';
   const when = value => { const d = new Date(value); return Number.isNaN(+d) ? '' : d.toLocaleString(undefined, { hour12: false }); };
   let historyItems = [];
-  const historyRow = s => `<div class="history-row${s.keep ? ' is-keep' : ''}" data-key="${esc(historyKey(s))}"><span class="history-grip" title="拖动排序" aria-hidden="true">${GRIP}</span><span class="history-cli" title="${esc(s.cli.name)}"><img class="provider-icon" src="${esc(s.cli.icon)}" alt="${esc(s.cli.name)}"></span><div class="history-info"><b>${esc(s.title || s.sessionId)}</b><small><span>${esc(s.profileName)}</span>${s.settings?.model ? `<span>${esc(s.settings.model)}</span>` : ''}<span>${esc(when(s.archivedAt))}</span></small></div><div class="history-actions"><label class="checkbox-label" title="不自动过期"><input type="checkbox" role="switch" data-keep="${esc(historyKey(s))}" ${s.keep ? 'checked' : ''}>保留</label><button class="text-button" data-preview="${esc(historyKey(s))}">预览</button><button class="text-button" data-resume="${esc(historyKey(s))}">恢复</button><button class="text-button danger" data-delete="${esc(historyKey(s))}" ${s.keep ? 'disabled title="已开启保留，请先关闭保留再删除"' : ''}>删除</button></div></div>`;
+  const historyRow = s => `<div class="history-row${s.keep ? ' is-keep' : ''}" data-key="${esc(historyKey(s))}"><span class="history-cli" title="${esc(s.cli.name)}"><img class="provider-icon" src="${esc(s.cli.icon)}" alt="${esc(s.cli.name)}"></span><div class="history-info"${searchQuery ? '' : ' title="拖动排序"'}><b>${esc(s.title || s.sessionId)}</b><small><span>${esc(s.profileName)}</span>${s.settings?.model ? `<span>${esc(s.settings.model)}</span>` : ''}<span>${esc(when(s.archivedAt))}</span></small></div><div class="history-actions"><label class="checkbox-label" title="不自动过期"><input type="checkbox" role="switch" data-keep="${esc(historyKey(s))}" ${s.keep ? 'checked' : ''}>保留</label><button class="text-button" data-preview="${esc(historyKey(s))}">预览</button><button class="text-button" data-resume="${esc(historyKey(s))}">恢复</button><button class="text-button danger" data-delete="${esc(historyKey(s))}" ${s.keep ? 'disabled title="已开启保留，请先关闭保留再删除"' : ''}>删除</button></div></div>`;
   // Search: metadata is already in memory so title/account/model matching is instant. Conversation text is searched
   // by the server in bounded batches (newest sessions first) and only adds hits that the metadata did not already match.
   let searchQuery = '', searchToken = 0, searchTimer;
@@ -150,8 +149,8 @@ export function createHistoryController({ tabLayout, openSessionTab, state, conv
     rememberBrowserPreference('history-order', JSON.stringify([...zoneKeys, ...rest]));
     renderHistory();
   }
-  bindSortable('#history-keep-list', '.history-row', saveHistoryZoneOrder, { handle: '.history-grip', idOf: row => row.dataset.key });
-  bindSortable('#history-recent-list', '.history-row', saveHistoryZoneOrder, { handle: '.history-grip', idOf: row => row.dataset.key });
+  // Search results are ranked by match, so they cannot be dragged.
+  for (const list of ['#history-keep-list', '#history-recent-list']) bindSortable(list, '.history-row', saveHistoryZoneOrder, { filter: '.history-actions, .is-searching .history-row' });
   const historyEntry = key => historyItems.find(s => historyKey(s) === key);
   async function openHistory() {
     const isCurrent = historyScope.latest('list');

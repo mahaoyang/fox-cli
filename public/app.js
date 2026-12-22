@@ -14,7 +14,6 @@ import { calibrateFontMetrics } from './ui/metrics.js';
 import { initSelects } from './ui/select.js';
 import { createAnnotationDrafts } from './features/composer/annotation-drafts.js';
 import { initAttachmentLibrary } from './features/composer/attachment-library.js';
-import { createCommandMenu } from './features/composer/command-menu.js';
 import { createCompressionSettings } from './features/composer/compression-settings.js';
 import { createComposerDefaults } from './features/composer/defaults.js';
 import { createComposerFocus } from './features/composer/focus.js';
@@ -130,7 +129,7 @@ const { disconnectProfile, renderCancelReply, cancelReply, stopGenerations, stop
   renderAccountStatus: () => renderAccountStatus(), renderList: () => renderList(), conversationScope,
 });
 const { renderAccountStatus } = createAccountStatus({ focused, stoppingProfiles });
-const { updateSessionDot, updateConnectionGate, setStatus } = createSessionStatus({ selected, renderAccountStatus });
+const { updateConnectionGate, setStatus } = createSessionStatus({ selected, renderAccountStatus });
 const { modelChoices, refreshProfileModels } = createProfileModelCatalog({
   state, conversationScope, setConfigOptions, rebuildCommands, openModels: () => openModels(),
 });
@@ -143,47 +142,43 @@ const { renderList, renderAccount, renderAccountStats } = createAccountPanel({ a
 function render() {
   syncSelectedUsage?.();
   renderList(); renderAccount(); const item = selected();
-  if (!item) { $('#top-instance').textContent = '选择配置'; $('#session-directory-shortcut').title = ''; $('#session-directory-shortcut').disabled = true; renderMessages(); return; }
+  if (!item) { $('#top-instance').textContent = '选择配置'; renderMessages(); return; }
   $('#top-instance').textContent = item.name; setStatus();
   renderSessions(); renderMessages(); renderUsage(); renderCancelReply();
 }
 let archiveSessionTab = () => {};
-const { renderSessionTabs, openSessionTab, connectTabReplies, forgetTabReply } = createSessionTabs({ state, tabLayout, selectInstance: (...args) => selectInstance(...args), loadSession: (...args) => loadSession(...args), archiveSessionTab: (...args) => archiveSessionTab(...args), switchLinkedTab: (...args) => switchLinkedTab(...args) });
+const { renderSessionTabs, openSessionTab, connectTabReplies, forgetTabReply } = createSessionTabs({ state, tabLayout, selectInstance: (...args) => selectInstance(...args), loadSession: (...args) => loadSession(...args), archiveSessionTab: (...args) => archiveSessionTab(...args), clearSession: (...args) => clearConversation(...args), switchLinkedTab: (...args) => switchLinkedTab(...args) });
 function renderSessions() {
   syncDraft();
   sessionTools.syncSession();
   syncCompressionSettings();
-  updateSessionDot();
   const item = selected();
   const entries = item?.conversations || [];
   if (item) {
     const cwd = entries.find(c => c.sessionId === item.sessionId)?.cwd || item.cwd || '';
     $('#cwd-label').textContent = cwd;
-    $('#session-directory-shortcut').title = cwd;
   }
   renderSessionTabs();
   $('#session-tab-new').disabled = !item;
   renderUsage();
   $('#open-session-directory').disabled = !item?.sessionId;
-  $('#session-directory-shortcut').disabled = !item?.sessionId;
-  $('#clear-chat').disabled = !item?.sessionId; $('#transfer-chat').disabled = !item?.sessionId; $('#delete-chat').disabled = !item;
+  $('#delete-chat').disabled = !item;
   updateConnectionGate();
   $('#prompt-input').disabled = !item || item.status === 'error';
   $('#prompt-placeholder').textContent = item?.sessionId ? '输入消息，/ 查看命令' : '输入消息将自动连接并新建会话';
   renderCancelReply();
 }
 const { hasEarlierHistory, loadEarlierHistory, replaceHistory, currentHistoryVersion, sessionLoads, hasSessionLoad, loadSession, selectInstance, invalidateSession } = createSessionLoading({ acceptInit, acceptSession, applyPendingModelOptions: (...args) => applyPendingModelOptions(...args), connectEvents: (...args) => connectEvents(...args), conversationScope, drainQueue: (...args) => drainQueue(...args), ensureConnected, historyScope, persistChatWork: (...args) => persistChatWork(...args), refreshCredits: (...args) => refreshCredits(...args), refreshProfileModels: (...args) => refreshProfileModels(...args), rememberActiveTab, render, renderCreditPlaceholder: (...args) => renderCreditPlaceholder(...args), renderMessages: (...args) => renderMessages(...args), renderSessions, renderUsage, replayHistory, resetLogin, resources, restoreLogin, selected, setConfigOptions, setContextUsage, setStatus, showHistoryLoading: () => conversationView.showHistoryLoading(), closeSlashSearch: () => slashSearch.close(), state, syncFocusEvents });
-const { renderCommands } = createCommandMenu({ commands: () => state.commands, openModels: () => openModels() });
 function availableCommands() {
   return cliCommands({ provider: selected()?.provider, compact: supports('compact'), modes: state.modes, advertised: state.advertisedCommands });
 }
 function rebuildCommands() {
   state.commands = availableCommands();
-  renderCommands(); slashSearch.refresh(); renderUsage();
+  slashSearch.refresh(); renderUsage();
 }
 function acceptInit(init) {
   state.initialized = init; refreshCredits();
-  $('#chat-caption').textContent = init.agentInfo?.name || 'CLI Agent'; rebuildCommands();
+  rebuildCommands();
 }
 function acceptSession(session) {
   setContextUsage(null); renderUsage();
@@ -247,13 +242,12 @@ async function connectSelected() {
   try { await loadSession(item.sessionId); } catch (error) { toast(error); }
   if (selected() === item) void refreshCredits();
 }
-const { renderChatTarget, maybeAutoSwitch, switchLinkedTab } = createAccountSwitching({ renderAccountUsage: components.accountUsage?.row, readAccountUsage: components.accountUsage?.read, state, selected, activityFor, composerDefaults, conversationScope, resources, focusPromptInput, loadSession, renderList, renderSessions, selectInstance, tabLayout, carryNewDraft: (...args) => carryNewDraft(...args), clearChatWork: (...args) => clearChatWork(...args), resetContext: () => clearConversation({ reset: true }), isClearing: item => Boolean(item?.sessionId && isClearing(tabKey(item.id, item.sessionId))) });
+const { renderChatTarget, maybeAutoSwitch, switchLinkedTab } = createAccountSwitching({ renderAccountUsage: components.accountUsage?.row, readAccountUsage: components.accountUsage?.read, state, selected, activityFor, composerDefaults, conversationScope, resources, focusPromptInput, renderList, renderSessions, selectInstance, tabLayout, carryNewDraft: (...args) => carryNewDraft(...args), resetContext: () => clearConversation({ reset: true }), isClearing: item => Boolean(item?.sessionId && isClearing(tabKey(item.id, item.sessionId))) });
 const { clearConversation, isClearing } = createClearConversation({
   selected, conversationScope, resources, saveDraft: () => saveDraft(),
   stagedCount: key => stagedCount(key), waitForStaged: key => waitForStaged(key),
   applyCreatedSession: (...args) => applyCreatedSession(...args), focusPromptInput,
 });
-$('#clear-chat').onclick = () => clearConversation();
 
 $('#composer-defaults').onclick = async () => {
   const button = $('#composer-defaults');
@@ -282,7 +276,7 @@ const { connectEvents } = createSessionEvents({ bindProfileExtensions, acceptIni
 bindSessionCreation({ selected, conversationScope, sessionDialogScope, disconnectProfile, composerDefaults, ensureConnected, applyCreatedSession, focusPromptInput, sessionTools });
 components.initialize({ $, toast });
 bindAccountDialog({ focused, focusAccount, openCreate, closeCreate });
-bindProfileActions({ state, focused, selected, connectSelected, ensureConnected, disconnectProfile, renderAccountStatus, renderList, accountScope, conversationScope, copyCliCommand });
+bindProfileActions({ state, focused, connectSelected, ensureConnected, disconnectProfile, renderAccountStatus, renderList, accountScope, copyCliCommand });
 initSessionRename({ state, renderSessions, conversationScope });
 ({ archiveSessionTab } = createHistoryController({ tabLayout, openSessionTab: (...args) => openSessionTab(...args), state, conversationScope, historyScope, resources, saveDraft, persistChatWork, renderSessions, renderMessages, loadSession, invalidateSession, setConfigOptions, setContextUsage, rememberActiveTab, focusPromptInput, activityFor, releaseActivity, clearChatWork }));
 

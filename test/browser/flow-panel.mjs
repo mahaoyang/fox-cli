@@ -25,7 +25,7 @@ try {
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(base);
   await page.locator(`[data-tab-session="${sessionId}"]`).waitFor();
-  assert.equal(await page.locator('#flow-toggle + #session-directory-shortcut').count(), 1);
+  assert.equal(await page.locator('.usage-status > #flow-toggle').count(), 1);
   assert.equal(await page.locator('#flow-toggle use').getAttribute('href'), '/icons.svg#network');
   await page.locator('#flow-toggle').click();
   assert.equal(await page.locator('.flow-card').count(), 0, 'opening does not load an example');

@@ -19,7 +19,7 @@ try {
     failed++;
     return request.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"模拟断线"}' });
   });
-  await row.locator('.queue-edit').click();
+  await row.locator('.queue-edit').dblclick();
   const editor = page.locator('.queue-editor');
   await editor.waitFor();
   await editor.fill('新内容');

@@ -60,8 +60,6 @@
   --palette-semantic-28: oklch(93% .025 130);
   --palette-semantic-29: oklch(93% .025 40);
   --palette-semantic-30: oklch(94% .045 85);
-  --palette-neutral-12: rgb(113, 121, 107);
-  --palette-neutral-13: rgb(114, 121, 109);
   --palette-amber-17: rgb(119, 116, 95);
   --palette-green-04: rgb(123, 214, 154);
   --palette-neutral-21: rgb(127, 137, 117);
@@ -105,7 +103,6 @@
   --palette-olive-77: rgb(36, 41, 31);
   --palette-olive-78: rgb(37, 41, 28);
   --palette-neutral-47: rgb(39, 42, 37);
-  --palette-neutral-48: rgb(41, 45, 38);
   --palette-olive-86: rgb(42, 48, 34);
   --palette-olive-88: rgb(48, 56, 42);
   --palette-green-05: rgb(50, 131, 76);
@@ -115,12 +112,10 @@
   --palette-olive-90: rgb(52, 61, 38);
   --palette-neutral-57: rgb(53, 58, 49);
   --palette-red-11: rgb(57, 37, 30);
-  --palette-neutral-59: rgb(57, 61, 52);
   --palette-olive-92: rgb(58, 67, 50);
   --palette-neutral-61: rgb(60, 66, 55);
   --palette-olive-94: rgb(61, 67, 53);
   --palette-neutral-62: rgb(65, 70, 61);
-  --palette-olive-97: rgb(66, 72, 58);
   --palette-olive-98: rgb(67, 81, 51);
   --palette-olive-99: rgb(69, 82, 56);
   --palette-neutral-63: rgb(70, 75, 66);
@@ -139,12 +134,9 @@
   --palette-olive-111: rgba(134, 139, 104, 0.125);
   --palette-neutral-74: rgba(255, 255, 255, 0.094);
   --palette-neutral-75: rgba(255, 255, 255, 0.125);
-  --palette-neutral-76: rgba(255, 255, 255, 0.16);
   --palette-neutral-77: rgba(255, 255, 255, 0.19);
   --palette-neutral-78: rgba(255, 255, 255, 0.22);
   --palette-neutral-79: rgba(255, 255, 255, 0.314);
-  --palette-neutral-80: rgba(255, 255, 255, 0.4);
-  --palette-neutral-81: rgba(255, 255, 255, 0.55);
   --palette-amber-37: rgba(85, 74, 50, 0.16);
   --palette-amber-38: rgba(98, 95, 79, 0.6);
 }

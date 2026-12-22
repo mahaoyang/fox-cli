@@ -4,8 +4,9 @@ export function positionHoverCard(card, anchor) {
   const rect=anchor.getBoundingClientRect(), box=card.getBoundingClientRect();
   const gap=uiPixels('--space-8',card);
   // Vertical lists open tips sideways, so the neighbouring rows stay readable.
-  if(anchor.closest('[data-hover-side="right"]') && rect.right+gap+box.width+gap<=innerWidth) {
-    card.style.left=`${rect.right+gap}px`;
+  // The doubled gap clears the splitter next to the list.
+  if(anchor.closest('[data-hover-side="right"]') && rect.right+gap*2+box.width+gap<=innerWidth) {
+    card.style.left=`${rect.right+gap*2}px`;
     card.style.top=`${Math.max(gap,Math.min(rect.top,innerHeight-box.height-gap))}px`;
     return;
   }
@@ -28,7 +29,13 @@ export function initTooltips() {
     target=null;
   }
   function renderText() {
-    tip.textContent=text.length>1200 ? text.slice(0,1200)+'…' : text;
+    const shown=text.length>1200 ? text.slice(0,1200)+'…' : text, lead=target.closest('[data-hover-side="right"]') ? shown.indexOf('\n') : -1;
+    tip.classList.toggle('has-lead',lead>0);
+    if(lead>0) {
+      const name=document.createElement('b'),note=document.createElement('small');
+      name.textContent=shown.slice(0,lead);note.textContent=shown.slice(lead+1);
+      tip.replaceChildren(name,'\n',note);
+    } else tip.textContent=shown;
     positionHoverCard(tip,target);
   }
   function start(node) {
@@ -38,7 +45,7 @@ export function initTooltips() {
     timer=setTimeout(()=>{
       if(!target?.isConnected)return hide();
       // Rich previews take priority; unsupported files retain the path/name tip.
-      if(document.querySelector('.hover-card:not(.hidden)'))return;
+      if(document.querySelector('.hover-card:not(.hidden), .tab-menu:not(.hidden)'))return;
       tip.classList.remove('hidden');renderText();
       const ids=(target.getAttribute('aria-describedby')||'').split(/\s+/).filter(Boolean);described=!ids.includes(tip.id);if(described)target.setAttribute('aria-describedby',[...ids,tip.id].join(' '));
     },550);

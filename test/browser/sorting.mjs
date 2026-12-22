@@ -55,9 +55,8 @@ try {
     const before = await rows.evaluateAll((items, attr) => items.map(item => item.getAttribute(attr)), attribute);
     const selectedBefore = await page.locator(`${selector} > .active`).getAttribute(attribute);
     await rows.first().hover();
-    await rows.first().locator('.sort-handle').click();
-    assert.equal(await page.locator(`${selector} > .active`).getAttribute(attribute), selectedBefore, 'clicking a grip never selects its row');
-    const handle = await rows.first().locator('.sort-handle').boundingBox();
+    assert.equal(await rows.first().locator('.sort-handle').count(), 0, 'the whole row is the drag target');
+    const handle = await rows.first().locator('.instance-item-copy').boundingBox();
     const target = await rows.last().boundingBox();
     const saved = page.waitForResponse(response => response.url().endsWith(saveRoute) && response.request().method() === 'PUT');
     await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
@@ -102,7 +101,35 @@ try {
   await closeTab(dragged[3], [dragged[0], dragged[2]], dragged[2]);
   await tabs.first().click();
   await closeTab(dragged[0], [dragged[2]], dragged[2]);
-  console.log('PASS: tab order across creation, drag, account reorder, reload and closing foreground/background tabs');
+  // History rows drag by the whole row; search results keep their match order.
+  await page.locator('#delete-chat').click();
+  const history = page.locator('#history-recent-list > .history-row');
+  await history.nth(2).waitFor();
+  const historyOrder = () => history.evaluateAll(rows => rows.map(row => row.dataset.key));
+  async function dragHistory() {
+    const start = await history.first().locator('.history-info').boundingBox(), end = await history.nth(2).boundingBox();
+    await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(end.x + end.width / 2, end.y + end.height * 0.8, { steps: 25 });
+    await page.waitForTimeout(300);
+    await page.mouse.up();
+    await page.waitForTimeout(50);
+  }
+  if (process.env.FOX_SCREENSHOT_DIR) { await history.first().hover(); await page.screenshot({ path: path.join(process.env.FOX_SCREENSHOT_DIR, 'history.png') }); }
+  const closed = await historyOrder();
+  await dragHistory();
+  const sorted = [closed[1], closed[2], closed[0], ...closed.slice(3)];
+  assert.deepEqual(await historyOrder(), sorted, 'dragging a history row reorders it');
+  await page.locator('#history-search').fill('a');
+  const matches = await historyOrder();
+  assert.ok(matches.length > 2);
+  await dragHistory();
+  assert.deepEqual(await historyOrder(), matches, 'search results cannot be dragged');
+  await page.locator('#history-search').fill('');
+  assert.deepEqual(await historyOrder(), sorted, 'the manual order returns after a search');
+  await history.first().locator('[data-preview]').click();
+  await page.locator('#history-preview-modal').waitFor();
+  console.log('PASS: tab order across creation, drag, account reorder, reload and closing foreground/background tabs, and history row drag');
 } finally {
   await close();
 }

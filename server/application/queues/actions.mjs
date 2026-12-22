@@ -5,6 +5,7 @@ export function createQueueActions({ queueService }) {
       if (command === 'control-queue') {
         const data = input;
         if (data.action === 'pause') queueService.pause(id, data.sessionId, data.reason === 'editing' ? 'editing' : 'user', data.commandId || null, data.editToken || null);
+        else if (data.action === 'renew-edit') queueService.renewEditing(id, data.sessionId, data.commandId || null, data.editToken || null);
         else if (data.action === 'finish-edit') queueService.finishEditing(id, data.sessionId, data.editToken || null);
         else if (data.action === 'wake') queueService.workChanged(id, data.sessionId);
         else if (data.action === 'resume') queueService.resume(id, data.sessionId);
