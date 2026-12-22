@@ -54,7 +54,7 @@ try {
     if (url.pathname === '/api/channels/draft/sync-name' && route.request().method() === 'POST') {
       channelRequests.push('sync-name');
       channel.name = 'YouTube 频道名';
-      return route.fulfill({ json: { status: 'active', name: channel.name } });
+      return route.fulfill({ json: { status: 'active', name: channel.name, avatarSynced: false } });
     }
     if (url.pathname === '/api/channels/draft/auth') {
       if (route.request().method() === 'POST') {
@@ -226,14 +226,15 @@ try {
   assert.deepEqual(await page.evaluate(() => window.openedAuthWindows), []);
   authDone = true;
   await card.getByText('已授权', { exact: true }).waitFor();
-  assert.equal(await card.getByRole('button', { name: '同步频道名' }).count(), 0);
+  assert.equal(await card.getByRole('button', { name: '同步名称和头像' }).count(), 0);
   const rename = page.getByRole('dialog', { name: '修改频道名称' });
   await card.getByRole('button', { name: '改名' }).click();
   await rename.getByLabel('频道名称').fill('手动改名');
   await rename.getByRole('button', { name: '保存', exact: true }).click();
   await card.getByText('手动改名', { exact: true }).waitFor();
   await card.getByRole('button', { name: '改名' }).click();
-  await rename.getByRole('button', { name: '同步频道名' }).click();
+  await rename.getByRole('button', { name: '同步名称和头像' }).click();
+  await page.waitForFunction(() => window.messages.includes('频道名称已同步：YouTube 频道名；头像没有取到，可稍后再试'));
   await card.getByText('YouTube 频道名', { exact: true }).waitFor();
   assert.deepEqual(channelRequests, ['create', 'proxy', 'authorize', 'rename', 'sync-name']);
   await card.getByRole('button', { name: '记忆', exact: true }).click();

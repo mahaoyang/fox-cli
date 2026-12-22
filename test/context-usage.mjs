@@ -28,13 +28,13 @@ assert.equal(codexContext({last:{totalTokens:20000}},'unknown-model').percentage
 assert.equal(modelWindow('kiro','auto'),null);assert.equal(modelWindow('codex','gpt-6.1-sol'),475000);
 assert.equal(readContextUpdate({sessionUpdate:'usage_update',used:null,size:200000}).percentage,null,'null never becomes zero');
 assert.equal(readContextUpdate({sessionUpdate:'usage_update',used:-1,size:0}),undefined);
-assert.match(contextTooltip(codex),/22,560 tokens/);assert.match(contextTooltip(codex),/12,000 token/);
-assert.match(contextTooltip(fallback),/模型长度表兜底/);assert.match(contextTooltip(breakdown),/折算/);
+assert.equal(contextTooltip(codex),'上下文已用 12.0%\n22.6K / 100K tokens\n最近请求：输入 20K（缓存 95%），输出 2.6K\n百分比同 Codex 终端，不计固定占用的 12K');
+assert.match(contextTooltip(fallback),/约 22\.6K \/ 258\.4K tokens/);assert.match(contextTooltip(breakdown),/约 427\.5K \/ 1M tokens/);
 const claude = claudeContext({ model: 'claude-test', usage: { input_tokens: 50, cache_read_input_tokens: 900, cache_creation_input_tokens: 150, output_tokens: 50 } },
   { size: 10000, selected: 'default', turnUsage: { requests: 2, cacheRead: 1200, output: 120 } });
 assert.equal(claude.used, 1150);
-assert.match(contextTooltip(claude), /最近请求.*未命中输入 50.*缓存读 900.*缓存写 150/);
-assert.match(contextTooltip(claude, { brief: true }), /本轮累计.*2 次请求.*缓存读 1,200/);
+assert.match(contextTooltip(claude), /最近请求：输入 1\.1K（缓存 82%），输出 50/);
+assert.match(contextTooltip(claude, { brief: true }), /^上下文已用 .*%\n最近请求.*\n本轮：2 次请求，输入 1\.2K（缓存 100%），输出 120$/);
 console.log('Context: native ACP/Kiro/Codex counts, baseline, zero/invalidation, model fallback and unknowns PASS');
 
 {

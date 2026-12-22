@@ -49,7 +49,8 @@
 [data-tone="dark"] .user .message-bubble { background: var(--palette-olive-90); border-color: var(--palette-olive-100); }
 [data-tone="dark"] .empty-chat > b { color: var(--palette-amber-20); }
 .chat-fullscreen .messages { min-height: 0px; max-height: none; }
-.messages { --transcript-rail: 16px; --transcript-gap: var(--space-8); }
+/* Dragging lifts a copy of the queue row out of the transcript, so the row carries these itself. */
+.messages, .queue-row { --transcript-rail: 16px; --transcript-gap: var(--space-8); }
 .chat-transcript .messages { padding: var(--space-20) var(--space-20) var(--space-24) calc(var(--chat-indent) + 22px); min-width: 0px; max-height: none; min-height: 0px; }
 .messages .message { display: grid; grid-template-columns: var(--transcript-rail) minmax(0px, 1fr); align-items: start; justify-content: start; gap: var(--transcript-gap); max-width: none; margin: 0px 0px 18px; }
 .messages .message.user { display: grid; grid-template-columns: var(--transcript-rail) minmax(0px, 1fr); align-items: start; justify-content: start; gap: var(--transcript-gap); max-width: none; margin: 0px -10px 18px; border-radius: 6px; padding: 8px 10px; }
@@ -57,9 +58,11 @@
 .messages .user .message-bubble { padding: 0px; border: 0px; border-radius: 0px; background: transparent; color: var(--text); max-width: none; min-width: 0px; font-size: var(--font-size-12); line-height: 1.85; overflow-wrap: anywhere; text-align: left; }
 [data-tone="dark"] .messages .user .message-bubble { padding: 0px; border: 0px; border-radius: 0px; background: transparent; color: var(--text); max-width: none; min-width: 0px; font-size: var(--font-size-12); line-height: 1.85; overflow-wrap: anywhere; text-align: left; }
 .ai-marker { display: block; width: 12px; height: 12px; min-width: 12px; max-width: 12px; min-height: 12px; max-height: 12px; aspect-ratio: 1 / 1; flex: 0 0 auto; justify-self: center; margin-top: 5px; overflow: visible; stroke: none; color: var(--dot-selected-connected); }
+/* A bright core in a halo that fades outwards, like the glowing session dot. A gradient, so long transcripts pay for no filter. */
+.ai-marker { background: radial-gradient(circle closest-side, color-mix(in srgb, currentColor 42%, transparent) 36%, color-mix(in srgb, currentColor 16%, transparent) 66%, transparent); }
 .user-marker { font: var(--font-size-12)/1.85 var(--mono); font-weight: 700; text-align: center; }
-.messages .user-marker { display: grid; place-items: center; height: 1lh; font: var(--font-size-12)/1.85 var(--sans); }
-.messages .user-marker > .lucide { width: 0.9em; height: 0.9em; stroke-width: 2.5; }
+:is(.messages, .queue-row) .user-marker { display: grid; place-items: center; height: 1lh; font: var(--font-size-12)/1.85 var(--sans); }
+:is(.messages, .queue-row) .user-marker > .lucide { width: 0.9em; height: 0.9em; stroke-width: 2.5; }
 .ai-marker.waiting { color: var(--dot-selected-connected); animation: 2.1s ease-in-out 0s infinite normal none running ai-marker-glow; }
 .ai-marker.streaming { animation: 1.3s ease-in-out 0s infinite normal none running ai-marker-glow; }
 @keyframes ai-marker-glow {
@@ -73,7 +76,7 @@
 .ai-marker.streaming { animation: auto ease 0s 1 normal none running none; filter: drop-shadow(0 0 3px color-mix(in oklch, var(--dot-selected-connected) 65%, transparent)); }
 }
 .messages .markdown-output { white-space: normal; }
-/* Align the body with the left edge of the 6px dot centered in the rail. */
+/* Align the body with a 6px column around the dot core centered in the rail. */
 .messages .assistant > .markdown-output {
   --marker-offset: calc(var(--transcript-rail) / 2 + 3px + var(--transcript-gap));
   margin-inline-start: calc(-1 * var(--marker-offset));

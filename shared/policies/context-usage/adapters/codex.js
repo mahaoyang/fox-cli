@@ -27,7 +27,7 @@ export function codexContext(usage, model, turnUsage) {
   if (snapshot) {
     snapshot.requestUsage = codexRequestUsage(usage.last);
     if (turnUsage) snapshot.turnUsage = turnUsage;
-    snapshot.notes = [`百分比与 Codex 终端一致，扣除 ${CODEX_BASELINE_TOKENS.toLocaleString('en-US')} token 固定基线；原始占用 ${snapshot.rawPercentage?.toFixed(1) ?? '—'}%`];
+    snapshot.notes = [`百分比同 Codex 终端，不计固定占用的 ${CODEX_BASELINE_TOKENS / 1000}K`];
   }
   return snapshot;
 }

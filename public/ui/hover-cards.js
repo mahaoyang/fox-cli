@@ -29,7 +29,7 @@ export function initTooltips() {
     target=null;
   }
   function renderText() {
-    const shown=text.length>1200 ? text.slice(0,1200)+'…' : text, lead=target.closest('[data-hover-side="right"]') ? shown.indexOf('\n') : -1;
+    const shown=text.length>1200 ? text.slice(0,1200)+'…' : text, lead=target.closest('[data-hover-side="right"], [data-hover-lead]') ? shown.indexOf('\n') : -1;
     tip.classList.toggle('has-lead',lead>0);
     if(lead>0) {
       const name=document.createElement('b'),note=document.createElement('small');

@@ -1027,6 +1027,8 @@
 .session-playlist-title {
   flex: 1 1 auto;
   min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .session-playlist-row .playlist-kind-badge {

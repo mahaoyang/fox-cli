@@ -92,7 +92,7 @@ export function createChannelsRoutes({ channelBridge }) {
       const id = decodeURIComponent(maintenance[1]);
       if (maintenance[2] === 'verify' && req.method === 'POST') return sendJson(res, 200, await channelBridge.verifyChannel(id));
       if (maintenance[2] === 'sync-name' && req.method === 'POST') {
-        return sendJson(res, 200, await channelBridge.verifyChannel(id, { syncName: true }));
+        return sendJson(res, 200, await channelBridge.syncChannelProfile(id));
       }
       if (maintenance[2] === 'purge') {
         const confirmation = req.method === 'POST' ? (await body(req))?.confirmation : '';

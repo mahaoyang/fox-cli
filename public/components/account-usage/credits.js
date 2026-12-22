@@ -2,6 +2,7 @@ import { quotaValues, usageAdapter } from './adapters.js';
 import { storeProfileUsage, usageFor } from './profile-quota.js';
 import { $, esc } from '../../ui/dom.js';
 import { api } from '../../core/api.js';
+import { shortTime } from './countdown.js';
 export const accountUsage = {
   read: usageFor,
   row(item) {
@@ -33,7 +34,7 @@ export function createCredits({ state, selected, currentModel, activityFor, focu
     const total = counted.reduce((sum, message) => sum + message.credits, 0);
     const estimated = counted.some(message => message.creditsEstimated);
     element.textContent = `已用 ${estimated ? '约 ' : ''}${total.toFixed(2)} 积分`;
-    element.title = estimated ? '当前会话累计积分。含中断回复和压缩的估算值，按账户已用积分的变化推算，同账户其他任务同时运行时不估算' : '当前会话累计积分，以 CLI 已上报的用量为准';
+    element.title = `本会话累计用量\n${estimated ? '含估算：中断的回复和压缩按账户积分变化推算' : '以 CLI 上报为准'}`;
   }
   function syncSelectedUsage() {
     if ($('#credit-usage').dataset.profile !== (state.selected || '')) renderCreditPlaceholder();
@@ -45,13 +46,13 @@ export function createCredits({ state, selected, currentModel, activityFor, focu
     button.dataset.profile = state.selected || '';
     button.dataset.provider = item?.provider || 'kiro';
     delete button.dataset.stale;
-    if (!item) { button.textContent = '—'; button.title = '选择配置后显示用量'; return; }
+    if (!item) { button.textContent = '—'; button.title = '额度\n选择配置后显示'; return; }
     const adapter = usageAdapter(item.provider), usage = usageFor(item.id), failed = refreshes.get(item.id)?.failed;
     const title = adapter.render(button, usage, { model: adapter.followsModel ? currentModel() : undefined, error: failed ? `${failed} · 点击重试` : '' });
     if (failed) {
       button.dataset.stale = '';
-      const at = usage?.fetchedAt ? new Date(usage.fetchedAt).toLocaleString('zh-CN') : '时间未知';
-      button.title = `数据更新于 ${at}，本次刷新失败\n${failed}\n点击重试`;
+      const at = usage?.fetchedAt ? shortTime(usage.fetchedAt) : '';
+      button.title = `额度刷新失败\n${failed}\n${at ? `当前显示 ${at} 的数据 · ` : ''}点击重试`;
     } else button.title = title || adapter.refreshTitle;
   }
   function applyUsage(item, usage) {

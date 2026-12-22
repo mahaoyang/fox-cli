@@ -127,6 +127,26 @@ try {
   const listA = menu.locator('[data-pick-playlist="list_a"]');
   const listB = menu.locator('[data-pick-playlist="list_b"]');
   await playlistButton.click();
+  await listA.waitFor();
+  // Wherever the button sits, the menu stays inside the conversation pane and its switches stay visible.
+  const original = mountPage.viewportSize();
+  const measureMenu = () => mountPage.evaluate(() => {
+    const menu = document.querySelector('#session-channel-menu').getBoundingClientRect(), pane = document.querySelector('.chat-body').getBoundingClientRect();
+    return { right: pane.right - menu.right, left: menu.left - pane.left, toggle: menu.right - document.querySelector('.session-playlist-row input').getBoundingClientRect().right,
+      shift: parseFloat(document.querySelector('#session-channel-menu').style.getPropertyValue('--menu-shift')) || 0 };
+  });
+  await mountPage.locator('.session-playlist-title').first().evaluate(node => { node.dataset.name = node.textContent; node.textContent = '很长的播放列表名称'.repeat(8); });
+  const spills = [];
+  for (const width of [1280, 900, 760, 700, 640]) {
+    await mountPage.setViewportSize({ width, height: 800 });
+    await mountPage.waitForTimeout(150);
+    spills.push({ width, ...await measureMenu() });
+  }
+  assert.ok(spills.every(spill => spill.right >= 7 && spill.left >= 7 && spill.toggle >= 0), JSON.stringify(spills));
+  assert.ok(spills.some(spill => spill.shift < 0), `some width must need the shift: ${JSON.stringify(spills)}`);
+  if (process.env.FOX_SCREENSHOT_DIR) await mountPage.screenshot({ path: path.join(process.env.FOX_SCREENSHOT_DIR, 'playlist-menu.png') });
+  await mountPage.locator('.session-playlist-title').first().evaluate(node => { node.textContent = node.dataset.name; });
+  await mountPage.setViewportSize(original);
   for (const list of [listA, listB]) {
     const pending = mountPage.waitForResponse(response => response.url().endsWith('/work-state')
       && response.request().method() === 'PATCH' && response.request().postDataJSON()?.value?.mounts);

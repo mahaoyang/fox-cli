@@ -46,6 +46,17 @@ export function createChannelSync({ runBridge, installed, avatarUrl, background 
     }).catch(warn(id, '头像获取'));
   }
 
+  // Asked for by the user: always replaces the stored picture. The CLI treats a failed download as
+  // best effort, so only a new file version proves that it was saved.
+  function syncAvatar(id) {
+    return once(id, 'avatar-sync', async () => {
+      const before = await avatarUrl(id);
+      await runBridge(['channel', 'verify', '--avatar-only', '--', id], { channelId: id, timeout: 30000 });
+      const after = await avatarUrl(id);
+      return Boolean(after) && after !== before;
+    }).catch(error => { warn(id, '头像同步')(error); return false; });
+  }
+
   async function runDue(channel) {
     if (channel.status !== 'active') return;
     const id = channel.id;
@@ -77,7 +88,7 @@ export function createChannelSync({ runBridge, installed, avatarUrl, background 
     setInterval(sweep, HOUR * 1000).unref();
   }
   return {
-    syncChannel, sweep, refreshAvatar,
+    syncChannel, sweep, refreshAvatar, syncAvatar,
     authorized(id) { avatarAttempts.delete(id); if (background) void sweep(id); },
     forget(id) { avatarAttempts.delete(id); },
   };

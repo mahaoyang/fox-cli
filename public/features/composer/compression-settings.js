@@ -19,13 +19,14 @@ export function createCompressionSettings({ state, selected, resources, composer
   const thresholdDisplay = $('#compact-threshold-display');
   function syncThresholdVisual() {
     const nativeCompaction = agentExecution(selected()?.provider, currentAgentSession(selected())).nativeCompaction;
-    const status = autoCompactEnabled ? '已开启' : '已关闭';
     thresholdDisplay.textContent = `${compactThreshold}%`;
     thresholdDisplay.setAttribute('aria-pressed', String(autoCompactEnabled));
     thresholdDisplay.classList.toggle('is-active', autoCompactEnabled);
-    thresholdDisplay.title = nativeCompaction
-      ? `自动压缩（${status}）：CLI 自行管理原生压缩，开启后达到 ${compactThreshold}% 时额外触发 Fox 压缩。单击修改该 CLI 所有会话的阈值，双击启停`
-      : `自动压缩（${status}）：上下文达到 ${compactThreshold}% 时自动压缩。单击修改该 CLI 所有会话的阈值，双击启停`;
+    thresholdDisplay.title = [
+      autoCompactEnabled ? `自动压缩：用到 ${compactThreshold}% 时` : '自动压缩：关',
+      nativeCompaction && 'CLI 自带压缩，这里是额外触发',
+      `单击改阈值 · 双击${autoCompactEnabled ? '关闭' : '开启'} · 此 CLI 的会话通用`,
+    ].filter(Boolean).join('\n');
   }
   thresholdInput.value = compactThreshold;
   syncThresholdVisual();

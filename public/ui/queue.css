@@ -26,7 +26,7 @@
 .queue-cancel .lucide { width: var(--icon-size-sm); height: var(--icon-size-sm); }
 .queue-row .queue-editor { min-width: 0px; max-height: 65vh; overflow-x: hidden; background: transparent; color: var(--text); border: 0px; font: inherit; padding: 0px; box-sizing: border-box; outline: none; box-shadow: none; white-space: pre-wrap; overflow-wrap: anywhere; }
 .queue-row.sortable-ghost { border: 0 !important; opacity: .4 !important; }
-.queue-row.sortable-drag { box-shadow: 0 4px 14px color-mix(in oklch, var(--text) 18%, transparent); }
+.queue-row.sortable-drag { background: color-mix(in srgb, var(--text) 8%, var(--panel)); box-shadow: 0 4px 14px color-mix(in oklch, var(--text) 18%, transparent); }
 /* A disabled button swallows the press; let the row take it so the row can still be dragged. */
 .queue-edit:disabled { opacity: 1; cursor: default; pointer-events: none; }
 }

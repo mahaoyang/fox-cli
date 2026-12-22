@@ -65,7 +65,7 @@ export async function loadComponents() {
     mountUsage(options) {
       if (!credits) return;
       return initialize('account-usage', () => {
-        insertComponent('composer-usage', '<button id="credit-usage" class="text-button" title="选择配置后显示用量">—</button>', 'account-usage');
+        insertComponent('composer-usage', '<button id="credit-usage" class="text-button" title="额度&#10;选择配置后显示">—</button>', 'account-usage');
         insertComponent('session-usage', '<span id="session-credits" class="session-credits hidden"></span>', 'session-credits');
         return credits.createCredits(options);
       });

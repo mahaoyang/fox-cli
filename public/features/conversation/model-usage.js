@@ -12,6 +12,10 @@ const barModelName = name => String(name)
   .replace(/\b(\d)-(\d)\b/g, '$1.$2') // a hyphenated version number, as in sonnet-4-6
   .replace(/-/g, ' ');
 
+// Kiro bills by a credit multiplier; every other rate compares list prices with the dearest model.
+const rateHint = (provider, rate) => !rate ? '' : !/\d/.test(rate) ? rate
+  : provider === 'kiro' ? `积分倍率 ${rate}` : `相对价格 ${rate}，最贵的模型为 1×`;
+
 export function createContextState({ state, selected }) {
   const contextSnapshots = new Map();
   function currentModel() {
@@ -67,8 +71,9 @@ export function createModelUsage({ modelBlocked = () => false, $, state, selecte
     const modelLabel = barModelName(modelName);
     const rate = value ? modelRate(model) : '';
     $('#model-label').textContent = modelLabel;
-    $('#model-rate').textContent = rate ? `· ${rate}` : '';
-    $('#current-model').title = value ? `${value}${rate ? ` · ${selected()?.provider === 'codex' ? '价格估算' : '积分倍率'} ${rate}` : ''} · ${pending?.model ? '待当前任务结束后生效' : '点击切换模型'}` : '切换模型';
+    // An unknown price is worth a hover, not room in the bar.
+    $('#model-rate').textContent = /\d/.test(rate) ? rate : '';
+    $('#current-model').title = value ? [value, rateHint(selected()?.provider, rate), pending?.model ? '当前任务结束后生效' : '点击切换模型'].filter(Boolean).join('\n') : '切换模型';
     const depth = effortOption(state.configOptions);
     $('#current-effort').classList.toggle('hidden', !effortChoices(depth).length || !!(pending?.model && pending.model !== option?.currentValue));
     $('#current-model').classList.toggle('setting-pending', !!pending?.model && pending.model !== option?.currentValue);
@@ -76,10 +81,10 @@ export function createModelUsage({ modelBlocked = () => false, $, state, selecte
     const depthValue = pending?.effort || (hasSession ? depth?.currentValue : selected()?.settings?.reasoningEffort || depth?.currentValue);
     const effortLabel = effortNames[depthValue] || (depthValue && depthValue !== 'default' ? depthValue : '深度待确认');
     $('#effort-label').textContent = effortLabel;
-    $('#current-effort').title = `${effortLabel} · ${pending?.effort ? '待当前任务结束后生效' : '选择思维深度'}`;
+    $('#current-effort').title = `思考深度：${effortLabel}\n${pending?.effort ? '当前任务结束后生效' : '点击调整'}`;
     const locked = modelBlocked();
     const modelLocked = locked && selected()?.provider !== 'ccr';
-    const hint = '后台任务运行中，结束后可切换';
+    const hint = '后台任务运行中\n结束后可切换';
     if (locked) {
       $('#current-effort').title = hint;
       $('#effort-menu').classList.add('hidden');

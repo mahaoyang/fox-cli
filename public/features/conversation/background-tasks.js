@@ -81,8 +81,9 @@ export function createBackgroundTasksView(onModelLock = () => {}) {
     onModelLock(locked ? scope : null);
     const active = tasks.filter(inProgress).length;
     trigger.querySelector('span').textContent = active ? String(active) : '';
-    trigger.title = listStatus || (active ? `后台任务 ${active} 个进行中` : tasks.length ? '查看后台任务' : '暂无后台任务');
-    trigger.setAttribute('aria-label', trigger.title);
+    const status = listStatus || (active ? `后台任务 ${active} 个进行中` : tasks.length ? '后台任务已全部结束' : '暂无后台任务');
+    trigger.title = !listStatus && tasks.length ? `${status}\n点击查看` : status;
+    trigger.setAttribute('aria-label', status);
     dialog?.sync(tasks, listStatus);
   }
 

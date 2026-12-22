@@ -91,6 +91,33 @@ try {
   await active(writer).waitFor();
   assert.notEqual(await active(writer).getAttribute('data-tab-session'), sessionId);
   assert.doesNotMatch(await page.locator('#messages').textContent(), /previous peer dialogue|old background reply/);
+
+  // Reported quota can lag: a spent account stays selectable, and automatic switching respects that pick.
+  const allowance = used => ({ usageBreakdowns: [{ resourceType: 'CREDIT', used, limit: 10 }] });
+  let used = 10;
+  await page.route(`**/api/instances/${peer.id}/usage`, route => route.fulfill({ json: { usage: allowance(used) } }));
+  await page.route(`**/api/instances/${writer.id}/usage`, route => route.fulfill({ json: { usage: allowance(1) } }));
+  await page.unroute('**/api/state');
+  await page.evaluate(([id, usage]) => localStorage.setItem('fox-profile-usage', JSON.stringify({ [id]: usage })), [peer.id, allowance(10)]);
+  await page.reload();
+  await active(writer).waitFor();
+  await page.locator('#account-select').click();
+  const spentRow = page.locator('#target-menu button').filter({ hasText: 'Second Writer' });
+  assert.match(await spentRow.textContent(), /额度可能已用完/);
+  await spentRow.click();
+  await active(peer).waitFor();
+  const refreshPeer = async () => {
+    const answered = page.waitForResponse(response => response.url().endsWith(`/${peer.id}/usage`));
+    await page.locator('#credit-usage').click();
+    await answered;
+  };
+  await refreshPeer();
+  await page.waitForTimeout(500);
+  assert.equal(await active(peer).count(), 1, 'a spent account the user picked is kept');
+  used = 2; await refreshPeer();
+  await page.waitForFunction(() => document.querySelector('#credit-usage').textContent.includes('8'));
+  used = 10; await refreshPeer();
+  await active(writer).waitFor({ timeout: 5000 });
   assert.deepEqual(errors, []);
   console.log('PASS: composer cross-CLI, resume through the CLI picker and same-CLI account switch with one tab and no follow-up state fetch');
 } finally {

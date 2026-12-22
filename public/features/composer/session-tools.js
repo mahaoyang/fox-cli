@@ -152,12 +152,12 @@ export function createSessionTools({ $, toast, selected, bindMountContext }) {
 
   function formatToolsTooltip(activeTools) {
     if (!activeTools.length) {
-      return ['会话工具 · 未启用', '点击选择要挂载的本地工具'].join('\n');
+      return '会话工具：未启用\n点击选择';
     }
     return [
-      `已启用工具（${activeTools.length}）`,
-      ...activeTools.map(t => `· ${displayToolName(t)}`),
-      '点击管理当前会话工具',
+      `会话工具：已启用 ${activeTools.length} 个`,
+      activeTools.map(displayToolName).join('、'),
+      '点击管理',
     ].join('\n');
   }
 

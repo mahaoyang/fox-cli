@@ -257,8 +257,15 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null, backgr
     return runBridge(['channel', 'rename', `--name=${displayName}`, '--', id]);
   }
 
-  function verifyChannel(id, { syncName = false } = {}) {
-    return runBridge(['channel', 'verify', ...(syncName ? ['--sync-name'] : []), '--', id], { channelId: id });
+  function verifyChannel(id) {
+    return runBridge(['channel', 'verify', '--', id], { channelId: id });
+  }
+
+  // The name decides the outcome; a picture that could not be fetched is reported without undoing it.
+  async function syncChannelProfile(id) {
+    const result = await runBridge(['channel', 'verify', '--sync-name', '--', id], { channelId: id });
+    if (result?.status !== 'active') return result;
+    return { ...result, avatarSynced: await channelSync.syncAvatar(id) };
   }
 
   function transferAssets(id, { target = '', shared = false } = {}) {
@@ -351,6 +358,7 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null, backgr
     purgeChannel,
     auditAssets,
     verifyChannel,
+    syncChannelProfile,
     getAvatar,
     transferAssets,
     collectAssets,

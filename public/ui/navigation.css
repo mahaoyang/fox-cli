@@ -118,7 +118,7 @@
 @media (prefers-reduced-motion: reduce) { .session-tab .tab-dot[data-state="running"] { animation: none; box-shadow: 0 0 5px 1px color-mix(in oklch, var(--dot-selected-connected) 55%, transparent); } }
 .session-tab .tab-label-input { width: 100%; box-sizing: border-box; padding: 1px 4px; font: inherit; }
 :is(.session-tab, .instance-item, .history-row).sortable-ghost { border: 0 !important; border-radius: 8px; opacity: .45 !important; }
-:is(.session-tab, .instance-item, .history-row).sortable-drag { box-shadow: 0 4px 14px color-mix(in oklch, var(--text) 18%, transparent); }
+:is(.session-tab, .instance-item, .history-row).sortable-drag { background: color-mix(in srgb, var(--text) 8%, var(--panel)); box-shadow: 0 4px 14px color-mix(in oklch, var(--text) 18%, transparent); }
 /* Pinned above the scrolling list, so it stays put however many sessions there are. A fill would read as a selected tab, so only the green plus marks it as an action. */
 /* The plus sign, not the label, starts on the column of the session names below. */
 .tab-add { margin-bottom: 8px; padding: 0 0 0 42px; line-height: 20px; color: var(--text); font-weight: 500; }

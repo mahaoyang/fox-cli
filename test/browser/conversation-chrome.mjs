@@ -94,6 +94,19 @@ try {
 
   // Closing and renaming live in the context menu; a plain or middle click never closes.
   assert.equal(await page.locator('.session-tab .tab-close').count(), 0);
+  // Every footer hover says what it is on the first line and stays short enough to read at a glance.
+  const hovers = await page.locator('.usage-status :is(button, #context-usage)[title]').evaluateAll(nodes => nodes.filter(node => node.offsetWidth && !node.closest('.effort-menu')).map(node => [node.id, node.title]));
+  assert.ok(hovers.length >= 9, JSON.stringify(hovers));
+  for (const [id, title] of hovers) {
+    const lines = title.split('\n');
+    assert.ok(lines.length <= 6 && lines[0].length <= 32 && lines.every(line => line && line.length <= 44), `${id}: ${title}`);
+  }
+  for (const id of ['current-model', 'credit-usage', 'context-usage', 'compact-threshold-display']) {
+    await page.locator('#' + id).hover();
+    await page.locator('#app-tooltip.has-lead:not(.hidden) b').waitFor({ timeout: 3000 });
+    await shot('hover-' + id);
+    await page.mouse.move(700, 300);
+  }
   await tabs.nth(2).hover();
   const hint = page.locator('#app-tooltip').filter({ hasText: '右键可重命名、打开目录、清空、关闭' });
   await hint.waitFor();
@@ -181,6 +194,31 @@ try {
     { id: 'q2', text: Array.from({ length: 8 }, (_, i) => `第 ${i + 1} 行：较长的排队内容`).join('\n') },
   ] } }, 'PATCH');
   await page.locator('.queue-row').nth(1).waitFor();
+  // The copy under the pointer hangs off <body>; it must look exactly like the row it was lifted from.
+  for (const [selector, column] of [['.queue-row', '.queue-edit'], ['.session-tab', null]]) {
+    const row = page.locator(selector).first();
+    await row.scrollIntoViewIfNeeded();
+    const shape = node => {
+      const box = node.getBoundingClientRect();
+      return [box.width, box.height, ...[...node.querySelectorAll('*')].filter(child => child.getClientRects().length).flatMap(child => {
+        const r = child.getBoundingClientRect(); return [r.left - box.left, r.top - box.top, r.width, r.height];
+      })].map(value => Math.round(value));
+    };
+    const before = await row.evaluate(shape);
+    const box = await (column ? row.locator(column) : row).boundingBox();
+    await page.mouse.move(box.x + 40, box.y + 10);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 46, box.y + 16, { steps: 3 });
+    await page.mouse.move(box.x + 52, box.y + 18, { steps: 3 });
+    const copy = page.locator(`body > ${selector}.sortable-drag`);
+    await copy.waitFor();
+    const after = await copy.evaluate(shape);
+    await shot('drag' + selector);
+    await page.mouse.move(box.x + 40, box.y + 10, { steps: 3 });
+    await page.mouse.up();
+    await copy.waitFor({ state: 'detached' });
+    assert.deepEqual(after, before, `${selector} keeps its layout while dragged`);
+  }
   const layout = await page.evaluate(() => {
     const box = document.querySelector('#messages'), panel = document.querySelector('#prompt-queue');
     const rect = selector => document.querySelector(selector).getBoundingClientRect();

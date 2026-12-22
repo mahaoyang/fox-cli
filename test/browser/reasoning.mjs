@@ -19,7 +19,7 @@ try {
     const buttons = ['account-select', 'model-label', 'effort-label'].map(id => document.getElementById(id));
     const rate = document.getElementById('model-rate');
     const originalRate = rate.textContent;
-    rate.textContent = '· 0.8×';
+    rate.textContent = '0.08×';
     const original = buttons.map(button => button.innerHTML);
     const measure = async values => {
       buttons.forEach((button, i) => { button.textContent = values[i]; });
@@ -33,11 +33,11 @@ try {
     const rateGap = rateBox.left - buttons[1].getBoundingClientRect().right;
     const rateVisible = rateBox.width > 0 && rateGap >= 0
       && rateBox.right <= rate.parentElement.getBoundingClientRect().right && getComputedStyle(rate).maskImage === 'none';
-    rate.textContent = '· 价格未知';
+    rate.textContent = '价格未知';
     await Promise.resolve();
     const rateFades = rate.getBoundingClientRect().width === rateBox.width
       && getComputedStyle(rate).maskImage !== 'none';
-    rate.textContent = '· 0.8×';
+    rate.textContent = '0.08×';
     await Promise.resolve();
     const rateRestored = getComputedStyle(rate).maskImage === 'none' && rate.scrollWidth === rate.clientWidth;
     rate.textContent = '';

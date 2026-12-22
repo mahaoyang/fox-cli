@@ -81,7 +81,7 @@ export function bindChannelMount({ $, toast, currentKey, persistCurrentMounts, l
     }
     channelBtn.setAttribute('aria-label', chLabel ? `当前会话频道：${chLabel}，点击切换` : '关联频道');
     channelBtn.classList.toggle('is-active', Boolean(ctx.channelId));
-    channelBtn.title = chLabel ? `当前会话频道：${chLabel}（点击切换）` : '选择当前会话关联的频道（选中后自动加载 channel-bridge）';
+    channelBtn.title = chLabel ? `频道：${chLabel}\n点击切换` : '关联频道\n选择这个会话要发布到的频道';
 
     const selected = ctx.channelId ? ctx.playlists : [];
     const plLabel = selected.length ? `${selected[0].title}${selected.length > 1 ? ` +${selected.length - 1}` : ''}` : '';
@@ -89,8 +89,8 @@ export function bindChannelMount({ $, toast, currentKey, persistCurrentMounts, l
     if (plLabelEl) plLabelEl.textContent = plLabel;
     else playlistBtn.textContent = plLabel || '列表';
     playlistBtn.title = selected.length
-      ? `本期默认投放：${selected.map(item => item.title).join('、')}`
-      : '选择本期默认投放的播放列表';
+      ? `本期播放列表\n${selected.map(item => item.title).join('、')}`
+      : ctx.channelId ? '播放列表\n选择本期默认加入的列表' : '播放列表\n先关联频道';
     playlistBtn.disabled = !ctx.channelId;
     playlistBtn.classList.toggle('is-active', selected.length > 0);
   }

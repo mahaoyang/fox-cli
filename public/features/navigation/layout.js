@@ -45,11 +45,11 @@ function initComposerFooter() {
   const status = footer.querySelector('.usage-status');
   const hint = footer.querySelector('.composer-hint');
   const names = status.querySelectorAll('#account-select, #model-label, #model-rate, #effort-label');
-  // Measure the separator and multiplier in the button's actual font.
+  // Measure a multiplier in the button's actual font.
   const rate = status.querySelector('#model-rate');
   const sample = document.createElement('span');
   sample.className = 'model-rate-sample';
-  sample.textContent = '· 0.8×';
+  sample.textContent = '0.08×';
   sample.setAttribute('aria-hidden', 'true');
   rate.after(sample);
   const measureRate = () => {
@@ -79,9 +79,22 @@ function initComposerFooter() {
       item.style.setProperty('--row-shift', shift + 'px');
     });
   };
+  // Footer menus open rightwards from their button; near the right edge they slide back into the pane.
+  const menus = [...status.querySelectorAll('.effort-menu')];
+  const keepMenusInside = () => {
+    const pane = footer.closest('.chat-body').getBoundingClientRect(), gap = 8;
+    for (const menu of menus) {
+      if (!menu.offsetWidth) continue;
+      const rect = menu.getBoundingClientRect(), shift = parseFloat(menu.style.getPropertyValue('--menu-shift')) || 0;
+      const left = rect.left - shift;
+      const next = Math.min(0, Math.max(pane.right - gap - rect.width - left, pane.left + gap - left));
+      if (Math.abs(next - shift) > .5) menu.style.setProperty('--menu-shift', next + 'px');
+    }
+  };
   const update = () => {
     updateFades();
     alignRows();
+    keepMenusInside();
     const hintRect = hint.getBoundingClientRect();
     const footerRect = footer.getBoundingClientRect();
     const items = [...status.children].map(item => item.getBoundingClientRect()).filter(rect => rect.width > 0);
@@ -90,7 +103,7 @@ function initComposerFooter() {
     hint.classList.toggle('is-visible', singleRow && fits);
   };
   const observer = new ResizeObserver(update);
-  for (const element of [footer, status, hint, ...status.children, ...names]) observer.observe(element);
+  for (const element of [footer, status, hint, ...status.children, ...names, ...menus]) observer.observe(element);
   document.fonts?.ready.then(update);
   update();
 }

@@ -21,7 +21,7 @@ await fs.mkdir(path.join(root, 'vendor', 'channel-bridge'), { recursive: true })
 await fs.mkdir(bin, { recursive: true });
 await fs.writeFile(path.join(root, 'vendor', 'channel-bridge', wheel), 'wheel');
 await fs.writeFile(path.join(home, 'venv', '.installed-wheel'), `${wheel}:sha256:${createHash('sha256').update('wheel').digest('hex')}`);
-await fs.writeFile(path.join(bin, 'channel-bridge'), `#!/bin/sh\necho "$*" >> '${calls}'\ncase "$*" in *list*) echo '{"ok":true,"data":[]}';; *) echo '{"ok":true,"data":{}}';; esac\n`, { mode: 0o755 });
+await fs.writeFile(path.join(bin, 'channel-bridge'), `#!/bin/sh\necho "$*" >> '${calls}'\ncase "$*" in *--avatar-only*pictured) mkdir -p '${home}/data/avatars'; printf x >> '${home}/data/avatars/pictured'; echo '{"ok":true,"data":{"status":"active"}}';; *--sync-name*lost) echo '{"ok":true,"data":{"status":"disconnected"}}';; *--sync-name*) echo '{"ok":true,"data":{"status":"active","name":"线上名"}}';; *list*) echo '{"ok":true,"data":[]}';; *) echo '{"ok":true,"data":{}}';; esac\n`, { mode: 0o755 });
 
 const route = createChannelsRoutes({ channelBridge: createChannelBridgeService({ ROOT: root, DATA: path.join(root, 'data'), background: false }) });
 const server = http.createServer(async (req, res) => {
@@ -52,6 +52,14 @@ try {
   assert.equal(imported.data.summary.channelsAdded, 1);
   for (let wait = 0; wait < 100 && !(await fs.readFile(calls, 'utf8')).includes('--avatar-only'); wait++) await new Promise(resolve => setTimeout(resolve, 50));
   assert.match(await fs.readFile(calls, 'utf8'), /channel verify --avatar-only -- faceless/);
+
+  // Syncing the profile replaces an existing picture too, and tells when none could be fetched.
+  for (const round of [1, 2]) {
+    assert.deepEqual((await request('POST', '/pictured/sync-name')).data, { status: 'active', name: '线上名', avatarSynced: true }, `round ${round}`);
+  }
+  assert.deepEqual((await request('POST', '/plain/sync-name')).data, { status: 'active', name: '线上名', avatarSynced: false });
+  assert.deepEqual((await request('POST', '/lost/sync-name')).data, { status: 'disconnected' });
+  assert.doesNotMatch(await fs.readFile(calls, 'utf8'), /--avatar-only -- lost/);
 
   // Channel names may equal a route word.
   assert.equal((await request('GET', '/bundle/playlists')).status, 200);

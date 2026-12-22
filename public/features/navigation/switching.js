@@ -63,7 +63,10 @@ export function createAccountSwitching({ renderAccountUsage, readAccountUsage = 
   let pending = null, pendingTimer = null; // { itemId, sessionId, targetId, kind }
   let switching = null;
   const idle = () => !state.busy && !state.queueDraining && !state.replyPending && !state.compacting && !transferring && !isClearing(selected());
-  const unavailable = profile => profile.proxyConfigured && profile.proxyEnabled === false ? '代理已暂停' : exhausted(profile, readAccountUsage(profile.id)) ? '额度用尽' : '';
+  const unavailable = profile => profile.proxyConfigured && profile.proxyEnabled === false ? '代理已暂停' : '';
+  // Reported quota can lag behind the real one, so it ranks and labels accounts but never blocks a pick.
+  const spent = profile => exhausted(profile, readAccountUsage(profile.id));
+  const pickedSpent = new Set(); // accounts the user chose although they read as spent; automatic switching leaves them alone
   function clearPending() { pending = null; clearInterval(pendingTimer); pendingTimer = null; renderChatTarget(); }
   function settlePending() {
     if (!pending) return;
@@ -79,6 +82,7 @@ export function createAccountSwitching({ renderAccountUsage, readAccountUsage = 
     const item = selected();
     if (!item || !target) return;
     if (target.id === item.id) { if (pending) clearPending(); return; }
+    if (spent(target)) pickedSpent.add(target.id);
     const sessionId = item.sessionId;
     if (!sessionId) {
       carryNewDraft(target.id);
@@ -104,6 +108,11 @@ export function createAccountSwitching({ renderAccountUsage, readAccountUsage = 
     void switchChatAccount(target, 'tab');
     return true;
   }
+  // The icon already names the CLI: "Claude Code Local" reads as "Local" beside it. Menus and hover keep full names.
+  const barAccountName = profile => {
+    const cli = providerFor(profile).name + ' ', name = profile.name;
+    return name.toLowerCase().startsWith(cli.toLowerCase()) && name.slice(cli.length).trim() ? name.slice(cli.length).trim() : name;
+  };
   function renderChatTarget() {
     const item = selected();
     const activeSwitch = switching?.current() ? switching : null;
@@ -114,12 +123,12 @@ export function createAccountSwitching({ renderAccountUsage, readAccountUsage = 
     const swap = '<svg class="lucide switch-icon" aria-hidden="true"><use href="/icons.svg#arrow-right-left"></use></svg>';
     $('#cli-select').innerHTML = item ? `<img class="provider-icon ${esc(cli.id)}-icon" src="${esc(cli.icon)}" alt="${esc(cli.name)}">${busyKind('cli') ? swap : ''}` : '—';
     $('#cli-select').classList.toggle('is-switching', !!item && busyKind('cli'));
-    $('#cli-select').title = item ? `CLI：${cli.name}（点击切换）` : '切换 CLI';
-    $('#account-select').innerHTML = item ? `${esc(target ? `${item.name} → ${target.name}` : (shown || item).name)}${busyKind('account') ? swap : ''}` : '—';
+    $('#cli-select').title = item ? `${cli.name}\n点击切换 CLI` : '切换 CLI';
+    $('#account-select').innerHTML = item ? `${esc(target ? `${barAccountName(item)} → ${barAccountName(target)}` : barAccountName(shown || item))}${busyKind('account') ? swap : ''}` : '—';
     $('#account-select').classList.toggle('is-switching', !!item && busyKind('account'));
     $('#cli-select').disabled = $('#account-select').disabled = !item;
     $('#cli-select').setAttribute('aria-busy', String(!!item && busyKind('cli'))); $('#account-select').setAttribute('aria-busy', String(!!item && busyKind('account')));
-    $('#account-select').title = !item ? '切换账号' : target ? `任务完成后切换到 ${target.name}（再次选择当前账号可取消）` : `账号：${item.name}（点击切换）`;
+    $('#account-select').title = !item ? '切换账号' : target ? `任务完成后切换到 ${target.name}\n再选一次当前账号可取消` : `${item.name}\n点击切换账号`;
   }
   function openTargetMenu(kind) {
     const menu = $('#target-menu'), item = selected();
@@ -128,18 +137,22 @@ export function createAccountSwitching({ renderAccountUsage, readAccountUsage = 
     const all = state.instances.filter(profile => !profile.archived);
     const group = item.conversations?.find(row => row.sessionId === item.sessionId)?.handoffGroup;
     const linked = profile => group && profile.conversations?.some(row => row.handoffGroup === group);
-    const pick = list => list.find(p => linked(p) && !unavailable(p)) || list.find(p => !unavailable(p));
+    const pick = list => {
+      const open = list.filter(p => !unavailable(p)), funded = open.filter(p => !spent(p));
+      return funded.find(linked) || funded[0] || open.find(linked) || open[0];
+    };
+    const hintFor = profile => [spent(profile) && '额度可能已用完', linked(profile) && '继续已有会话'].filter(Boolean).join(' · ');
     let rows;
     if (kind === 'cli') {
       const families = [...new Set(all.map(family))];
       rows = families.map(id => {
         const members = all.filter(p => family(p) === id), mine = id === family(item), best = pick(members);
-        return { label: providers[id]?.name || id, icon: providers[id]?.icon, active: mine, hint: mine ? '' : !best ? '无可用账号' : linked(best) ? '继续已有会话' : '', disabled: !mine && !best, target: mine ? null : best, pick: () => mine ? undefined : switchChatAccount(best, 'cli') };
+        return { label: providers[id]?.name || id, icon: providers[id]?.icon, active: mine, hint: mine ? '' : !best ? '无可用账号' : hintFor(best), disabled: !mine && !best, target: mine ? null : best, pick: () => mine ? undefined : switchChatAccount(best, 'cli') };
       });
     } else {
       rows = all.filter(p => family(p) === family(item)).map(p => {
         const mine = p.id === item.id, reason = mine ? '' : unavailable(p), queued = pending?.current() && pending.targetId === p.id;
-        return { label: p.name, target: p, active: mine, hint: queued ? '完成后切换' : reason || (!mine && linked(p) ? '继续已有会话' : ''), disabled: !!reason, pick: () => switchChatAccount(p) };
+        return { label: p.name, target: p, active: mine, hint: queued ? '完成后切换' : reason || (mine ? '' : hintFor(p)), disabled: !!reason, pick: () => switchChatAccount(p) };
       });
     }
     const note = !idle() && item.sessionId ? '<div class="target-note">任务进行中：选择后将在完成时自动切换</div>' : '';
@@ -170,7 +183,8 @@ export function createAccountSwitching({ renderAccountUsage, readAccountUsage = 
   const failedSwitch = new Set(); // `${profile}:${session}>${target}` pairs that already failed
   async function maybeAutoSwitch(item) {
     if (autoSwitching || !poolAuto() || item.id !== state.selected || !item.sessionId || !idle()) return;
-    if (!exhausted(item, readAccountUsage(item.id))) return;
+    if (!spent(item)) return void pickedSpent.delete(item.id);
+    if (pickedSpent.has(item.id)) return;
     const key = `${item.id}:${item.sessionId}`;
     const target = nextAccount(state.instances.filter(p => !failedSwitch.has(`${key}>${p.id}`)), item, readAccountUsage);
     if (!target) return;

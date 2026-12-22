@@ -7,7 +7,7 @@
 .model-controls .setting-pending { animation: 1.6s ease-in-out 0s infinite normal none running history-breathe; }
 }
 @layer structure {
-.effort-menu { position: absolute; bottom: calc(100% + 8px); left: 0px; z-index: var(--layer-composer-menu); min-width: 120px; max-height: 240px; overflow: auto; padding: 5px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-5); box-shadow: var(--palette-neutral-67) 0px 6px 20px; }
+.effort-menu { position: absolute; bottom: calc(100% + 8px); left: var(--menu-shift, 0px); z-index: var(--layer-composer-menu); min-width: 120px; max-height: 240px; overflow: auto; padding: 5px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-5); box-shadow: var(--palette-neutral-67) 0px 6px 20px; }
 .effort-menu [aria-pressed="true"] { background: var(--selection-bg, var(--panel2)); color: var(--green); }
 .effort-menu .effort-option, .model-menu .model-menu-item { display: flex; align-items: center; gap: var(--space-8); width: 100%; border: 0; box-shadow: none; padding: 9px var(--space-8); text-align: start; }
 .effort-option .model-default-badge { margin-inline-start: 0; }

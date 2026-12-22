@@ -388,14 +388,16 @@ export function setupChannels({ $, toast, fishAudio = false, elevenLabs = false 
           confirmLabel: '保存',
           body: `<div class="channel-rename-heading">
             <label for="channel-rename-input">频道名称</label>
-            ${channel?.authorized ? '<button type="button" class="compact-action" data-confirm-choice="sync-name" title="用 YouTube 上的频道名更新本地名称">同步频道名</button>' : ''}
+            ${channel?.authorized ? '<button type="button" class="compact-action" data-confirm-choice="sync-name" title="用 YouTube 上的频道名称和头像更新本地">同步名称和头像</button>' : ''}
           </div><input id="channel-rename-input" type="text" value="${esc(channel?.name || id)}">`,
           collect: modal => ({ name: modal.querySelector('#channel-rename-input').value.trim() }),
         });
         if (result === false) return;
         if (result === 'sync-name') {
           const synced = await api(`${endpoint}/sync-name`, 'POST');
-          toast(synced.status === 'active' ? `频道名已同步：${synced.name}` : '频道已失联，请重新授权');
+          toast(synced.status !== 'active' ? '频道已失联，请重新授权'
+            : synced.avatarSynced ? `频道名称和头像已同步：${synced.name}`
+              : `频道名称已同步：${synced.name}；头像没有取到，可稍后再试`);
         } else {
           if (!result.name) { toast('请输入频道名称'); return; }
           await api(endpoint, 'PATCH', { name: result.name });

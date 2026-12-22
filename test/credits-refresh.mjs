@@ -63,7 +63,7 @@ try {
   now += 15 * 60000;
   await credits.refreshCredits(false, item, true);
   assert.equal(visible.dataset.stale, '', 'automatic Claude failure marks the old numbers');
-  assert.match(visible.title, /本次刷新失败\n无法连接本地服务/);
+  assert.match(visible.title, /^额度刷新失败\n无法连接本地服务/);
   fail = false;
   globalThis.fetch = async () => ({ ok: true, json: async () => ({ usage: { provider: 'claude', rateLimits: {} } }) });
   await credits.refreshCredits(true);
@@ -99,11 +99,11 @@ try {
   model = { value: 'gpt-oss-120b' };
   completeRefresh({ ok: true, json: async () => ({ usage }) });
   await refresh;
-  assert.equal(visible.textContent, '5H40%— · 周30%—', 'refresh uses the model selected when it completes');
-  assert.match(visible.title, /^Claude and GPT models/);
+  assert.equal(visible.textContent, '5H40%周30%', 'refresh uses the model selected when it completes');
+  assert.match(visible.title, /^剩余额度 · Claude and GPT models\n5 小时 40%\n每周 30%\n点击刷新$/);
   model = { value: 'gemini-3.1-pro' };
   credits.renderCreditPlaceholder();
-  assert.equal(visible.textContent, '5H80%2小时 · 周70%6天', 'model changes use the existing quota snapshot');
+  assert.equal(visible.textContent, '5H80%2h周70%6d', 'model changes use the existing quota snapshot');
   model = { value: 'unknown' };
   credits.renderCreditPlaceholder();
   assert.equal(visible.textContent, '额度 —');
