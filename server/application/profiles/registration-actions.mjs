@@ -20,7 +20,7 @@ export function createAccountRegistrationActions({ createZip, readZip, toolSetti
         const profile = validateProfileEntry(entry);
         if (profile.proxyUri) profile.proxyUri = JSON.stringify(parseProxy(profile.proxyUri));
         const id = randomUUID().slice(0, 8);
-        item = { id, name: uniqueProfileName(profile.name, [...instances.values(), ...created]), provider: profile.provider, ...(profile.ccrUrl ? { ccrUrl: profile.ccrUrl } : {}), settings: profile.settings, settingsSource: profile.settingsSource, proxyUri: profile.proxyUri, proxyEnabled: profile.proxyEnabled, codexPath: 'codex', kiroPath: 'kiro-cli', singboxPath: 'sing-box', simulation: false, cwd: sharedWorkspace };
+        item = { id, name: uniqueProfileName(profile.name, profile.provider, [...instances.values(), ...created]), provider: profile.provider, ...(profile.ccrUrl ? { ccrUrl: profile.ccrUrl } : {}), settings: profile.settings, settingsSource: profile.settingsSource, proxyUri: profile.proxyUri, proxyEnabled: profile.proxyEnabled, codexPath: 'codex', kiroPath: 'kiro-cli', singboxPath: 'sing-box', simulation: false, cwd: sharedWorkspace };
         ensureProfile(id); await restoreProfile(profile, instanceHome(id));
         created.push(item);
       } catch (error) {
@@ -147,7 +147,7 @@ export function createAccountRegistrationActions({ createZip, readZip, toolSetti
         if (['deepseek', 'ccr'].includes(item.provider) && !item.simulation) saveDeepseekCredentials(instanceHome(id), data.apiKey, item.provider);
       } catch (error) { profileFiles.discardProfile(id); throw error; }
       item.name = item.name
-        ? uniqueProfileName(item.name, instances.values())
+        ? uniqueProfileName(item.name, provider, instances.values())
         : defaultProfileName(provider, instances.values(), systemMode);
       try { profileState.put(item); save(); } catch (error) { profileState.remove(item.id); profileFiles.discardProfile(id); throw error; }
       return actionResult(201, { instance: sanitize(item), loginImported: importResult?.loginImported });

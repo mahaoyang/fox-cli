@@ -123,6 +123,7 @@ const agyChoices = [
 assert.deepEqual(antigravityModelPrice(agyChoices[0]), [3, 15, .15]);
 assert.deepEqual(antigravityModelPrice(agyChoices[1]), [4, 20, .2]);
 assert.deepEqual(antigravityModelPrice(agyChoices[2]), [1.5, 7.5, .075]);
+assert.deepEqual(antigravityModelPrice({ value: 'gemini-helium', name: 'Gemini Helium' }), [1.5, 7.5, .075]);
 assert.equal(antigravityModelPrice(agyChoices[3]), null);
 assert.equal(antigravityModelPrice(agyChoices[4]), null);
 assert.equal(antigravityModelPrice(agyChoices[5]), null);

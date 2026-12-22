@@ -40,7 +40,7 @@ export function createAccountProfileActions({ durableTasks, profileFiles, listAt
         markDisconnected(id); publish(id, 'status', { status: 'stopped', loginPending: false });
       }
       if (item.provider === 'ccr') item.ccrUrl = ccrUrl;
-      item.settings = nextSettings; if (data.settings) item.settingsSource = 'remembered'; item.name = uniqueProfileName(data.name || item.name, instances.values(), id); item.codexPath = data.codexPath || item.codexPath; item.kiroPath = data.kiroPath || item.kiroPath; item.singboxPath = data.singboxPath || item.singboxPath; if (data.proxyUri !== undefined) item.proxyUri = data.proxyUri; if (data.proxyEnabled !== undefined) item.proxyEnabled = Boolean(data.proxyEnabled); save(); return actionResult(200, { instance: sanitize(item), loginImported: importResult?.loginImported }); }
+      item.settings = nextSettings; if (data.settings) item.settingsSource = 'remembered'; item.name = uniqueProfileName(data.name || item.name, item.provider, instances.values(), id); item.codexPath = data.codexPath || item.codexPath; item.kiroPath = data.kiroPath || item.kiroPath; item.singboxPath = data.singboxPath || item.singboxPath; if (data.proxyUri !== undefined) item.proxyUri = data.proxyUri; if (data.proxyEnabled !== undefined) item.proxyEnabled = Boolean(data.proxyEnabled); save(); return actionResult(200, { instance: sanitize(item), loginImported: importResult?.loginImported }); }
 
       if (command === 'delete') return await lifecycle.exclusive(id, async () => {
         if (durableTasks?.blocks({ profileId: id })) return actionResult(409, { error: '请先结束该账号的后台任务' });

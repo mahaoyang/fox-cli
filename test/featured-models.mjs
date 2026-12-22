@@ -51,6 +51,11 @@ assert.deepEqual(values(featuredModels(antigravity, 'MODEL_GEMINI_4_NEON')), [
 ], 'Antigravity shows standalone Gemini/Claude models before Orchestrator modes');
 assert.ok(values(featuredModels(antigravity, 'MODEL_ORCHESTRATOR_NEON')).includes('MODEL_ORCHESTRATOR_NEON'), 'a selected Orchestrator mode still stays visible');
 
+// The catalog agy 1.6 returns: Helium carries no number but belongs to the current generation.
+const agy = make('gemini-4-neon', 'gemini-4-carbon', 'gemini-helium', 'gemini-4-hydrogen', 'gemini-pro-orchestrator-neon', 'gemini-pro-orchestrator', 'claude-opus-5-5', 'claude-sonnet-5-5');
+assert.deepEqual(values(featuredModels(agy, 'gemini-4-neon')), ['claude-opus-5-5', 'claude-sonnet-5-5', 'gemini-4-neon', 'gemini-4-carbon', 'gemini-helium']);
+assert.deepEqual(values(sortByRelease(agy)).slice(-2), ['gemini-pro-orchestrator-neon', 'gemini-pro-orchestrator']);
+
 // Codex: unversioned research models must not jump ahead of versioned GPT releases.
 const codex = make('gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna', 'gpt-5.6-cyber', 'gpt-rosalind-research', 'gpt-rosalind-discovery');
 const codexShown = values(featuredModels(codex, 'gpt-6.1-sol'));

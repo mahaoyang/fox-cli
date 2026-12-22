@@ -1,11 +1,13 @@
 import { browserPreference, rememberBrowserPreference } from '../../core/preferences.js';
 
 // The compact picker shows a few models; the rest expand in place.
-// Nothing here is a hand-kept list: order and selection come from the catalog itself
+// Apart from UNNUMBERED_RELEASES, nothing here is a hand-kept list: order and selection come from the catalog itself
 // (routing aliases first, then newest versioned releases across brands/families, then other unversioned modes)
 // plus what this browser actually used.
 const FEATURED_LIMIT = 5;
 const RECENT_LIMIT = 3;
+// Current models whose vendor dropped the number from the id; ranked with the generation they ship in.
+const UNNUMBERED_RELEASES = { 'gemini-helium': { family: 'gemini-helium', score: 400 } };
 const ROUTING_ALIAS = /^(?:auto|default)$/i;
 
 function isRoutingAlias(model) {
@@ -23,7 +25,7 @@ function parseRelease(raw) {
 
 // "claude-opus-5-5-20260301" -> { family: 'opus', score: 505 }; models without a version score -1.
 export function modelRelease(model) {
-  const primary = parseRelease(model?.value);
+  const primary = UNNUMBERED_RELEASES[String(model?.value ?? '').toLowerCase()] || parseRelease(model?.value);
   if (primary.score >= 0 || isRoutingAlias(model)) return primary;
   for (const fallback of [model?.resolvedModel, model?.name]) {
     if (!fallback) continue;

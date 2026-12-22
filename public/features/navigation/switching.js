@@ -108,11 +108,6 @@ export function createAccountSwitching({ renderAccountUsage, readAccountUsage = 
     void switchChatAccount(target, 'tab');
     return true;
   }
-  // The icon already names the CLI: "Claude Code Local" reads as "Local" beside it. Menus and hover keep full names.
-  const barAccountName = profile => {
-    const cli = providerFor(profile).name + ' ', name = profile.name;
-    return name.toLowerCase().startsWith(cli.toLowerCase()) && name.slice(cli.length).trim() ? name.slice(cli.length).trim() : name;
-  };
   function renderChatTarget() {
     const item = selected();
     const activeSwitch = switching?.current() ? switching : null;
@@ -124,7 +119,7 @@ export function createAccountSwitching({ renderAccountUsage, readAccountUsage = 
     $('#cli-select').innerHTML = item ? `<img class="provider-icon ${esc(cli.id)}-icon" src="${esc(cli.icon)}" alt="${esc(cli.name)}">${busyKind('cli') ? swap : ''}` : '—';
     $('#cli-select').classList.toggle('is-switching', !!item && busyKind('cli'));
     $('#cli-select').title = item ? cli.name : '切换 CLI';
-    $('#account-select').innerHTML = item ? `${esc(target ? `${barAccountName(item)} → ${barAccountName(target)}` : barAccountName(shown || item))}${busyKind('account') ? swap : ''}` : '—';
+    $('#account-select').innerHTML = item ? `${esc(target ? `${item.name} → ${target.name}` : (shown || item).name)}${busyKind('account') ? swap : ''}` : '—';
     $('#account-select').classList.toggle('is-switching', !!item && busyKind('account'));
     $('#cli-select').disabled = $('#account-select').disabled = !item;
     $('#cli-select').setAttribute('aria-busy', String(!!item && busyKind('cli'))); $('#account-select').setAttribute('aria-busy', String(!!item && busyKind('account')));

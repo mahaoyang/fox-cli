@@ -1,3 +1,4 @@
+import { uniqueProfileName } from '../shared/policies/names.js';
 import { ensureWorkspace } from '../server/infrastructure/files/paths.mjs';
 import { resolveSystemBinary } from '../server/infrastructure/processes/installed-binary.mjs';
 import { agentEnv } from '../server/infrastructure/processes/agent-env.mjs';
@@ -64,15 +65,22 @@ try {
   assert.equal(created.value.instance.name, 'Host Claude');
 
   for (const [systemMode, name] of [
-    [false, 'Claude'],
-    [false, 'Claude-1'],
-    [true, 'Claude Local'],
-    [true, 'Claude Local-1'],
-    [false, 'Claude-2'],
+    [false, 'CC'],
+    [false, 'CC1'],
+    [true, 'CCL'],
+    [true, 'CCL1'],
+    [false, 'CC2'],
   ]) {
     const result = await register({ operation: 'create-profile', input: { provider: 'claude', systemMode } });
     assert.equal(result.value.instance.name, name);
   }
+
+  // Every CLI is its own namespace; clashes inside one take a bare number.
+  const own = [{ id: 'a', provider: 'claude', name: 'Work' }, { id: 'b', provider: 'claude', name: 'Team 7' }];
+  assert.equal(uniqueProfileName('Work', 'codex', own), 'Work');
+  assert.equal(uniqueProfileName('work', 'claude', own), 'work1');
+  assert.equal(uniqueProfileName('Team 7', 'claude', own), 'Team 7 1');
+  assert.equal(uniqueProfileName('Work', 'claude', own, 'a'), 'Work');
 
   // Rejects systemMode for API providers, simulation combo, and importPath
   await assert.rejects(() => register({ operation: 'create-profile', input: { provider: 'deepseek', systemMode: true } }), /不支持本机系统模式/);

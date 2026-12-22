@@ -18,11 +18,12 @@ const CODEX_PRICES = Object.freeze({
 });
 // Antigravity standard speed, short-context USD / 1M tokens: [input, output, cached input].
 // Sources: Google Gemini API pricing and Anthropic Claude API pricing.
-// Checked 2026-12-04. Update this table when validating Antigravity CLI upgrades.
+// Checked 2026-12-22. Update this table when validating Antigravity CLI upgrades.
 // Orchestrator modes have no standalone API price and intentionally resolve to '价格未知'.
 const ANTIGRAVITY_PRICES = Object.freeze({
   'gemini-4-carbon': [4, 20, .2],
   'gemini-4-neon': [3, 15, .15],
+  'gemini-helium': [1.5, 7.5, .075],
   'gemini-4-hydrogen': [1.5, 7.5, .075],
 });
 const cacheKey = 'fox-cli.codex-prices.v1';
