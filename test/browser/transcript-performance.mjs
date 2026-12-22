@@ -12,6 +12,30 @@ try {
     await route.fulfill({ contentType, body });
   });
   await page.goto('http://fox.test/');
+  const switches = await page.evaluate(async () => {
+    const { createTranscriptRenderer, clearTranscript } = await import('/features/conversation/transcript-renderer.js');
+    const draw = createTranscriptRenderer(), box = document.createElement('div');
+    const messages = [
+      { role: 'tool', title: 'tool', output: 'result' },
+      { role: 'assistant', text: '# Section\n\n' + 'section '.repeat(100) },
+    ];
+    const show = owner => {
+      draw(box, messages, 0, { owner, quiet: 'fold' });
+      return [box.querySelector('.quiet-summary').getAttribute('aria-expanded'), ...Array.from(box.querySelectorAll('details'), d => d.open)];
+    };
+    const toggle = () => {
+      box.querySelector('.quiet-summary').click();
+      for (const d of box.querySelectorAll('details')) d.open = !d.open;
+    };
+    show('a:1');
+    toggle();
+    clearTranscript(box);
+    const other = show('a:2'), restored = show('a:1');
+    toggle();
+    show('a:2');
+    return [other, restored, show('a:1')];
+  });
+  assert.deepEqual(switches, [['false', false, false], ['true', true, true], ['false', false, false]]);
   const links = await page.evaluate(async () => {
     const { renderMarkdown } = await import('/ui/markdown.js');
     const output = document.createElement('div');

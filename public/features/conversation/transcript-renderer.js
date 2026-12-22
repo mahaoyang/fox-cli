@@ -13,7 +13,14 @@ export function clearTranscript(box) {
 // Retain unchanged DOM, including disclosure state and text selections, during streaming.
 export function createTranscriptRenderer() {
   let source, records = new Map(), pendingNode;
-  const expanded = new Set();
+  const sessions = new Map();
+  let expanded = new Set(), details = new Map();
+  function rememberDetails(key, node) {
+    const open = new Set([...node.querySelectorAll('details[data-detail][open]')].map(detail => detail.dataset.detail));
+    if (node.matches('details[data-detail][open]')) open.add(node.dataset.detail);
+    if (open.size) details.set(key, open);
+    else details.delete(key);
+  }
   const summaries = new Map();
   const isProcess = message => message.role === 'tool' || message.role === 'thought';
   // Quiet mode: a run of tool/thought rows that is still running shows only its last step (earlier ones fold into it).
@@ -108,11 +115,18 @@ export function createTranscriptRenderer() {
         foldRuns(lastArgs[1], lastArgs[2], lastArgs[3], lastArgs[4]);
       });
     }
-    if (source !== owner) { source = owner; records.clear(); summaries.clear(); expanded.clear(); pendingNode = null; clearTranscript(box); }
-    // A session reload may render an empty state without changing its owner.
-    // Invalidate detached records before rebuilding the transcript.
-    if ([...records.values()].some(record => record.node.parentNode !== box)) {
-      records.clear(); pendingNode = null;
+    // History loading may detach the old nodes before the next session renders.
+    if (source !== owner || [...records.values()].some(record => record.node.parentNode !== box)) {
+      for (const [key, record] of records) rememberDetails(key, record.node);
+      if (source !== owner) {
+        if (expanded.size || details.size) sessions.set(source, { expanded, details });
+        const saved = sessions.get(owner);
+        sessions.delete(owner);
+        expanded = saved?.expanded ?? new Set();
+        details = saved?.details ?? new Map();
+        source = owner;
+      }
+      records.clear(); summaries.clear(); pendingNode = null;
     }
     if (!records.size) clearTranscript(box);
     const visible = new Set();
@@ -122,8 +136,8 @@ export function createTranscriptRenderer() {
       const values = [message.role, message.text, message.title, message.status, message.input, message.output, message.error, message.final, message.credits, message.creditsEstimated, busy && index === messages.length - 1];
       let record = records.get(key);
       if (!record || values.some((value, i) => value !== record.values[i])) {
-        const openDetails = new Set([...record?.node.querySelectorAll('details[data-detail][open]') || []].map(node => node.dataset.detail));
-        if (record?.node.matches('details[data-detail][open]')) openDetails.add(record.node.dataset.detail);
+        if (record) rememberDetails(key, record.node);
+        const openDetails = details.get(key) ?? new Set();
         const template = document.createElement('template');
         template.innerHTML = renderTranscriptMessage(message, index, { openDetails, streaming: values.at(-1) });
         const node = template.content.firstElementChild;
@@ -135,7 +149,7 @@ export function createTranscriptRenderer() {
       bindMessagePaths(record.node, messages, message, profileId, sessionId);
       visible.add(key);
     }
-    for (const [index, record] of records) if (!visible.has(index)) { record.node.remove(); records.delete(index); }
+    for (const [index, record] of records) if (!visible.has(index)) { rememberDetails(index, record.node); record.node.remove(); records.delete(index); }
     foldRuns(messages, start, quiet, busy);
     if (!pending) { pendingNode?.node.remove(); pendingNode = null; }
     else {
