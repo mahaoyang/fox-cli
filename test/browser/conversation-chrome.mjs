@@ -42,11 +42,11 @@ try {
     }, null, { timeout: 3000 });
     const boxes = await tabs.evaluateAll(items => items.map(item => { const r = item.getBoundingClientRect(); return [r.left, r.top]; }));
     assert.ok(boxes.every(([x, y], i) => !i || (x === boxes[i - 1][0] && y > boxes[i - 1][1])), 'tabs stack in one column');
-    // The plus sign's ink (5/24 into its box) starts where the session names start; the search box fills the rest of the row.
+    // The plus box is indented to just 6px left of the session names; the search box fills the rest of the row.
     const add = await page.evaluate(() => {
-      const icon = document.querySelector('#session-tab-new .lucide').getBoundingClientRect(), search = document.querySelector('#session-search').getBoundingClientRect();
+      const plus = document.querySelector('#session-tab-new').getBoundingClientRect(), search = document.querySelector('#session-search').getBoundingClientRect();
       const range = document.createRange(); range.selectNodeContents(document.querySelector('#session-tabs > .session-tab'));
-      return { delta: icon.left + icon.width * 5 / 24 - range.getBoundingClientRect().left, search: search.width, slack: document.querySelector('.session-strip').getBoundingClientRect().right - search.right };
+      return { delta: range.getBoundingClientRect().left - plus.left - 6, search: search.width, slack: document.querySelector('.session-strip').getBoundingClientRect().right - search.right };
     });
     assert.ok(Math.abs(add.delta) < 1 && add.search >= 48 && Math.abs(add.slack) < 1, `${width}: ${JSON.stringify(add)}`);
     // The selected fill lines up with the plus box on the left, the search box on the right, and matches their height.

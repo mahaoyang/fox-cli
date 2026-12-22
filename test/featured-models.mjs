@@ -55,6 +55,12 @@ assert.ok(values(featuredModels(antigravity, 'MODEL_ORCHESTRATOR_NEON')).include
 const agy = make('gemini-4-neon', 'gemini-4-carbon', 'gemini-helium', 'gemini-4-hydrogen', 'gemini-pro-orchestrator-neon', 'gemini-pro-orchestrator', 'claude-opus-5-5', 'claude-sonnet-5-5');
 assert.deepEqual(values(featuredModels(agy, 'gemini-4-neon')), ['claude-opus-5-5', 'claude-sonnet-5-5', 'gemini-4-neon', 'gemini-4-carbon', 'gemini-helium']);
 assert.deepEqual(values(sortByRelease(agy)).slice(-2), ['gemini-pro-orchestrator-neon', 'gemini-pro-orchestrator']);
+// Its Claude models and Orchestrator modes stay behind "more", even when used recently, unless one is selected.
+const gemini = ['gemini-4-neon', 'gemini-4-carbon', 'gemini-helium', 'gemini-4-hydrogen'];
+assert.deepEqual(values(featuredModels(agy, 'gemini-4-neon', { provider: 'antigravity', recent: ['claude-opus-5-5'] })), gemini);
+assert.deepEqual(values(featuredModels(agy, 'claude-opus-5-5', { provider: 'antigravity' })), [...gemini, 'claude-opus-5-5']);
+assert.ok(values(featuredModels(agy, 'gemini-pro-orchestrator', { provider: 'antigravity' })).includes('gemini-pro-orchestrator'));
+assert.deepEqual(values(sortByRelease(agy, 'antigravity')), [...gemini, 'claude-opus-5-5', 'claude-sonnet-5-5', 'gemini-pro-orchestrator-neon', 'gemini-pro-orchestrator']);
 
 // Codex: unversioned research models must not jump ahead of versioned GPT releases.
 const codex = make('gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna', 'gpt-5.6-cyber', 'gpt-rosalind-research', 'gpt-rosalind-discovery');

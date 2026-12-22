@@ -86,8 +86,8 @@ export function createModelsController({ state, selected, conversationScope, res
     const models = modelChoices();
     const featured = item?.provider === 'claude' && models.some(model => model.overflow)
       ? models.filter(model => !model.overflow)
-      : featuredModels(models, currentValue, { recent: recentModels(item?.provider) });
-    const shown = expanded ? sortByRelease(models) : featured, hidden = models.length - shown.length;
+      : featuredModels(models, currentValue, { recent: recentModels(item?.provider), provider: item?.provider });
+    const shown = expanded ? sortByRelease(models, item?.provider) : featured, hidden = models.length - shown.length;
     const showPrices = !!pricing?.hasPrices(item), showRate = showRateOf(item);
     const rows = shown.map(o => {
       const active = o.value === currentValue;

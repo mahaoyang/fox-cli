@@ -1,7 +1,7 @@
 import { browserPreference, rememberBrowserPreference } from '../../core/preferences.js';
 
 // The compact picker shows a few models; the rest expand in place.
-// Apart from UNNUMBERED_RELEASES, nothing here is a hand-kept list: order and selection come from the catalog itself
+// Apart from UNNUMBERED_RELEASES and isShelved, nothing here is a hand-kept list: order and selection come from the catalog itself
 // (routing aliases first, then newest versioned releases across brands/families, then other unversioned modes)
 // plus what this browser actually used.
 const FEATURED_LIMIT = 5;
@@ -9,6 +9,10 @@ const RECENT_LIMIT = 3;
 // Current models whose vendor dropped the number from the id; ranked with the generation they ship in.
 const UNNUMBERED_RELEASES = { 'gemini-helium': { family: 'gemini-helium', score: 400 } };
 const ROUTING_ALIAS = /^(?:auto|default)$/i;
+
+// Antigravity recommends its Gemini models only. Claude and Orchestrator modes are listed last, and only when expanded unless selected.
+const isShelved = (model, provider) => provider === 'antigravity' && !isRoutingAlias(model)
+  && (modelBrand(model) === 'claude' || modelRelease(model).score < 0);
 
 function isRoutingAlias(model) {
   return ROUTING_ALIAS.test(String(model?.value ?? '').trim());
@@ -48,16 +52,17 @@ function releaseTier(entry) {
 
 // Routing aliases (auto, default) stay at the top; versioned models follow newest first;
 // other unversioned entries (e.g. orchestrator/research modes) follow in catalog order.
-export function sortByRelease(models) {
-  return models.map((model, index) => ({ model, index, alias: isRoutingAlias(model), ...modelRelease(model) }))
-    .sort((a, b) => releaseTier(a) - releaseTier(b) || b.score - a.score || a.index - b.index)
+export function sortByRelease(models, provider) {
+  return models.map((model, index) => ({ model, index, alias: isRoutingAlias(model), shelved: isShelved(model, provider), ...modelRelease(model) }))
+    .sort((a, b) => a.shelved - b.shelved || releaseTier(a) - releaseTier(b) || b.score - a.score || a.index - b.index)
     .map(entry => entry.model);
 }
 
 // Selected, CLI default, routing aliases, newest per brand, and recently used models stay visible;
 // then round-robin newest of each versioned family per brand; then the rest in release order.
-export function featuredModels(models, currentValue, { recent = [], limit = FEATURED_LIMIT } = {}) {
-  const ordered = sortByRelease(models);
+export function featuredModels(models, currentValue, { recent = [], limit = FEATURED_LIMIT, provider } = {}) {
+  const ordered = sortByRelease(models, provider)
+    .filter(model => !isShelved(model, provider) || model.value === currentValue || model.isDefault === true);
   if (ordered.length <= limit) return ordered;
   const picked = new Set();
   const pin = model => { if (model && picked.size < limit) picked.add(model); };
