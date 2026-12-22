@@ -127,8 +127,9 @@
 .session-tabs { display: flex; align-items: flex-end; gap: 2px; padding: 0 9px; min-width: 0; overflow-x: auto; scrollbar-width: none; align-self: flex-end; }
 .session-tabs::-webkit-scrollbar { display: none; }
 .session-tab { position: relative; display: inline-flex; align-items: center; flex: 0 0 auto; min-width: 64px; max-width: 168px; height: 32px; padding: 0 26px 0 15px; border: 0; border-radius: 8px 8px 0 0; background: transparent; color: var(--muted); font-size: var(--font-size-13); cursor: pointer; }
-.session-tab:not(.active):hover { background: color-mix(in oklch, var(--bg), var(--text) 5%); color: var(--text); }
-.session-tab.active { background: color-mix(in oklch, var(--bg), var(--text) 9%); color: var(--text); }
+.session-tab:not(.active):hover { background: color-mix(in oklch, var(--text) 7%, transparent); color: var(--text); }
+/* Translucent lift, not an opaque --bg mix: it must stay visible over acrylic / mica backdrops. */
+.session-tab.active { background: color-mix(in oklch, var(--text) 18%, transparent); color: var(--text); }
 .session-tab .tab-label { overflow: hidden; white-space: nowrap; flex: 1 1 auto; text-align: left; }
 .session-tab .tab-dot { position: absolute; left: 6px; top: 50%; transform: translateY(-50%); display: none; box-sizing: border-box; width: 4px; min-width: 4px; max-width: 4px; height: 4px; min-height: 4px; max-height: 4px; aspect-ratio: 1 / 1; padding: 0; border-radius: 50%; background: var(--dot-selected-connected); }
 .session-tab .tab-dot[data-state="running"] { display: block; animation: tab-dot-breathe 2.2s ease-in-out infinite; }
@@ -146,7 +147,7 @@
 .session-tab.sortable-ghost { border: 0 !important; border-radius: 8px 8px 0 0; opacity: .45 !important; }
 .session-tab.sortable-drag { box-shadow: 0 4px 14px color-mix(in oklch, var(--text) 18%, transparent); }
 .tab-add { align-self: flex-end; margin-bottom: 0; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 32px; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 8px 8px 0 0; background: transparent; color: var(--muted); }
-.tab-add:hover { background: color-mix(in oklch, var(--bg), var(--text) 5%); color: var(--text); }
+.tab-add:hover { background: color-mix(in oklch, var(--text) 7%, transparent); color: var(--text); }
 .tab-add .lucide { width: 15px; height: 15px; }
 .session-tabs:empty + .tab-add::after { content: "新建会话"; margin-left: 4px; white-space: nowrap; font-size: var(--font-size-12); }
 .session-tabs:empty + .tab-add { width: auto; padding: 0 8px; }
