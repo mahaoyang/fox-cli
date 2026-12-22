@@ -205,7 +205,7 @@ const modelUsage = createModelUsage({
 function composerModel() { return modelUsage.composerModel(); }
 function renderUsage() { modelUsage.render(); }
 const quietMode = createQuietMode({ onChange: () => renderMessages() });
-bindTranscriptCopy({ includeFolded: () => !quietMode.mode() });
+bindTranscriptCopy({ quietMode: quietMode.mode });
 const conversationView = createConversationView({
   onModelLock(scope) {
     if ((state.modelLock ?? null) === scope) return;

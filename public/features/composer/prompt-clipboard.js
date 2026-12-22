@@ -56,19 +56,37 @@ export function readPromptClipboard(data) {
 }
 
 // Copying chips out of the transcript or history preview.
-export function bindTranscriptCopy({ roots = '.messages, #history-preview-messages', doc = document, includeFolded = () => false } = {}) {
+export function bindTranscriptCopy({ roots = '.messages, #history-preview-messages', doc = document, quietMode = () => false } = {}) {
   doc.addEventListener('copy', event => {
     const selection = doc.getSelection?.();
     if (!selection?.rangeCount || selection.isCollapsed) return;
     const range = selection.getRangeAt(0), host = range.commonAncestorContainer;
     if (!(host.nodeType === 1 ? host : host.parentElement)?.closest(roots)) return;
-    const fragment = range.cloneContents();
-    // Expand only the selected copy. Live disclosures and scroll position stay untouched.
-    const expand = includeFolded();
-    if (!expand) fragment.querySelectorAll('.quiet-hidden').forEach(node => node.remove());
+    const quiet = quietMode();
+    const stepSelector = quiet === 'fold'
+      ? '.tool-card:not([open]), .thought-card:not([open]), .quiet-hidden, .quiet-more'
+      : '.tool-card, .thought-card, .quiet-hidden, .quiet-more';
+    const ancestor = host.nodeType === 1 ? host : host.parentElement;
+    if (quiet && ancestor.closest(stepSelector)) {
+      event.preventDefault();
+      return;
+    }
+    // A selection ending on the last collapsed title misses its hidden siblings.
+    const copy = range.cloneRange();
+    const end = copy.endContainer;
+    const label = end.parentElement?.closest('.output-fold-label');
+    const fold = label?.closest('details.output-fold:not([open])');
+    if (fold && end === label.lastChild && copy.endOffset === label.textContent.length) {
+      copy.setEndAfter(fold);
+    }
+    const fragment = copy.cloneContents();
+    const omitted = !quiet ? [] : fragment.querySelectorAll(stepSelector);
+    for (const node of omitted) node.remove();
+    // Expand only the detached copy so the transcript keeps its scroll and disclosure state.
     const folded = fragment.querySelectorAll('details:not([open])');
-    if (expand) for (const detail of folded) detail.open = true;
-    if (!(expand && folded.length) && !fragment.querySelector('.prompt-file[data-token]')) return;
+    if (!omitted.length && !folded.length && !fragment.querySelector('.prompt-file[data-token]')) return;
+    for (const detail of folded) detail.open = true;
+    fragment.querySelectorAll('.output-expand-hint').forEach(node => node.remove());
     for (const chip of fragment.querySelectorAll('.prompt-file[data-token]')) chip.replaceWith(doc.createTextNode(chip.dataset.copyText || chip.dataset.token));
     // innerText needs a rendered element to keep the original line breaks.
     const holder = doc.createElement('div');

@@ -20,12 +20,12 @@ try {
  const page=await lease.browser.newPage({viewport:{width:1200,height:900}}), errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto(base);
  await page.waitForFunction(() => document.querySelector('#status-chip').textContent.includes('已连接'));
- for (const quiet of [false, true]) {
+ for (const quiet of [false, 'fold', 'hide']) {
    if (quiet) await page.click('#quiet-toggle');
    const result = await page.evaluate(() => {
      const box = document.createElement('div');
      box.className = 'messages';
-     box.innerHTML = 'outside A<details><summary>tool</summary><pre>inside</pre></details>B outside';
+     box.innerHTML = 'outside A<details class="output-fold"><summary>reply<span class="output-expand-hint">展开</span></summary><p>body</p></details><details class="tool-card"><summary>tool</summary><pre>inside</pre></details><details open class="thought-card"><summary>thought</summary><p>manual</p></details>B outside';
      document.body.append(box);
      const selection = getSelection();
      selection.setBaseAndExtent(box.firstChild, 8, box.lastChild, 1);
@@ -39,9 +39,12 @@ try {
    });
    assert.equal(result.open, false);
    assert.equal(result.text.includes('inside'), !quiet);
-   assert.match(result.text, /^A.*tool.*B$/s);
+   assert.match(result.text, /^A.*reply.*body.*B$/s);
+   assert.doesNotMatch(result.text, /展开/);
+   assert.equal(result.text.includes('tool'), !quiet);
+   assert.equal(result.text.includes("manual"), quiet !== "hide");
  }
- for (const icon of ['bell-off', 'bell', 'bell-minus', 'bell-off']) {
+ for (const icon of ['bell', 'bell-minus', 'bell-off']) {
    await page.click('#quiet-toggle');
    await page.mouse.move(600, 450);
    await page.waitForFunction(lit => {
