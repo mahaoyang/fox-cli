@@ -15,7 +15,7 @@ export function bindSortable(listSelector, itemSelector, onCommit, { filter = 'i
     event.stopImmediatePropagation();
   }, true);
 
-  Sortable.create(list, {
+  return Sortable.create(list, {
     draggable: itemSelector,
     animation: 180,
     easing: 'cubic-bezier(.2,.75,.25,1)',

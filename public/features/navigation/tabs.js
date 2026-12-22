@@ -3,10 +3,11 @@ import { api } from '../../core/api.js';
 import { bindSortable } from '../../ui/sortable.js';
 import { tabKey } from './tab-layout.js';
 import { createTabReplies } from './tab-replies.js';
+import { searchTabs } from './tab-search.js';
 // Vertical session list left of the splitter: one ordered list across accounts, kept in a browser preference.
 // Closing lives only in the context menu, so a stray click can never archive a session.
 export function createSessionTabs({ state, tabLayout, selectInstance, loadSession, archiveSessionTab, clearSession, switchLinkedTab }) {
-  bindSortable('#session-tabs', '.session-tab', tabLayout.reorder, { onSettled: renderSessionTabs });
+  const sortable = bindSortable('#session-tabs', '.session-tab', tabLayout.reorder, { onSettled: renderSessionTabs });
   const replies = createTabReplies({
     tabKey,
     selectedKey: () => tabKey(state.selected, state.instances.find(profile => profile.id === state.selected)?.sessionId),
@@ -47,14 +48,28 @@ export function createSessionTabs({ state, tabLayout, selectInstance, loadSessio
   let activeKey;
   // Hidden rows stay in the list, so reordering search results never drops the others.
   const search = $('#session-search');
+  // Results show best first through CSS order; the DOM keeps the user's own order, so dragging waits until the search ends.
   function filterTabs() {
-    const box = $('#session-tabs'), query = search.value.trim().toLowerCase();
-    for (const tab of box.children) tab.classList.toggle('hidden', !tab.querySelector('.tab-label').textContent.toLowerCase().includes(query));
+    const box = $('#session-tabs'), nodes = new Map([...box.children].map(node => [node.dataset.key, node]));
+    const results = searchTabs(search.value, tabLayout.list().filter(tab => nodes.has(tab.key)).map(({ key, profile, session }) => (
+      { key, title: session.title || '会话', hints: [profile.name, session.cwd?.split(/[\\/]/).filter(Boolean).at(-1)] })));
+    const ranks = new Map(results.map((item, index) => [item.key, index])), searching = Boolean(search.value.trim());
+    for (const [key, node] of nodes) {
+      node.classList.toggle('hidden', !ranks.has(key));
+      node.style.order = searching && ranks.has(key) ? ranks.get(key) : '';
+    }
+    sortable?.option('disabled', searching);
     updateOverflow(box);
+    return nodes.get(results[0]?.key);
   }
-  search.addEventListener('input', () => { closeMenu(); filterTabs(); });
+  search.addEventListener('input', () => { closeMenu(); filterTabs(); $('#session-tabs').scrollTop = 0; });
   search.addEventListener('keydown', event => {
-    if (event.key !== 'Escape' || event.isComposing) return;
+    if (event.isComposing) return;
+    if (event.key === 'Enter' && search.value.trim()) {
+      const best = filterTabs();
+      if (best && !best.classList.contains('active')) openSessionTab(best.dataset.profile, best.dataset.tabSession);
+    }
+    if (event.key !== 'Escape') return;
     event.stopPropagation();
     if (search.value) { search.value = ''; filterTabs(); } else search.blur();
   });

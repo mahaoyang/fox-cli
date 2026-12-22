@@ -325,7 +325,11 @@ export function createQueueService({ editLeaseMs = 180_000, cliThreshold = () =>
         const retry = control.steerRetry ??= { turn: turn.taskId, head: first.id, count: 0 };
         if (++retry.count <= STEER_RETRY_LIMIT) {
           retry.until = Date.now() + STEER_RETRY_MS;
-          setTimeout(() => { if (controllers.get(keyFor(id, sid)) === control) void drain(id, sid); }, STEER_RETRY_MS).unref();
+          setTimeout(() => {
+            // The timer can fire just before the wall clock reaches the deadline, so it lifts the wait itself.
+            retry.until = 0;
+            if (controllers.get(keyFor(id, sid)) === control) void drain(id, sid);
+          }, STEER_RETRY_MS).unref();
           return;
         }
       }

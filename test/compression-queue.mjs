@@ -495,7 +495,10 @@ console.log('PASS: steering and fallback batch by compression, preserve target a
   service.workChanged(profile.id, 'target');
   await setImmediate();
   assert.deepEqual(seen, ['start', 'steer:a'], 'no tight retry loop');
-  await new Promise(resolve => setTimeout(resolve, 900));
+  // Timers may fire a moment before the wall clock reaches the deadline; the retry must still happen.
+  const now = Date.now, frozen = now();
+  Date.now = () => frozen;
+  try { await new Promise(resolve => setTimeout(resolve, 900)); } finally { Date.now = now; }
   assert.deepEqual(seen, ['start', 'steer:a', 'steer:a'], 'retried during the same turn');
   assert.deepEqual(entry.workState.queue, []);
   finish();

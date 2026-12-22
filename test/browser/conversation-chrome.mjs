@@ -99,7 +99,7 @@ try {
   assert.ok(beside.gap >= 0 && beside.width >= 240 && beside.left >= 0, JSON.stringify(beside));
   await page.locator('#chat-align').press('Home');
 
-  // Searching filters by name, Esc restores the list, and opening a session the search hides clears it.
+  // Searching matches names loosely, best first, Esc restores the list, and opening a session the search hides clears it.
   const search = page.locator('#session-search'), shown = page.locator('#session-tabs > .session-tab:not(.hidden)');
   const named = await tabs.nth(3).getAttribute('data-tab-session');
   assert.ok((await page.request.patch(`${base}/api/instances/${instance.id}/session-title`, { data: { sessionId: named, title: 'Fox 搜索目标' } })).ok());
@@ -109,6 +109,20 @@ try {
   await shot('tab-search');
   await search.press('Escape');
   assert.deepEqual([await search.inputValue(), await shown.count()], ['', 8]);
+  // Pinyin with swapped words; the better match shows above although it comes later in the list, and Enter opens it.
+  const loose = await tabs.nth(1).getAttribute('data-tab-session');
+  assert.ok((await page.request.patch(`${base}/api/instances/${instance.id}/session-title`, { data: { sessionId: loose, title: '目标与搜索记录' } })).ok());
+  await tabs.nth(1).getByText('目标与搜索记录').waitFor();
+  await search.fill('搜索目标');
+  assert.deepEqual(await shown.evaluateAll(items => items.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top).map(item => item.dataset.tabSession)), [named, loose]);
+  await shot('tab-search-ranked');
+  await search.fill('mubiao fox');
+  await search.press('Enter');
+  await page.locator(`.session-tab.active[data-tab-session="${named}"]`).waitFor();
+  await search.press('Escape');
+  assert.deepEqual(await tabs.evaluateAll(items => items.map(item => item.style.order)), Array(8).fill(''));
+  await tabs.nth(7).click();
+  await page.locator(`.session-tab.active[data-tab-session="${sessionId}"]`).waitFor();
   await search.fill('fox');
   await shown.first().click();
   await page.locator(`.session-tab.active[data-tab-session="${named}"]`).waitFor();
