@@ -253,14 +253,14 @@ try {
  await page.keyboard.press('ArrowUp');
  const preview=page.locator('.prompt-history-preview');
  const chip=preview.locator('.prompt-file[data-kind=image]');
- assert.equal(await chip.locator('.prompt-file-name').textContent(),fileName);
+ assert.equal(await chip.locator('.prompt-file-name').textContent(),'图片');
  assert.equal(await chip.getAttribute('data-path'),filePath);
- assert.equal(await preview.textContent(),'Windows 要安装什么 <b>原样显示</b> '+fileName);
+ assert.equal(await preview.textContent(),'Windows 要安装什么 <b>原样显示</b> 图片');
  assert.equal(await preview.locator('b').count(),0);
  await page.keyboard.press('Enter');
  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
  assert.deepEqual(await state(),[historyText,historyText.length,historyText.length]);
- assert.equal(await page.locator('#prompt-input .prompt-file-name').textContent(),fileName);
+ assert.equal(await page.locator('#prompt-input .prompt-file-name').textContent(),'图片');
  // Expanding "更多模型" in the real popover must not close the menu via the document click listener.
  await page.evaluate(async()=>{
    const {createModelsController}=await import('/features/models/controller.js');

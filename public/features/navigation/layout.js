@@ -72,7 +72,7 @@ function initComposerFooter() {
       const starts = tops[i] - rowTop >= 12;
       if (starts) {
         rowTop = tops[i];
-        const iconPadding = item.matches('.composer-action') ? 3 : 0;
+        const iconPadding = item.matches('.composer-action, .session-channel-controls') ? 3 : 0;
         shift = i ? -parseFloat(getComputedStyle(item).marginInlineStart) - iconPadding : 0;
       }
       item.classList.toggle('starts-row', starts);

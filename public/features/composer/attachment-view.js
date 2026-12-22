@@ -27,11 +27,13 @@ const paths = {
   audio:'M9 18V5l12-2v13 M9 8l12-2 M9 18a3 3 0 1 1-3-3h3 M21 16a3 3 0 1 1-3-3h3',
   video:'M3 5h13v14H3z M16 10l5-3v10l-5-3'
 };
+// Pasted images carry generated names that say nothing; other files are told apart by theirs.
+const withLabel = file => file.kind === 'image' ? { ...file, label: '图片' } : file;
 function attachmentLabel(token) {
   const pending = parsePendingToken(token);
-  if (pending) return { name: pending.name, kind: fileKind(pending.name), uploading: !pending.failed, failed: pending.failed };
+  if (pending) return withLabel({ name: pending.name, kind: fileKind(pending.name), uploading: !pending.failed, failed: pending.failed });
   const attachment = readAttachmentToken(token);
-  if (attachment) return { name: attachment.name, path: attachment.path, kind: fileKind(attachment.name) };
+  if (attachment) return withLabel({ name: attachment.name, path: attachment.path, kind: fileKind(attachment.name) });
   const raw = token.slice(1, -1);
   if (raw.startsWith('框图指令:')) {
     try { return { name: flowInstructionLabel(readFlowInstruction(raw.slice(5))), kind: 'instruction' }; } catch {}
@@ -45,14 +47,14 @@ function attachmentLabel(token) {
       return { name: path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || path, kind: raw.startsWith('目录:') ? 'folder' : fileKind(path), path };
     } catch { /* Treat malformed references as ordinary attachments. */ }
   }
-  return { name: raw.normalize('NFC').replace(/[\x00-\x1f\x7f]/g, '').trim(), kind: fileKind(raw) };
+  return withLabel({ name: raw.normalize('NFC').replace(/[\x00-\x1f\x7f]/g, '').trim(), kind: fileKind(raw) });
 }
 // Shared by the draft editor, live transcript and saved conversation previews.
 export function renderAttachment(token) {
-  const {name,kind,path,uploading,failed}=attachmentLabel(token);
-  const title = failed ? `${name}（上传失败，请移除后重新粘贴）` : uploading ? `${name}（上传中…）` : (path || name);
-  const tail=name.length>24 ? name.slice(-10) : '';
-  return `<span class="prompt-file${failed ? ' is-upload-failed' : uploading ? ' is-uploading' : ''}" contenteditable="false" data-token="${esc(token)}" data-kind="${kind}"${uploading ? ' data-uploading="true"' : ''}${path ? ` data-path="${esc(path)}"` : ''} title="${esc(title)}" aria-label="${kind==='instruction'?'框图指令':kind==='folder'?'目录':'附件'}：${esc(title)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[kind]}"/></svg><span class="prompt-file-name"><span class="prompt-file-stem">${esc(tail ? name.slice(0,-10) : name)}</span><span class="prompt-file-suffix">${esc(tail)}</span></span></span>`;
+  const {name,label=name,kind,path,uploading,failed}=attachmentLabel(token);
+  const title = failed ? `${name}（上传失败，请移除后重新粘贴）` : uploading ? `${name}（上传中…）` : label !== name ? name : (path || name);
+  const tail=label.length>24 ? label.slice(-10) : '';
+  return `<span class="prompt-file${failed ? ' is-upload-failed' : uploading ? ' is-uploading' : ''}" contenteditable="false" data-token="${esc(token)}" data-kind="${kind}"${/\p{Script=Han}/u.test(label) ? ' data-cjk' : ''}${uploading ? ' data-uploading="true"' : ''}${path ? ` data-path="${esc(path)}"` : ''} title="${esc(title)}" aria-label="${kind==='instruction'?'框图指令':kind==='folder'?'目录':'附件'}：${esc(title)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[kind]}"/></svg><span class="prompt-file-name"><span class="prompt-file-stem">${esc(tail ? label.slice(0,-10) : label)}</span><span class="prompt-file-suffix">${esc(tail)}</span></span></span>`;
 }
 export function renderUserText(text) {
   text = String(text ?? '');

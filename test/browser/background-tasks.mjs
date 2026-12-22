@@ -102,7 +102,7 @@ try {
   }, instance.id);
   await trigger.click();
   await dialog.getByText('持久预览', { exact: true }).waitFor();
-  await dialog.getByText(/视频制作 · 运行中 · Ubuntu · 跨退出/).waitFor();
+  await dialog.getByText(/视频制作 · 运行中 · Ubuntu$/).waitFor();
   const outputRequested = page.waitForRequest(request => request.method() === 'POST' && request.url().endsWith(listPath));
   await dialog.getByRole('button', { name: '查看输出' }).click();
   await outputRequested;

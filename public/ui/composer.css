@@ -63,7 +63,7 @@
 .composer-hint.is-visible { visibility: visible; }
 .compact-threshold { display: inline-flex; align-items: center; gap: var(--space-4); white-space: nowrap; font-size: inherit; color: var(--muted); margin-left: 0px; }
 .compact-threshold .text-button { padding: 0px; min-width: 0px; font: inherit; color: var(--muted); }
-.compact-threshold .text-button.is-active { color: var(--user-accent); }
+.compact-threshold .text-button:not(.is-active) { opacity: .5; }
 .compact-threshold input { box-sizing: content-box; width: 3ch; min-width: 0px; padding: 0px; border-top: 0px; border-right: 0px; border-left: 0px; border-image: initial; border-bottom: 1px solid var(--line); border-radius: 0px; background: transparent; color: var(--text); font: inherit; text-align: left; appearance: textfield; }
 .compact-threshold input::-webkit-inner-spin-button { appearance: none; }
 .composer-input textarea { grid-area: 1 / 2; }
@@ -133,9 +133,9 @@ html[data-glass="on"] .scroll-to-bottom {
 }
 .composer-bottom { container: composer-toolbar / inline-size; align-items: end; margin-top: var(--space-8); }
 /* A hairline between groups, never inside one: account | model | usage | context | tools. */
-.usage-status > :is(#credit-usage, #context-usage, #background-request, .model-controls:not(.chat-target)) { margin-inline-start: 9px; }
+.usage-status > :is(#credit-usage, #context-usage, #background-request, .model-controls:not(.chat-target, .session-channel-controls)) { margin-inline-start: 9px; }
 /* A border, not a 1px box: borders keep one thickness at 125% scaling. */
-.usage-status > :is(#credit-usage, #context-usage, #background-request, .model-controls:not(.chat-target))::before { content: ''; position: absolute; inset-inline-start: -9px; top: calc(50% - 6px); height: 12px; border-inline-start: 1px solid color-mix(in oklch, var(--text) 22%, transparent); pointer-events: none; }
+.usage-status > :is(#credit-usage, #context-usage, #background-request, .model-controls:not(.chat-target, .session-channel-controls))::before { content: ''; position: absolute; inset-inline-start: -9px; top: calc(50% - 6px); height: 12px; border-inline-start: 1px solid color-mix(in oklch, var(--text) 22%, transparent); pointer-events: none; }
 /* When the bar wraps, a new row starts flush left without a line; layout.js sets the shift. */
 .usage-status > * { position: relative; left: var(--row-shift, 0); }
 .usage-status > .starts-row::before { display: none; }
@@ -205,14 +205,19 @@ html[data-glass="on"] .scroll-to-bottom {
 .usage-status .composer-action { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 3px; min-inline-size: 20px; block-size: 20px; padding: 0 3px; border-radius: 6px; transition: color 120ms ease, background 120ms ease; }
 .usage-status .composer-action:is(:hover, :focus-visible):enabled { background: color-mix(in oklch, var(--text) 8%, transparent); }
 .usage-status .composer-action .lucide { flex: none; width: 14px; height: 14px; }
-.usage-status > #background-request ~ .composer-action { margin-inline-start: -6px; }
+.usage-status > #background-request ~ :is(.composer-action, .session-channel-controls) { margin-inline-start: -8px; }
 /* The icon's own 3px padding counts towards the gap after the line. */
 .usage-status > #background-request { margin-inline-start: 6px; }
 .usage-status > #background-request::before { inset-inline-start: -6px; }
+/* Tools with nothing to show yield their place. */
+.usage-status > .background-tasks.is-idle { display: none; }
 .background-tasks:has(> span:empty) { opacity: .55; }
 /* The arrow and its limit read as one phrase: compact at N%. */
 .usage-status > #compact-button { margin-inline-start: -4px; }
-.usage-status > .compact-threshold { margin-inline-start: -7px; }
+/* Its smaller text shares the percentage's baseline. */
+.usage-status > .compact-threshold { margin-inline-start: -10px; top: 1px; }
+.usage-status > #compact-button { padding-inline-end: 1px; }
+.usage-status > #compact-button .lucide { width: 12px; height: 12px; }
 #context-usage { display: inline-flex; align-items: center; gap: 5px; }
 .context-ring { flex: none; width: 12px; height: 12px; border-radius: 50%; background: conic-gradient(var(--ring-color, var(--dot-selected-connected)) var(--used, 0%), color-mix(in oklch, var(--text) 20%, transparent) 0); mask: radial-gradient(closest-side, transparent 58%, var(--mask-opaque) 62%); }
 .usage-high .context-ring { --ring-color: var(--warning-text); }
@@ -273,9 +278,10 @@ html[data-glass="on"] .scroll-to-bottom {
 
 /* Status bar: neutral colors, accent only for warnings. Values are bright, their units and qualifiers dim,
    so spacing alone separates them and no dots are needed. */
-:root #model-label, .credit-percent { color: var(--text); }
+:root #model-label, .credit-percent, .usage-status .composer-action > span { color: var(--text); }
+:root .usage-status :is(.session-tools-count, .background-tasks > span) { font-weight: 500; }
 #model-rate, .credit-label, .credit-countdown { opacity: .75; }
-#model-rate, .model-rate-sample, .credit-countdown { font-size: .9em; }
+#model-rate, .model-rate-sample, .credit-countdown, .usage-status > .compact-threshold { font-size: .9em; }
 .credit-window + .credit-window { margin-inline-start: 9px; }
 :root #current-effort { color: var(--text); font-weight: 500; }
 :root #context-usage .context-percentage { color: var(--text); font-weight: 500; }

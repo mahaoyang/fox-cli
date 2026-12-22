@@ -43,7 +43,7 @@ export function createAccountProfileActions({ durableTasks, profileFiles, listAt
       item.settings = nextSettings; if (data.settings) item.settingsSource = 'remembered'; item.name = uniqueProfileName(data.name || item.name, instances.values(), id); item.codexPath = data.codexPath || item.codexPath; item.kiroPath = data.kiroPath || item.kiroPath; item.singboxPath = data.singboxPath || item.singboxPath; if (data.proxyUri !== undefined) item.proxyUri = data.proxyUri; if (data.proxyEnabled !== undefined) item.proxyEnabled = Boolean(data.proxyEnabled); save(); return actionResult(200, { instance: sanitize(item), loginImported: importResult?.loginImported }); }
 
       if (command === 'delete') return await lifecycle.exclusive(id, async () => {
-        if (durableTasks?.blocks({ profileId: id })) return actionResult(409, { error: '请先结束该账号的跨退出后台任务' });
+        if (durableTasks?.blocks({ profileId: id })) return actionResult(409, { error: '请先结束该账号的后台任务' });
         if (!profileFiles.hasSafeProfileHome(id)) return actionResult(403, { error: '配置目录路径已改变，禁止删除' });
         await Promise.all([stopAcpAndWait(id), stopAcpAndWait(id, proxyProcesses), stopAcpAndWait(id, loginProcesses)]);
         listAttachments(DATA, [...conversations.values()].flatMap(rows => [...rows.values()]), { references: false });

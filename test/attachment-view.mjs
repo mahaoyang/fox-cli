@@ -13,6 +13,7 @@ assert.ok(!html.includes('<script>'));
 assert.equal(renderTranscriptMessage({role:'user',text:'普通文本\n第二行'},1).includes('普通文本\n第二行'),true);
 assert.ok(renderTranscriptMessage({role:'user',text:'⟦目录:%broken⟧'},2).includes('%broken'));
 const globalHtml = renderTranscriptMessage({ role: 'user', text: attachmentToken('/data/attachments/library/uuid.png', '图像.png') }, 3);
-assert.ok(globalHtml.includes('图像.png'));
+assert.ok(globalHtml.includes('title="图像.png"') && globalHtml.includes('prompt-file-stem">图片</span>'), 'an image reads 图片; its file name is in the hover');
+assert.ok(renderTranscriptMessage({ role: 'user', text: attachmentToken('/data/uuid.pdf', '报告.pdf') }, 4).includes('prompt-file-stem">报告.pdf</span>'));
 assert.ok(globalHtml.includes('data-path="/data/attachments/library/uuid.png"'));
 console.log('PASS: shared attachment formatting in user transcript, decoded paths, escaped text and malformed references');

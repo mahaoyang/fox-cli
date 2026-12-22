@@ -24,7 +24,7 @@ import { createProfileActions } from '../application/profiles/actions.mjs';
 
 export function createBackendActions(deps) {
   const application = createApplicationActions({
-    durableTasks: deps.durableTasks, durableLaunch: deps.durableLaunch,
+    durableTasks: deps.durableTasks,
     ensureWorkspace, profileFiles: deps.profileFiles,
     antigravityEnv, resolveAntigravity, claudeEnv, claudeTerminalUnset, resolveClaude, agentEnv: deps.agentEnv ?? defaultAgentEnv, resolveSystemBinary,
     writeJson,

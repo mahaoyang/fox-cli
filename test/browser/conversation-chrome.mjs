@@ -41,9 +41,9 @@ try {
     const add = await page.evaluate(() => {
       const icon = document.querySelector('#session-tab-new .lucide').getBoundingClientRect(), label = document.querySelector('#session-tab-new > span');
       const range = document.createRange(); range.selectNodeContents(document.querySelector('#session-tabs > .session-tab'));
-      return { delta: icon.left + icon.width * 5 / 24 - range.getBoundingClientRect().left, cut: label.scrollWidth - label.clientWidth };
+      return { delta: icon.left + icon.width * 5 / 24 - range.getBoundingClientRect().left, cut: label.scrollWidth - label.clientWidth, slack: document.querySelector('#session-tab-new').getBoundingClientRect().right - label.getBoundingClientRect().right };
     });
-    assert.ok(Math.abs(add.delta) < 1 && add.cut <= 0, `${width}: ${JSON.stringify(add)}`);
+    assert.ok(Math.abs(add.delta) < 1 && add.cut <= 0 && add.slack <= 12, `${width}: ${JSON.stringify(add)}`);
     // No toolbar row pushes the list and transcript down.
     const bar = await page.evaluate(() => ({ row: document.querySelector('.chat-toolbar').getBoundingClientRect().height, list: document.querySelector('#session-tab-new').getBoundingClientRect().top }));
     assert.ok(bar.row === 0 && bar.list < 70, `${width}: ${JSON.stringify(bar)}`);
@@ -53,12 +53,14 @@ try {
       const line = item => getComputedStyle(item, '::before').display !== 'none' && getComputedStyle(item, '::before').borderInlineStartStyle === 'solid';
       const items = [...status.children].filter(item => item.offsetWidth);
       return { lines: items.filter(line).length, breaks: items.filter(item => item.matches('.starts-row')).map(item => ({
-        line: line(item), offset: item.getBoundingClientRect().left + (item.matches('.composer-action') ? 3 : 0) - left })) };
+        line: line(item), offset: item.getBoundingClientRect().left + (item.matches('.composer-action, .session-channel-controls') ? 3 : 0) - left })) };
     });
     assert.ok(rows.breaks.length && rows.breaks.every(row => !row.line && Math.abs(row.offset) < 1), `${width}: ${JSON.stringify(rows)}`);
     if (rows.breaks.length === 1) assert.equal(rows.lines, 4, 'model, usage, context and tools each follow a line');
     await shot('tabs-' + width);
   }
+  assert.deepEqual(await page.evaluate(() => ['#background-tasks', '#session-playlist-btn'].filter(id => document.querySelector(id)?.offsetWidth)), [],
+    'tools with nothing to show take no room');
   // The new-session button stays pinned at the top while a long list scrolls beneath it.
   await page.setViewportSize({ width: 1280, height: 360 });
   const pinned = await page.evaluate(() => {

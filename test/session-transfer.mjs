@@ -22,6 +22,7 @@ const transferContextPlan = createTransferContextPlanner({ transferReferences, r
 const transferContext = async (entry, home, provider) => (await transferContextPlan(entry, home, provider)).context;
 const root = await fs.mkdtemp(path.join(os.tmpdir(), 'fox-transfer-'));
 let child, durableStore;
+const owners = [];
 try {
   const older = { title: 'old', handoffGroup: 'legacy', handoffBackground: true, workState: { draft: 'older branch', queue: ['local'] } };
   const visible = { title: 'current', handoffGroup: 'legacy', workState: { draft: 'current branch' } };
@@ -226,6 +227,7 @@ try {
   durableStore = createDurableTaskStore(data);
   let render;
   if (durableStore) {
+    owners.push([a.id, currentId]);
     render = durableStore.submit({
       profileId: a.id, sessionId: currentId, cwd: returned.cwd, toolId: 'video-studio', source: '视频制作',
     }, {
@@ -291,7 +293,8 @@ try {
 } finally {
   if (child && child.exitCode === null) { child.kill('SIGTERM'); await once(child, 'exit'); }
   if (durableStore) {
-    await durableStore.stopAll();
+    // The worker belongs to this test process, so a failed run must stop it here.
+    for (const id of owners) for (const task of durableStore.list(...id)) durableStore.operate(...id, task.toolCallId, 'stop');
     await delay(100);
   }
   await fs.rm(root, { recursive: true, force: true });

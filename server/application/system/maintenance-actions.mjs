@@ -2,14 +2,9 @@ import { actionResult } from '../result.mjs';
 import path from 'node:path';
 import { validateRetention } from '../../domain/retention.mjs';
 
-export function createMaintenanceActions({ durableTasks, durableLaunch, profileFiles, profileState, DATA, instances, loginProcesses, proxyProcesses, acpProcesses, importingProfiles, save, lifecycle, cleanupAttachments, conversations, appendReferences, readAttachmentReferences, listAttachments, deleteAttachments, previewFile, openInFileManager }) {
+export function createMaintenanceActions({ durableTasks, profileFiles, profileState, DATA, instances, loginProcesses, proxyProcesses, acpProcesses, importingProfiles, save, lifecycle, cleanupAttachments, conversations, appendReferences, readAttachmentReferences, listAttachments, deleteAttachments, previewFile, openInFileManager }) {
   return async ({ operation: command, input = {}, query = new URLSearchParams() }) => {
     const entries = () => [...(conversations?.values() || [])].flatMap(rows => [...rows.values()]);
-    if (command === 'prepare-background-shutdown') {
-      if (!durableLaunch) return actionResult(200, { remaining: 0 });
-      const result = await durableLaunch.prepareShutdown();
-      return actionResult(result.remaining ? 409 : 200, result);
-    }
     if (command === 'list-attachments') {
       const full = query.get('references') !== '0';
       const files = listAttachments(DATA, entries(), { references: full && !readAttachmentReferences });

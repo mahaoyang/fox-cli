@@ -140,7 +140,6 @@ const emptyService = createPromptService({
     return [{ id: 'local-test', displayName: '本机工具', exists: true, path: '/tool/path', contractPath: '/docs/SKILL.md', description: '查本机环境。' + '详细说明'.repeat(10) + '超出索引范围', contractRevision }];
   },
   durableLaunch: {
-    connectionGuidance: 'Stable Fox background entry',
     async forPrompt(_profile, _entry, tools, options) {
       assert.equal(typeof options.connection, 'boolean');
       assert(tools.has('local-test'));
@@ -156,8 +155,7 @@ const emptyService = createPromptService({
 await emptyService.start({ id: 'p', provider: 'claude' }, 'empty', { text: 'hi' }).promise;
 assert.equal(outgoing.length, 2);
 assert.match(outgoing[0].text, /<session_capabilities>[\s\S]*本机工具/);
-assert.match(outgoing[0].text, /Stable Fox background entry/);
-assert.match(outgoing[0].text, /toolId: local-test/);
+assert.doesNotMatch(outgoing[0].text, /toolId:/, 'Claude uses its own background tasks');
 assert.match(outgoing[0].text, /\/docs\/SKILL\.md.*查本机环境/);
 assert.doesNotMatch(outgoing[0].text, /\/tool\/path|超出索引范围/);
 assert.equal(outgoing[1].text, 'hi');
@@ -171,7 +169,7 @@ assert.deepEqual(emptyEntry.workState.mounts.injectedTools, ['local-test']);
 assert.equal(emptyEntry.continuation, undefined);
 await emptyService.start({ id: 'p', provider: 'claude' }, 'empty', { text: 'which workspace?' }).promise;
 assert.deepEqual(outgoing.map(block => block.text), ['which workspace?'], 'an unchanged tool index is not repeated');
-assert.equal(launchChecks, 3, 'turn registration stays active without another prompt block');
+assert.equal(launchChecks, 0, 'Claude turns never open a Fox launcher');
 contractRevision = 'changed';
 await emptyService.start({ id: 'p', provider: 'claude' }, 'empty', { text: 'after contract edit' }).promise;
 assert.match(outgoing[0].text, /已挂载工具/, 'changes to the contract resend the index even when the tool description is unchanged');
@@ -183,7 +181,7 @@ assert.equal(emptyEntry.workState.mounts.pendingRefresh.tools, true);
 stopReason = 'end_turn';
 await emptyService.start({ id: 'p', provider: 'claude' }, 'empty', { text: 'after compaction' }).promise;
 assert.match(outgoing[0].text, /已挂载工具[\s\S]*本机工具/);
-assert.match(outgoing[0].text, /toolId: local-test[\s\S]*SKILL\.md[\s\S]*Stable Fox background entry/);
+assert.match(outgoing[0].text, /SKILL\.md/);
 assert.doesNotMatch(outgoing[0].text, /超出索引范围/);
 await emptyService.start({ id: 'p', provider: 'claude' }, 'empty', { text: 'next turn' }).promise;
 assert.deepEqual(outgoing.map(block => block.text), ['next turn']);

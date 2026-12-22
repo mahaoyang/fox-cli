@@ -5,6 +5,7 @@ import { HEARTBEAT_MS, OUTPUT_LIMIT, VERSION, terminal } from './protocol.mjs';
 import { writeAtomic } from '../persistence/atomic-file.mjs';
 
 const directory = process.argv[2];
+const backend = Number(process.argv[4]);
 const record = JSON.parse(fs.readFileSync(path.join(directory, 'task.json'), 'utf8'));
 if (record.version !== VERSION || record.hostId !== process.argv[3]) process.exit(2);
 
@@ -44,10 +45,12 @@ function stop() {
   signal('SIGTERM');
   killTimer = setTimeout(() => signal('SIGKILL'), 4000);
 }
+// Tasks end with Fox. Reparenting also covers a killed or crashed backend.
+const stopRequested = () => process.ppid !== backend || fs.existsSync(path.join(directory, 'stop'));
 process.on('SIGTERM', stop);
 process.on('SIGINT', stop);
 snapshot('starting');
-if (fs.existsSync(path.join(directory, 'stop'))) {
+if (stopRequested()) {
   finish('stopped');
 } else {
   let spec = '';
@@ -57,7 +60,7 @@ if (fs.existsSync(path.join(directory, 'stop'))) {
   }
   if (!spec) process.exit(2);
   const { command, args, env } = JSON.parse(spec);
-  if (stopping || fs.existsSync(path.join(directory, 'stop'))) {
+  if (stopping || stopRequested()) {
     finish('stopped');
   } else {
     // A separate process group lets this worker stop the launcher and its children.
@@ -73,7 +76,7 @@ if (fs.existsSync(path.join(directory, 'stop'))) {
     child.once('exit', () => signal('SIGKILL'));
     child.once('close', (code, signal) => finish(stopping ? 'stopped' : code === 0 ? 'completed' : 'failed', { code, signal }));
     timer = setInterval(() => {
-      if (fs.existsSync(path.join(directory, 'stop'))) stop();
+      if (stopRequested()) stop();
       flush();
       snapshot(stopping ? 'stopping' : 'running');
     }, HEARTBEAT_MS);

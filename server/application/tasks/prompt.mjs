@@ -63,9 +63,7 @@ export function createPromptService({ checkWorkspace, turnTiming, transferRefere
       return `- ${tool.displayName || formatToolLabel(tool)}${taskId}: ${where}${desc}`;
     });
     const nextInjectedContexts = { ...mounts.injectedContexts };
-    if (backgroundLaunch === 'connection' && taskTools.size && durableLaunch?.connectionGuidance) {
-      toolLines.push(durableLaunch.connectionGuidance);
-    } else if (backgroundLaunch === 'provider-tool' && taskTools.size && durableLaunch) {
+    if (backgroundLaunch === 'provider-tool' && taskTools.size && durableLaunch) {
       // Deferred tools need a discovery cue before the model chooses a shell.
       toolLines.push(`${backgroundSummary} Use ${backgroundTaskName} for these jobs. Keep quick checks in foreground.`);
     }

@@ -46,7 +46,7 @@ const advertisedAlias = { configOptions: [{ id: 'model', currentValue: 'alias', 
 ] }] };
 assert.equal(resolveAgentCapabilities(init, 'ccr', advertisedAlias).client, 'claude');
 assert.equal(resolveAgentCapabilities(init, 'antigravity', advertisedAlias).client, 'antigravity');
-assert.equal(resolveAgentCapabilities(init, 'ccr', ccrClaude).backgroundLaunch, 'connection');
+assert.equal(resolveAgentCapabilities(init, 'ccr', ccrClaude).backgroundLaunch, undefined);
 const narrowed = withModel('text-only', {}, { image: false, audio: true });
 assert.deepEqual(resolveAgentCapabilities(init, 'antigravity', narrowed).prompt,
   { provider: 'antigravity', image: false, audio: false, embeddedContext: false });

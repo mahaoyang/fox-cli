@@ -1,6 +1,6 @@
 import path from 'node:path';
 
-export function createClaudeStarter({ checkWorkspace, claudeEnv, claudeSystemEnv, resolveClaude, createClaudeAdapter, realUserHome, resolveSystemBinary, runtimes, spawn, acpProcesses, assertProxy, stopChild, handleAcpLine, publish, rememberModelCatalog, acquireProviderBackground, trackProviderTurn, checkpointProviderEvents, logRuntime, openClaudeTaskLaunch, attach, ready }) {
+export function createClaudeStarter({ checkWorkspace, claudeEnv, claudeSystemEnv, resolveClaude, createClaudeAdapter, realUserHome, resolveSystemBinary, runtimes, spawn, acpProcesses, assertProxy, stopChild, handleAcpLine, publish, rememberModelCatalog, acquireProviderBackground, trackProviderTurn, checkpointProviderEvents, logRuntime, attach, ready }) {
   async function startClaude(item, env, { checkAborted = () => {}, home: profileHome } = {}) {
     checkAborted();
     const home = profileHome || path.dirname(env.CODEX_HOME);
@@ -11,7 +11,6 @@ export function createClaudeStarter({ checkWorkspace, claudeEnv, claudeSystemEnv
     const adapter = createClaudeAdapter({
       directory: path.join(home, 'claude-sessions'),
       configDirectory: item.systemMode ? (isolated.CLAUDE_CONFIG_DIR || path.join(realUserHome(), '.claude')) : isolated.CLAUDE_CONFIG_DIR,
-      openTaskLaunch: openClaudeTaskLaunch && (sessionId => openClaudeTaskLaunch(item.id, sessionId)),
       defaultModel: () => item.settings.model,
       usageCacheFile: item.systemMode && !isolated.CLAUDE_CONFIG_DIR
         ? path.join(realUserHome(), '.claude.json')

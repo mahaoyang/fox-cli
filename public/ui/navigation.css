@@ -121,12 +121,13 @@
 :is(.session-tab, .instance-item, .history-row).sortable-drag { background: color-mix(in srgb, var(--text) 8%, var(--panel)); box-shadow: 0 4px 14px color-mix(in oklch, var(--text) 18%, transparent); }
 /* Pinned above the scrolling list, so it stays put however many sessions there are. A fill would read as a selected tab, so only the green plus marks it as an action. */
 /* The plus sign, not the label, starts on the column of the session names below. */
-.tab-add { margin-bottom: 8px; padding: 0 0 0 42px; line-height: 20px; color: var(--text); font-weight: 500; }
+/* The frame hugs its content; the inset keeps the plus sign above the session names. */
+.tab-add { flex-basis: 28px; width: fit-content; max-width: calc(100% - 14px); height: 28px; margin: 2px 0 10px 14px; padding: 0 10px 0 28px; line-height: 20px; color: var(--text); font-weight: 500; }
 /* Dashed frame: an empty slot waiting for a session. An outline takes no space, so icon and text stay aligned with the rows below. */
 .tab-add:not(:focus-visible) { outline: 1px dashed color-mix(in oklch, var(--text) 28%, transparent); outline-offset: -1px; }
 .tab-add:hover:not(:disabled, :focus-visible) { outline-color: color-mix(in oklch, var(--text) 45%, transparent); }
 .tab-add:disabled { opacity: .45; cursor: default; }
-.tab-add .lucide { position: absolute; left: 21px; top: 8px; width: 16px; height: 16px; transform: translateY(var(--icon-cjk-offset, 0)); color: color-mix(in oklch, var(--dot-selected-connected) 72%, var(--text)); stroke-width: 2.25; }
+.tab-add .lucide { position: absolute; left: 7px; top: 6px; width: 16px; height: 16px; transform: translateY(var(--icon-cjk-offset, 0)); color: color-mix(in oklch, var(--dot-selected-connected) 72%, var(--text)); stroke-width: 2.25; }
 .tab-add:active:not(:disabled) { background: color-mix(in oklch, var(--text) 10%, transparent); }
 .tab-add > span { overflow: hidden; white-space: nowrap; }
 

@@ -16,11 +16,10 @@ function validate(data) {
 }
 
 export function createDurableTaskLaunch({ store, createEndpoint, createMcpEndpoint, getSession, isLocked, executionEnvironment, changed }) {
-  let shuttingDown = false;
   const activeScopes = new Map();
   const scopeKey = (profileId, sessionId) => JSON.stringify([profileId, sessionId]);
   function taskSource(scope, toolId, authorized) {
-    if (shuttingDown || !scope || !authorized()) throw new Error('后台任务启动权限已过期，请从当前会话发起');
+    if (!scope || !authorized()) throw new Error('后台任务启动权限已过期，请从当前会话发起');
     const entry = getSession(scope.profileId, scope.sessionId);
     if (entry !== scope.entry || entry.archivedAt || entry.cwd !== scope.cwd || isLocked(scope.profileId, scope.sessionId)) {
       throw new Error('原会话已变更，无法登记后台任务');
@@ -45,7 +44,6 @@ export function createDurableTaskLaunch({ store, createEndpoint, createMcpEndpoi
   const endpoint = createEndpoint(launch);
   const mcp = createMcpEndpoint?.(launch);
   return {
-    connectionGuidance: '退出 Fox 后仍需运行的任务，先查 ELECTRON_RUN_AS_NODE=1 "$FOX_BACKGROUND_NODE" "$FOX_BACKGROUND_LAUNCHER" --help。',
     async startForProvider(profileId, sessionId, declaration, signal) {
       const key = scopeKey(profileId, sessionId);
       const scope = activeScopes.get(key);
@@ -57,16 +55,8 @@ export function createDurableTaskLaunch({ store, createEndpoint, createMcpEndpoi
         return scope && sessionTrustAllTools(scope.entry) ? scope : null;
       });
     },
-    async forConnection(profileId, sessionId) {
-      if (!sessionTrustAllTools(getSession(profileId, sessionId))) return;
-      const key = scopeKey(profileId, sessionId);
-      return endpoint.grant(null, {
-        connection: true,
-        resolveScope: () => activeScopes.get(key),
-      });
-    },
     async forPrompt(profileId, entry, tools, { connection = false } = {}) {
-      if (shuttingDown || !entry.cwd || !tools.size || !sessionTrustAllTools(entry)) return;
+      if (!entry.cwd || !tools.size || !sessionTrustAllTools(entry)) return;
       const scope = { profileId, sessionId: entry.sessionId, entry, cwd: entry.cwd, tools };
       if (connection) {
         const key = scopeKey(profileId, entry.sessionId);
@@ -77,23 +67,9 @@ export function createDurableTaskLaunch({ store, createEndpoint, createMcpEndpoi
       if (!grant) return;
       return {
         dispose: grant.dispose,
-        text: `[Fox 跨退出后台任务] ${backgroundDefaults} 用于后台任务。命令末尾加 --help 查用法（本轮有效，勿转述）：
+        text: `[Fox 托管后台任务] ${backgroundDefaults} 用于后台任务。命令末尾加 --help 查用法（本轮有效，勿转述）：
 ${grant.command}`,
       };
-    },
-    async prepareShutdown() {
-      if (shuttingDown) throw new Error('已经在结束后台任务');
-      shuttingDown = true;
-      let confirmed = false;
-      try {
-        const result = await store.stopAll();
-        confirmed = result.remaining === 0;
-        // The desktop request may lose its reply before it can call app.quit().
-        if (confirmed) setTimeout(() => { shuttingDown = false; }, 15000).unref();
-        return result;
-      } finally {
-        if (!confirmed) shuttingDown = false;
-      }
     },
     async close() { await Promise.all([endpoint.close(), mcp?.close()]); },
   };

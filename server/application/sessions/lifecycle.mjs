@@ -102,7 +102,7 @@ export function createSessionLifecycle(deps) {
     writeJson(file, tombstones);
   }
   function requireNoDurableTasks(id, sid) {
-    if (deps.durableTasks?.blocks({ profileId: id, sessionId: sid })) throw new Error('请先结束当前会话的跨退出后台任务');
+    if (deps.durableTasks?.blocks({ profileId: id, sessionId: sid })) throw new Error('请先结束当前会话的后台任务');
   }
   async function archive(id, sid) {
     return locked(id, async () => {

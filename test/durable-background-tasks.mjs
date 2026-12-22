@@ -28,20 +28,19 @@ if (simulate === 'launcher') {
     executionEnvironment: () => ({ PATH: process.env.PATH }),
     changed: (profileId, session) => assert.deepEqual([profileId, session], [profile, sessionId]),
   });
-  const connection = await launch.forConnection(profile, sessionId);
-  const other = await launch.forConnection(profile, 'other-session');
   const tools = new Map([[toolId, '视频制作']]);
   session.trustAllTools = false;
   assert.equal(await launch.forPrompt(profile, session, tools), undefined);
   assert.equal(await launch.forPrompt(profile, session, tools, { connection: true }), undefined);
   session.trustAllTools = true;
-  process.send({ env: connection.env, otherEnv: other.env });
-  let grant;
+  process.send('ready');
+  let grant, turn;
   process.on('message', async message => {
     if (message === 'activate') {
-      grant = await launch.forPrompt(profile, session, tools, { connection: true });
-      assert.equal(grant.text, undefined);
-      process.send('active');
+      turn = await launch.forPrompt(profile, session, tools, { connection: true });
+      assert.equal(turn.text, undefined);
+      grant = await launch.forPrompt(profile, session, tools);
+      process.send({ command: grant.text.split('\n').at(-1) });
     }
     if (message?.declaration) {
       const signal = new AbortController().signal;
@@ -51,6 +50,7 @@ if (simulate === 'launcher') {
     }
     if (message === 'revoke') {
       grant.dispose();
+      turn.dispose();
       process.send('revoked');
     }
   });
@@ -58,10 +58,10 @@ if (simulate === 'launcher') {
 } else {
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'fox-durable-test-'));
   const previewPath = path.join(cwd, 'preview-port');
-  const finishPath = path.join(cwd, 'finish-render');
   let launcher;
   const store = createDurableTaskStore(cwd);
-  const review = title => store.list(profile, sessionId).find(task => task.title === title);
+  // A store indexes once, so read through a fresh one to see tasks the launcher added.
+  const review = title => createDurableTaskStore(cwd).list(profile, sessionId).find(task => task.title === title);
   async function until(check) {
     for (let i = 0; i < 200; i++) {
       const result = await check();
@@ -72,23 +72,18 @@ if (simulate === 'launcher') {
   }
   async function start() {
     launcher = spawn(process.execPath, [file, 'launcher', cwd], { stdio: ['ignore', 'ignore', 'inherit', 'ipc'] });
-    const [{ env, otherEnv }] = await once(launcher, 'message');
-    return (declaration, otherSession = false) => new Promise((resolve, reject) => {
-      const scope = otherSession ? otherEnv : env;
-      const child = execFile(scope.FOX_BACKGROUND_NODE, [scope.FOX_BACKGROUND_LAUNCHER], {
-        env: { ...process.env, ...scope, ELECTRON_RUN_AS_NODE: '1' },
-      }, (error, stdout) => {
+    await once(launcher, 'message');
+    const active = once(launcher, 'message');
+    launcher.send('activate');
+    const [{ command }] = await active;
+    return declaration => new Promise((resolve, reject) => {
+      const child = execFile('/bin/sh', ['-c', command], (error, stdout) => {
         if (error) reject(error);
         else resolve(JSON.parse(stdout));
       });
       child.stdin.on('error', () => {});
       child.stdin.end(JSON.stringify(declaration));
     });
-  }
-  async function activate() {
-    const active = once(launcher, 'message');
-    launcher.send('activate');
-    await active;
   }
   async function quit(signal) {
     const done = once(launcher, 'exit');
@@ -105,9 +100,6 @@ if (simulate === 'launcher') {
          fs.writeFileSync(${JSON.stringify(previewPath)}, String(server.address().port), {flag:'wx'});
          console.log('preview listening');
        });`] };
-    await assert.rejects(register(preview), /已过期/);
-    await activate();
-    await assert.rejects(register(preview, true), /已过期/);
     await assert.rejects(register({ ...preview, toolId: 'unmounted' }), /未挂载/);
     const task = await register(preview);
     assert.equal(task.source, '视频制作');
@@ -123,38 +115,37 @@ if (simulate === 'launcher') {
     launcher.send('revoke');
     await revoke;
     await assert.rejects(register(preview), /已过期/);
-    await quit('SIGTERM');
-    assert.equal(await (await fetch('http://127.0.0.1:' + port)).text(), 'preview');
-
-    const reRegister = await start();
-    await activate();
-    assert.equal((await reRegister(preview)).toolCallId, task.toolCallId);
-    const render = await reRegister({ requestId: randomUUID(), toolId, kind: 'render', title: '视频渲染', command: process.execPath, args: ['-e',
-      `const fs = require('node:fs');
-       const timer = setInterval(() => {
-         if (!fs.existsSync(${JSON.stringify(finishPath)})) return;
-         console.log(Buffer.alloc(100000, '.').toString() + 'render complete');
-         clearInterval(timer);
-       }, 20);`] });
-    await quit('SIGKILL');
-    assert.equal(await (await fetch('http://127.0.0.1:' + port)).text(), 'preview');
-    assert.equal(review('视频预览').status, 'running');
     assert.equal(store.blocks({ profileId: profile, sessionId }), true);
     assert.equal(store.blocks({ cwd }), true);
     assert.deepEqual(store.list('another-account', sessionId), []);
     assert.equal(store.operate(profile, 'other-session', task.toolCallId, 'stop'), undefined);
-    assert.deepEqual(store.operate(profile, sessionId, task.toolCallId, 'stop'), { requested: true });
-    await fs.writeFile(finishPath, '');
-    // Reconstruct the store as a fresh Fox backend would after the worker completed.
-    const recovered = createDurableTaskStore(cwd);
-    await until(() => recovered.list(profile, sessionId).some(task => task.toolCallId === render.toolCallId && task.status === 'completed'));
+    await quit('SIGTERM');
     await until(() => review('视频预览').status === 'stopped');
-    await assert.rejects(fetch('http://127.0.0.1:' + port));
+    await assert.rejects(fetch('http://127.0.0.1:' + port), 'quitting Fox stops its tasks');
+
+    const reRegister = await start();
+    assert.equal((await reRegister(preview)).toolCallId, task.toolCallId, 'a retry never restarts a stopped task');
+    const render = await reRegister({ requestId: randomUUID(), toolId, kind: 'render', title: '视频渲染', command: process.execPath, args: ['-e',
+      "console.log(Buffer.alloc(100000, '.').toString() + 'render complete')"] });
+    await until(() => review('视频渲染').status === 'completed');
+    await fs.rm(previewPath);
+    const orphan = await reRegister({ ...preview, requestId: randomUUID(), title: '第二个预览' });
+    const orphanPort = await until(async () => fs.readFile(previewPath, 'utf8').catch(() => ''));
+    await reRegister({ requestId: randomUUID(), toolId, kind: 'job', title: '手动停止', command: 'sleep', args: ['60'] });
+    const manual = review('手动停止');
+    assert.deepEqual(createDurableTaskStore(cwd).operate(profile, sessionId, manual.toolCallId, 'stop'), { requested: true });
+    await until(() => review('手动停止').status === 'stopped');
+    assert.equal(review('第二个预览').status, 'running');
+    await quit('SIGKILL');
+    // Reconstruct the store as a fresh Fox backend would.
+    const recovered = createDurableTaskStore(cwd);
+    await until(() => recovered.list(profile, sessionId).find(item => item.toolCallId === orphan.toolCallId).status === 'stopped');
+    await assert.rejects(fetch('http://127.0.0.1:' + orphanPort), 'a killed backend leaves no tasks behind');
     assert.equal(recovered.blocks({ profileId: profile, sessionId }), false);
     const { output } = recovered.operate(profile, sessionId, render.toolCallId, 'output');
     assert.match(output, /render complete\n$/);
     assert.equal(Buffer.byteLength(output), 64 * 1024);
-    console.log('PASS durable tasks: scoped launch, deduplicated receipts, graceful and forced backend exit, preview stop, recovered render and bounded output');
+    console.log('PASS durable tasks: scoped launch, deduplicated receipts, tasks end with a graceful or killed backend, manual stop, recovered receipts and bounded output');
   } finally {
     if (launcher) await quit('SIGTERM');
     const cleanup = createDurableTaskStore(cwd);

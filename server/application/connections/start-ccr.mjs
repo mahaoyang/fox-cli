@@ -1,7 +1,7 @@
 import path from 'node:path';
 
 // A gateway account runs the Codex or Claude client its selected model belongs to.
-export function createCcrStarter({ checkWorkspace, createCcrClientAdapter, createCcrLaunchConfig, getCcrUsage, cachedCcrModels, createClaudeAdapter, ccrOrigin, deepseekCredentials, runtimes, spawn, acpProcesses, assertProxy, stopChild, handleAcpLine, publish, acquireProviderBackground, trackProviderTurn, checkpointProviderEvents, openClaudeTaskLaunch, attach, ready, launchCodex }) {
+export function createCcrStarter({ checkWorkspace, createCcrClientAdapter, createCcrLaunchConfig, getCcrUsage, cachedCcrModels, createClaudeAdapter, ccrOrigin, deepseekCredentials, runtimes, spawn, acpProcesses, assertProxy, stopChild, handleAcpLine, publish, acquireProviderBackground, trackProviderTurn, checkpointProviderEvents, attach, ready, launchCodex }) {
   async function startCcr(item, env, { signal, checkAborted = () => {} } = {}) {
     checkAborted();
     assertProxy(item, env);
@@ -22,7 +22,6 @@ export function createCcrStarter({ checkWorkspace, createCcrClientAdapter, creat
     const claude = createClaudeAdapter({
       directory: claudeDirectory, configDirectory: claudeEnv.CLAUDE_CONFIG_DIR, emit: update, redact,
       nativeBackground: true,
-      openTaskLaunch: openClaudeTaskLaunch && (sessionId => openClaudeTaskLaunch(item.id, sessionId)),
       acquireBackground: () => acquireProviderBackground?.(item.id) || (() => {}),
       onAutomaticTurn: (sessionId, promise, isRunning) => trackProviderTurn?.(item.id, sessionId, promise, isRunning),
       resolve: () => runtimes.resolve('claude'),

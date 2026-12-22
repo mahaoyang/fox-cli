@@ -980,9 +980,9 @@
   display: none;
 }
 
+/* Without a channel there is no playlist to choose. */
 #session-playlist-btn:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
+  display: none;
 }
 
 #session-channel-menu:not(.hidden) {

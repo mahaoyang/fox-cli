@@ -6,7 +6,7 @@ export const backgroundDefaults = [
   'Packaging includes wails build, wails3 package, electron-builder, electron-packager, electron-forge make/package and scripts wrapping these builds.',
   'Keep interactive commands, help, version checks, probes, reading existing transcripts and quick frame grabs in foreground.',
 ].join(' ');
-export const backgroundTaskDescription = backgroundDefaults + ' Register a mounted tool job in the Fox background panel and keep it running across Fox exit. Pass a command that keeps running until the job ends, without shell detachment. For ASR use kind job and name the input in the title. Report registration after a successful response. Retry with the same requestId and arguments. Check preview readiness separately.';
+export const backgroundTaskDescription = backgroundDefaults + ' Register a mounted tool job in the Fox background panel. It stops when Fox exits. Pass a command that keeps running until the job ends, without shell detachment. For ASR use kind job and name the input in the title. Report registration after a successful response. Retry with the same requestId and arguments. Check preview readiness separately.';
 export const backgroundTaskSchema = {
   type: 'object',
   properties: {

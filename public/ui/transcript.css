@@ -58,8 +58,9 @@
 .messages .user .message-bubble { padding: 0px; border: 0px; border-radius: 0px; background: transparent; color: var(--text); max-width: none; min-width: 0px; font-size: var(--font-size-12); line-height: 1.85; overflow-wrap: anywhere; text-align: left; }
 [data-tone="dark"] .messages .user .message-bubble { padding: 0px; border: 0px; border-radius: 0px; background: transparent; color: var(--text); max-width: none; min-width: 0px; font-size: var(--font-size-12); line-height: 1.85; overflow-wrap: anywhere; text-align: left; }
 .ai-marker { display: block; width: 12px; height: 12px; min-width: 12px; max-width: 12px; min-height: 12px; max-height: 12px; aspect-ratio: 1 / 1; flex: 0 0 auto; justify-self: center; margin-top: 5px; overflow: visible; stroke: none; color: var(--dot-selected-connected); }
-/* A bright core in a halo that fades outwards, like the glowing session dot. A gradient, so long transcripts pay for no filter. */
-.ai-marker { background: radial-gradient(circle closest-side, color-mix(in srgb, currentColor 42%, transparent) 36%, color-mix(in srgb, currentColor 16%, transparent) 66%, transparent); }
+/* Finished: a core in one faint ring. Active: a halo that fades outwards. Gradients, so long transcripts pay for no filter. */
+.ai-marker { background: radial-gradient(circle closest-side, color-mix(in srgb, currentColor 14%, transparent) 72%, transparent 84%); }
+.ai-marker:is(.activity, .waiting, .streaming) { background: radial-gradient(circle closest-side, color-mix(in srgb, currentColor 42%, transparent) 36%, color-mix(in srgb, currentColor 16%, transparent) 66%, transparent); }
 .user-marker { font: var(--font-size-12)/1.85 var(--mono); font-weight: 700; text-align: center; }
 :is(.messages, .queue-row) .user-marker { display: grid; place-items: center; height: 1lh; font: var(--font-size-12)/1.85 var(--sans); }
 :is(.messages, .queue-row) .user-marker > .lucide { width: 0.9em; height: 0.9em; stroke-width: 2.5; }

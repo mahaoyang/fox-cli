@@ -44,7 +44,7 @@ export function agentExecution(provider = 'kiro', session) {
     awaitCancellation: client === 'codex',
     steerInput: client === 'codex' || client === 'claude' ? 'blocks' : 'text',
     nativeCompaction: nativeCompactionClients.has(client),
-    backgroundLaunch: client === 'claude' ? 'connection'
+    backgroundLaunch: client === 'claude' ? undefined // Claude Code runs its own background tasks.
       : client === 'deepseek' || session?.foxBackgroundTool === true ? 'provider-tool' : 'inline',
   };
 }

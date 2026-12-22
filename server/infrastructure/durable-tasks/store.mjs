@@ -146,7 +146,7 @@ export function createDurableTaskStore(data) {
         return project(previous);
       }
       if ((byOwner.get(owner) || []).filter(record => !terminal(status(record).status)).length >= MAX_ACTIVE_PER_SESSION) {
-        throw new Error('当前会话的跨退出任务已满，请先处理现有任务');
+        throw new Error('当前会话的后台任务已满，请先处理现有任务');
       }
       const worker = prepareWorker();
       const record = { version: VERSION, id, fingerprint, owner, profileId: scope.profileId, cwd: fs.realpathSync(scope.cwd),
@@ -163,7 +163,7 @@ export function createDurableTaskStore(data) {
         } catch (writeError) { console.error('Cannot save failed background start:', writeError.message); }
       };
       try {
-        const child = spawn(runtime, [worker, directory(id), record.hostId],
+        const child = spawn(runtime, [worker, directory(id), record.hostId, String(process.pid)],
           { detached: true, env: { PATH: env.PATH, ELECTRON_RUN_AS_NODE: '1' }, stdio: ['pipe', 'ignore', 'ignore'] });
         child.once('error', markSpawnFailure);
         child.stdin.on('error', () => {}); // The receipt remains authoritative if delivery is uncertain.
@@ -171,19 +171,6 @@ export function createDurableTaskStore(data) {
         child.unref();
       } catch (error) { markSpawnFailure(error); }
       return project(record);
-    },
-    async stopAll() {
-      index();
-      const active = [...records.values()].filter(record => !terminal(status(record).status));
-      for (const record of active) requestStop(record.id);
-      const deadline = Date.now() + 7500;
-      let remaining;
-      do {
-        remaining = active.filter(record => !terminal(status(record).status));
-        if (!remaining.length || remaining.every(record => status(record).status === 'unknown')) break;
-        await delay(250);
-      } while (Date.now() < deadline);
-      return { remaining: remaining.length };
     },
     list(profileId, sessionId) {
       index();

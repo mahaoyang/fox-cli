@@ -20,6 +20,7 @@ export function describeCommand(command) {
 
 const element = (tag, className = '', text = '') => Object.assign(document.createElement(tag), { className, textContent: text });
 
+const loading = '正在读取后台任务…';
 const durableStatus = {
   accepted: '已登记', starting: '启动中', running: '运行中', stopping: '正在结束',
   completed: '已完成', failed: '失败', stopped: '已停止', interrupted: '已中断', unknown: '状态未知',
@@ -40,7 +41,7 @@ function taskRow(task, request, output = element('pre')) {
   row.append(label);
   if (task.durable) {
     const result = task.exitCode > 0 ? `退出码 ${task.exitCode}` : task.status === 'failed' ? task.signal : '';
-    row.append(element('small', 'settings-note', [task.source, durableKind[task.kind], durableStatus[task.status], result, task.environment, '跨退出'].filter(Boolean).join(' · ')));
+    row.append(element('small', 'settings-note', [task.source, durableKind[task.kind], durableStatus[task.status], result, task.environment].filter(Boolean).join(' · ')));
   }
   for (const [action, hint, icon] of [['output', '查看输出', 'terminal'], ['stop', '结束', 'square']]) {
     if (!task.actions.includes(action)) continue;
@@ -84,6 +85,7 @@ export function createBackgroundTasksView(onModelLock = () => {}) {
     const status = listStatus || (active ? `后台任务 ${active} 个进行中` : tasks.length ? '后台任务已全部结束' : '暂无后台任务');
     trigger.title = !listStatus && tasks.length ? `${status}\n点击查看` : status;
     trigger.setAttribute('aria-label', status);
+    trigger.classList.toggle('is-idle', !tasks.length && (!listStatus || listStatus === loading));
     dialog?.sync(tasks, listStatus);
   }
 
@@ -102,7 +104,7 @@ export function createBackgroundTasksView(onModelLock = () => {}) {
     if (!target) return;
     const controller = refreshRequest = new AbortController();
     if (!quiet) {
-      listStatus = tasks.length ? '' : '正在读取后台任务…';
+      listStatus = tasks.length ? '' : loading;
       draw(trigger);
     }
     try {
