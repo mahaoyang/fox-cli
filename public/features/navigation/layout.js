@@ -39,11 +39,9 @@ export function initLayout() {
 
 }
 
-// Hints never reserve width or force the functional controls to wrap.
 function initComposerFooter() {
   const footer = $('.composer-bottom');
   const status = footer.querySelector('.usage-status');
-  const hint = footer.querySelector('.composer-hint');
   const names = status.querySelectorAll('#account-select, #model-label, #model-rate, #effort-label');
   // Measure a multiplier in the button's actual font.
   const rate = status.querySelector('#model-rate');
@@ -95,15 +93,9 @@ function initComposerFooter() {
     updateFades();
     alignRows();
     keepMenusInside();
-    const hintRect = hint.getBoundingClientRect();
-    const footerRect = footer.getBoundingClientRect();
-    const items = [...status.children].map(item => item.getBoundingClientRect()).filter(rect => rect.width > 0);
-    const singleRow = items.every(rect => Math.abs(rect.top - items[0].top) < 12);
-    const fits = hintRect.width <= footerRect.width && items.every(rect => rect.right + 8 <= hintRect.left);
-    hint.classList.toggle('is-visible', singleRow && fits);
   };
   const observer = new ResizeObserver(update);
-  for (const element of [footer, status, hint, ...status.children, ...names, ...menus]) observer.observe(element);
+  for (const element of [footer, status, ...status.children, ...names, ...menus]) observer.observe(element);
   document.fonts?.ready.then(update);
   update();
 }

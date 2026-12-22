@@ -2,18 +2,14 @@
 @layer structure {
 .composer { border: 1px solid var(--palette-neutral-61); }
 .composer textarea { width: 100%; resize: none; outline: none; background: transparent; border: 0px; max-height: 140px; line-height: 1.6; }
-.composer-hint kbd { font: var(--font-size-9) var(--mono); border: 1px solid var(--palette-neutral-62); border-radius: var(--radius-3); padding: var(--space-2) var(--space-4); }
-.composer-hint span { margin: 0px var(--space-4); color: var(--palette-neutral-63); }
 @media (max-width: 640px) {
 .composer-wrap { padding: 0px var(--space-8) 9px; }
 }
 .composer-wrap { flex: 0 0 auto; }
 .composer textarea { font-size: var(--font-size-13); min-height: 40px; }
-.composer-hint { font-size: var(--font-size-10); }
 @media (max-width: 1050px) {
 .composer-wrap { padding: var(--space-8) var(--space-12) var(--space-12); }
 }
-.composer-hint kbd .lucide { width: 10px; height: 10px; }
 .usage-status { font-size: var(--font-size-12); }
 .usage-status .text-button { font-size: var(--font-size-12); padding: 0px; }
 .usage-high { color: var(--palette-red-08); }
@@ -31,8 +27,6 @@
 .composer:focus-within { border-color: var(--palette-olive-24); box-shadow: var(--palette-olive-111) 0px 0px 0px 1px; }
 .composer textarea { color: var(--text); }
 .composer textarea::placeholder { color: var(--palette-neutral-26); }
-.composer-hint { color: var(--palette-neutral-26); }
-.composer-hint kbd { border-color: var(--line); color: var(--muted); }
 .context-percentage { color: var(--palette-olive-08); }
 .usage-high .context-percentage { color: var(--palette-red-06); }
 @media (max-width: 700px) {
@@ -43,8 +37,6 @@
 [data-tone="dark"] .context-percentage { color: var(--palette-olive-14); }
 [data-tone="dark"] .usage-high .context-percentage { color: var(--palette-amber-11); }
 [data-tone="dark"] .composer textarea::placeholder { color: var(--palette-amber-20); }
-.composer-hint > span { color: var(--separator); padding: 0px var(--space-2); }
-.composer-hint .shortcut-plus { color: var(--muted); padding: 0px 1px; }
 .chat-body .composer-wrap { padding-left: calc(var(--chat-indent) + 9px); }
 .chat-body .composer { position: relative; box-shadow: none; border-color: var(--line); }
 [data-tone="dark"] .chat-body .composer { border-color: var(--line); }
@@ -59,8 +51,6 @@
 .composer-bottom { display: grid; grid-template-columns: minmax(0px, 1fr); min-width: 0px; gap: 0px; }
 .usage-status { grid-area: 1 / 1; display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-8) var(--space-10); min-width: 0px; margin: 0px; color: var(--muted); }
 .usage-status > * { flex: 0 0 auto; white-space: nowrap; }
-.composer-hint { grid-area: 1 / 1; place-self: end; display: inline-flex; align-items: center; gap: var(--space-4); max-width: 100%; min-width: 0px; white-space: nowrap; visibility: hidden; pointer-events: none; }
-.composer-hint.is-visible { visibility: visible; }
 .compact-threshold { display: inline-flex; align-items: center; gap: var(--space-4); white-space: nowrap; font-size: inherit; color: var(--muted); margin-left: 0px; }
 .compact-threshold .text-button { padding: 0px; min-width: 0px; font: inherit; color: var(--muted); }
 .compact-threshold .text-button:not(.is-active) { opacity: .5; }
@@ -162,16 +152,11 @@ html[data-glass="on"] .scroll-to-bottom {
 @container composer-toolbar (max-width: 640px) { #account-select, #model-label { --name-max: 7em; } }
 #effort-label { display: inline-block; vertical-align: bottom; --name-max: 2.5em; --fade-width: .75em; }
 :root #current-model:disabled, :root #current-effort:disabled { color: var(--muted); cursor: not-allowed; }
-/* Both groups are 20px tall rows on the same bottom edge, so their text sits level. */
 .composer-bottom .usage-status { align-self: end; }
-.composer-bottom .composer-hint { align-self: end; justify-self: end; line-height: 20px; height: 20px; }
-.composer-bottom .composer-hint kbd { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; height: 20px; line-height: 1; }
-.composer-hint kbd .lucide { display: block; flex: none; }
 }
 @layer semantics {
 :root .usage-high { color: var(--warning-text); }
 :root .usage-high .context-percentage { color: var(--warning-text); }
-:root .composer-hint { color: var(--hint-text); }
 :root .composer-input .prompt-placeholder { color: var(--hint-text); }
 :root .composer textarea::placeholder { color: var(--hint-text); }
 .usage-status { font-variant-numeric: tabular-nums; }

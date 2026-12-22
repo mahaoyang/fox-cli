@@ -129,7 +129,7 @@ const desktopChromeCss = `
       --btn-danger-fill: color-mix(in oklch, transparent, var(--danger-text, #c0584c) 10%);
       --btn-danger-fill-hover: color-mix(in oklch, transparent, var(--danger-text, #c0584c) 18%);
     }
-    .tool-button, .head-actions .secondary-button, .composer-hint kbd {
+    .tool-button, .head-actions .secondary-button {
       border: 0 !important; box-shadow: none !important; background: var(--btn-fill) !important;
       transition: background .15s, color .15s;
     }
@@ -138,7 +138,6 @@ const desktopChromeCss = `
     .tool-button:disabled { background: var(--btn-fill) !important; opacity: .45; }
     :root .tool-button.danger { background: var(--btn-danger-fill) !important; border: 0 !important; }
     :root .tool-button.danger:hover:not(:disabled) { background: var(--btn-danger-fill-hover) !important; border: 0 !important; }
-    .composer-hint kbd { background: color-mix(in oklch, transparent, var(--text) 9%) !important; }
     .tool-button:not(.danger), .head-actions .secondary-button { color: color-mix(in oklch, var(--text) 72%, var(--bg)) !important; }
     .tool-button:not(.danger):hover:not(:disabled), .head-actions .secondary-button:hover:not(:disabled) { color: var(--text) !important; }
     .tool-button:focus-visible, .head-actions .secondary-button:focus-visible { outline: 0 !important; box-shadow: 0 0 0 1px color-mix(in oklch, var(--green) 55%, transparent) !important; }
