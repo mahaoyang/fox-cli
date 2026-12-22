@@ -101,8 +101,8 @@
 .session-tabs[data-overflow-start="true"] { --fade-start: 24px; }
 .session-tabs[data-overflow-end="true"] { --fade-end: 24px; }
 .session-tabs::-webkit-scrollbar { display: none; }
-/* Tabs and the new-session row share one geometry: a 24px marker column, then text. */
-.session-tab, .tab-add { position: relative; box-sizing: border-box; display: flex; align-items: center; flex: 0 0 32px; width: 100%; height: 32px; padding: 0 8px 0 24px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font-size: var(--font-size-13); text-align: left; cursor: pointer; transition: background 120ms ease, color 120ms ease; }
+/* A 24px marker column, then text. */
+.session-tab { position: relative; box-sizing: border-box; display: flex; align-items: center; flex: 0 0 32px; width: 100%; height: 32px; padding: 0 8px 0 24px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font-size: var(--font-size-13); text-align: left; cursor: pointer; transition: background 120ms ease, color 120ms ease; }
 .session-tab:not(.active):is(:hover, .is-menu-open), .tab-add:hover:not(:disabled) { background: color-mix(in oklch, var(--text) 6%, transparent); color: var(--text); }
 /* Translucent lift, not an opaque --bg mix: it must stay visible over acrylic / mica backdrops. */
 .session-tab.active { background: color-mix(in oklch, var(--text) 15%, transparent); color: var(--text); font-weight: 500; }
@@ -119,17 +119,19 @@
 .session-tab .tab-label-input { width: 100%; box-sizing: border-box; padding: 1px 4px; font: inherit; }
 :is(.session-tab, .instance-item, .history-row).sortable-ghost { border: 0 !important; border-radius: 8px; opacity: .45 !important; }
 :is(.session-tab, .instance-item, .history-row).sortable-drag { background: color-mix(in srgb, var(--text) 8%, var(--panel)); box-shadow: 0 4px 14px color-mix(in oklch, var(--text) 18%, transparent); }
-/* Pinned above the scrolling list, so it stays put however many sessions there are. A fill would read as a selected tab, so only the green plus marks it as an action. */
-/* The plus sign, not the label, starts on the column of the session names below. */
-/* The frame hugs its content; the inset keeps the plus sign above the session names. */
-.tab-add { flex-basis: 28px; width: fit-content; max-width: calc(100% - 14px); height: 28px; margin: 2px 0 10px 14px; padding: 0 10px 0 28px; line-height: 20px; color: var(--text); font-weight: 500; }
-/* Dashed frame: an empty slot waiting for a session. An outline takes no space, so icon and text stay aligned with the rows below. */
+/* Pinned above the scrolling list, so it stays put however many sessions there are. The plus sign sits above the session names. */
+.session-head { display: flex; align-items: center; flex: none; gap: 6px; height: 28px; margin: 2px 0 10px 14px; }
+/* Dashed frame: an empty slot waiting for a session. */
+.tab-add { display: grid; place-items: center; flex: none; box-sizing: border-box; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 8px; background: transparent; cursor: pointer; transition: background 120ms ease; }
 .tab-add:not(:focus-visible) { outline: 1px dashed color-mix(in oklch, var(--text) 28%, transparent); outline-offset: -1px; }
 .tab-add:hover:not(:disabled, :focus-visible) { outline-color: color-mix(in oklch, var(--text) 45%, transparent); }
-.tab-add:disabled { opacity: .45; cursor: default; }
-.tab-add .lucide { position: absolute; left: 7px; top: 6px; width: 16px; height: 16px; transform: translateY(var(--icon-cjk-offset, 0)); color: color-mix(in oklch, var(--dot-selected-connected) 72%, var(--text)); stroke-width: 2.25; }
 .tab-add:active:not(:disabled) { background: color-mix(in oklch, var(--text) 10%, transparent); }
-.tab-add > span { overflow: hidden; white-space: nowrap; }
+.tab-add:disabled { opacity: .45; cursor: default; }
+.tab-add .lucide { width: 16px; height: 16px; color: color-mix(in oklch, var(--dot-selected-connected) 72%, var(--text)); stroke-width: 2.25; }
+.session-search { flex: 1 1 0; min-width: 0; box-sizing: border-box; height: 28px; padding: 0 8px; border: 0; outline: 0; border-radius: 8px; background: color-mix(in oklch, var(--text) 5%, transparent); color: var(--text); font-size: var(--font-size-13); transition: background 120ms ease; }
+.session-search::placeholder { color: var(--muted); opacity: .7; }
+.session-search:is(:hover, :focus) { background: color-mix(in oklch, var(--text) 9%, transparent); }
+.session-search::-webkit-search-cancel-button { appearance: none; width: 10px; height: 10px; margin-left: 4px; background: var(--muted); mask: linear-gradient(45deg, transparent 47%, var(--mask-opaque) 47% 53%, transparent 53%), linear-gradient(-45deg, transparent 47%, var(--mask-opaque) 47% 53%, transparent 53%); cursor: pointer; }
 
 /* Account selection and quota refresh are separate keyboard-accessible actions. */
 .instance-item .profile-select { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; padding: 0; border: 0; background: transparent; color: inherit; text-align: left; }

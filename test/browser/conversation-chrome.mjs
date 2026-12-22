@@ -42,13 +42,13 @@ try {
     }, null, { timeout: 3000 });
     const boxes = await tabs.evaluateAll(items => items.map(item => { const r = item.getBoundingClientRect(); return [r.left, r.top]; }));
     assert.ok(boxes.every(([x, y], i) => !i || (x === boxes[i - 1][0] && y > boxes[i - 1][1])), 'tabs stack in one column');
-    // The plus sign's ink (5/24 into its box) starts where the session names start, and the label is not cut.
+    // The plus sign's ink (5/24 into its box) starts where the session names start; the search box fills the rest of the row.
     const add = await page.evaluate(() => {
-      const icon = document.querySelector('#session-tab-new .lucide').getBoundingClientRect(), label = document.querySelector('#session-tab-new > span');
+      const icon = document.querySelector('#session-tab-new .lucide').getBoundingClientRect(), search = document.querySelector('#session-search').getBoundingClientRect();
       const range = document.createRange(); range.selectNodeContents(document.querySelector('#session-tabs > .session-tab'));
-      return { delta: icon.left + icon.width * 5 / 24 - range.getBoundingClientRect().left, cut: label.scrollWidth - label.clientWidth, slack: document.querySelector('#session-tab-new').getBoundingClientRect().right - label.getBoundingClientRect().right };
+      return { delta: icon.left + icon.width * 5 / 24 - range.getBoundingClientRect().left, search: search.width, slack: document.querySelector('.session-strip').getBoundingClientRect().right - search.right };
     });
-    assert.ok(Math.abs(add.delta) < 1 && add.cut <= 0 && add.slack <= 12, `${width}: ${JSON.stringify(add)}`);
+    assert.ok(Math.abs(add.delta) < 1 && add.search >= 48 && Math.abs(add.slack) < 1, `${width}: ${JSON.stringify(add)}`);
     // No toolbar row pushes the list and transcript down.
     const bar = await page.evaluate(() => ({ row: document.querySelector('.chat-toolbar').getBoundingClientRect().height, list: document.querySelector('#session-tab-new').getBoundingClientRect().top }));
     assert.ok(bar.row === 0 && bar.list < 70, `${width}: ${JSON.stringify(bar)}`);
@@ -98,6 +98,24 @@ try {
   });
   assert.ok(beside.gap >= 0 && beside.width >= 240 && beside.left >= 0, JSON.stringify(beside));
   await page.locator('#chat-align').press('Home');
+
+  // Searching filters by name, Esc restores the list, and opening a session the search hides clears it.
+  const search = page.locator('#session-search'), shown = page.locator('#session-tabs > .session-tab:not(.hidden)');
+  const named = await tabs.nth(3).getAttribute('data-tab-session');
+  assert.ok((await page.request.patch(`${base}/api/instances/${instance.id}/session-title`, { data: { sessionId: named, title: 'Fox 搜索目标' } })).ok());
+  await tabs.nth(3).getByText('Fox 搜索目标').waitFor();
+  await search.fill(' fox 搜');
+  assert.deepEqual(await shown.evaluateAll(items => items.map(item => item.dataset.tabSession)), [named]);
+  await shot('tab-search');
+  await search.press('Escape');
+  assert.deepEqual([await search.inputValue(), await shown.count()], ['', 8]);
+  await search.fill('fox');
+  await shown.first().click();
+  await page.locator(`.session-tab.active[data-tab-session="${named}"]`).waitFor();
+  assert.deepEqual([await search.inputValue(), await shown.count()], ['fox', 1], 'opening a result keeps the search');
+  await search.press('Escape');
+  await tabs.nth(7).click();
+  await page.locator(`.session-tab.active[data-tab-session="${sessionId}"]`).waitFor();
 
   // Closing and renaming live in the context menu; a plain or middle click never closes.
   assert.equal(await page.locator('.session-tab .tab-close').count(), 0);

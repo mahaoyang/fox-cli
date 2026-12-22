@@ -45,6 +45,19 @@ export function createSessionTabs({ state, tabLayout, selectInstance, loadSessio
     return tab;
   }
   let activeKey;
+  // Hidden rows stay in the list, so reordering search results never drops the others.
+  const search = $('#session-search');
+  function filterTabs() {
+    const box = $('#session-tabs'), query = search.value.trim().toLowerCase();
+    for (const tab of box.children) tab.classList.toggle('hidden', !tab.querySelector('.tab-label').textContent.toLowerCase().includes(query));
+    updateOverflow(box);
+  }
+  search.addEventListener('input', () => { closeMenu(); filterTabs(); });
+  search.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || event.isComposing) return;
+    event.stopPropagation();
+    if (search.value) { search.value = ''; filterTabs(); } else search.blur();
+  });
   function renderSessionTabs() {
     const box = $('#session-tabs');
     const tabs = tabLayout.list();
@@ -76,7 +89,12 @@ export function createSessionTabs({ state, tabLayout, selectInstance, loadSessio
     // Background refreshes keep an open menu; it goes only with its tab.
     if (menuTab && !menuTab.isConnected) closeMenu();
     bindOverflow(box);
-    if (activeTab && activeTab.dataset.key !== activeKey) activeTab.scrollIntoView({ block: 'nearest' });
+    filterTabs();
+    if (activeTab && activeTab.dataset.key !== activeKey) {
+      // A session opened from elsewhere, such as a new one, must not stay hidden by an old search.
+      if (activeTab.classList.contains('hidden')) { search.value = ''; filterTabs(); }
+      activeTab.scrollIntoView({ block: 'nearest' });
+    }
     activeKey = activeTab?.dataset.key;
     updateOverflow(box);
   }
