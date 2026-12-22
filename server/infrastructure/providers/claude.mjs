@@ -136,7 +136,16 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
   async function control(subtype) {
     const binary = await resolveBinary();
     if (closed) throw new Error('Claude Code 已断开');
-    return claudeControl(spawn(binary, [...controlArgs, '--no-session-persistence'], controlCwd), subtype, controls.signal);
+    // Fox's traffic restriction makes Claude return only the built-in aliases.
+    // Restore the host preference only for catalog discovery.
+    const catalogEnv = subtype === 'initialize' ? {
+      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: process.env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC,
+      DISABLE_ERROR_REPORTING: '1',
+      DISABLE_TELEMETRY: '1',
+      // Let Claude use cached feature flags for the full menu with telemetry off.
+      CLAUDE_CODE_GB_DISK_CACHE_WHEN_TELEMETRY_OFF: '1',
+    } : undefined;
+    return claudeControl(spawn(binary, [...controlArgs, '--no-session-persistence'], controlCwd, catalogEnv), subtype, controls.signal);
   }
 
   function closeConnection(id) {
@@ -623,6 +632,7 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
         value: model.value,
         name: modelName(model),
         resolvedModel: model.resolvedModel,
+        overflow: model.overflow === true,
         isDefault: model.value === 'default',
         efforts: model.supportsEffort
           ? ['auto', ...(Array.isArray(model.supportedEffortLevels) ? model.supportedEffortLevels : []).filter(value => value !== 'auto' && Object.hasOwn(effortLabels, value))]

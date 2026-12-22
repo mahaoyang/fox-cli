@@ -10,6 +10,7 @@ const claudeOverrides = /^(?:ANTHROPIC_|CLAUDE_CODE_|CLAUDE_CONFIG_DIR$|CLAUDECO
 // Long command output stays in context for the rest of the session; keep less of it.
 export const claudeRuntimeFlags = base => ({
   DISABLE_AUTOUPDATER: '1',
+  DISABLE_TELEMETRY: '1',
   CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
   BASH_MAX_OUTPUT_LENGTH: base.BASH_MAX_OUTPUT_LENGTH || '10000',
 });

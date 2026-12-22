@@ -22,3 +22,24 @@ assert.equal(state.configOptions[0].currentValue, 'opus');
 assert.equal(state.configOptions[1], effort);
 assert.equal(renders, 1);
 console.log('PASS: existing Claude sessions refresh aliases without changing model or effort');
+
+const { createModelsController } = await import('../public/features/models/controller.js');
+const menu = { classList: { contains: () => true, remove() {} } };
+globalThis.document = {
+  addEventListener() {},
+  querySelector: selector => selector === '#model-menu' ? menu : { classList: { add() {} } },
+};
+const controller = createModelsController({
+  state, selected: () => item, queueKey: () => null, modelChoices: catalog.modelChoices,
+  conversationScope: { capture: () => () => true }, refreshProfileModels() {},
+});
+state.configOptions[0].options.push({ value: 'claude-opus-5-5', name: 'Opus 5.5', overflow: true });
+controller.openModels();
+assert.match(menu.innerHTML, /更多模型 · 1/);
+assert.doesNotMatch(menu.innerHTML, /Opus 5\.5/);
+const toggle = () => menu.onclick({ target: { closest: selector => selector === '[data-model-toggle]' }, stopPropagation() {}, detail: 1 });
+toggle();
+assert.match(menu.innerHTML, /data-model-pick="claude-opus-5-5"/);
+toggle();
+assert.doesNotMatch(menu.innerHTML, /Opus 5\.5/);
+console.log('PASS: Claude overflow models expand and collapse even below the compact menu limit');

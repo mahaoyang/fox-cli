@@ -83,7 +83,10 @@ export function createModelsController({ state, selected, conversationScope, res
   function renderModelMenu() {
     const item = selected(), option = state.configOptions.find(o => o.id === 'model'), pending = pendingModelOptions();
     const currentValue = pending?.model || (!item?.sessionId ? item?.settings?.model : '') || option?.currentValue;
-    const models = modelChoices(), featured = featuredModels(models, currentValue, { recent: recentModels(item?.provider) });
+    const models = modelChoices();
+    const featured = item?.provider === 'claude' && models.some(model => model.overflow)
+      ? models.filter(model => !model.overflow)
+      : featuredModels(models, currentValue, { recent: recentModels(item?.provider) });
     const shown = expanded ? sortByRelease(models) : featured, hidden = models.length - shown.length;
     const showPrices = !!pricing?.hasPrices(item), showRate = showRateOf(item);
     const caption = showPrices ? `${showRate ? '倍率估算 · ' : ''}官方参考价 · 输入 / 输出 · USD / 百万 token` : showRate ? '倍率为估算' : '';

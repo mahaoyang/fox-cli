@@ -34,6 +34,8 @@ import { createRuntimeActions } from '../server/application/management/runtime-a
   assert.equal(env.ANTHROPIC_API_KEY, 'sk-host');
   assert.equal(env.CLAUDECODE, undefined);
   assert.equal(env.DISABLE_AUTOUPDATER, '1');
+  assert.equal(env.DISABLE_TELEMETRY, '1');
+  assert.equal(claudeEnv('/isolated', { DISABLE_TELEMETRY: '0' }).DISABLE_TELEMETRY, '1');
   assert.equal(env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, '1');
 }
 
@@ -104,7 +106,7 @@ try {
   });
   const cli = await runtimeActions({ operation: 'cli-command', input: { id: created.value.instance.id } });
   assert.equal(cli.status, 200);
-  assert.deepEqual(cli.value.env, {});
+  assert.deepEqual(cli.value.env, { DISABLE_TELEMETRY: '1' });
   assert.deepEqual(cli.value.unsetEnv, []);
 
   // Kiro systemMode cli-command does not call prepareKiro

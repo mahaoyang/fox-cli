@@ -16,10 +16,10 @@ const packets = [], invocations = [];
 const models = [
   { value: 'default', resolvedModel: 'claude-opus-5-5', supportsEffort: true, supportedEffortLevels: ['low', 'high', 'max'] },
   { value: 'haiku', resolvedModel: 'claude-haiku-5-5', supportsEffort: true, supportedEffortLevels: ['low', 'high', 'xhigh'] },
-  { value: 'claude-haiku-4-5-20251001', supportsEffort: false },
+  { value: 'claude-haiku-4-5-20251001', overflow: true, supportsEffort: false },
 ];
 let emptyUsage = 0;
-function spawn(_binary, args) {
+function spawn(_binary, args, _cwd, extraEnv) {
   invocations.push(args);
   const child = Object.assign(new EventEmitter(), {
     stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(),
@@ -29,6 +29,12 @@ function spawn(_binary, args) {
   child.stdin.once('data', chunk => {
     const payload = JSON.parse(chunk);
     if (payload.type === 'control_request') {
+      if (payload.request.subtype === 'initialize') {
+        assert.equal(extraEnv.DISABLE_TELEMETRY, '1');
+        assert.equal(extraEnv.CLAUDE_CODE_GB_DISK_CACHE_WHEN_TELEMETRY_OFF, '1');
+        assert(Object.hasOwn(extraEnv, 'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC'));
+        assert.equal(extraEnv.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, process.env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC);
+      } else assert.equal(extraEnv, undefined);
       const response = payload.request.subtype === 'initialize' ? { models } : emptyUsage-- > 0 ? { rate_limits_available: true } : {
         subscription_type: 'pro', rate_limits_available: true, rate_limits: {
           five_hour: { utilization: 0, resets_at: '2026-12-07T13:40:00Z' },
@@ -66,6 +72,7 @@ const adapter = createClaudeAdapter({
 });
 try {
   const { configOptions: [catalog, effort] } = await adapter.call('fox/modelOptions');
+  assert.deepEqual(catalog.options.map(o => o.overflow), [false, false, true]);
   assert.deepEqual(catalog.options.map(o => o.value), models.map(o => o.value));
   assert.deepEqual(effort.options.map(o => o.value), ['auto', 'low', 'high', 'xhigh']);
   assert.deepEqual(pricing.modelPrice({ provider: 'claude' }, catalog.options[0]), [4, 20, 0.2]);
