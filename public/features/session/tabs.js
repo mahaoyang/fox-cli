@@ -2,7 +2,8 @@ import { $, esc, toast } from '../../modules/ui.js';
 import { bindSortable } from '../../modules/sortable.js';
 import { tabKey } from './tab-layout.js';
 import { createTabReplies } from './tab-replies.js';
-// Browser-style session tab strip: one ordered list across accounts, kept in a browser preference.
+// Vertical session list left of the splitter: one ordered list across accounts, kept in a browser preference.
+// Closing lives only in the context menu, so a stray click can never archive a session.
 export function createSessionTabs({ state, tabLayout, selectInstance, loadSession, archiveSessionTab, switchLinkedTab }) {
   bindSortable('#session-tabs', '.session-tab', tabLayout.reorder, { handle: null, onSettled: renderSessionTabs });
   const replies = createTabReplies({
@@ -27,18 +28,19 @@ export function createSessionTabs({ state, tabLayout, selectInstance, loadSessio
     tab.className = 'session-tab';
     tab.dataset.key = key;
     tab.setAttribute('role', 'tab');
-    tab.innerHTML = '<span class="tab-dot"></span><span class="tab-label"></span><button class="tab-close" type="button" aria-label="关闭会话"><svg class="lucide" aria-hidden="true"><use href="/icons.svg#x"></use></svg></button>';
-    tab.onclick = event => {
-      if (!event.target.closest('.tab-close') && !tab.classList.contains('active')) {
-        openSessionTab(tab.dataset.profile, tab.dataset.tabSession);
-      }
+    tab.tabIndex = 0;
+    tab.innerHTML = '<span class="tab-dot"></span><span class="tab-label"></span>';
+    const open = () => { if (!tab.classList.contains('active')) openSessionTab(tab.dataset.profile, tab.dataset.tabSession); };
+    tab.onclick = open;
+    tab.onkeydown = event => {
+      if (event.target !== tab || !['Enter', ' '].includes(event.key)) return;
+      event.preventDefault(); open();
     };
-    const close = event => {
-      event.preventDefault(); event.stopPropagation();
-      void archiveSessionTab(tab.dataset.profile, tab.dataset.tabSession);
+    tab.oncontextmenu = event => {
+      if (event.target.closest('input')) return;
+      event.preventDefault();
+      openMenu(tab, event);
     };
-    tab.querySelector('.tab-close').onclick = close;
-    tab.onauxclick = event => { if (event.button === 1) close(event); };
     return tab;
   }
   let activeKey;
@@ -54,7 +56,7 @@ export function createSessionTabs({ state, tabLayout, selectInstance, loadSessio
     }
     for (const [index, { key, profile, session, active }] of tabs.entries()) {
       const node = nodes.get(key) || createTab(key);
-      const name = session.title || '会话', title = `${name} · ${profile.name}`;
+      const name = session.title || '会话', title = `${name} · ${profile.name}\n右键可重命名、关闭会话`;
       if (node.dataset.profile !== profile.id || node.dataset.tabSession !== session.sessionId ||
           node.title !== title || node.classList.contains('active') !== active) {
         node.dataset.profile = profile.id;
@@ -63,7 +65,6 @@ export function createSessionTabs({ state, tabLayout, selectInstance, loadSessio
         node.classList.toggle('active', active);
         node.setAttribute('aria-selected', String(active));
         node.querySelector('.tab-label').textContent = name;
-        node.querySelector('.tab-close').dataset.closeSession = session.sessionId;
         changed = true;
       }
       if (box.children[index] !== node) { box.insertBefore(node, box.children[index] || null); changed = true; }
@@ -71,51 +72,64 @@ export function createSessionTabs({ state, tabLayout, selectInstance, loadSessio
     }
     renderReplyDots();
     if (!changed) return;
-    closeMenu();
+    // Background refreshes keep an open menu; it goes only with its tab.
+    if (menuTab && !menuTab.isConnected) closeMenu();
     bindOverflow(box);
-    if (activeTab && activeTab.dataset.key !== activeKey) {
-      activeTab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    }
+    if (activeTab && activeTab.dataset.key !== activeKey) activeTab.scrollIntoView({ block: 'nearest' });
     activeKey = activeTab?.dataset.key;
     updateOverflow(box);
   }
-  // Overflowing strips: wheel scrolls sideways, edges fade only where tabs are hidden, and a menu lists every tab.
+  // Edges fade only where tabs are scrolled out of view.
   function updateOverflow(box) {
-    const max = box.scrollWidth - box.clientWidth;
-    box.dataset.overflowStart = String(box.scrollLeft > 1);
-    box.dataset.overflowEnd = String(box.scrollLeft < max - 1);
-    $('#session-tab-list')?.classList.toggle('hidden', max <= 1);
+    box.dataset.overflowStart = String(box.scrollTop > 1);
+    box.dataset.overflowEnd = String(box.scrollTop < box.scrollHeight - box.clientHeight - 1);
   }
-  function closeMenu() { $('#session-tab-menu')?.classList.add('hidden'); $('#session-tab-list')?.setAttribute('aria-expanded', 'false'); }
   function bindOverflow(box) {
     if (box._overflowBound) return;
     box._overflowBound = true;
-    box.addEventListener('wheel', event => {
-      if (box.scrollWidth <= box.clientWidth || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
-      event.preventDefault(); box.scrollLeft += event.deltaY;
-    }, { passive: false });
-    box.addEventListener('scroll', () => updateOverflow(box), { passive: true });
+    box.addEventListener('scroll', () => { closeMenu(); updateOverflow(box); }, { passive: true });
     new ResizeObserver(() => updateOverflow(box)).observe(box);
-    const button = $('#session-tab-list'), menu = $('#session-tab-menu');
-    if (!button || !menu) return;
-    button.onclick = event => {
-      event.stopPropagation();
-      if (!menu.classList.contains('hidden')) return closeMenu();
-      const view = box.getBoundingClientRect(), fade = 28;
-      const hiddenTabs = [...box.querySelectorAll('.session-tab')].filter(tab => { const r = tab.getBoundingClientRect(); return r.left < view.left + (box.scrollLeft > 1 ? fade : 0) - 1 || r.right > view.right - (box.scrollLeft < box.scrollWidth - box.clientWidth - 1 ? fade : 0) + 1; });
-      menu.innerHTML = hiddenTabs.map(tab => `<button type="button" role="menuitem" class="${tab.classList.contains('active') ? 'active' : ''}" data-profile="${esc(tab.dataset.profile)}" data-session="${esc(tab.dataset.tabSession)}"><span>${esc(tab.querySelector('.tab-label')?.textContent || '会话')}</span></button>`).join('');
-      menu.style.left = `${Math.max(0, button.offsetLeft + button.offsetWidth - 220)}px`;
-      menu.classList.remove('hidden'); button.setAttribute('aria-expanded', 'true');
-      menu.querySelector('.active')?.scrollIntoView({ block: 'nearest' });
-    };
-    menu.onclick = event => {
-      const item = event.target.closest('button[data-session]');
-      if (!item) return;
-      closeMenu();
-      if (!item.classList.contains('active')) openSessionTab(item.dataset.profile, item.dataset.session);
-    };
-    document.addEventListener('click', event => { if (!event.target.closest('#session-tab-menu')) closeMenu(); });
-    document.addEventListener('keydown', event => { if (event.key === 'Escape') closeMenu(); });
+  }
+  let menu, menuTab;
+  function closeMenu() {
+    if (!menuTab) return;
+    menuTab.classList.remove('is-menu-open');
+    menuTab = null;
+    menu.classList.add('hidden');
+  }
+  function openMenu(tab, event) {
+    closeMenu();
+    if (!menu) {
+      menu = document.createElement('div');
+      menu.id = 'session-tab-menu'; menu.className = 'tab-menu hidden'; menu.setAttribute('role', 'menu');
+      menu.innerHTML = '<button type="button" role="menuitem" data-action="rename">重命名</button><button type="button" role="menuitem" data-action="close">关闭会话</button>';
+      menu.oncontextmenu = event => event.preventDefault();
+      menu.onclick = event => {
+        const action = event.target.closest('[data-action]')?.dataset.action, tab = menuTab;
+        if (!action || !tab) return;
+        closeMenu();
+        if (action === 'rename') tab.dispatchEvent(new Event('session-rename', { bubbles: true }));
+        else void archiveSessionTab(tab.dataset.profile, tab.dataset.tabSession);
+      };
+      document.body.append(menu);
+      document.addEventListener('pointerdown', event => { if (!menu.contains(event.target)) closeMenu(); }, true);
+      document.addEventListener('keydown', event => {
+        if (event.key !== 'Escape' || !menuTab) return;
+        const tab = menuTab;
+        event.stopPropagation(); closeMenu(); tab.focus();
+      }, true);
+      window.addEventListener('resize', closeMenu);
+      window.addEventListener('blur', closeMenu);
+    }
+    menuTab = tab;
+    tab.classList.add('is-menu-open');
+    menu.classList.remove('hidden');
+    // The menu key reports no pointer position; anchor to the tab instead.
+    const rect = tab.getBoundingClientRect(), pointer = event.button === 2;
+    const x = pointer ? event.clientX + 2 : rect.left + 20, y = pointer ? event.clientY + 2 : rect.bottom + 2;
+    menu.style.left = `${Math.max(8, Math.min(x, window.innerWidth - menu.offsetWidth - 8))}px`;
+    menu.style.top = `${Math.max(8, Math.min(y, window.innerHeight - menu.offsetHeight - 8))}px`;
+    if (!pointer) menu.querySelector('button').focus();
   }
   function openSessionTab(profileId, sessionId) {
     if (profileId !== state.selected) {

@@ -9,7 +9,7 @@ export function createQueueView({ state, selected, activeQueue, pendingQueue = (
   let queueCollapsed = false;
   try { queueCollapsed = browserPreference('queue-collapsed') === 'true'; } catch {}
   let activeQueueEditor = null, openingEditor = false;
-  function bindQueueEditButton(button, entry, row, panel) {
+  function bindQueueEditButton(button, entry, row) {
     button.onpointerdown = async event => {
       if (event.button !== 0) return;
       event.preventDefault();
@@ -88,9 +88,7 @@ export function createQueueView({ state, selected, activeQueue, pendingQueue = (
         editor.focus({ preventScroll: true });
         editor.setSelectionRange(editor.value.length, editor.value.length);
         fitEditor();
-        const rowRect = row.getBoundingClientRect(), panelRect = panel.getBoundingClientRect();
-        if (rowRect.bottom > panelRect.bottom) panel.scrollTop += rowRect.bottom - panelRect.bottom;
-        else if (rowRect.top < panelRect.top) panel.scrollTop -= panelRect.top - rowRect.top;
+        row.scrollIntoView({ block: 'nearest' });
       });
     };
   }
@@ -121,18 +119,17 @@ export function createQueueView({ state, selected, activeQueue, pendingQueue = (
     resume.setAttribute('aria-pressed', String(running));
     const existing = new Map([...panel.querySelectorAll('.queue-row')].map(row => [row.dataset.queueId, row]));
     const kept = new Set();
-    let added = false;
     let nextRow = panel.querySelector('.queue-heading').nextElementSibling;
     entries.forEach(entry => {
       let row = existing.get(entry.id);
       if (!row) {
-        added = true;
         row = document.createElement('div'); row.className = 'queue-row'; row.dataset.queueId = entry.id;
         const edit = document.createElement('button'); edit.className = 'queue-edit';
         const cancel = document.createElement('button'); cancel.className = 'queue-cancel'; cancel.setAttribute('aria-label', '取消此条队列'); cancel.innerHTML = icon('x');
         const grip = document.createElement('span'); grip.className = 'queue-grip'; grip.title = '拖动排序'; grip.setAttribute('aria-hidden', 'true');
         grip.innerHTML = '<svg viewBox="0 0 12 16"><circle cx="4" cy="3" r="1"/><circle cx="8" cy="3" r="1"/><circle cx="4" cy="8" r="1"/><circle cx="8" cy="8" r="1"/><circle cx="4" cy="13" r="1"/><circle cx="8" cy="13" r="1"/></svg>';
-        row.append(grip, edit, cancel);
+        const marker = document.createElement('span'); marker.className = 'user-marker'; marker.setAttribute('aria-hidden', 'true'); marker.innerHTML = icon('chevron-right');
+        row.append(marker, grip, edit, cancel);
         cancel.onclick = () => {
           if (entry.staging) { cancelPending(entry); return; }
           if (activeQueueEditor?.entry === entry) void activeQueueEditor.finish(false);
@@ -142,19 +139,19 @@ export function createQueueView({ state, selected, activeQueue, pendingQueue = (
           persistChatWork();
           renderQueue();
         };
-        bindQueueEditButton(edit, entry, row, panel);
+        bindQueueEditButton(edit, entry, row);
       }
       row.classList.toggle('is-next', entry.id === entries[0]?.id && !entry.editing);
       kept.add(entry.id);
       if (!entry.editing && row.querySelector('.queue-editor')) {
         const button = document.createElement('button'); button.className = 'queue-edit';
-        bindQueueEditButton(button, entry, row, panel);
+        bindQueueEditButton(button, entry, row);
         row.querySelector('.queue-editor').replaceWith(button);
       }
       if (!row.querySelector('.queue-editor')) {
         const button = row.querySelector('.queue-edit');
         if (button.dataset.sourceText !== entry.text) {
-          button.innerHTML = renderUserText(entry.text);
+          button.innerHTML = `<span class="queue-text">${renderUserText(entry.text)}</span>`;
           button.dataset.sourceText = entry.text;
         }
         button.title = entry.staging ? '附件上传中，完成后按序自动入队' : entry.text;
@@ -167,9 +164,6 @@ export function createQueueView({ state, selected, activeQueue, pendingQueue = (
     });
     for (const row of panel.querySelectorAll('.queue-row')) if (!kept.has(row.dataset.queueId)) row.remove();
     if (activeQueueEditor && !activeQueueEditor.editor.isConnected) void activeQueueEditor.finish(true);
-    if (added && !entries.some(entry => entry.editing)) {
-      panel.scrollTop = panel.scrollHeight;
-    }
   }
   $('#queue-collapse').onclick = () => {
     queueCollapsed = !queueCollapsed;

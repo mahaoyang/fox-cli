@@ -30,24 +30,24 @@ try {
   const from = await tabs.first().boundingBox(), to = await tabs.nth(2).boundingBox();
   await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
   await page.mouse.down();
-  await page.mouse.move(to.x + to.width * 0.8, to.y + to.height / 2, { steps: 25 });
+  await page.mouse.move(to.x + to.width / 2, to.y + to.height * 0.8, { steps: 25 });
   await page.waitForTimeout(300);
   await page.mouse.up();
   const dragged = [initial[1], initial[2], initial[0], initial[3], created];
   assert.deepEqual(await order(), dragged, 'manual drag reorders tabs');
   const strip = page.locator('#session-tabs');
   assert.ok(await strip.evaluate(box => {
-    box.style.maxWidth = '150px';
-    box.scrollLeft = 0;
-    return box.scrollWidth > box.clientWidth;
+    box.style.maxHeight = '80px';
+    box.scrollTop = 0;
+    return box.scrollHeight > box.clientHeight;
   }));
   const renamed = await page.request.patch(base + '/api/instances/' + profiles[0].id + '/session-title', {
     data: { sessionId: await tabs.first().getAttribute('data-tab-session'), title: '后台改名' },
   });
   assert.ok(renamed.ok());
   await tabs.first().getByText('后台改名').waitFor({ state: 'attached' });
-  assert.equal(await strip.evaluate(box => box.scrollLeft), 0, 'metadata updates preserve manual scroll');
-  await strip.evaluate(box => box.style.removeProperty('max-width'));
+  assert.equal(await strip.evaluate(box => box.scrollTop), 0, 'metadata updates preserve manual scroll');
+  await strip.evaluate(box => box.style.removeProperty('max-height'));
   await openAccounts();
   await page.waitForFunction(() => document.querySelector('#status-chip').textContent.includes('已连接'));
   async function reorder(selector, attribute, saveRoute) {
@@ -91,8 +91,8 @@ try {
   await page.locator('#accounts-close').click();
   async function closeTab(key, remaining, active) {
     const tab = page.locator(`#session-tabs > [data-key="${key}"]`);
-    await tab.hover();
-    await tab.locator('.tab-close').click();
+    await tab.click({ button: 'right' });
+    await page.locator('#session-tab-menu [data-action=close]').click();
     await tab.waitFor({ state: 'detached' });
     assert.deepEqual(await order(), remaining, 'closing only removes the requested tab');
     assert.equal(await page.locator('#session-tabs > .active').getAttribute('data-key'), active);

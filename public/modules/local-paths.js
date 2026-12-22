@@ -11,7 +11,7 @@ export function bindMessagePaths(node, messages, message, profileId, sessionId) 
 export function bindLocalPaths({ selected, api, toast, root = document }) {
   root.addEventListener('click', async event => {
     const reference = event.target.closest('[data-local-path], .prompt-file[data-path]');
-    if (!reference || !reference.closest('.messages, #history-preview-messages, .flow-panel')) return;
+    if (!reference || !reference.closest('.messages, #history-preview-messages, .flow-panel') || reference.closest('.prompt-queue')) return;
     event.preventDefault(); event.stopPropagation();
     const item = selected(), context = reference.closest('[data-session-context]');
     const row = references.get(reference.closest('.message, .thought-card'));

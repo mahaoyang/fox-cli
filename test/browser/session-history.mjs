@@ -155,10 +155,10 @@ try {
  await replied;
  await page.waitForFunction(()=>document.querySelector('#cancel-reply').classList.contains('hidden'));
  assert.equal((await api('state')).instances[0].sessionId,sessionId);
- await page.locator('.session-tab.active .tab-close').click();await page.waitForFunction(()=>document.querySelectorAll('.session-tab').length===0);
+ await page.locator('.session-tab.active').click({ button: 'right' });await page.locator('#session-tab-menu [data-action=close]').click();await page.waitForFunction(()=>document.querySelectorAll('.session-tab').length===0);
  assert.match(await page.locator('#toast').textContent(),/已关闭|撤销/);
  await page.locator('#toast button').click();await page.waitForFunction(()=>document.querySelectorAll('.session-tab').length===1);
- await page.locator('.session-tab.active .tab-close').click();await page.waitForFunction(()=>document.querySelectorAll('.session-tab').length===0);
+ await page.locator('.session-tab.active').click({ button: 'right' });await page.locator('#session-tab-menu [data-action=close]').click();await page.waitForFunction(()=>document.querySelectorAll('.session-tab').length===0);
  await page.locator('#delete-chat').click();await page.locator('[data-keep]').check();
  await page.waitForTimeout(150);assert.equal((await api(route+'/history')).sessions[0].keep,true);
  await page.locator('[data-keep]').uncheck();

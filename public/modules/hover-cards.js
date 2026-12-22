@@ -3,6 +3,12 @@ import { uiPixels } from './ui-metrics.js';
 export function positionHoverCard(card, anchor) {
   const rect=anchor.getBoundingClientRect(), box=card.getBoundingClientRect();
   const gap=uiPixels('--space-8',card);
+  // Vertical lists open tips sideways, so the neighbouring rows stay readable.
+  if(anchor.closest('[data-hover-side="right"]') && rect.right+gap+box.width+gap<=innerWidth) {
+    card.style.left=`${rect.right+gap}px`;
+    card.style.top=`${Math.max(gap,Math.min(rect.top,innerHeight-box.height-gap))}px`;
+    return;
+  }
   card.style.left=`${Math.max(gap,Math.min(rect.left,innerWidth-box.width-gap))}px`;
   card.style.top=`${Math.max(gap,rect.top-box.height-gap>=gap ? rect.top-box.height-gap : Math.min(rect.bottom+gap,innerHeight-box.height-gap))}px`;
 }

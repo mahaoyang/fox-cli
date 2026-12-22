@@ -329,7 +329,7 @@ $('#accounts-modal .modal-backdrop').onclick = closeAccounts;
 document.addEventListener('keydown', event => { if (event.key === 'Escape' && !document.querySelector('.modal:not(.hidden):not(#accounts-modal)')) closeAccounts(); });
 $('#session-cwd').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); if (!$('#session-create').disabled) $('#session-create').click(); } };
 bindProfileActions({ state, focused, selected, connectSelected, ensureConnected, disconnectProfile, renderAccountStatus, renderList, accountScope, conversationScope, copyCliCommand });
-initSessionRename({ selected, renderSessions, conversationScope });
+initSessionRename({ state, renderSessions, conversationScope });
 ({ archiveSessionTab } = createHistoryController({ tabLayout, openSessionTab: (...args) => openSessionTab(...args), state, conversationScope, historyScope, resources, saveDraft, persistChatWork, renderSessions, renderMessages, loadSession, invalidateSession, setConfigOptions, setContextUsage, rememberActiveTab, focusPromptInput, activityFor, releaseActivity, clearChatWork }));
 
 

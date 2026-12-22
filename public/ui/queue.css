@@ -1,43 +1,49 @@
-/* Queue: shared structure, paper skin, then semantic states. */
+/* Queue: the tail of the transcript. Waiting tasks read as upcoming user messages and scroll with the conversation. */
 @layer paper {
-.queue-heading { display: flex; align-items: center; flex: 0 0 auto; min-width: 0px; }
-.queue-heading:has(.queue-attention:not(.hidden)) { flex-wrap: wrap; }
-.queue-attention { flex-basis: 100%; padding: 2px 6px 4px; color: var(--muted); font-size: var(--font-size-11); line-height: 1.5; white-space: normal; }
-.chat-body .queue-heading { position: sticky; top: 0px; z-index: var(--layer-guide); border-bottom: 1px solid color-mix(in srgb,var(--line) 55%,transparent); padding-block: var(--space-4); background: var(--panel); box-shadow: none; }
-.queue-header { display: flex; align-items: center; gap: 5px; flex: 1 1 0%; min-width: 0px; border: 0px; background: transparent; color: var(--text); text-align: left; font-size: var(--font-size-11); line-height: 1.5; padding: 3px 5px; cursor: pointer; }
-.queue-resume { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; height: 20px; width: 20px; margin-left: auto; margin-right: 5px; padding: 0px; border: 0px; border-radius: 5px; background: transparent; color: var(--muted); font-size: var(--font-size-11); line-height: 1; cursor: pointer; transition: background 150ms ease, color 150ms ease, transform 120ms ease; }
+.prompt-queue { margin: 0 0 18px; }
+.queue-heading { display: flex; align-items: center; flex-wrap: wrap; min-width: 0px; padding-block: var(--space-4); }
+.queue-attention { flex-basis: 100%; padding: 2px 0 4px calc(var(--transcript-rail) + var(--transcript-gap)); color: var(--muted); font-size: var(--font-size-11); line-height: 1.5; white-space: normal; }
+.queue-header { display: inline-grid; grid-template-columns: var(--transcript-rail) auto; align-items: center; gap: var(--transcript-gap); min-width: 0px; border: 0px; background: transparent; color: var(--muted); text-align: left; font-size: var(--font-size-12); line-height: 1.7; padding: 0px; cursor: pointer; }
+.queue-header:hover { color: var(--text); }
+.queue-header .lucide { width: 13px; height: 13px; justify-self: center; }
+.queue-resume { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; height: 20px; width: 20px; margin-left: 6px; padding: 0px; border: 0px; border-radius: 5px; background: transparent; color: var(--muted); line-height: 1; cursor: pointer; transition: background 150ms ease, color 150ms ease, transform 120ms ease; }
 .queue-resume:hover { background: color-mix(in srgb,var(--text) 8%,transparent); color: var(--text); }
 .queue-resume:active { transform: scale(0.94); }
 .queue-resume .lucide { width: 11px; height: 11px; fill: none; stroke-width: 1.8; }
-.queue-header .lucide { width: 13px; height: 13px; flex: 0 0 auto; }
 .prompt-queue.is-collapsed .queue-row { display: none; }
-.queue-row { position: relative; display: flex; align-items: flex-start; gap: var(--space-6); flex: 0 0 auto; min-width: 0px; background: transparent; }
-.queue-edit { flex: 1 1 0%; min-width: 0px; text-align: left; border: 0px; background: transparent; color: var(--muted); font-size: var(--font-size-12); line-height: 1.7; padding: var(--space-4) var(--space-6) var(--space-4) 23px; white-space: nowrap; overflow: hidden; }
-.queue-edit:hover { color: var(--text); background: var(--panel2); }
-.queue-cancel { flex: 0 0 auto; align-self: center; display: grid; place-items: center; width: 20px; height: 20px; margin-right: 5px; border: 0px; background: transparent; color: var(--muted); padding: 0px; }
+/* Same rail, bleed and fill as .message.user, one step quieter because it has not been sent yet. */
+.queue-row { position: relative; display: grid; grid-template-columns: var(--transcript-rail) minmax(0px, 1fr) 20px; align-items: start; gap: var(--transcript-gap); margin: 6px -10px 0px; padding: 8px 10px; border-radius: 6px; background: color-mix(in srgb, var(--text) 4%, transparent); font-size: var(--font-size-12); line-height: 1.85; }
+.queue-row:hover, .queue-row.is-editing { background: color-mix(in srgb, var(--text) 7%, transparent); }
+.queue-row > .user-marker { opacity: .5; }
+.queue-edit { min-width: 0px; padding: 0px; border: 0px; background: transparent; color: var(--muted); font: inherit; text-align: left; }
+.queue-edit:hover { color: var(--text); }
+/* Long prompts stop at three whole lines; editing or the tooltip shows the rest. */
+.queue-text { display: block; max-height: 3lh; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; }
+.queue-cancel { display: grid; place-items: center; width: 20px; height: 1lh; border: 0px; background: transparent; color: var(--muted); font: inherit; padding: 0px; opacity: .6; }
+.queue-cancel:hover, .queue-cancel:focus-visible { color: var(--text); opacity: 1; }
 .queue-cancel .lucide { width: var(--icon-size-sm); height: var(--icon-size-sm); }
-.queue-row .queue-editor { flex: 1 1 0%; width: 0px; min-width: 0px; max-height: 65vh; overflow-x: hidden; background: var(--panel); color: var(--text); border: 1px solid transparent; border-radius: var(--radius-3); font: var(--font-size-12)/1.7 var(--sans); padding: var(--space-4); box-sizing: border-box; outline: none; white-space: pre-wrap; word-break: break-word; }
-.queue-row.is-editing .queue-editor, .queue-row .queue-editor:focus { background: color-mix(in srgb,var(--green) 12%,var(--panel)); border-color: transparent; outline: none; box-shadow: none; }
-.queue-grip { position: absolute; z-index: 1; left: 3px; top: 50%; transform: translateY(-50%); display: grid; place-items: center; width: 14px; height: 20px; color: var(--muted); opacity: .45; cursor: grab; touch-action: none; }
+.queue-row .queue-editor { min-width: 0px; max-height: 65vh; overflow-x: hidden; background: transparent; color: var(--text); border: 0px; font: inherit; padding: 0px; box-sizing: border-box; outline: none; box-shadow: none; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* The grip takes the marker's place on hover. */
+.queue-grip { position: absolute; z-index: 1; left: 11px; top: 8px; display: grid; place-items: center; width: 14px; height: 1lh; color: var(--text); opacity: 0; cursor: grab; touch-action: none; }
 .queue-grip svg { display: block; width: 10px; height: 14px; fill: currentcolor; }
-.queue-row:hover .queue-grip, .queue-row.sortable-chosen .queue-grip { opacity: 1; color: var(--text); }
+.queue-row:is(:hover, .sortable-chosen) .queue-grip { opacity: 1; }
+.prompt-queue:not(.is-single) .queue-row:is(:hover, .sortable-chosen):not(.is-editing) > .user-marker { opacity: 0; }
 .queue-grip:active { cursor: grabbing; }
-.prompt-queue.is-single .queue-grip { display: none; }
-/* The editor sits where the grip is; hide the handle while a row is being edited so it does not overprint the text. */
-.queue-row:has(.queue-editor) .queue-grip { display: none; }
+.prompt-queue.is-single .queue-grip, .queue-row:has(.queue-editor) .queue-grip { display: none; }
 .queue-row.sortable-ghost { opacity: .4; }
-.queue-edit:disabled { opacity: 1; color: var(--accent, var(--palette-olive-13)); cursor: default; }
+.queue-edit:disabled { opacity: 1; cursor: default; }
 }
 @layer semantics {
 :root .queue-edit:disabled { color: var(--green); }
 }
 
 /* Highlight the next FIFO entry. */
-.queue-row.is-next .queue-edit { animation: queue-next-breathe 2s ease-in-out infinite; }
+.queue-row.is-next > .user-marker { animation: queue-next-breathe 2s ease-in-out infinite; }
 @keyframes queue-next-breathe {
   0%, 100% { opacity: 1; }
-  50% { opacity: .45; }
+  50% { opacity: .35; }
 }
+.prompt-queue:not(.is-single) .queue-row.is-next:is(:hover, .sortable-chosen):not(.is-editing) > .user-marker { animation: none; }
 @media (prefers-reduced-motion: reduce) {
-  .queue-row.is-next .queue-edit { animation: none; color: var(--text); }
+  .queue-row.is-next > .user-marker { animation: none; }
 }

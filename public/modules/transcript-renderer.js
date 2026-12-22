@@ -2,6 +2,14 @@ import { bindMessagePaths } from './local-paths.js';
 import { renderTranscriptMessage, enhanceTranscript } from './transcript.js';
 import { transcriptKey } from './transcript-key.js';
 
+// The task queue lives at the end of the transcript. It owns its DOM (open editors included), so clearing or
+// appending messages must never detach it.
+export const transcriptTail = box => box.querySelector(':scope > [data-transcript-tail]');
+export function clearTranscript(box) {
+  const tail = transcriptTail(box);
+  for (const node of [...box.childNodes]) if (node !== tail) node.remove();
+}
+
 // Retain unchanged DOM, including disclosure state and text selections, during streaming.
 export function createTranscriptRenderer() {
   let source, records = new Map(), pendingNode;
@@ -99,13 +107,13 @@ export function createTranscriptRenderer() {
         foldRuns(lastArgs[1], lastArgs[2], lastArgs[3], lastArgs[4]);
       });
     }
-    if (source !== owner) { source = owner; records.clear(); summaries.clear(); expanded.clear(); pendingNode = null; box.replaceChildren(); }
+    if (source !== owner) { source = owner; records.clear(); summaries.clear(); expanded.clear(); pendingNode = null; clearTranscript(box); }
     // A session reload may render an empty state without changing its owner.
     // Invalidate detached records before rebuilding the transcript.
     if ([...records.values()].some(record => record.node.parentNode !== box)) {
       records.clear(); pendingNode = null;
     }
-    if (!records.size) box.replaceChildren();
+    if (!records.size) clearTranscript(box);
     const visible = new Set();
     for (let index = start; index < messages.length; index++) {
       const message = messages[index];
@@ -150,7 +158,8 @@ export function createTranscriptRenderer() {
           pendingNode = { node: next, html: pending };
         }
       }
-      if (box.lastChild !== pendingNode.node) box.append(pendingNode.node);
+      const tail = transcriptTail(box), node = pendingNode.node;
+      if (node.parentNode !== box || node.nextSibling !== tail) box.insertBefore(node, tail);
     }
   };
 }

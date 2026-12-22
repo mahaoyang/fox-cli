@@ -167,7 +167,7 @@ try {
   }
   const { token } = await (await uploadedImage).json();
   assert.ok(token);
-  await page.waitForFunction(() => document.querySelector('#messages').textContent.includes('慢速图片排队验证'));
+  await page.waitForFunction(() => [...document.querySelectorAll('#messages > .message.user')].some(node => node.textContent.includes('慢速图片排队验证')));
   const savedTranscript = await api(route + '/session-transcript?sessionId=' + encodeURIComponent(first.sessionId));
   assert.ok(JSON.stringify(savedTranscript).includes(token), 'the queued prompt uses the completed upload token');
   assert.deepEqual(directRequests, [], 'the browser never used the direct prompt or steering route');

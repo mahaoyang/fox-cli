@@ -31,7 +31,7 @@ const suite = smoke ? [
   ['startup-isolation.mjs'],
   ['session-runner.mjs'],
 ] : browser ? [
-  ['optional-components'],
+  ['optional-components', 'conversation-chrome'],
   ['session-operations', 'first-message'],
   ['concurrent-sessions', 'context-usage'],
   ['navigation-races', 'sorting'],

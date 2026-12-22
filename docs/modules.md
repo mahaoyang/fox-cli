@@ -7,7 +7,7 @@
 - `public/app.js`：当前配置与会话的界面编排、状态投影和事件订阅。
 - `features/profiles/`、`features/history/`、`features/models/`：账户配置、历史生命周期和模型选择控制器。
 - `features/composer/prompting.js`：提交消息、手动压缩和排队意图。自动压缩由服务端 `application/queues/controller.mjs` 在回复结束后判定，缺少用量时等待更新。
-- `features/composer/queue-view.js`：队列展示、编辑及折叠，按 FIFO 展示和拖动排序，不消费任务、不决定工作区布局。
+- `features/composer/queue-view.js`：队列展示、编辑及折叠，位于对话末尾并随消息滚动，按 FIFO 展示和拖动排序，不消费任务、不决定工作区布局。
 - `modules/chat-splitter.js`：分栏拖动、比例持久化和可见面板的最小空间约束；`ui/flow.css` 负责左侧 Bento 布局及队列单列宽度，`ui/queue.css` 负责队列内部样式。
 - `core/queue-client.js`：保存编辑缓冲、提交队列意图，接收服务端快照。
 - `shared/policies/`：提供商目录、设置、模型、上下文、附件、路径、代理解析、消息折叠及命令纯规则；服务端不得依赖 public。

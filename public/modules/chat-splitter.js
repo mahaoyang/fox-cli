@@ -1,19 +1,19 @@
 import { browserPreference, rememberBrowserPreference } from './preferences.js';
 
-const MIN_INDENT = { empty: 20, queue: 150, flow: 350 };
+// The left column always holds the session list; an open panel needs its own room beside it.
+const DEFAULT_INDENT = 200, MIN_INDENT = { empty: 132, flow: 490 };
 
 // Own the separator, ratio persistence and legacy pixel migration together.
 export function initChatSplitter({ transcript, alignRail }) {
   let savedChatRatio = Number(browserPreference('chat-split-ratio'));
   if (!(savedChatRatio > 0 && savedChatRatio < 1)) savedChatRatio = null;
-  const legacyIndent = Number(browserPreference('chat-indent')) || 28;
-  let hasCustomSplit = savedChatRatio !== null || legacyIndent !== 28;
+  const legacyIndent = Number(browserPreference('chat-indent')) || DEFAULT_INDENT;
+  let hasCustomSplit = savedChatRatio !== null || legacyIndent !== DEFAULT_INDENT;
   function setChatIndent(value) {
     const width = transcript.clientWidth;
     if (!width) return;
     const max = Math.max(20, width - 100);
-    const queueVisible = transcript.querySelector('.prompt-queue:not(.hidden)');
-    const min = Math.min(transcript.classList.contains('flow-open') ? MIN_INDENT.flow : queueVisible ? MIN_INDENT.queue : MIN_INDENT.empty, max);
+    const min = Math.min(transcript.classList.contains('flow-open') ? Math.min(MIN_INDENT.flow, Math.max(350, width * .6)) : MIN_INDENT.empty, max);
     const indent = Math.max(min, Math.min(max, value));
     transcript.style.setProperty('--chat-indent', `${indent}px`);
     alignRail.setAttribute('aria-valuemin', '0');
@@ -49,12 +49,8 @@ export function initChatSplitter({ transcript, alignRail }) {
   alignRail.addEventListener('keydown', event => {
     if (!['ArrowLeft', 'ArrowRight', 'Home'].includes(event.key)) return;
     event.preventDefault();
-    saveChatIndent(event.key === 'Home' ? 28 : parseFloat(transcript.style.getPropertyValue('--chat-indent')) + (event.key === 'ArrowLeft' ? -4 : 4));
+    saveChatIndent(event.key === 'Home' ? DEFAULT_INDENT : parseFloat(transcript.style.getPropertyValue('--chat-indent')) + (event.key === 'ArrowLeft' ? -4 : 4));
   });
-  const queue = transcript.querySelector('.prompt-queue');
-  if (queue) new MutationObserver(() => {
-    setChatIndent(savedChatRatio === null ? legacyIndent : savedChatRatio * transcript.clientWidth);
-  }).observe(queue, { attributes: true, attributeFilter: ['class'] });
   new ResizeObserver(() => {
     if (!transcript.clientWidth) return;
     // Convert the old pixel preference once; resizing must never overwrite the ratio.

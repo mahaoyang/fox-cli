@@ -147,7 +147,8 @@ try {
   assert.equal(await page.locator('.session-tab.active').getAttribute('data-tab-session'), a.sessionId);
   await page.locator('#session-cancel').click();
 
-  await page.locator(`[data-close-session="${a.sessionId}"]`).click();
+  await page.locator(`#session-tabs [data-tab-session="${a.sessionId}"]`).click({ button: 'right' });
+  await page.locator('#session-tab-menu [data-action=close]').click();
   await page.locator(`[data-tab-session="${a.sessionId}"]`).waitFor({ state: 'detached' });
   let resumeStarted;
   const resuming = new Promise(resolve => { resumeStarted = resolve; });
@@ -206,7 +207,8 @@ try {
   assert.equal(await targetTab.count(), 0, 'switching back hides the other native session');
   assert.equal(await originalTab.getAttribute('data-key'), groupKey, 'the logical tab keeps its identity');
   const adjacentId = await originalTab.evaluate(tab => (tab.previousElementSibling || tab.nextElementSibling).dataset.tabSession);
-  await originalTab.getByRole('button', { name: '关闭会话' }).click();
+  await originalTab.click({ button: 'right' });
+  await page.locator('#session-tab-menu [data-action=close]').click();
   await originalTab.waitFor({ state: 'detached' });
   assert.equal(await targetTab.count(), 0, 'closing the foreground tab does not revive a background tab');
   await page.locator(`.session-tab.active[data-tab-session="${adjacentId}"]`).waitFor();

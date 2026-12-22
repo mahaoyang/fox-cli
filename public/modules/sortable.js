@@ -29,7 +29,7 @@ export function bindSortable(listSelector, itemSelector, onCommit, { handle = '.
     fallbackTolerance: 6,
     delay: handle ? 120 : 0,
     delayOnTouchOnly: true,
-    filter: '.tab-close, input',
+    filter: 'input',
     preventOnFilter: false,
     touchStartThreshold: 4,
     ghostClass: 'sortable-ghost',

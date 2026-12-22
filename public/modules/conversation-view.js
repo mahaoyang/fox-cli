@@ -2,7 +2,7 @@ import { createBackgroundTasksView } from './background-tasks.js';
 import { transcriptKey } from './transcript-key.js';
 import { createTokenTicker } from './token-ticker.js';
 import { createTranscriptWindow } from './transcript-window.js';
-import { createTranscriptRenderer } from './transcript-renderer.js';
+import { clearTranscript, createTranscriptRenderer } from './transcript-renderer.js';
 import { createTranscriptViewport } from './transcript-viewport.js';
 import { $ } from './ui.js';
 
@@ -238,11 +238,12 @@ export function createConversationView({ onModelLock, syncConversationExtensions
     const historyStart = transcriptWindow.range(state.messages, box.clientHeight, box.clientWidth, currentOwner(), position?.key);
     box.dataset.historyStart = historyStart;
     if (!state.messages.length) {
-      if (historyRequest?.owner === currentOwner()) box.replaceChildren();
+      if (historyRequest?.owner === currentOwner()) clearTranscript(box);
       else {
         const hint = item ? '输入消息开始对话' : '新建会话开始';
         if (box.querySelector('.empty-chat > b')?.textContent !== hint) {
-          box.innerHTML = `<div class="empty-chat"><div class="empty-spark">${icon('sparkles')}</div><b>${hint}</b></div>`;
+          clearTranscript(box);
+          box.insertAdjacentHTML('afterbegin', `<div class="empty-chat"><div class="empty-spark">${icon('sparkles')}</div><b>${hint}</b></div>`);
         }
       }
       syncLiveTimer(false);
