@@ -6,8 +6,8 @@ import { spawn } from 'node:child_process';
 import { normalizeDirectory } from './paths.mjs';
 import { absoluteLocalPath, localPath } from '../../../shared/policies/local-paths.js';
 
-// Always reveal a containing directory; never execute a file or pass a shell command.
-export async function openInFileManager(value, { cwd, hints, episode, platform = process.platform, distro = process.env.WSL_DISTRO_NAME, launch = spawn } = {}) {
+// Opens the containing directory, or with openFile the file itself in its default program. Never passes a shell command.
+export async function openInFileManager(value, { cwd, hints, episode, openFile = false, platform = process.platform, distro = process.env.WSL_DISTRO_NAME, launch = spawn } = {}) {
   const source = localPath(value);
   if (!source) throw new Error('本地路径无效');
   const absolute = absoluteLocalPath(source);
@@ -21,11 +21,11 @@ export async function openInFileManager(value, { cwd, hints, episode, platform =
     }
     if (!stat) throw new Error('本地路径不存在');
   }
-  const directory = stat.isDirectory() ? file : path.dirname(file);
-  let target = directory;
+  const opened = openFile || stat.isDirectory() ? file : path.dirname(file);
+  let target = opened;
   if (distro) {
-    const drive = directory.match(/^\/mnt\/([a-z])(?:\/|$)/i);
-    target = drive ? `${drive[1].toUpperCase()}:\\${directory.slice(7).replaceAll('/', '\\')}` : `\\\\wsl.localhost\\${distro}${directory.replaceAll('/', '\\')}`;
+    const drive = opened.match(/^\/mnt\/([a-z])(?:\/|$)/i);
+    target = drive ? `${drive[1].toUpperCase()}:\\${opened.slice(7).replaceAll('/', '\\')}` : `\\\\wsl.localhost\\${distro}${opened.replaceAll('/', '\\')}`;
   }
   const command = distro || platform === 'win32' ? 'explorer.exe' : platform === 'darwin' ? 'open' : 'xdg-open';
   // '--' keeps names beginning with a dash from becoming options on Unix hosts.
@@ -33,5 +33,5 @@ export async function openInFileManager(value, { cwd, hints, episode, platform =
   const child = launch(command, args, { stdio: 'ignore', windowsHide: true });
   await new Promise((resolve, reject) => { child.once('error', reject); child.once('spawn', resolve); });
   child.unref();
-  return directory;
+  return opened;
 }

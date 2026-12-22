@@ -41,6 +41,10 @@ try {
   assert.equal(await openInFileManager('a%20%24%60%20file.txt:12', { cwd: dir, launch, platform: 'linux', distro: '' }), dir);
   assert.equal(calls[0].command, 'xdg-open'); assert.deepEqual(calls[0].args, [dir]);
   assert.equal(calls[0].options.shell, undefined, 'never invoke a shell');
+  assert.equal(await openInFileManager(file, { cwd: dir, launch, platform: 'linux', distro: '', openFile: true }), file);
+  assert.deepEqual(calls.at(-1).args, [file]);
+  await openInFileManager(file, { cwd: dir, launch, platform: 'linux', distro: 'Ubuntu', openFile: true });
+  assert.ok(calls.at(-1).command === 'explorer.exe' && calls.at(-1).args[0].endsWith('\\a $` file.txt'));
   await openInFileManager(dir, { cwd: dir, launch, platform: 'darwin', distro: '' });
   assert.deepEqual(calls.at(-1).args, ['--', dir]);
   await openInFileManager(file, { cwd: dir, launch, platform: 'linux', distro: 'Ubuntu' });

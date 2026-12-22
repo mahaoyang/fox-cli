@@ -49,11 +49,11 @@ try {
       return { delta: range.getBoundingClientRect().left - plus.left - 6, search: search.width, slack: document.querySelector('.session-strip').getBoundingClientRect().right - search.right };
     });
     assert.ok(Math.abs(add.delta) < 1 && add.search >= 48 && Math.abs(add.slack) < 1, `${width}: ${JSON.stringify(add)}`);
-    // The selected fill lines up with the plus box on the left, the search box on the right, and matches their height.
+    // The selected fill frames the reply dot on the left, lines up with the search box on the right, and matches its height.
     const fill = await page.evaluate(() => {
       const tab = document.querySelector('#session-tabs > .active'), box = tab.getBoundingClientRect(), style = getComputedStyle(tab, '::before');
-      const plus = document.querySelector('#session-tab-new').getBoundingClientRect(), search = document.querySelector('#session-search').getBoundingClientRect();
-      return [box.left + parseFloat(style.left) - plus.left, box.right - parseFloat(style.right) - search.right, parseFloat(style.height) - plus.height];
+      const search = document.querySelector('#session-search').getBoundingClientRect();
+      return [parseFloat(style.left) + 8 - parseFloat(getComputedStyle(tab.querySelector('.tab-dot')).left), box.right - parseFloat(style.right) - search.right, parseFloat(style.height) - search.height];
     });
     assert.ok(fill.every(value => Math.abs(value) < 1), `${width}: ${fill}`);
     // No toolbar row pushes the list and transcript down.

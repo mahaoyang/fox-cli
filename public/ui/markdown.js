@@ -9,7 +9,7 @@ export function registerMarkdownExtension(extension) {
 export function renderMarkdown(text) {
   const escape = value => String(value).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
   const renderer = new globalThis.marked.Renderer();
-  const reference = (file, label) => `<button type="button" class="local-path" data-local-path="${escape(file)}" title="在文件管理器中打开：${escape(file)}">${label}</button>`;
+  const reference = (file, label) => `<button type="button" class="local-path" data-local-path="${escape(file)}" title="${escape(file)}\n右键可打开目录">${label}</button>`;
   const externalLink = (url, label) => `<a href="${escape(url)}" target="_blank" rel="noopener noreferrer" title="在浏览器中打开：${escape(url)}">${label}</a>`;
   renderer.link = function(token) {
     const url = webUrl(token.href);

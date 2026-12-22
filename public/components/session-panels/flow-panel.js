@@ -260,7 +260,7 @@ export function createFlowPanel({ selected = () => null, annotations, realtime =
           open.type = 'button';
           open.className = 'tool-button';
           open.textContent = artifact.kind === 'directory' ? '打开目录' : '打开位置';
-          open.dataset.localPath = artifact.path;
+          open.dataset.localPath = artifact.path; open.dataset.open = 'directory';
           const preview = document.createElement('button');
           preview.type = 'button';
           preview.className = 'tool-button';

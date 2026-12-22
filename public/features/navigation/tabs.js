@@ -1,5 +1,6 @@
 import { $, toast } from '../../ui/dom.js';
 import { api } from '../../core/api.js';
+import { createContextMenu } from '../../ui/context-menu.js';
 import { bindSortable } from '../../ui/sortable.js';
 import { tabKey } from './tab-layout.js';
 import { createTabReplies } from './tab-replies.js';
@@ -41,7 +42,7 @@ export function createSessionTabs({ state, tabLayout, selectInstance, loadSessio
     tab.oncontextmenu = event => {
       if (event.target.closest('input')) return;
       event.preventDefault();
-      openMenu(tab, event);
+      menu.open(tab, event);
     };
     return tab;
   }
@@ -62,7 +63,7 @@ export function createSessionTabs({ state, tabLayout, selectInstance, loadSessio
     updateOverflow(box);
     return nodes.get(results[0]?.key);
   }
-  search.addEventListener('input', () => { closeMenu(); filterTabs(); $('#session-tabs').scrollTop = 0; });
+  search.addEventListener('input', () => { menu.close(); filterTabs(); $('#session-tabs').scrollTop = 0; });
   search.addEventListener('keydown', event => {
     if (event.isComposing) return;
     if (event.key === 'Enter' && search.value.trim()) {
@@ -102,7 +103,7 @@ export function createSessionTabs({ state, tabLayout, selectInstance, loadSessio
     renderReplyDots();
     if (!changed) return;
     // Background refreshes keep an open menu; it goes only with its tab.
-    if (menuTab && !menuTab.isConnected) closeMenu();
+    menu.closeIfDetached();
     bindOverflow(box);
     filterTabs();
     if (activeTab && activeTab.dataset.key !== activeKey) {
@@ -121,59 +122,23 @@ export function createSessionTabs({ state, tabLayout, selectInstance, loadSessio
   function bindOverflow(box) {
     if (box._overflowBound) return;
     box._overflowBound = true;
-    box.addEventListener('scroll', () => { closeMenu(); updateOverflow(box); }, { passive: true });
+    box.addEventListener('scroll', () => { menu.close(); updateOverflow(box); }, { passive: true });
     new ResizeObserver(() => updateOverflow(box)).observe(box);
   }
   async function openDirectory(profileId, sessionId) {
     try { await api(`/api/instances/${profileId}/open-directory`, 'POST', { target: 'session', sessionId }); }
     catch (error) { toast(error); }
   }
-  let menu, menuTab;
-  function closeMenu() {
-    if (!menuTab) return;
-    menuTab.classList.remove('is-menu-open');
-    menuTab = null;
-    menu.classList.add('hidden');
-  }
-  function openMenu(tab, event) {
-    closeMenu();
-    if (!menu) {
-      menu = document.createElement('div');
-      menu.id = 'session-tab-menu'; menu.className = 'tab-menu hidden'; menu.setAttribute('role', 'menu');
-      const entry = (action, icon, label) => `<button type="button" role="menuitem" data-action="${action}"><svg class="lucide" aria-hidden="true"><use href="/icons.svg#${icon}"></use></svg><span>${label}</span></button>`;
-      menu.innerHTML = entry('rename', 'pencil', '重命名') + entry('folder', 'folder', '打开目录') + entry('clear', 'eraser', '清空消息') + entry('close', 'x', '关闭会话');
-      menu.oncontextmenu = event => event.preventDefault();
-      menu.onclick = event => {
-        const action = event.target.closest('[data-action]')?.dataset.action, tab = menuTab;
-        if (!action || !tab) return;
-        closeMenu();
-        if (action === 'rename') tab.dispatchEvent(new Event('session-rename', { bubbles: true }));
-        else if (action === 'folder') void openDirectory(tab.dataset.profile, tab.dataset.tabSession);
-        else if (action === 'clear') void clearSession({ item: state.instances.find(profile => profile.id === tab.dataset.profile), sessionId: tab.dataset.tabSession, confirm: true });
-        else void archiveSessionTab(tab.dataset.profile, tab.dataset.tabSession);
-      };
-      document.body.append(menu);
-      document.addEventListener('pointerdown', event => { if (!menu.contains(event.target)) closeMenu(); }, true);
-      document.addEventListener('keydown', event => {
-        if (event.key !== 'Escape' || !menuTab) return;
-        const tab = menuTab;
-        event.stopPropagation(); closeMenu(); tab.focus();
-      }, true);
-      window.addEventListener('resize', closeMenu);
-      window.addEventListener('blur', closeMenu);
-    }
-    menuTab = tab;
-    tab.classList.add('is-menu-open');
-    menu.classList.remove('hidden');
-    // The menu key reports no pointer position; anchor to the tab instead.
-    const rect = tab.getBoundingClientRect(), pointer = event.button === 2;
-    const x = pointer ? event.clientX + 2 : rect.left + 20, y = pointer ? event.clientY + 2 : rect.bottom + 2;
-    // Start on a whole device pixel, or fractional scaling blurs the rows and shifts icons against text.
-    const snap = value => Math.round(value * devicePixelRatio) / devicePixelRatio;
-    menu.style.left = `${snap(Math.max(8, Math.min(x, window.innerWidth - menu.offsetWidth - 8)))}px`;
-    menu.style.top = `${snap(Math.max(8, Math.min(y, window.innerHeight - menu.offsetHeight - 8)))}px`;
-    if (!pointer) menu.querySelector('button').focus();
-  }
+  const menu = createContextMenu({
+    id: 'session-tab-menu',
+    entries: [['rename', 'pencil', '重命名'], ['folder', 'folder', '打开目录'], ['clear', 'eraser', '清空消息'], ['close', 'x', '关闭会话']],
+    onAction(action, tab) {
+      if (action === 'rename') tab.dispatchEvent(new Event('session-rename', { bubbles: true }));
+      else if (action === 'folder') void openDirectory(tab.dataset.profile, tab.dataset.tabSession);
+      else if (action === 'clear') void clearSession({ item: state.instances.find(profile => profile.id === tab.dataset.profile), sessionId: tab.dataset.tabSession, confirm: true });
+      else void archiveSessionTab(tab.dataset.profile, tab.dataset.tabSession);
+    },
+  });
   function openSessionTab(profileId, sessionId) {
     if (profileId !== state.selected) {
       if (switchLinkedTab?.(profileId, sessionId)) return;

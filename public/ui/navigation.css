@@ -102,9 +102,9 @@
 .session-tabs[data-overflow-start="true"] { --fade-start: 24px; }
 .session-tabs[data-overflow-end="true"] { --fade-end: 24px; }
 .session-tabs::-webkit-scrollbar { display: none; }
-/* An 18px marker gutter, then the fill, which shares its edges and height with the plus and search boxes above. The whole row stays clickable. */
+/* The fill spans the marker gutter too, so it frames the dot; its right edge and height match the search box above. */
 .session-tab { position: relative; box-sizing: border-box; display: flex; align-items: center; flex: 0 0 32px; width: 100%; height: 32px; padding: 0 8px 0 24px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font-size: var(--font-size-13); text-align: left; cursor: pointer; isolation: isolate; transition: color 120ms ease; }
-.session-tab::before { content: ""; position: absolute; z-index: -1; inset: 2px 0 2px 18px; border-radius: 8px; transition: background 120ms ease; }
+.session-tab::before { content: ""; position: absolute; z-index: -1; inset: 2px 0; border-radius: 8px; transition: background 120ms ease; }
 .session-tab:not(.active):is(:hover, .is-menu-open) { color: var(--text); }
 .session-tab:not(.active):is(:hover, .is-menu-open)::before, .tab-add:hover:not(:disabled) { background: color-mix(in oklch, var(--text) 6%, transparent); }
 /* Translucent lift, not an opaque --bg mix: it must stay visible over acrylic / mica backdrops. */

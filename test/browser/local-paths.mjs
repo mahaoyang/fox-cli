@@ -44,11 +44,20 @@ try {
  assert.equal(await externalLink.getAttribute('target'), '_blank');
  let popups = 0; page.on('popup', () => popups++);
  const initial = page.url();
- for (const label of ['文件', '相对文件', '文件 URI']) {
+ const openedBy = async action => {
    await fs.rm(opened, { force: true });
-   await page.getByRole('button', { name: label, exact: true }).click();
+   await action();
    for (let i = 0; i < 40; i++) { if (await fs.stat(opened).catch(() => null)) break; await new Promise(resolve => setTimeout(resolve, 25)); }
-   assert.deepEqual(JSON.parse(await fs.readFile(opened)), [folder]);
+   return JSON.parse(await fs.readFile(opened));
+ };
+ for (const label of ['文件', '相对文件', '文件 URI']) {
+   const reference = page.getByRole('button', { name: label, exact: true });
+   assert.deepEqual(await openedBy(() => reference.click()), [file], 'a click opens the file itself');
+   assert.deepEqual(await openedBy(async () => {
+     await reference.click({ button: 'right' });
+     await page.locator('#local-path-menu').getByRole('menuitem', { name: '打开目录' }).click();
+   }), [folder], 'the context menu opens its directory');
+   assert.equal(await page.locator('#local-path-menu').isVisible(), false);
  }
  // The tool may be outside the rendered window. Later turns must not retarget an older link.
  const analysis = path.join(dir, 'project', 'analysis');
