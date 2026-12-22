@@ -97,13 +97,16 @@
    Unlayered on purpose: they must win over toolbar rules. */
 .chat-body:has(> .session-strip) { --session-tabs-width: max(0px, min(200px, calc(var(--chat-indent) - 18px))); }
 .chat-body.flow-open:has(> .session-strip) { --session-tabs-width: max(0px, min(140px, calc(var(--chat-indent) - 18px))); }
+/* One source for where session names start: the row's padding, its dot, and the gap after it. The head above uses the same value.
+   On :root because a dragged copy is attached to the body. */
+:root { --tab-pad: var(--space-8); --tab-dot: var(--space-4); --tab-text: calc(var(--tab-pad) + var(--tab-dot) + var(--space-12)); }
 .session-strip { position: absolute; z-index: var(--layer-guide); top: 12px; bottom: 12px; right: calc(100% - var(--chat-indent) + 8px); width: var(--session-tabs-width); display: flex; flex-direction: column; gap: 2px; }
 .session-tabs { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 2px; overflow: hidden auto; scrollbar-width: none; --fade-start: 0px; --fade-end: 0px; mask-image: linear-gradient(to bottom, transparent, var(--mask-opaque) var(--fade-start), var(--mask-opaque) calc(100% - var(--fade-end)), transparent); }
 .session-tabs[data-overflow-start="true"] { --fade-start: 24px; }
 .session-tabs[data-overflow-end="true"] { --fade-end: 24px; }
 .session-tabs::-webkit-scrollbar { display: none; }
 /* The fill spans the marker gutter too, so it frames the dot; its right edge and height match the search box above. */
-.session-tab { position: relative; box-sizing: border-box; display: flex; align-items: center; flex: 0 0 32px; width: 100%; height: 32px; padding: 0 8px 0 24px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font-size: var(--font-size-13); text-align: left; cursor: pointer; isolation: isolate; transition: color 120ms ease; }
+.session-tab { position: relative; box-sizing: border-box; display: flex; align-items: center; flex: 0 0 32px; width: 100%; height: 32px; padding: 0 var(--tab-pad) 0 var(--tab-text); border: 0; border-radius: 8px; background: transparent; color: var(--muted); font-size: var(--font-size-13); text-align: left; cursor: pointer; isolation: isolate; transition: color 120ms ease; }
 .session-tab::before { content: ""; position: absolute; z-index: -1; inset: 2px 0; border-radius: 8px; transition: background 120ms ease; }
 .session-tab:not(.active):is(:hover, .is-menu-open) { color: var(--text); }
 .session-tab:not(.active):is(:hover, .is-menu-open)::before, .tab-add:hover:not(:disabled) { background: color-mix(in oklch, var(--text) 6%, transparent); }
@@ -113,7 +116,7 @@
 .session-tab:focus-visible, .tab-add:focus-visible { outline: 0; }
 .session-tab:focus-visible::before, .tab-add:focus-visible { box-shadow: inset 0 0 0 2px color-mix(in oklch, var(--green) 55%, transparent); }
 .session-tab .tab-label { overflow: hidden; white-space: nowrap; flex: 1 1 auto; min-width: 0; }
-.session-tab .tab-dot { position: absolute; left: 8px; top: 50%; transform: translateY(-50%); display: none; box-sizing: border-box; width: 4px; min-width: 4px; max-width: 4px; height: 4px; min-height: 4px; max-height: 4px; aspect-ratio: 1 / 1; padding: 0; border-radius: 50%; background: var(--dot-selected-connected); }
+.session-tab .tab-dot { position: absolute; left: var(--tab-pad); top: 50%; transform: translateY(-50%); display: none; box-sizing: border-box; width: var(--tab-dot); min-width: var(--tab-dot); max-width: var(--tab-dot); height: var(--tab-dot); min-height: var(--tab-dot); max-height: var(--tab-dot); aspect-ratio: 1 / 1; padding: 0; border-radius: 50%; background: var(--dot-selected-connected); }
 .session-tab .tab-dot:is([data-state="running"], [data-state="background"]) { display: block; animation: tab-dot-breathe 2.2s ease-in-out infinite; }
 .session-tab .tab-dot[data-state="unread"] { display: block; }
 @keyframes tab-dot-breathe {
@@ -127,7 +130,7 @@
 :is(.instance-item, .history-row).sortable-ghost { border: 0 !important; border-radius: 8px; opacity: .45 !important; }
 .session-tab.sortable-drag::before, .instance-item.sortable-drag, .history-row.sortable-drag { background: color-mix(in srgb, var(--text) 8%, var(--panel)); box-shadow: 0 4px 14px color-mix(in oklch, var(--text) 18%, transparent); }
 /* Pinned above the scrolling list, so it stays put however many sessions there are. The plus sign sits above the session names. */
-.session-head { display: flex; align-items: center; flex: none; gap: 6px; height: 28px; margin: 2px 0 10px 18px; }
+.session-head { display: flex; align-items: center; flex: none; gap: 6px; height: 28px; margin: 2px 0 10px var(--tab-text); }
 /* Dashed frame: an empty slot waiting for a session. */
 .tab-add { display: grid; place-items: center; flex: none; box-sizing: border-box; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 8px; background: transparent; cursor: pointer; transition: background 120ms ease; }
 .tab-add:not(:focus-visible) { outline: 1px dashed color-mix(in oklch, var(--text) 28%, transparent); outline-offset: -1px; }
