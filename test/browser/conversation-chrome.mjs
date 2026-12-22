@@ -37,9 +37,26 @@ try {
     }, null, { timeout: 3000 });
     const boxes = await tabs.evaluateAll(items => items.map(item => { const r = item.getBoundingClientRect(); return [r.left, r.top]; }));
     assert.ok(boxes.every(([x, y], i) => !i || (x === boxes[i - 1][0] && y > boxes[i - 1][1])), 'tabs stack in one column');
+    // The plus sign's ink (5/24 into its box) starts where the session names start, and the label is not cut.
+    const add = await page.evaluate(() => {
+      const icon = document.querySelector('#session-tab-new .lucide').getBoundingClientRect(), label = document.querySelector('#session-tab-new > span');
+      const range = document.createRange(); range.selectNodeContents(document.querySelector('#session-tabs > .session-tab'));
+      return { delta: icon.left + icon.width * 5 / 24 - range.getBoundingClientRect().left, cut: label.scrollWidth - label.clientWidth };
+    });
+    assert.ok(Math.abs(add.delta) < 1 && add.cut <= 0, `${width}: ${JSON.stringify(add)}`);
     // No toolbar row pushes the list and transcript down.
     const bar = await page.evaluate(() => ({ row: document.querySelector('.chat-toolbar').getBoundingClientRect().height, list: document.querySelector('#session-tab-new').getBoundingClientRect().top }));
     assert.ok(bar.row === 0 && bar.list < 70, `${width}: ${JSON.stringify(bar)}`);
+    // Footer groups are split by lines, but no row begins with one and every row starts at the same edge.
+    const rows = await page.evaluate(() => {
+      const status = document.querySelector('.usage-status'), left = status.getBoundingClientRect().left;
+      const line = item => getComputedStyle(item, '::before').display !== 'none' && getComputedStyle(item, '::before').borderInlineStartStyle === 'solid';
+      const items = [...status.children].filter(item => item.offsetWidth);
+      return { lines: items.filter(line).length, breaks: items.filter(item => item.matches('.starts-row')).map(item => ({
+        line: line(item), offset: item.getBoundingClientRect().left + (item.matches('.composer-action') ? 3 : 0) - left })) };
+    });
+    assert.ok(rows.breaks.length && rows.breaks.every(row => !row.line && Math.abs(row.offset) < 1), `${width}: ${JSON.stringify(rows)}`);
+    if (rows.breaks.length === 1) assert.equal(rows.lines, 4, 'model, usage, context and tools each follow a line');
     await shot('tabs-' + width);
   }
   // The new-session button stays pinned at the top while a long list scrolls beneath it.
@@ -140,6 +157,24 @@ try {
   await input.press('Enter');
   await page.locator('#messages > .message.assistant:not(.receiving-preview)').first().waitFor();
   await page.waitForFunction(() => document.querySelector('#cancel-reply').classList.contains('hidden'));
+  // Scrolled-out text fades at the top edge; the very start of a conversation does not.
+  for (const reducedMotion of ['no-preference', 'reduce']) {
+    await page.emulateMedia({ reducedMotion });
+    const fades = await page.evaluate(async () => {
+      const box = document.querySelector('#messages'), pad = box.appendChild(document.createElement('div')), read = [];
+      pad.style.height = '3000px';
+      const before = box.scrollTop;
+      for (const top of [400, 14, 0]) {
+        box.scrollTop = top;
+        await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+        read.push([box.scrollTop, parseFloat(getComputedStyle(box).getPropertyValue('--top-fade'))]);
+      }
+      pad.remove(); box.scrollTop = before;
+      return read;
+    });
+    assert.deepEqual([fades[0][1], ...fades.slice(1)], [28, [14, 14], [0, 0]], `${reducedMotion}: ${fades}`);
+  }
+  await page.emulateMedia({ reducedMotion: null });
   await api(route + '/queue', { sessionId, action: 'pause' });
   await api(route + '/work-state', { sessionId, value: { queue: [
     { id: 'q1', text: '检查标签宽度' },

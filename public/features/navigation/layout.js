@@ -63,8 +63,25 @@ function initComposerFooter() {
   // Fixed-width buttons can change text without triggering ResizeObserver.
   const changes = new MutationObserver(updateFades);
   for (const name of names) changes.observe(name, { childList: true, characterData: true, subtree: true });
+  // Group spacing belongs between groups, so each wrapped row is pulled back by its first item's margin.
+  const alignRows = () => {
+    const items = [...status.children].filter(item => item.offsetWidth > 0);
+    const tops = items.map(item => item.getBoundingClientRect().top);
+    let rowTop = -Infinity, shift = 0;
+    items.forEach((item, i) => {
+      const starts = tops[i] - rowTop >= 12;
+      if (starts) {
+        rowTop = tops[i];
+        const iconPadding = item.matches('.composer-action') ? 3 : 0;
+        shift = i ? -parseFloat(getComputedStyle(item).marginInlineStart) - iconPadding : 0;
+      }
+      item.classList.toggle('starts-row', starts);
+      item.style.setProperty('--row-shift', shift + 'px');
+    });
+  };
   const update = () => {
     updateFades();
+    alignRows();
     const hintRect = hint.getBoundingClientRect();
     const footerRect = footer.getBoundingClientRect();
     const items = [...status.children].map(item => item.getBoundingClientRect()).filter(rect => rect.width > 0);

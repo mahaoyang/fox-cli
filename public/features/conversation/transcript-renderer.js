@@ -17,7 +17,8 @@ export function createTranscriptRenderer() {
   const summaries = new Map();
   const isProcess = message => message.role === 'tool' || message.role === 'thought';
   // Quiet mode: a run of tool/thought rows that is still running shows only its last step (earlier ones fold into it).
-  // A finished run folds away entirely behind one summary button.
+  // A finished run folds away entirely behind one summary button. quiet === 'hide' drops both: only the conversation
+  // remains, and the live status row still tells what is running.
   function labelMore(button, text, open, icon = true) {
     if (button.dataset.label === text && button.getAttribute('aria-expanded') === String(open)) return;
     button.dataset.label = text;
@@ -53,8 +54,8 @@ export function createTranscriptRenderer() {
       while (end + 1 < messages.length && isProcess(messages[end + 1])) end++;
       const nodes = [];
       for (let i = index; i <= end; i++) nodes.push(nodeAt(i));
-      const runKey = keyOf(messages[index], index), open = expanded.has(runKey);
-      const live = busy && end === messages.length - 1, finished = quiet && !live, folded = quiet && live && end > index;
+      const hide = quiet === 'hide', runKey = keyOf(messages[index], index), open = !hide && expanded.has(runKey);
+      const live = busy && end === messages.length - 1, finished = quiet && !hide && !live, folded = quiet && !hide && live && end > index;
       if (finished) {
         let summary = summaries.get(runKey);
         if (!summary) {
@@ -71,7 +72,7 @@ export function createTranscriptRenderer() {
       nodes.forEach((node, i) => {
         if (!node) return;
         const last = i === nodes.length - 1;
-        node.classList.toggle('quiet-hidden', (finished || folded) && !open && (finished || !last));
+        node.classList.toggle('quiet-hidden', hide || (finished || folded) && !open && (finished || !last));
         node.classList.toggle('quiet-rep', folded && last);
         node.classList.toggle('quiet-step-open', finished && open);
         let more = node.querySelector(':scope > summary > .quiet-more');

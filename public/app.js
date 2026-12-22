@@ -203,7 +203,7 @@ const modelUsage = createModelUsage({
 function composerModel() { return modelUsage.composerModel(); }
 function renderUsage() { modelUsage.render(); }
 const quietMode = createQuietMode({ onChange: () => renderMessages() });
-bindTranscriptCopy({ includeFolded: () => !quietMode.enabled() });
+bindTranscriptCopy({ includeFolded: () => !quietMode.mode() });
 const conversationView = createConversationView({
   onModelLock(scope) {
     if ((state.modelLock ?? null) === scope) return;
@@ -215,7 +215,7 @@ const conversationView = createConversationView({
   renderSessionUsage,
   hasEarlierHistory,
   loadEarlierHistory,
-  quiet: quietMode.enabled,
+  quiet: quietMode.mode,
   state,
   selected,
   renderQueue: () => renderQueue(),

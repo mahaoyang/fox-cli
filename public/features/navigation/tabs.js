@@ -135,8 +135,10 @@ export function createSessionTabs({ state, tabLayout, selectInstance, loadSessio
     // The menu key reports no pointer position; anchor to the tab instead.
     const rect = tab.getBoundingClientRect(), pointer = event.button === 2;
     const x = pointer ? event.clientX + 2 : rect.left + 20, y = pointer ? event.clientY + 2 : rect.bottom + 2;
-    menu.style.left = `${Math.max(8, Math.min(x, window.innerWidth - menu.offsetWidth - 8))}px`;
-    menu.style.top = `${Math.max(8, Math.min(y, window.innerHeight - menu.offsetHeight - 8))}px`;
+    // Start on a whole device pixel, or fractional scaling blurs the rows and shifts icons against text.
+    const snap = value => Math.round(value * devicePixelRatio) / devicePixelRatio;
+    menu.style.left = `${snap(Math.max(8, Math.min(x, window.innerWidth - menu.offsetWidth - 8)))}px`;
+    menu.style.top = `${snap(Math.max(8, Math.min(y, window.innerHeight - menu.offsetHeight - 8)))}px`;
     if (!pointer) menu.querySelector('button').focus();
   }
   function openSessionTab(profileId, sessionId) {

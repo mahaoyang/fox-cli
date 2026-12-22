@@ -41,6 +41,13 @@ try {
    assert.equal(result.text.includes('inside'), !quiet);
    assert.match(result.text, /^A.*tool.*B$/s);
  }
+ for (const icon of ['bell-off', 'bell', 'bell-minus', 'bell-off']) {
+   await page.click('#quiet-toggle');
+   assert.equal(await page.locator('#quiet-toggle use').getAttribute('href'), '/icons.svg#' + icon);
+ }
+ await page.reload();
+ await page.waitForFunction(() => document.querySelector('#status-chip').textContent.includes('已连接'));
+ assert.equal(await page.locator('#quiet-toggle use').getAttribute('href'), '/icons.svg#bell-off', 'hiding steps survives a reload');
  await page.click('#quiet-toggle');
  assert.equal(await page.locator('#auto-resize').count(),0);
  const input=page.locator('#prompt-input');await input.fill('before  after');await input.evaluate(el=>el.setSelectionRange(7,7));

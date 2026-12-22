@@ -130,9 +130,19 @@ try {
       && box.lastElementChild.textContent.includes('回复续写')
       && getComputedStyle(box.lastElementChild).marginTop === '6px';
     summary.click();
-    return { folded, expanded, collapsed: box.querySelectorAll('.quiet-hidden').length === 2 };
+    const collapsed = box.querySelectorAll('.quiet-hidden').length === 2;
+    // Hiding drops finished and running steps with no summary left, even for a run the user had expanded.
+    summary.click();
+    const shown = () => [...box.children].filter(node => node.getClientRects().length).map(node => node.className.includes('user') ? 'user' : node.className.includes('assistant') ? 'assistant' : 'step').join();
+    render(box, messages, 0, { quiet: 'hide', busy: true });
+    const hidden = shown();
+    messages.push({ role: 'tool', title: 'Bash', status: 'in_progress' });
+    render(box, messages, 0, { quiet: 'hide', busy: true });
+    const running = shown();
+    render(box, messages, 0, { quiet: false, busy: true });
+    return { folded, expanded, collapsed, hidden, running, all: shown() };
   });
-  assert.deepEqual(quietRun, { folded: true, expanded: true, collapsed: true });
+  assert.deepEqual(quietRun, { folded: true, expanded: true, collapsed: true, hidden: 'user,assistant', running: 'user,assistant', all: 'user,step,step,assistant,step' });
   const markerOffsets = await page.evaluate(async () => {
     const { renderTranscriptMessage } = await import('/features/conversation/transcript.js');
     const messages = document.querySelector('#messages');

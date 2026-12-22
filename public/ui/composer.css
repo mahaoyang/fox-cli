@@ -132,8 +132,13 @@ html[data-glass="on"] .scroll-to-bottom {
   .scroll-to-bottom, .scroll-to-bottom .lucide { transition: none; }
 }
 .composer-bottom { container: composer-toolbar / inline-size; align-items: end; margin-top: var(--space-8); }
-/* Whitespace separates the groups; there are no divider lines. */
-.usage-status > :is(#credit-usage, #context-usage, .model-controls:not(.chat-target)) { margin-inline-start: 6px; }
+/* A hairline between groups, never inside one: account | model | usage | context | tools. */
+.usage-status > :is(#credit-usage, #context-usage, #background-request, .model-controls:not(.chat-target)) { margin-inline-start: 9px; }
+/* A border, not a 1px box: borders keep one thickness at 125% scaling. */
+.usage-status > :is(#credit-usage, #context-usage, #background-request, .model-controls:not(.chat-target))::before { content: ''; position: absolute; inset-inline-start: -9px; top: calc(50% - 6px); height: 12px; border-inline-start: 1px solid color-mix(in oklch, var(--text) 22%, transparent); pointer-events: none; }
+/* When the bar wraps, a new row starts flush left without a line; layout.js sets the shift. */
+.usage-status > * { position: relative; left: var(--row-shift, 0); }
+.usage-status > .starts-row::before { display: none; }
 /* Long names fade out instead of ending in "…"; each sets --name-max, hover shows the full name. */
 .session-playlist-label {
   max-inline-size: var(--name-max);
@@ -200,8 +205,10 @@ html[data-glass="on"] .scroll-to-bottom {
 .usage-status .composer-action { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 3px; min-inline-size: 20px; block-size: 20px; padding: 0 3px; border-radius: 6px; transition: color 120ms ease, background 120ms ease; }
 .usage-status .composer-action:is(:hover, :focus-visible):enabled { background: color-mix(in oklch, var(--text) 8%, transparent); }
 .usage-status .composer-action .lucide { flex: none; width: 14px; height: 14px; }
-.usage-status > .composer-action + .composer-action { margin-inline-start: -6px; }
+.usage-status > #background-request ~ .composer-action { margin-inline-start: -6px; }
+/* The icon's own 3px padding counts towards the gap after the line. */
 .usage-status > #background-request { margin-inline-start: 6px; }
+.usage-status > #background-request::before { inset-inline-start: -6px; }
 .background-tasks:has(> span:empty) { opacity: .55; }
 /* The arrow and its limit read as one phrase: compact at N%. */
 .usage-status > #compact-button { margin-inline-start: -4px; }
