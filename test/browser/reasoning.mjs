@@ -26,8 +26,8 @@ try {
       await Promise.resolve();
       return buttons.map(button => [button.offsetWidth, getComputedStyle(button).maskImage !== 'none']);
     };
+    const example = await measure(['Claude Code Local', 'Sonnet 5.6', 'auto']);
     const long = await measure(buttons.map(() => '长'.repeat(40)));
-    const example = await measure(['Claude Code Local', 'Sonnet 5.5', '中']);
     const fade = getComputedStyle(buttons[1]).maskImage;
     const rateBox = rate.getBoundingClientRect();
     const rateGap = rateBox.left - buttons[1].getBoundingClientRect().right;
@@ -57,12 +57,9 @@ try {
   assert.equal(labels.emptyWidth, 0);
   assert.ok(labels.effortGap >= 3 && labels.effortGap < labels.shortGap);
   assert.equal(labels.rateGap, labels.effortGap);
-  assert.ok(labels.example[0][0] <= Math.ceil(4.5 * labels.accountFont));
-  assert.equal(labels.example[1][0], labels.example[0][0]);
-  assert.equal(labels.long[2][0], Math.round(labels.accountFont));
-  assert.deepEqual(labels.short[2], labels.long[2]);
-  assert.deepEqual(labels.example.map(([, faded]) => faded), [true, true, false]);
-  labels.short.slice(0, 2).forEach(([width, faded], i) => {
+  [10, 8, 2.5].forEach((cap, i) => assert.ok(Math.abs(labels.long[i][0] - cap * labels.accountFont) <= 1, JSON.stringify(labels)));
+  assert.deepEqual(labels.example.map(([, faded]) => faded), [false, false, false], 'everyday names show in full');
+  labels.short.forEach(([width, faded], i) => {
     assert.ok(width > 0 && width < labels.long[i][0], JSON.stringify(labels));
     assert.equal(faded, false);
     assert.equal(labels.long[i][1], true);

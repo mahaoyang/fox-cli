@@ -39,6 +39,18 @@ try {
     assert.ok(boxes.every(([x, y], i) => !i || (x === boxes[i - 1][0] && y > boxes[i - 1][1])), 'tabs stack in one column');
     await shot('tabs-' + width);
   }
+  // The new-session button stays pinned at the top while a long list scrolls beneath it.
+  await page.setViewportSize({ width: 1280, height: 360 });
+  const pinned = await page.evaluate(() => {
+    const list = document.querySelector('#session-tabs'), add = document.querySelector('#session-tab-new');
+    const before = add.getBoundingClientRect().top;
+    list.scrollTop = list.scrollHeight;
+    const rect = add.getBoundingClientRect();
+    const result = { scrolled: list.scrollTop > 0, moved: rect.top - before, gap: list.getBoundingClientRect().top - rect.bottom };
+    list.scrollTop = 0;
+    return result;
+  });
+  assert.ok(pinned.scrolled && pinned.moved === 0 && pinned.gap >= 0, JSON.stringify(pinned));
   await page.setViewportSize({ width: 1280, height: 850 });
   // Dragging the splitter carries the list along, still capped.
   const rail = await page.locator('#chat-align').boundingBox();

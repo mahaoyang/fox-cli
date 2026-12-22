@@ -123,7 +123,7 @@
    Unlayered on purpose: they must win over toolbar rules. */
 .chat-body:has(> .session-strip) { --session-tabs-width: max(0px, min(200px, calc(var(--chat-indent) - 18px))); }
 .chat-body.flow-open:has(> .session-strip) { --session-tabs-width: max(0px, min(140px, calc(var(--chat-indent) - 18px))); }
-.session-strip { position: absolute; z-index: var(--layer-guide); top: 0; bottom: 12px; right: calc(100% - var(--chat-indent) + 8px); width: var(--session-tabs-width); display: flex; flex-direction: column; gap: 2px; }
+.session-strip { position: absolute; z-index: var(--layer-guide); top: 12px; bottom: 12px; right: calc(100% - var(--chat-indent) + 8px); width: var(--session-tabs-width); display: flex; flex-direction: column; gap: 2px; }
 .chat-toolbar { background: transparent; padding-top: 6px; padding-bottom: 0; align-items: stretch; }
 .chat-toolbar > .chat-tools { align-self: center; padding-bottom: 6px; }
 .chat-toolbar > .chat-heading { display: flex; align-items: flex-end; gap: 2px; min-width: 0; flex: 1 1 auto; margin-right: 12px; }
@@ -135,6 +135,7 @@
 /* Tabs and the new-session row share one geometry: a 24px marker column, then text. */
 .session-tab, .tab-add { position: relative; box-sizing: border-box; display: flex; align-items: center; flex: 0 0 32px; width: 100%; height: 32px; padding: 0 8px 0 24px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font-size: var(--font-size-13); text-align: left; cursor: pointer; transition: background 120ms ease, color 120ms ease; }
 .session-tab:not(.active):is(:hover, .is-menu-open), .tab-add:hover:not(:disabled) { background: color-mix(in oklch, var(--text) 6%, transparent); color: var(--text); }
+.tab-add:hover:not(:disabled) { background: color-mix(in oklch, var(--text) 12%, transparent); }
 /* Translucent lift, not an opaque --bg mix: it must stay visible over acrylic / mica backdrops. */
 .session-tab.active { background: color-mix(in oklch, var(--text) 15%, transparent); color: var(--text); font-weight: 500; }
 .session-tab:focus-visible, .tab-add:focus-visible { outline: 0; box-shadow: inset 0 0 0 2px color-mix(in oklch, var(--green) 55%, transparent); }
@@ -150,7 +151,8 @@
 .session-tab .tab-label-input { width: 100%; box-sizing: border-box; padding: 1px 4px; font: inherit; }
 .session-tab.sortable-ghost { border: 0 !important; border-radius: 8px; opacity: .45 !important; }
 .session-tab.sortable-drag { box-shadow: 0 4px 14px color-mix(in oklch, var(--text) 18%, transparent); }
-.tab-add { color: color-mix(in oklch, var(--muted) 75%, transparent); }
+/* Pinned above the scrolling list, so it stays put however many sessions there are. The resting fill marks it as an action. */
+.tab-add { margin-bottom: 6px; background: color-mix(in oklch, var(--text) 7%, transparent); }
 .tab-add:disabled { opacity: .45; cursor: default; }
 .tab-add .lucide { position: absolute; left: 5px; width: 14px; height: 14px; }
 .tab-add > span { overflow: hidden; white-space: nowrap; }

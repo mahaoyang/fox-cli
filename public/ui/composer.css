@@ -162,8 +162,11 @@ html[data-glass="on"] .scroll-to-bottom {
 .model-controls .is-overflowing {
   mask-image: linear-gradient(to right, var(--mask-opaque) calc(100% - var(--fade-width, 1.5em)), transparent);
 }
-#account-select, #model-label { --name-max: 4.5em; }
-#effort-label { display: inline-block; vertical-align: bottom; --name-max: 1em; --fade-width: .4em; }
+/* Caps fit everyday names ("Claude Code Local", "Sonnet 5.6", "auto") in full; only unusually long ones fade. */
+#account-select { --name-max: 10em; }
+#model-label { --name-max: 8em; }
+@container composer-toolbar (max-width: 640px) { #account-select, #model-label { --name-max: 7em; } }
+#effort-label { display: inline-block; vertical-align: bottom; --name-max: 2.5em; --fade-width: .75em; }
 :root #current-model:disabled, :root #current-effort:disabled { color: var(--muted); cursor: not-allowed; }
 /* Both groups are 20px tall rows on the same bottom edge, so their text sits level. */
 .composer-bottom .usage-status { align-self: end; }
