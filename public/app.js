@@ -18,7 +18,7 @@ import { initAttachmentLibrary } from './features/composer/attachment-library.js
 import { createCompressionSettings } from './features/composer/compression-settings.js';
 import { createComposerDefaults } from './features/composer/defaults.js';
 import { createComposerFocus } from './features/composer/focus.js';
-import { bindTranscriptCopy } from './features/composer/prompt-clipboard.js';
+import { bindTranscriptCopy } from './features/conversation/transcript-copy.js';
 import { initPromptEditor } from './features/composer/prompt-editor.js';
 import { initPromptFiles } from './features/composer/prompt-files.js';
 import { createPrompting } from './features/composer/prompting.js';

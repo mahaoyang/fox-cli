@@ -16,8 +16,8 @@ try {
     const { createTranscriptRenderer, clearTranscript } = await import('/features/conversation/transcript-renderer.js');
     const draw = createTranscriptRenderer(), box = document.createElement('div');
     const messages = [
-      { role: 'tool', title: 'tool', output: 'result' },
-      { role: 'assistant', text: '# Section\n\n' + 'section '.repeat(100) },
+      { role: 'tool', toolCallId: 'call', title: 'tool', output: 'result' },
+      { role: 'assistant', messageId: 'answer', text: '# Section\n\n' + 'section '.repeat(100) },
     ];
     const show = owner => {
       draw(box, messages, 0, { owner, quiet: 'fold' });
@@ -30,7 +30,9 @@ try {
     show('a:1');
     toggle();
     clearTranscript(box);
-    const other = show('a:2'), restored = show('a:1');
+    const other = show('a:2');
+    messages.unshift({ role: 'user', text: 'earlier history' });
+    const restored = show('a:1');
     toggle();
     show('a:2');
     return [other, restored, show('a:1')];

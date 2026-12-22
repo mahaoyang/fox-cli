@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { updateMetadata } from '../../../shared/policies/providers.js';
 import { transferHistoryBlocks } from '../../../shared/contracts/session-transfer.js';
-import { buildTransferContext, portableCheckpoint } from './transfer-context.mjs';
+import { buildTransferContext } from './transfer-context.mjs';
+import { portableCheckpoint } from './transfer-summary.mjs';
 
 const HANDOFF_CONTEXT_BYTES = 10000;
 const dialogueKinds = new Set(['user_message_chunk', 'agent_message_chunk']);

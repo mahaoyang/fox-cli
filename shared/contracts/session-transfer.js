@@ -4,6 +4,8 @@ export const TRANSFER_PROTOCOL_VERSION = 3;
 export const TRANSFER_CONTEXT_MAX_BYTES = 24000;
 export const TRANSFER_DIALOGUE_ROLES = Object.freeze(['user', 'assistant']);
 
+export const encodeTransferRow = (role, text, provider) => JSON.stringify({ role, text, ...(provider ? { provider } : {}) });
+
 export function transferHistoryBlocks(entry) {
   if (!entry.continuation?.split('\n').some(line => {
     try {

@@ -127,6 +127,7 @@ export function createSessionService({ newWorkspace, normalizeDirectory, ensureW
           entry.events = identified.map(packet => ({ ...packet, sessionId: created.sessionId, historyOnly: true }));
           entry.files = previous.files;
           entry.handoffPending = previous.handoffPending;
+          if (previous.handoffPending) entry.handoffCheckpoint = previous.handoffCheckpoint;
           entry.workState.queue = previous.workState?.queue || [];
           entry.workState.queueEnabled = false;
         } else if (previous.files) {

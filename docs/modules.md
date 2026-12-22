@@ -4,6 +4,9 @@
 
 ## 前端
 
+- `features/conversation/transcript-renderer.js` 按会话维护消息节点和展开状态。`step-groups.js` 排列工具与思考步骤，处理安静模式。
+- `features/conversation/transcript-copy.js` 根据选区和安静模式提取正文。`features/composer/prompt-clipboard.js` 处理附件标记和剪贴板格式。
+
 - `public/app.js`：当前配置与会话的界面编排、状态投影和事件订阅。
 - `features/profiles/`、`features/history/`、`features/models/`：账户配置、历史生命周期和模型选择控制器。
 - `features/composer/prompting.js`：提交消息、手动压缩和排队意图。自动压缩由服务端 `application/queues/controller.mjs` 在回复结束后判定，缺少用量时等待更新。
@@ -32,6 +35,8 @@
 - `public/components/account-usage/` 持有额度快照。模型价格组件通过注册入口取得可选的额度读取函数。额度组件关闭时，价格组件仍可使用参考价格。
 
 ## 后端
+
+- `server/application/sessions/handoff.mjs` 负责交接去重和首次交接的摘要范围。`transfer-summary.mjs` 识别压缩边界并按完整段落截取摘要。`transfer-context.mjs` 分配上下文预算，交接时优先保留近期对话。
 
 - `server.mjs` 启动后端，`server/bootstrap/` 组装端口、用例、传输与组件。
 - `server/transport/`：账户、会话、任务和应用四组路由，保持原 HTTP 接口兼容。
