@@ -212,12 +212,10 @@ html[data-glass="on"] .scroll-to-bottom {
 /* Tools with nothing to show yield their place. */
 .usage-status > .background-tasks.is-idle { display: none; }
 .background-tasks:has(> span:empty) { opacity: .55; }
-/* The arrow and its limit read as one phrase: compact at N%. */
-.usage-status > #compact-button { margin-inline-start: -4px; }
-/* Its smaller text shares the percentage's baseline. */
-.usage-status > .compact-threshold { margin-inline-start: -10px; top: 1px; }
-.usage-status > #compact-button { padding-inline-end: 1px; }
-.usage-status > #compact-button .lucide { width: 12px; height: 12px; }
+/* Used / limit read as one phrase. Both keep the same size and line box, so they share a baseline at any display scale. */
+.usage-status > .compact-threshold { margin-inline-start: -4px; line-height: 20px; }
+.compact-threshold::before { content: '/'; opacity: .6; }
+.usage-status > #compact-button { margin-inline-start: -5px; }
 #context-usage { display: inline-flex; align-items: center; gap: 5px; }
 .context-ring { flex: none; width: 12px; height: 12px; border-radius: 50%; background: conic-gradient(var(--ring-color, var(--dot-selected-connected)) var(--used, 0%), color-mix(in oklch, var(--text) 20%, transparent) 0); mask: radial-gradient(closest-side, transparent 58%, var(--mask-opaque) 62%); }
 .usage-high .context-ring { --ring-color: var(--warning-text); }
@@ -281,7 +279,7 @@ html[data-glass="on"] .scroll-to-bottom {
 :root #model-label, .credit-percent, .usage-status .composer-action > span { color: var(--text); }
 :root .usage-status :is(.session-tools-count, .background-tasks > span) { font-weight: 500; }
 #model-rate, .credit-label, .credit-countdown { opacity: .75; }
-#model-rate, .model-rate-sample, .credit-countdown, .usage-status > .compact-threshold { font-size: .9em; }
+#model-rate, .model-rate-sample, .credit-countdown { font-size: .9em; }
 .credit-window + .credit-window { margin-inline-start: 9px; }
 :root #current-effort { color: var(--text); font-weight: 500; }
 :root #context-usage .context-percentage { color: var(--text); font-weight: 500; }
