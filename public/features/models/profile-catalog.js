@@ -8,8 +8,8 @@ export function createProfileModelCatalog({ state, conversationScope, setConfigO
     void refreshCliDefault(item);
     const hasModels = () => state.configOptions.some(o => o.id === 'model' && o.options?.length);
     // A saved session whose options have not loaded yet still needs the profile catalog, so the model is switchable at once.
-    const ccrSession = item.provider === 'ccr' && item.sessionId;
-    if (item.simulation || item.status !== 'running' || (item.sessionId && hasModels() && !ccrSession)) return;
+    const refreshSession = item.sessionId && ['ccr', 'claude'].includes(item.provider);
+    if (item.simulation || item.status !== 'running' || (item.sessionId && hasModels() && !refreshSession)) return;
     const current = conversationScope.latest('profile-models');
     const sessionId = item.sessionId;
     try {
@@ -17,7 +17,7 @@ export function createProfileModelCatalog({ state, conversationScope, setConfigO
       if (!current()) return;
       const catalog = data.configOptions?.find(o => o.id === 'model' && o.options?.length);
       if (!catalog) return;
-      if (ccrSession) {
+      if (refreshSession && (item.provider === 'ccr' || hasModels())) {
         const current = state.configOptions.find(o => o.id === 'model');
         if (JSON.stringify(current?.options) === JSON.stringify(catalog.options)) return;
         setConfigOptions([{ ...catalog, currentValue: current?.currentValue || catalog.currentValue }, ...state.configOptions.filter(o => o.id !== 'model')]);

@@ -70,6 +70,20 @@ try {
   assert.deepEqual(effort.options.map(o => o.value), ['auto', 'low', 'high', 'xhigh']);
   assert.deepEqual(pricing.modelPrice({ provider: 'claude' }, catalog.options[0]), [4, 20, 0.2]);
   assert.deepEqual(pricing.modelPrice({ provider: 'claude' }, catalog.options[2]), [1, 5, 0.1]);
+  const now = Date.now;
+  const before = invocations.length;
+  try {
+    await adapter.call('fox/modelOptions');
+    assert.equal(invocations.length, before);
+    Date.now = () => now() + 61000;
+    models.push({ value: 'opus', resolvedModel: 'claude-opus-5-6' });
+    const [fresh] = await Promise.all([adapter.call('fox/modelOptions'), adapter.call('fox/modelOptions')]);
+    assert.equal(invocations.length, before + 1);
+    assert.equal(fresh.configOptions[0].options.at(-1).name, 'Opus 5.6');
+  } finally {
+    models.pop();
+    Date.now = now;
+  }
   const { data } = await adapter.call('account/usage');
   assert.deepEqual(quotaValues('claude', data, Date.parse('2026-12-07T12:00:00Z')), { top: '100%', bottom: '39%' });
   assert.equal(data.rateLimits.secondary.resetsAt, Date.parse('2026-12-08T21:00:00Z') / 1000);

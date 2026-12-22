@@ -604,7 +604,7 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
     { value: 'opus', name: 'Claude Opus' },
     { value: 'haiku', name: 'Claude Haiku' },
   ];
-  let catalog, retryCatalogAt = 0;
+  let catalog, nextCatalogCheck = 0;
   function modelName(model) {
     const label = model.displayName || model.value;
     if (typeof model.resolvedModel !== 'string' || !model.resolvedModel) return label;
@@ -616,7 +616,7 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
     return label;
   }
   function discoverModels() {
-    if (Date.now() < retryCatalogAt) return;
+    if (Date.now() < nextCatalogCheck) return;
     catalog ||= control('initialize').then(data => {
       if (!Array.isArray(data?.models)) throw new Error('Claude Code 未提供模型列表');
       const choices = data.models.filter(model => typeof model?.value === 'string' && model.value).map(model => ({
@@ -630,7 +630,12 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
       }));
       if (!choices.length) throw new Error('Claude Code 未提供模型列表');
       models = choices;
-    }).catch(() => { catalog = undefined; retryCatalogAt = Date.now() + 60000; });
+    }).catch(() => {
+      // Keep the last usable list if Claude Code is temporarily unavailable.
+    }).finally(() => {
+      catalog = undefined;
+      nextCatalogCheck = Date.now() + 60000;
+    });
     return catalog;
   }
   function choicesFor(model) {
