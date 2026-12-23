@@ -11,8 +11,14 @@ const send=(id,result)=>console.log(JSON.stringify({id,result}));
 rl.on('line',async line=>{
  const q=JSON.parse(line), sid=q.params?.sessionId;
  if(q.result){ const original=permissions.get(q.id); if(original) send(original,{outcome:q.result.outcome}); return; }
+ if(q.method==='initialize' && process.env.AGY_MOCK) return send(q.id,{pid:process.pid,protocolVersion:1,agentCapabilities:{sessionCapabilities:{resume:{}}}});
+ if(q.method==='session/resume'){
+  if(process.env.AGY_MOCK==='hang') return;
+  return send(q.id,{sessionId:sid,pid:process.pid,resumed:true});
+ }
  if(q.method==='crash') return process.exit(3);
  if(q.method==='session/cancel'){const p=prompts.get(sid); if(p){clearTimeout(p.timer);send(p.id,{stopReason:'cancelled'});prompts.delete(sid);} return;}
+ if(q.method==='session/prompt' && q.params.simulate503) {console.log(JSON.stringify({id:q.id,error:{code:-32603,message:'UNAVAILABLE (code 503)'}}));return;}
  if(q.method==='session/prompt'){const timer=setTimeout(()=>{prompts.delete(sid);send(q.id,{stopReason:'end_turn'});},400);prompts.set(sid,{id:q.id,timer});return;}
  if(q.method==='permission'){permissions.set(7,q.id);console.log(JSON.stringify({id:7,method:'session/request_permission',params:{sessionId:sid}}));return;}
  if(q.method==='fail') {console.log(JSON.stringify({id:q.id,error:{message:'test failure'}}));return;}
@@ -76,6 +82,34 @@ try {
  const recovered=await pool.call('session/load',{sessionId:second.sessionId});
  assert.notEqual(recovered.pid,first.pid,'load restarts failed shared process');
  assert.equal((await pool.call('session/new')).pid,recovered.pid);
+ // agy holds an unfinished resume in the front process after the RPC times out.
+ const fronts = [];
+ const agy = makePool({
+  isolateSessions:true, preferResume:true, rpcTimeoutMs:800,
+  spawn() {
+   const child = spawn(process.execPath, ['-e', fixture], {env:{...process.env,AGY_MOCK:fronts.length===0?'hang':'ok'}});
+   fronts.push(child); children.push(child); return child;
+  },
+ });
+ try {
+  const init = await agy.call('initialize');
+  const resume = () => agy.call('session/load',{sessionId:'stuck',skipHistory:true});
+  const timeout = assert.rejects(resume(), /session\/resume 超时/);
+  const live = await agy.call('session/new');
+  assert.notEqual(live.pid,init.pid);
+  await timeout;
+  assert(fronts[0].killed);
+  const [retry, duplicateRetry] = await Promise.all([resume(),resume()]);
+  assert.equal(retry,duplicateRetry);
+  assert(retry.resumed);
+  assert.notEqual(retry.pid,init.pid);
+  assert.equal(fronts.length,3);
+  await assert.rejects(agy.call('session/prompt',{sessionId:'stuck',simulate503:true}),/503/);
+  assert.equal((await resume()).pid,retry.pid,'a service error must not recycle a connected session');
+  await agy.call('session/close',{sessionId:'stuck'});
+  assert(fronts[2].killed);
+  assert.equal((await agy.call('ping',{sessionId:live.sessionId})).pid,live.pid);
+ } finally { agy.kill(); }
  const idle = makePool({idleMs:60});
  try {
   const a = await idle.call('session/new'), b = await idle.call('session/new');

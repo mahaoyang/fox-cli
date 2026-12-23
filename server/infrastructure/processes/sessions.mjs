@@ -3,9 +3,9 @@ import { readLines } from '../rpc/read-lines.mjs';
 import { createV2Lifecycle, normalizeV2Initialize, normalizeV2Options } from '../rpc/acp-v2.mjs';
 import { pendingResultError } from '../rpc/pending-result.mjs';
 
-// A v1 profile shares one worker. Each v2 conversation owns a worker so
-// stopping its process tree leaves sibling conversations intact.
-export function createSessionProcesses({ spawn, initialize, dispatch, retired, log, diagnose = () => {}, idleMs = 600000, acquireBackground, onAutomaticTurn, dismissPermission, prepareSession, sessionSystemPrompt, preferResume = false }) {
+// Kiro v1 shares a worker. ACP v2 and process-per-session agy can retire
+// a failed session without interrupting sibling conversations.
+export function createSessionProcesses({ spawn, initialize, dispatch, retired, log, diagnose = () => {}, idleMs = 600000, acquireBackground, onAutomaticTurn, dismissPermission, prepareSession, sessionSystemPrompt, preferResume = false, isolateSessions = false, rpcTimeoutMs = 120000 }) {
   const pool = new EventEmitter(), workers = new Map(), all = new Set(), permissions = new Map(), loads = new Map();
   let sequence = 0, stopped = false, control;
   function worker() {
@@ -33,7 +33,7 @@ export function createSessionProcesses({ spawn, initialize, dispatch, retired, l
     };
     w.call = (method, params = {}) => new Promise((resolve, reject) => {
       const id = `fox-${++sequence}`;
-      const timeoutMs = w.v2 && method === 'session/close' ? 5000 : 120000;
+      const timeoutMs = w.v2 && method === 'session/close' ? 5000 : rpcTimeoutMs;
       const timer = method === 'session/prompt' && !w.v2 ? null : setTimeout(() => {
         pending.delete(id);
         diagnose({ event: 'rpc-timeout', method, timeoutMs });
@@ -105,9 +105,14 @@ export function createSessionProcesses({ spawn, initialize, dispatch, retired, l
     const attached = workers.get(params.sessionId);
     const controller = accountMethod && !(attached && method === 'session/delete') ? (control ||= worker()) : undefined;
     const opening = method === 'session/new' || method === 'session/load';
+    // agy keeps a loading reservation in its front process even after our
+    // RPC times out. Claim the front before awaiting initialization so a
+    // concurrent open or later retry cannot inherit that reservation.
+    if (opening && isolateSessions) control = null;
     if (controller) await controller.ready;
-    const w = opening && controller.v2 ? worker() : controller || attached;
+    const w = opening && !isolateSessions && controller.v2 ? worker() : controller || attached;
     if (!w) throw new Error('会话进程已回收，请重新连接会话');
+    if (opening) w.dedicated = isolateSessions || w !== controller;
     if (method === 'initialize') return w.ready;
     const initialized = await w.ready;
     if (w.v2 && method === 'session/prompt') return w.v2.prompt(params.sessionId, () => w.call(method, params));
@@ -141,7 +146,7 @@ export function createSessionProcesses({ spawn, initialize, dispatch, retired, l
       w.sessionResources.get(params.sessionId)?.();
       w.sessionResources.delete(params.sessionId);
     }
-    const dedicated = w.v2 && w !== controller && (method === 'session/close' || method === 'session/delete');
+    const closingDedicated = w.dedicated && (method === 'session/close' || method === 'session/delete');
     let result;
     try {
       if (lifecycleMethod) {
@@ -164,13 +169,13 @@ export function createSessionProcesses({ spawn, initialize, dispatch, retired, l
       } else result = await w.call(wireMethod, wireParams);
     } catch (error) {
       resource?.dispose();
-      if (!dedicated || method !== 'session/close') throw error;
+      if (!closingDedicated || method !== 'session/close') throw error;
       // Even an unresponsive provider can be closed locally by ending its tree.
       result = {};
     } finally {
-      if (dedicated || (opening && w !== controller && !result)) {
-        w.close(new Error('会话进程已断开'), dedicated ? 'cancelled' : 'failed');
-        w.child.kill(dedicated ? 'SIGKILL' : 'SIGTERM');
+      if (closingDedicated || (opening && w.dedicated && !result)) {
+        w.close(new Error('会话进程已断开'), closingDedicated ? 'cancelled' : 'failed');
+        terminate(w.child, closingDedicated && w.v2 ? 'SIGKILL' : 'SIGTERM');
       }
     }
     if (w.v2 && result?.configOptions) result.configOptions = normalizeV2Options(result.configOptions);
@@ -231,13 +236,16 @@ export function createSessionProcesses({ spawn, initialize, dispatch, retired, l
     for (const w of all) if (!w.pending.size && !w.v2?.busy() && ![...permissions.values()].some(request => request.worker === w) && Date.now() - w.touched > idleMs) w.child.kill();
   }, Math.min(idleMs, 60000));
   reaper.unref();
+  function terminate(child, signal) {
+    child.kill(signal);
+    if (signal !== 'SIGKILL') setTimeout(() => { if (child.exitCode == null && child.signalCode == null) child.kill('SIGKILL'); }, 3000).unref();
+  }
   pool.kill = (signal = 'SIGTERM') => {
     if (stopped) return;
     stopped = true; clearInterval(reaper);
     for (const w of [...all]) {
       w.close(new Error('会话进程已断开'), 'cancelled');
-      w.child.kill(signal);
-      if (signal !== 'SIGKILL') setTimeout(() => { if (w.child.exitCode == null && w.child.signalCode == null) w.child.kill('SIGKILL'); }, 3000).unref();
+      terminate(w.child, signal);
     }
     pool.emit('exit');
   };

@@ -102,7 +102,9 @@ export async function deleteAntigravityConversation(binary, sessionId, { env }) 
 }
 
 export async function readAntigravityUsage(binary, { cwd, env }) {
-  const { stdout } = await runFile(binary, ['usage', '--json'], { cwd, env, timeout: 20000, windowsHide: true })
+  // This read-only subprocess can hang in SIGTERM teardown while an API
+  // request is pending. Bound only the quota query, never the ACP session.
+  const { stdout } = await runFile(binary, ['usage', '--json'], { cwd, env, timeout: 20000, killSignal: 'SIGKILL', windowsHide: true })
     .catch(error => {
       throw new Error(error.killed ? 'Antigravity 额度查询超时' : 'Antigravity 额度查询失败，请检查登录和网络');
     });

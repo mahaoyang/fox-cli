@@ -22,6 +22,7 @@ export function createAcpStarter({ createSessionProcesses, readCliLogs, resolveS
       initialize,
       sessionSystemPrompt: backgroundGuidance,
       preferResume: antigravity,
+      isolateSessions: agyMcp,
       prepareSession: agyMcp && openProviderMcp ? async (params, capabilities) => {
         if (!capabilities.agentCapabilities?.mcpCapabilities?.http ||
             !params._meta?.kiro?.policyPreset?.includes('allow-all')) return;
