@@ -4,65 +4,31 @@ import { appendHistory } from '../../domain/history.mjs';
 import { randomUUID } from 'node:crypto';
 import { ApplicationError, RESULT_UNCONFIRMED } from '../../../shared/contracts/errors.js';
 import { latestContext } from '../../../shared/policies/context-usage/index.js';
-import { cliCommands } from '../../../shared/policies/commands.js';
-
-function commandKind(command) {
-  if (command.kind === 'compact' || command.text === '/compact') return 'compact';
-  return command.text.match(/^\/(model|mode|help|clear)(?:\s|$)/)?.[1] || 'prompt';
-}
-
-// Only ordinary messages may be joined: a CLI command must open its own message.
-function joinable(command) {
-  return commandKind(command) === 'prompt' && !command.text.trimStart().startsWith('/');
-}
-
-function nextBatch(queue, control) {
-  const first = queue[0], entries = [first], seen = new Set([first.id]);
-  if (joinable(first)) {
-    for (const next of queue.slice(1)) {
-      if (!joinable(next) || next.id === control.editingId || hasPendingAttachments(next.text)) break;
-      if (!seen.has(next.id)) entries.push(next);
-      seen.add(next.id);
-    }
-  }
-  const ids = entries.map(value => value.id);
-  const command = entries.length === 1 ? first : { ...first, batchIds: ids, text: entries.map(value => value.text).join('\n') };
-  return { entries, ids, command, pending: queue.filter(value => !seen.has(value.id)) };
-}
+import { consume, isCompaction, joinable, nextBatch, queueTask, recordResult, recoverReservations } from '../../domain/queue.mjs';
+import { createQueueExecutor } from './executor.mjs';
 
 const STEER_RETRY_MS = 700, STEER_RETRY_LIMIT = 8;
 
-function recordResult(work, command, status, error, task) {
-  const result = { kind: commandKind(command), status, error, startedAt: task?.startedAt, finishedAt: task?.finishedAt ?? Date.now() };
-  const previous = work.lastQueueResult;
-  const history = work.queueResults || (previous ? [{ id: previous.id, kind: commandKind(previous), status: previous.status, error: previous.error }] : []);
-  const ids = new Set(command.batchIds || [command.id]);
-  work.queueResults = [...history.filter(value => !ids.has(value.id)), ...Array.from(ids, id => ({ ...result, id }))].slice(-1000);
-  work.lastQueueResult = { ...command, status, error };
-}
-
 // Queue execution has one owner on the server. No browser callback consumes entries.
-export function createQueueService({ editLeaseMs = 180_000, cliThreshold = () => 80, steer, runner, instances, conversations, lifecycle, modelService, compactService, promptService, sessionService, rpc, operation = () => undefined, saveConversations, publish, reconnectSession, startAcp, modeService = createModeService({ runner, conversations, lifecycle, reconnectSession, rpc }) }) {
+export function createQueueService({
+  editLeaseMs = 180_000, cliThreshold = () => 80, steer, runner, instances, conversations, lifecycle,
+  modelService, compactService, promptService, sessionService, rpc, operation = () => undefined,
+  saveConversations, publish, reconnectSession, startAcp,
+  modeService = createModeService({ runner, conversations, lifecycle, reconnectSession, rpc }),
+}) {
   const controllers = new Map(), versions = new Map(), profiles = new Map();
   const generation = randomUUID();
   let revision = 0;
+  const { applyPending, execute } = createQueueExecutor({
+    modelService, compactService, promptService, sessionService, modeService, operation, publish, persist,
+  });
   const keyFor = (id, sid) => `${id}:${sid}`;
   const get = (id, sid) => conversations.get(id)?.get(sid);
   function state(id, sid) {
     const key = keyFor(id, sid);
     if (!controllers.has(key)) {
       const entry = get(id, sid);
-      // The persisted reservation predates the provider call. Losing the
-      // process leaves no reliable way to tell how far that call progressed.
-      for (const slot of ['queueRunning', 'queueSteering']) {
-        const work = entry?.workState, command = work?.[slot];
-        if (!command) continue;
-        const ids = new Set(command.batchIds || [command.id]);
-        work.queue = (work.queue || []).filter(value => !ids.has(value.id));
-        work.queueConsumed = [...new Set([...(work.queueConsumed || []), ...ids])].slice(-1000);
-        recordResult(work, command, 'unconfirmed', '应用重启，原任务结果待核实');
-        work[slot] = null;
-      }
+      recoverReservations(entry?.workState);
       const control = { enabled: entry?.workState?.queueEnabled !== false, draining: false, pauseReason: entry?.workState?.queueEnabled === false ? 'user' : null, editing: false, editingId: null, editToken: null, wake: null, pendingAutoCompact: null };
       controllers.set(key, control);
       if (!profiles.has(id)) profiles.set(id, new Map());
@@ -162,12 +128,11 @@ export function createQueueService({ editLeaseMs = 180_000, cliThreshold = () =>
     if (control.enabled) void drain(id, sid);
     return snapshot(id, sid);
   }
-  function evaluateAutoCompaction(task) {
+  function evaluateAutoCompaction(task, control) {
     if (task.kind !== 'prompt' || task.status !== 'succeeded' || task.result?.stopReason !== 'end_turn' || task.result.compacted === true) return false;
     const item = instances.get(task.profileId), entry = get(task.profileId, task.sessionId);
     const work = entry?.workState;
     if (!item || !entry || entry.archivedAt || !work?.autoCompact) return false;
-    const control = state(task.profileId, task.sessionId);
     if (control.lastEvaluatedAutoCompactTaskId === task.taskId) return false;
     if (!operation(item.id, 'compact', task.sessionId)) return false;
     const model = entry.session?.configOptions?.find(option => option.id === 'model')?.currentValue;
@@ -183,7 +148,7 @@ export function createQueueService({ editLeaseMs = 180_000, cliThreshold = () =>
     // This is the only usage-based rejection: the latest context is within
     // the configured limit. Round exactly as the displayed percentage does.
     if (Math.round(context.percentage * 10) / 10 < cliThreshold(item.provider)) return false;
-    if (work.queueRunning?.kind === 'compact' || work.queue?.some(command => command.kind === 'compact' || command.text === '/compact')) {
+    if (isCompaction(work.queueRunning) || work.queue?.some(isCompaction)) {
       // A manual or automatic compression already owns this decision. Wait for
       // it to finish; that completed compression is then the previous action.
       control.pendingAutoCompact = { task, waitingFor: 'compaction' };
@@ -192,104 +157,34 @@ export function createQueueService({ editLeaseMs = 180_000, cliThreshold = () =>
     work.queue = [{ id: randomUUID(), kind: 'compact', text: '压缩', autoCompact: true }, ...(work.queue || [])];
     return true;
   }
+  function scheduleCompaction(task, control) {
+    // The active drain persists any inserted command before dispatch.
+    const inserted = evaluateAutoCompaction(task, control);
+    if (!inserted || control.draining) return false;
+    const { profileId: id, sessionId: sid } = task;
+    void persist(id, sid).then(() => drain(id, sid)).catch(error => {
+      publish(id, 'queue-attention', { sessionId: sid, message: `队列保存失败：${error.message}` });
+    });
+    return true;
+  }
   function contextChanged(id, sid) {
     const control = controllers.get(keyFor(id, sid));
-    if (!control?.pendingAutoCompact || control.pendingAutoCompact.waitingFor !== 'usage') return;
-    const task = control.pendingAutoCompact.task;
-    const inserted = evaluateAutoCompaction(task);
-    if (!inserted) return;
-    if (!control.draining) {
-      void persist(id, sid).then(() => drain(id, sid)).catch(error => {
-        publish(id, 'queue-attention', { sessionId: sid, message: `队列保存失败：${error.message}` });
-      });
-    }
+    if (control?.pendingAutoCompact?.waitingFor === 'usage') scheduleCompaction(control.pendingAutoCompact.task, control);
   }
   function taskChanged(task) {
     if (task.status === 'running') return;
-    let control = get(task.profileId, task.sessionId) ? state(task.profileId, task.sessionId) : null;
+    const control = get(task.profileId, task.sessionId) ? state(task.profileId, task.sessionId) : null;
     if (task.kind === 'compact' && control?.pendingAutoCompact) {
       // Whether it succeeded or failed, the latest action was a compression
       // attempt. That is the other explicit rejection condition.
       control.lastEvaluatedAutoCompactTaskId = control.pendingAutoCompact.task.taskId;
       control.pendingAutoCompact = null;
     }
-    const inserted = evaluateAutoCompaction(task);
-    // Eligibility can create the first controller for an ordinary reply.
-    control = controllers.get(keyFor(task.profileId, task.sessionId));
-    if (inserted && !control.draining) {
-      void persist(task.profileId, task.sessionId).then(() => drain(task.profileId, task.sessionId)).catch(error => {
-        publish(task.profileId, 'queue-attention', { sessionId: task.sessionId, message: `队列保存失败：${error.message}` });
-      });
-      return;
-    }
+    if (!control || scheduleCompaction(task, control)) return;
     // A CLI terminal result is not a user stop. Only the explicit stop action
     // records that intent; all other results hand off to the next pending item.
-    if (!control?.enabled || control.draining || !get(task.profileId, task.sessionId)?.workState?.queue?.length) return;
+    if (!control.enabled || control.draining || !get(task.profileId, task.sessionId)?.workState?.queue?.length) return;
     queueMicrotask(() => { void drain(task.profileId, task.sessionId); });
-  }
-  async function applyPending(item, sid, entry) {
-    const pending = entry.workState?.pendingModelOptions;
-    if (!pending) return;
-    for (const [configId, value] of [['model', pending.model], [pending.effortId, pending.effort], ['speed', pending.speed]]) {
-      if (configId && value) await modelService.change(item, sid, { configId, value });
-    }
-    // A newer choice may have arrived while the old one was applying.
-    if (entry.workState.pendingModelOptions === pending) entry.workState.pendingModelOptions = null;
-    await persist(item.id, sid);
-  }
-  async function execute(item, sid, entry, command, accepted) {
-    const requestId = /^[a-zA-Z0-9-]{1,80}$/.test(command.id) ? command.id : undefined;
-    if (command.kind === 'compact' || command.text === '/compact') {
-      let result;
-      try { result = await compactService.run(item, sid, { requestId }); }
-      catch (error) {
-        const packet = { sessionId: sid, update: { sessionUpdate: 'fox_compaction', status: 'failed', error: error.message || String(error) } };
-        appendHistory(entry, packet); publish(item.id, 'acp-update', packet);
-        accepted();
-        return 'skipped';
-      }
-      if (result?.status === 'completed') { accepted(); return true; }
-      if (result?.status === 'unconfirmed') { accepted(); return 'unconfirmed'; }
-      if (result?.status === 'cancelled') { accepted(); return 'cancelled'; }
-      // Never repeat a failed/uncertain compaction automatically.
-      accepted();
-      return 'skipped';
-    }
-    if (command.text === '/model') {
-      accepted();
-      publish(item.id, 'queue-attention', { sessionId: sid, message: '请在模型菜单中选择模型' });
-      return 'skipped';
-    }
-    if (command.text.startsWith('/model ')) {
-      accepted();
-      await modelService.change(item, sid, { value: command.text.slice(7).trim(), requestId }); return true;
-    }
-    if (command.text === '/help') {
-      accepted();
-      const commands = cliCommands({ provider: item.provider, compact: Boolean(operation(item.id, 'compact', sid)), modes: entry.session?.modes?.availableModes || [] });
-      const packets = [
-        { sessionId: sid, update: { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: '/help' } } },
-        { sessionId: sid, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: `快捷命令\n${commands.map(command => `${command.name}  ${command.description}`).join('\n')}` } } },
-      ];
-      appendHistory(entry, ...packets);
-      for (const packet of packets) publish(item.id, 'acp-update', packet);
-      return true;
-    }
-    if (command.text === '/clear') {
-      accepted();
-      const control = state(item.id, sid);
-      control.lifecycleIntent = true;
-      try {
-        await sessionService.create(item, {}, { clear: true, sessionId: sid });
-      } finally { control.lifecycleIntent = false; }
-      return false;
-    }
-    const mode = command.text.match(/^\/mode\s+(\S+)(?:\s+([\s\S]+))?$/);
-    if (mode) await modeService.change(item, sid, { modeId: mode[1], requestId: mode[2] ? undefined : requestId });
-    if (mode && !mode[2]) { accepted(); return true; }
-    const result = await promptService.start(item, sid, { text: mode ? mode[2] : command.text, queued: true, queueCommandId: command.id, requestId, onAccepted: accepted }).promise;
-    if (result?.stopReason === 'cancelled') return 'cancelled';
-    return result?.stopReason === 'end_turn';
   }
   async function steerPending(item, sid, entry, control) {
     const id = item.id, first = entry.workState.queue[0];
@@ -302,7 +197,7 @@ export function createQueueService({ editLeaseMs = 180_000, cliThreshold = () =>
     if (retry && (retry.turn !== turn?.taskId || retry.head !== first.id)) control.steerRetry = null;
     if (control.steerRetry?.until > Date.now()) return;
     if (!turn || (control.rejectedTurn === turn.taskId && control.rejectedHead === first.id)) return;
-    const { command, entries, ids, pending } = nextBatch(entry.workState.queue, control);
+    const { command, entries, ids, pending } = nextBatch(entry.workState.queue, control.editingId);
     const canSend = () => control.enabled && get(id, sid) === entry && !entry.archivedAt &&
       !lifecycle.isLocked(id, sid) && active()?.taskId === turn.taskId;
     const pendingHeadId = pending[0]?.id;
@@ -341,7 +236,7 @@ export function createQueueService({ editLeaseMs = 180_000, cliThreshold = () =>
       restore = false;
       control.steerRetry = null;
       const work = entry.workState;
-      work.queueConsumed = [...(work.queueConsumed || []), ...ids].slice(-1000);
+      consume(work, ids);
       const confirmed = response.status === 200;
       const error = confirmed ? undefined : '插话接收结果待核实，未自动重发：' + response.value.error;
       recordResult(work, command, confirmed ? 'succeeded' : 'unconfirmed', error);
@@ -405,14 +300,14 @@ export function createQueueService({ editLeaseMs = 180_000, cliThreshold = () =>
         }
         if (control.pauseReason === 'attachment') control.pauseReason = null;
         // Reserve before awaiting anything: queue contains pending work only.
-        const { command, entries, ids, pending } = nextBatch(entry.workState.queue, control);
+        const { command, entries, ids, pending } = nextBatch(entry.workState.queue, control.editingId);
         entry.workState.queue = pending;
         entry.workState.queueRunning = command;
         let consumed = false;
         const accepted = () => {
           if (consumed) return;
           consumed = true;
-          entry.workState.queueConsumed = [...(entry.workState.queueConsumed || []), ...ids].slice(-1000);
+          consume(entry.workState, ids);
         };
         try {
           try { await persist(id, sid); }
@@ -425,7 +320,7 @@ export function createQueueService({ editLeaseMs = 180_000, cliThreshold = () =>
           if (entry.disconnected) { await startAcp(item); await reconnectSession(id, entry); }
           await applyPending(item, sid, entry);
           if (!control.enabled || lifecycle.isLocked(id, sid)) break;
-          const completed = await execute(item, sid, entry, command, accepted);
+          const completed = await execute(item, sid, entry, command, accepted, control);
           accepted();
           const task = runner.get?.(id, sid, command.id);
           const status = task?.status || (typeof completed === 'string' ? completed : completed ? 'succeeded' : 'stopped');
@@ -487,14 +382,7 @@ export function createQueueService({ editLeaseMs = 180_000, cliThreshold = () =>
   function getTask(profileId, sessionId, taskId) {
     if (!taskId || !sessionId || !get(profileId, sessionId)) return null;
     state(profileId, sessionId);
-    const work = get(profileId, sessionId).workState || {};
-    const retained = work.queueResults?.find(result => result.id === taskId);
-    const result = retained || (work.lastQueueResult?.id === taskId ? work.lastQueueResult : null);
-    const running = [work.queueRunning, work.queueSteering].find(value => value?.id === taskId || value?.batchIds?.includes(taskId));
-    const command = result || running || work.queue?.find(command => command.id === taskId);
-    if (!command) return null;
-    const kind = retained?.kind || commandKind(command);
-    return { taskId, profileId, sessionId, kind, status: result?.status || (running ? 'running' : 'queued'), startedAt: result?.startedAt, finishedAt: result?.finishedAt, error: result?.error };
+    return queueTask(get(profileId, sessionId).workState || {}, profileId, sessionId, taskId);
   }
   function list(id) {
     for (const [sid, entry] of conversations.get(id) || []) if (!entry.archivedAt) state(id, sid);

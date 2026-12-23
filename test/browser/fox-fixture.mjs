@@ -70,7 +70,7 @@ export async function startFox(env = {}) {
       return value;
     }
     lease = await acquireBrowser();
-    return { browser: lease.browser, base, api, close };
+    return { browser: lease.browser, base, api, close, dir };
   } catch (error) {
     await close();
     throw error;

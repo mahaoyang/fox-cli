@@ -150,7 +150,7 @@ try {
   await page.evaluate(async () => {
     const { setupChannels } = await import('/components/channels/channels.js');
     window.messages = [];
-    setupChannels({ $: selector => document.querySelector(selector), toast: value => window.messages.push(String(value)) });
+    setupChannels({ fishAudio: true, elevenLabs: true, $: selector => document.querySelector(selector), toast: value => window.messages.push(String(value)) });
     document.documentElement.dataset.videoTools = 'on';
     document.querySelector('#channels-open').click();
     document.querySelector('[data-tab=assets]').click();
@@ -217,7 +217,22 @@ try {
   const card = page.locator('[data-channel-id=draft]');
   await card.getByText('演示频道').waitFor();
   assert.equal(await card.locator('[data-action=auth]').count(), 0);
-  await card.locator('textarea[data-proxy-uri]').fill('http://127.0.0.1:8080');
+  await card.locator('[data-action=voice-toggle]').click();
+  assert.equal(await card.getByLabel('配音模型').inputValue(), 's1');
+  await card.getByLabel('配音引擎').selectOption('elevenlabs');
+  assert.equal(await card.getByLabel('配音模型').inputValue(), 'eleven_multilingual_v2');
+  await card.locator('[data-action=voice-toggle]').click();
+
+  const nodes = [8080, 8081].map(server_port => ({ type: 'http', server: '127.0.0.1', server_port }));
+  await card.locator('[data-proxy-file]').setInputFiles({
+    name: 'proxy.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(nodes)),
+  });
+  const selector = card.getByLabel('选择代理节点');
+  await selector.waitFor();
+  const proxyInput = card.locator('textarea[data-proxy-uri]');
+  assert.equal(JSON.parse(await proxyInput.inputValue()).server_port, 8080);
+  await selector.selectOption({ index: 1 });
+  assert.equal(JSON.parse(await proxyInput.inputValue()).server_port, 8081);
   await card.getByRole('button', { name: '保存代理' }).click();
   await card.getByRole('button', { name: '授权', exact: true }).click();
   await card.getByRole('button', { name: '复制授权链接' }).click();

@@ -10,6 +10,7 @@
 - `public/app.js`：当前配置与会话的界面编排、状态投影和事件订阅。
 - `features/profiles/`、`features/history/`、`features/models/`：账户配置、历史生命周期和模型选择控制器。
 - `features/composer/prompting.js`：提交消息、手动压缩和排队意图。自动压缩由服务端 `application/queues/controller.mjs` 在回复结束后判定，缺少用量时等待更新。
+- `features/composer/prompt-request.js` 按账号、会话和请求 ID 跟踪异步回复。优先接收任务事件，断流或丢失回执时按原 ID 查询，避免重复提交。
 - `features/composer/queue-view.js`：队列展示、编辑及折叠，位于对话末尾并随消息滚动，按 FIFO 展示和拖动排序，不消费任务、不决定工作区布局。
 - `features/navigation/chat-splitter.js`：分栏拖动、比例持久化和可见面板的最小空间约束；`ui/flow.css` 负责左侧 Bento 布局及队列单列宽度，`ui/queue.css` 负责队列内部样式。
 - `core/queue-client.js`：保存编辑缓冲、提交队列意图，接收服务端快照。
@@ -30,6 +31,7 @@
 
 - `public/components/index.js` 加载可选组件，向应用提供回调和视图接口。核心功能通过组装时注入的接口接入。
 - `public/core/component-slots.js` 提供通用 DOM 插槽及样式加载。频道管理和频道会话挂载共用一个组件入口。
+- `public/components/channels/channels.js` 管理频道窗口、状态刷新和授权轮询。`channel-card.js` 根据快照生成卡片，`channel-proxy.js` 处理代理表单、节点导入和保存，`channel-voice.js` 管理音色表单、模型选项和试听资源。归档或清理时同步释放该频道的面板状态。
 - [频道同步与写入边界](channel-sync.md) 记录触发时机、缓存范围、编辑冲突和上传结果处理。
 - `public/components/session-panels/` 负责故事板、框图和 Fox Live 的前端实现。面板使用 `workspace-panels` 插槽，队列由核心布局和队列控制器管理。
 - `public/components/account-usage/` 持有额度快照。模型价格组件通过注册入口取得可选的额度读取函数。额度组件关闭时，价格组件仍可使用参考价格。
@@ -41,8 +43,10 @@
 - `server.mjs` 启动后端，`server/bootstrap/` 组装端口、用例、传输与组件。
 - `server/transport/`：账户、会话、任务和应用四组路由，保持原 HTTP 接口兼容。
 - `server/application/sessions/create.mjs`：创建及 /clear 用例，捕获明确目标会话。
+- `server/domain/queue.mjs` 管理队列编辑、合批、消费记录、重启恢复和任务查询。跨端合并规则沿用 `shared/policies/queue.js`。
+- `server/application/queues/controller.mjs` 持有每个会话的调度状态，负责派发前的持久化、插话、自动压缩和状态发布。`executor.mjs` 应用待生效的模型选项，调用任务服务执行单条或合批命令。
 - `server/application/tasks/`：回复、模型、压缩用例，统一 SessionRunner 及服务端队列。
-- `server/application/connections/runtime.mjs`：CLI 启动、发现和恢复的共用流程，每种客户端的启动步骤在同目录 `start-*.mjs`，Kiro 初始化与模型读取在 `kiro.mjs`。Kiro 在同配置内复用 ACP 进程、不同配置隔离；Codex 原生线程复用。
+- `server/application/connections/runtime.mjs`：CLI 启动、发现和恢复的共用流程，每种客户端的启动步骤在同目录 `start-*.mjs`，Kiro 初始化与模型读取在 `kiro.mjs`。进程复用策略见下文的多会话运行与保活。
 - `server/infrastructure/processes/resources.mjs`：账户资源租约、订阅保活、回收去重与释放前复查。
 - `server/infrastructure/network/proxy-diagnostics.mjs`：代理日志分类、计数与有界诊断记录。
 - `server/infrastructure/logging/runtime.mjs`：异步批量写入 ACP 与 sing-box stderr、进程生命周期和 ACP 请求错误到 `DATA/logs/fox-runtime.log`；单文件 2 MiB，最多保留 3 个旧文件，按最旧优先的 FIFO 顺序清理，并过滤常见凭据格式。
@@ -58,7 +62,7 @@
 
 ## 检查
 
-`npm test` 自动发现 `test/` 顶层测试。真实 CLI 升级协议检查使用 `npm run test:cli`，浏览器交互检查位于 `test/browser/`。
+`npm test` 运行冒烟测试，`npm run test:full` 自动发现 `test/` 顶层测试。真实 CLI 升级协议检查使用 `npm run test:cli`，`npm run test:browser` 按 `scripts/run-tests.mjs` 的分组运行选定的浏览器回归。
 
 ## UI 系统
 

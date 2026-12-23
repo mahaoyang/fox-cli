@@ -1,5 +1,5 @@
 import { logicalKey, tabKey } from './tab-layout.js';
-import { hashOrder, exhausted, nextAccount, promote, family, usable } from './account-pool.js';
+import { hashOrder, exhausted, nextAccount, promote, family } from './account-pool.js';
 import { providerFor, providers } from '../../../shared/policies/providers.js';
 import { $, esc, toast } from '../../ui/dom.js';
 import { api } from '../../core/api.js';

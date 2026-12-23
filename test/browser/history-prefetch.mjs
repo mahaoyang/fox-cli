@@ -5,9 +5,9 @@ import { tmpdir } from 'node:os';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { DatabaseSync } from 'node:sqlite';
-const { chromium } = await import(process.env.FOX_PLAYWRIGHT_PATH || 'playwright');
+import { acquireBrowser } from './fox-fixture.mjs';
 const dir = await mkdtemp(join(tmpdir(), 'fox-history-prefetch-'));
-let server, browser, base;
+let server, lease, base;
 async function start() {
   server = spawn(process.execPath, ['server.mjs'], {
     env: { ...process.env, FOX_DATA_DIR: dir, PORT: '0', HOST: '127.0.0.1', FOX_DESKTOP: '0' },
@@ -48,9 +48,12 @@ try {
   db.close();
 
   await start();
-  browser = await chromium.launch({ executablePath: process.env.FOX_CHROMIUM_PATH || undefined, headless: true, args: ['--no-sandbox'] });
-  const page = await browser.newPage(), errors = [];
+  lease = await acquireBrowser();
+  const page = await lease.browser.newPage(), errors = [];
   page.on('pageerror', error => errors.push(error.message));
+  page.on('console', message => {
+    if (message.type() === 'error' && /ReferenceError|TypeError|SyntaxError/.test(message.text())) errors.push(message.text());
+  });
   const prefetches = [];
   page.on('response', response => {
     const url = new URL(response.url());
@@ -103,7 +106,7 @@ try {
   assert.deepEqual(errors, []);
   console.log(`PASS browser: 30,000-event session opens with 64 events and refills the two-page buffer (${initialBytes} bytes, ${firstVisibleMs.toFixed(0)}ms to visible including the Playwright click)`);
 } finally {
-  await browser?.close();
+  await lease?.releaseBrowser();
   await stop();
   await rm(dir, { recursive: true, force: true });
 }
