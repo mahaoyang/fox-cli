@@ -7,8 +7,8 @@ import { createTranscriptViewport } from './transcript-viewport.js';
 import { $ } from '../../ui/dom.js';
 
 // Own transcript rendering and scroll-window behavior; message data stays in the app state.
-export function createConversationView({ onModelLock, syncConversationExtensions, renderSessionUsage, hasEarlierHistory = () => false, loadEarlierHistory, quiet = () => false, state, selected, renderQueue, isCompacting, compactElapsed, aiMarker, icon, esc }) {
-  const renderBackgroundTasks = createBackgroundTasksView(onModelLock);
+export function createConversationView({ onModelLock, insertBackgroundTask, syncConversationExtensions, renderSessionUsage, hasEarlierHistory = () => false, loadEarlierHistory, quiet = () => false, state, selected, renderQueue, isCompacting, compactElapsed, aiMarker, icon, esc }) {
+  const renderBackgroundTasks = createBackgroundTasksView(onModelLock, insertBackgroundTask);
   const transcriptWindow = createTranscriptWindow();
   let replayingHistory = false;
   let loadingEarlier = null, historyRequest = null, owner, source;

@@ -62,6 +62,11 @@ try {
   });
   const dialog = page.getByRole('dialog', { name: '后台任务' });
   const close = { click: () => page.keyboard.press('Escape') }; // The compact popover has no close button.
+  // Escape must cancel a pending pointer activation as well as an open panel.
+  await page.locator('#background-tasks').click();
+  await close.click();
+  await page.waitForTimeout(320);
+  assert.equal(await dialog.count(), 0);
   await page.getByRole('button', { name: '暂无后台任务' }).click();
   await dialog.getByText('暂无后台任务').waitFor();
   await close.click();
@@ -120,9 +125,11 @@ try {
   await show('render', 2);
   await page.waitForFunction(() => window.modelLock === null);
   tasks = Array.from({ length: 5 }, (_, i) => ({ toolCallId: `many-${i}`, title: `任务${i}`, actions: ['stop'] }));
+  tasks.push({ toolCallId: 'done', title: '历史任务', durable: true, status: 'completed', actions: ['output'] });
   await show('many', 1);
   await page.getByRole('button', { name: /后台任务/ }).click();
   await dialog.getByText('任务4', { exact: true }).waitFor();
+  assert.equal(await dialog.getByText('历史任务').count(), 0);
   assert.equal(await page.locator('dialog').count(), 0, 'long lists scroll in the popover instead of opening a modal');
   await close.click();
   assert.deepEqual(errors, []);

@@ -1,3 +1,6 @@
+// Inline chips include portable attachments, paths and legacy display tokens.
+export const inlineTokenPattern = /⟦[^⟧\n]+⟧/g;
+
 // Self-contained references survive clearing the source conversation and copying to other apps.
 export function attachmentToken(file, name) {
   return `⟦附件:${encodeURIComponent(JSON.stringify({ path: file, name }))}⟧`;

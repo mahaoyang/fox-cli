@@ -32,6 +32,7 @@ const suite = smoke ? [
   ['session-runner.mjs'],
 ] : browser ? [
   ['optional-components', 'conversation-chrome'],
+  ['transcript-performance', 'history-loading', 'session-history'],
   ['session-operations', 'first-message', 'history-prefetch'],
   ['concurrent-sessions', 'context-usage'],
   ['navigation-races', 'sorting', 'queue-edit-recovery'],

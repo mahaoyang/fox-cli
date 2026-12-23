@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { DatabaseSync } from 'node:sqlite';
+import { waitForAsync } from './wait-for-async.mjs';
 import { acquireBrowser } from './fox-fixture.mjs';
 const dir = await mkdtemp(join(tmpdir(), 'fox-history-prefetch-'));
 let server, lease, base;
@@ -72,7 +73,7 @@ try {
     window.backgroundTurns = Promise.allSettled(background.map(sessionId =>
       runPrompt(profile, {sessionId, text:'background', queued:true, requestId:crypto.randomUUID()})));
   }, {profile:instance.id, background});
-  await page.waitForFunction(async () => (await (await fetch('/api/state')).json()).instances[0].activeSessionIds.length === 4, null, {timeout:3000});
+  await waitForAsync(page, async () => (await (await fetch('/api/state')).json()).instances[0].activeSessionIds.length === 4, null, {timeout:3000});
   assert.deepEqual(accepted, [202,202,202,202]);
   const switchStarted = performance.now();
   const first = page.waitForResponse(response => response.url().endsWith('/select-session') &&
@@ -89,10 +90,29 @@ try {
   assert.equal(prefetches.length, 2, 'the buffer fills two pages before scrolling');
   assert.equal(await page.getByText(/^message 29872:/).count(), 0, 'prefetch leaves the older page offscreen');
   const box = page.locator('#messages');
-  for (let i = 0; i < 8 && prefetches.length < 3; i++) {
-    await box.evaluate(node => { node.scrollTop = 0; node.dispatchEvent(new Event('scroll')); });
-    await page.waitForTimeout(150);
+  // Finish rendering the local window first. A slow refill must not trigger
+  // another scroll that consumes a second buffered page.
+  const scrollToTop = () => box.evaluate(node => {
+    node.scrollTop = 0;
+    node.dispatchEvent(new Event('scroll'));
+  });
+  let localStart = Number(await box.getAttribute('data-history-start'));
+  while (localStart > 0) {
+    await scrollToTop();
+    await page.waitForFunction(previous => {
+      const node = document.querySelector('#messages');
+      return !node.hasAttribute('aria-busy') && Number(node.dataset.historyStart) < previous;
+    }, localStart);
+    localStart = Number(await box.getAttribute('data-history-start'));
   }
+  assert.equal(prefetches.length, 2, 'local scrolling does not consume a remote page');
+  const refill = page.waitForResponse(response => {
+    const url = new URL(response.url());
+    return url.pathname.endsWith('/session-transcript') && url.searchParams.has('before');
+  });
+  await scrollToTop();
+  await page.getByText(/^message 29872:/).waitFor();
+  assert.ok((await refill).ok());
   assert.equal(prefetches.length, 3, 'consumption replenishes the next buffer');
   await page.locator('#session-tab-new').click();
   await page.locator('#session-modal').waitFor({state:'visible',timeout:1000});

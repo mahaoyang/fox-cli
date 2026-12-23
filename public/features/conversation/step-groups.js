@@ -18,7 +18,25 @@ function labelMore(button, text, open, icon = true) {
   label.textContent = text;
   button.replaceChildren(svg, label);
 }
-export function renderStepGroups({ box, messages, start, quiet, busy, records, summaries, expanded }) {
+// Bind only the controls we create. The host can be reused by another renderer.
+export function createStepGroups() {
+  let current;
+  const summaries = new Map();
+  function toggle(event) {
+    event.preventDefault();
+    const key = event.currentTarget.dataset.run;
+    const { expanded } = current;
+    if (!expanded.delete(key)) expanded.add(key);
+    renderStepGroups(current, summaries, toggle);
+  }
+  return next => {
+    if (current?.expanded !== next.expanded || current?.box !== next.box) summaries.clear();
+    current = next;
+    renderStepGroups(current, summaries, toggle);
+  };
+}
+
+function renderStepGroups({ box, messages, start, quiet, busy, records, expanded }, summaries, toggle) {
   const visibleSummaries = new Set();
   const nodeAt = index => index < messages.length ? records.get(transcriptKey(messages[index], index))?.node : undefined;
   // Re-establishes message order, so DOM moves made by earlier renders or clicks cannot leave steps out of place.
@@ -44,6 +62,7 @@ export function renderStepGroups({ box, messages, start, quiet, busy, records, s
       if (!summary) {
         summary = document.createElement('button');
         summary.type = 'button'; summary.className = 'quiet-more quiet-summary transcript-disclosure'; summary.dataset.run = runKey;
+        summary.onclick = toggle;
         summaries.set(runKey, summary);
       }
       visibleSummaries.add(runKey);
@@ -62,6 +81,7 @@ export function renderStepGroups({ box, messages, start, quiet, busy, records, s
       if (folded && last) {
         if (!more) {
           more = document.createElement('button'); more.type = 'button'; more.className = 'quiet-more';
+          more.onclick = toggle;
           node.querySelector(':scope > summary').append(more);
         }
         more.dataset.run = runKey;

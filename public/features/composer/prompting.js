@@ -1,4 +1,5 @@
-import { backgroundPrefix, backgroundError, parseBackgrounds } from '../../../shared/policies/background-request.js';
+import { backgroundInsertion } from './prompt-edits.js';
+import { backgroundError } from '../../../shared/policies/background-request.js';
 import { QUEUE_BUSY, RESULT_UNCONFIRMED } from '../../../shared/contracts/errors.js';
 import { compactionText } from '../../../shared/policies/compaction.js';
 import { createComposerHistory } from './history-controller.js';
@@ -15,6 +16,21 @@ import { hasPendingAttachments, resolvePendingAttachments, stripPendingTokens } 
 import { $, toast } from '../../ui/dom.js';
 import { api } from '../../core/api.js';
 
+export function insertBackgroundTask() {
+  const input = $('#prompt-input');
+  if (input.disabled || input.composing) return;
+  const text = input.value;
+  const focused = document.activeElement === input;
+  const start = focused ? input.selectionStart : text.length;
+  const end = focused ? input.selectionEnd : text.length;
+  const insertion = backgroundInsertion(text, start, end);
+  if (!insertion) return toast('请在已有后台任务之外添加');
+  input.focus();
+  input.setRangeText(insertion.text, start, end);
+  if (insertion.caret !== undefined) input.setSelectionRange(insertion.caret);
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
 // Sending prompts: compaction requests, the per-session queue, session creation on first send, and draft/work persistence.
 export function createPrompting({ clearConversation, isClearing, annotations, state, selected, activityFor, resources, composerDefaults, acceptInit, acceptSession, cancelReply, changeModel, openModels, refreshCredits, replaceHistory, currentHistoryVersion, sessionLoads, renderMessages, renderUsage, renderSaveStatus, renderCancelReply, applyPendingModelOptions, ensureConnected, focusPromptInput, applyCreatedSession, renderSessions, conversationScope, sessionTools }) {
   async function compactSession(clearInput = false) {
@@ -26,7 +42,7 @@ export function createPrompting({ clearConversation, isClearing, annotations, st
     const current = conversationScope.capture();
     const originalSession = item.sessionId, key = queueKey(), activity = activityFor(key);
     state.compactStartedAt = Date.now();
-    renderMessages(true);
+    renderUsage(); renderMessages(true);
     try {
       const data = await runCompaction(item.id, originalSession);
       if (!current()) return;
@@ -62,24 +78,6 @@ export function createPrompting({ clearConversation, isClearing, annotations, st
     }
     await compactSession(false);
   }
-  const bgButton = $('#background-request');
-  bgButton.onmousedown = event => event.preventDefault();
-  bgButton.onclick = () => {
-    const input = $('#prompt-input');
-    if (input.disabled) return;
-    const text = input.value;
-    const hasFocus = document.activeElement === input;
-    const start = hasFocus ? input.selectionStart : text.length;
-    const end = hasFocus ? input.selectionEnd : text.length;
-    input.focus();
-    if (parseBackgrounds(text).some(task => task.closed && start < task.end && end > task.start)) {
-      return toast('请在已有后台任务之外添加');
-    }
-    const wrapped = backgroundPrefix + text.slice(start, end) + '】';
-    input.setRangeText(wrapped, start, end);
-    if (start === end) input.setSelectionRange(start + backgroundPrefix.length);
-    input.dispatchEvent(new Event('input', { bubbles: true }));
-  };
   $('#context-usage').onclick = requestCompression;
   const stagingQueue = createStagingQueue({
     onChange: key => { if (queueKey() === key) renderQueue(); },

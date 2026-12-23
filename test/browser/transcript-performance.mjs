@@ -1,7 +1,7 @@
 import { readPublicAsset } from './fixture-files.mjs';
 import assert from 'node:assert/strict';
-const { chromium } = await import(process.env.FOX_PLAYWRIGHT_PATH || 'playwright');
-const browser = await chromium.launch({ ...(process.env.FOX_CHROMIUM_PATH ? { executablePath: process.env.FOX_CHROMIUM_PATH } : {}), headless: true, args: ['--no-sandbox'] });
+import { acquireBrowser } from './fox-fixture.mjs';
+const { browser, releaseBrowser } = await acquireBrowser();
 try {
   const page = await browser.newPage();
   await page.route('http://fox.test/**', async route => {
@@ -90,7 +90,6 @@ try {
     const { createTranscriptRenderer } = await import('/features/conversation/transcript-renderer.js');
     const previous = document.querySelector('#messages');
     const box = previous.cloneNode(false);
-    delete box.dataset.quietBound;
     previous.replaceWith(box);
     const render = createTranscriptRenderer();
     const messages = [
@@ -183,5 +182,88 @@ try {
     });
   });
   assert.ok(markerOffsets.every(offset => offset < 0.5), JSON.stringify(markerOffsets));
+  // Force a streaming frame between pointer down and up, without timing races.
+  await page.evaluate(async () => {
+    const { createTranscriptRenderer } = await import('/features/conversation/transcript-renderer.js');
+    const { createTranscriptViewport } = await import('/features/conversation/transcript-viewport.js');
+    const box = document.createElement('div');
+    box.id = 'stream-test';
+    box.style.cssText = 'position:fixed;inset:0 auto auto 0;width:420px;height:180px;overflow:auto;z-index:1000;background:white';
+    document.body.append(box);
+    const render = createTranscriptRenderer(), viewport = createTranscriptViewport(box);
+    const messages = [{ role: 'user', text: 'Earlier text. '.repeat(150) }];
+    window.streamFrame = (role, text) => {
+      viewport.begin('stream');
+      if (role) messages[1] = { role, title: 'Command', status: 'in_progress', text, output: text };
+      else {
+        messages[1].text += '\nmore';
+        messages[1].output += '\nmore';
+      }
+      render(box, messages, 0, { busy: true });
+      viewport.end();
+    };
+  });
+  for (const [role, text, target] of [
+    ['assistant', '# Heading\n\n' + 'long section '.repeat(180), '.output-expand-hint'],
+    ['assistant', '```js\n' + 'line\n'.repeat(50), '.output-expand-hint'],
+    ['thought', 'reasoning '.repeat(240), 'summary'],
+    ['tool', 'output\n'.repeat(60), 'summary'],
+  ]) {
+    await page.evaluate(([role, text]) => window.streamFrame(role, text), [role, text]);
+    const trigger = page.locator('#stream-test ' + target).first();
+    await trigger.hover();
+    const header = page.locator('#stream-test summary').first();
+    const before = (await header.boundingBox()).y;
+    await page.mouse.down();
+    await page.evaluate(() => window.streamFrame());
+    await page.mouse.up();
+    const detail = page.locator('#stream-test details').first();
+    assert.ok(await detail.evaluate(node => node.open), role + ' opens across a streaming frame');
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await page.evaluate(() => window.streamFrame());
+    assert.ok(Math.abs((await header.boundingBox()).y - before) < 2, role + ' expansion keeps the title in place');
+    assert.ok(await detail.evaluate(node => node.open && node.textContent.includes('more')));
+    await header.focus();
+    await page.evaluate(() => window.streamFrame());
+    await page.keyboard.press('Enter');
+    assert.equal(await detail.evaluate(node => node.open), false, role + ' keeps keyboard focus for closing');
+  }
+  // A reused transcript host must route clicks to its current renderer.
+  assert.equal(await page.evaluate(async () => {
+    const { createTranscriptRenderer } = await import('/features/conversation/transcript-renderer.js');
+    const box = document.createElement('div');
+    for (const id of ['old', 'new']) {
+      createTranscriptRenderer()(box, [{ role: 'tool', id, title: id }], 0, { quiet: 'fold' });
+    }
+    box.querySelector('.quiet-summary').click();
+    return box.querySelector('.quiet-summary').getAttribute('aria-expanded');
+  }), 'true');
+  const liveSteps = await page.evaluate(async () => {
+    const { createTranscriptRenderer } = await import('/features/conversation/transcript-renderer.js');
+    const box = document.createElement('div');
+    document.body.append(box);
+    const render = createTranscriptRenderer();
+    const messages = [
+      { role: 'thought', text: 'first step' },
+      { role: 'tool', title: 'Running', status: 'in_progress', output: 'selected output' },
+    ];
+    const draw = () => render(box, messages, 0, { busy: true, quiet: 'fold' });
+    draw();
+    const more = box.querySelector('.quiet-more');
+    more.click();
+    const tool = box.querySelector('.tool-card');
+    tool.querySelector('summary').click();
+    const output = tool.querySelector('pre').firstChild;
+    getSelection().setBaseAndExtent(output, 0, output, 8);
+    Object.assign(messages[1], { title: 'Done', status: 'completed', input: 'args', output: 'selected output continued' });
+    draw();
+    const retained = more.isConnected && more.getAttribute('aria-expanded') === 'true' && tool.open;
+    const selected = getSelection().toString();
+    messages.push({ role: 'assistant', text: 'Final reply' });
+    draw();
+    return [retained, selected, tool.isConnected && tool.open, tool.querySelector('.tool-status').dataset.status,
+      tool.querySelector('.tool-input').textContent, box.querySelector('.quiet-summary').getAttribute('aria-expanded')];
+  });
+  assert.deepEqual(liveSteps, [true, 'selected', true, 'completed', 'args', 'true']);
   console.log('PASS: 100 tool deltas cause zero historical Markdown parses; DOM identity, disclosure state, pending removal, earlier history and session switch preserved');
-} finally { await browser.close(); }
+} finally { await releaseBrowser(); }

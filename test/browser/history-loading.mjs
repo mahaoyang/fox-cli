@@ -1,7 +1,7 @@
 import { readPublicAsset } from './fixture-files.mjs';
 import assert from 'node:assert/strict';
-const { chromium } = await import(process.env.FOX_PLAYWRIGHT_PATH || 'playwright');
-const browser = await chromium.launch({ executablePath: process.env.FOX_CHROMIUM_PATH || undefined, headless: true, args: ['--no-sandbox'] });
+import { acquireBrowser } from './fox-fixture.mjs';
+const { browser, releaseBrowser } = await acquireBrowser();
 try {
   const page = await browser.newPage();
   await page.route('http://fox.test/**', async route => {
@@ -106,7 +106,9 @@ try {
     window.restoredAnchor = node;
     return Math.abs(node.getBoundingClientRect().top - savedOffset) < 1;
   }), 'session restore retains message and pixel offset across an empty loading state');
-  await page.evaluate(() => {
+  await page.evaluate(async () => {
+    // Deliver initial ResizeObserver entries first so they cannot mask a missed resize.
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     const box = document.querySelector('#messages');
     box.firstElementChild.style.paddingTop = '150px';
   });
@@ -170,4 +172,4 @@ try {
   await page.evaluate(() => { item.sessionId = 'empty-after-scroll'; state.messages = []; view.renderMessages(); });
   assert.equal(await page.locator('#scroll-to-bottom').isVisible(), false, 'switching to an empty session hides scroll-to-bottom');
   console.log('PASS browser: bounded history paging, no indicator flash, stable frames, session restore, delayed layout, scroll-to-bottom and stale callback isolation');
-} finally { await browser.close(); }
+} finally { await releaseBrowser(); }

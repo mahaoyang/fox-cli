@@ -12,28 +12,30 @@ try {
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(base);
   await page.locator(`[data-tab-session="${first.sessionId}"]`).waitFor();
-  const background = page.locator('#background-request');
+  const background = page.locator('#background-tasks');
   const draft = () => page.locator('#prompt-input').evaluate(element => element.value);
-  await background.click();
+  await background.dblclick();
+  await page.waitForTimeout(300);
+  assert.equal(await page.locator('.background-task-popover').count(), 0);
   await page.keyboard.insertText('长时间任务');
   assert.equal(await draft(), '【后台执行：长时间任务】');
   assert.equal(await background.getAttribute('aria-pressed'), null);
   assert.equal(await page.evaluate(() => [...CSS.highlights.get('fox-task-body')][0].toString()), '长时间任务');
   await page.keyboard.press('ArrowRight');
   await page.keyboard.insertText('检查文案，再跑');
-  await background.click();
+  await background.dblclick();
   await page.keyboard.insertText('第二个任务');
   assert.equal(await draft(), '【后台执行：长时间任务】检查文案，再跑【后台执行：第二个任务】');
   // Select text then wrap with background block
   await page.locator('#prompt-input').fill('请帮我渲染视频然后检查文案');
   await page.locator('#prompt-input').evaluate(el => { el.focus(); el.setSelectionRange(3, 7); });
-  await background.click();
+  await background.dblclick();
   assert.equal(await draft(), '请帮我【后台执行：渲染视频】然后检查文案');
   const selectDraft = (a, b) => page.locator('#prompt-input').evaluate((el, range) => el.setSelectionRange(...range), [a, b]);
   const wrappedDraft = await draft();
   const body = wrappedDraft.indexOf('渲染视频');
   await selectDraft(body, body + 2);
-  await background.click();
+  await background.dblclick();
   assert.equal(await draft(), wrappedDraft, 'cannot nest a second task');
   await selectDraft(1, body + 2);
   await page.keyboard.press('Backspace');
@@ -72,6 +74,7 @@ try {
   await page.route('**/compact', async intercepted => { compactStarted(); await hold; await intercepted.continue(); });
   await page.locator('#context-usage').click();
   await started;
+  await page.locator('#context-usage.is-compacting[aria-busy=true]').waitFor();
   // Creating while compact request is held must finish without releasing it.
   await page.locator('#session-tab-new').click();
   await page.locator('#session-create').click();

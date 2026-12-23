@@ -1,14 +1,13 @@
-import { attachmentToken, readAttachmentToken } from '../../../shared/contracts/attachment.js';
+import { attachmentToken, readAttachmentToken, inlineTokenPattern } from '../../../shared/contracts/attachment.js';
 import { tokenizePaths } from '../../../shared/policies/local-paths.js';
 import { readFlowInstruction, flowInstructionLabel } from '../../../shared/contracts/flow-instruction.js';
 // Copy keeps attachment/directory tokens in a private clipboard format so pasting into the composer restores chips.
 // text/plain stays readable for other apps: chips become their real paths (or file names).
 export const PROMPT_MIME = 'application/x-fox-prompt';
-const tokenPattern = /⟦[^⟧\n]+⟧/g;
 let libraryFiles = [], currentSession = () => null, legacyFiles = () => ({});
 export function setClipboardAttachments(files, sessionId, resolveLegacy = () => ({})) { libraryFiles = files; currentSession = sessionId; legacyFiles = resolveLegacy; }
 function portableText(text, sessionId = currentSession()) {
-  return String(text).replace(tokenPattern, token => {
+  return String(text).replace(inlineTokenPattern, token => {
     if (readAttachmentToken(token)) return token;
     const alias = JSON.stringify([sessionId, token]);
     const ref = legacyFiles(sessionId)?.[token];
@@ -26,7 +25,7 @@ function restorePaths(text) {
 const safeDecode = value => { try { return decodeURIComponent(value); } catch { return value; } };
 
 export function plainText(text) {
-  return String(text ?? '').replace(tokenPattern, token => {
+  return String(text ?? '').replace(inlineTokenPattern, token => {
     const attachment = readAttachmentToken(token);
     if (attachment) return attachment.path;
     const raw = token.slice(1, -1);

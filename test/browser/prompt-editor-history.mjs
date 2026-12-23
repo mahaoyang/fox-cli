@@ -12,7 +12,7 @@ try {
  await page.goto('http://fox.test/');
  await page.evaluate(async()=>{const {initPromptEditor}=await import('/features/composer/prompt-editor.js');initPromptEditor();});
  // Use the production editor styles to verify fractional line heights grow naturally.
- const sizingStyle=await page.addStyleTag({content:(await readPublicAsset('/ui/foundation.css')).toString() + (await readPublicAsset('/ui/transcript.css')).toString() + (await readPublicAsset('/ui/composer.css')).toString() + (await readPublicAsset('/ui/attachments.css')).toString()});
+ await page.addStyleTag({content:(await readPublicAsset('/ui/foundation.css')).toString() + (await readPublicAsset('/ui/transcript.css')).toString() + (await readPublicAsset('/ui/composer.css')).toString() + (await readPublicAsset('/ui/attachments.css')).toString()});
  await page.evaluate(html=>{
    document.documentElement.style.setProperty('--font-size-12','12px');
    document.documentElement.style.setProperty('--sans','Arial, sans-serif');
@@ -67,7 +67,6 @@ try {
  }
  await page.keyboard.press('Control+a');await page.keyboard.press('Backspace');
  assert.ok(Math.abs(await page.locator('#prompt-input').evaluate(e=>e.getBoundingClientRect().height)-44.4)<0.1,'clearing typed text must immediately shrink to two lines');
- await sizingStyle.evaluate(el=>el.remove());
  const state=()=>page.evaluate(()=>{const e=document.querySelector('#prompt-input');return [e.value,e.selectionStart,e.selectionEnd];});
  const select=(text,start,end=start)=>page.evaluate(({text,start,end})=>{const e=document.querySelector('#prompt-input');if(text!==null)e.value=text;e.focus();e.setSelectionRange(start,end);},{text,start,end});
  await select('【后台执行：任务】后文',6,9);
@@ -125,6 +124,36 @@ try {
  const token='⟦example.txt⟧';await select('a'+token+'b',1+token.length);
  await page.keyboard.press('Backspace');assert.deepEqual(await state(),['ab',1,1]);
  await page.keyboard.press('Control+z');assert.deepEqual(await state(),['a'+token+'b',1+token.length,1+token.length]);
+ // A line starting with a chip has a real insertion point before it.
+ for(const prefix of ['', 'abc', 'abc\n']) {
+   await select(prefix+'\n'+token,0);
+   const box=await page.locator('#prompt-input .prompt-file').boundingBox();
+   await page.mouse.click(box.x-1,box.y+box.height/2);
+   assert.deepEqual(await state(),[prefix+'\n'+token,prefix.length+1,prefix.length+1]);
+   await page.keyboard.press('Backspace');
+   assert.deepEqual(await state(),[prefix+token,prefix.length,prefix.length]);
+   await page.keyboard.press('Control+z');
+   assert.deepEqual(await state(),[prefix+'\n'+token,prefix.length+1,prefix.length+1]);
+   await select(null,prefix.length);
+   await page.keyboard.press('Delete');
+   assert.deepEqual(await state(),[prefix+token,prefix.length,prefix.length]);
+ }
+ await select('\n'+token,1);
+ await page.keyboard.type('abc');
+ assert.deepEqual(await state(),['\nabc'+token,4,4]);
+ await select(null,2);
+ await page.keyboard.type('X');
+ assert.deepEqual(await state(),['\naXbc'+token,3,3]);
+ for(const task of ['【后台执行：】','【后台执行：测试】']) {
+   await select(task,0);
+   const box=await page.locator('#prompt-input .bg-task-close').boundingBox();
+   await page.mouse.click(box.x+box.width+30,box.y+box.height/2);
+   assert.deepEqual(await state(),[task,task.length,task.length]);
+   const shell=await page.locator('#prompt-input .bg-task-close').elementHandle();
+   await page.keyboard.type('abc');
+   assert.deepEqual(await state(),[task+'abc',task.length+3,task.length+3]);
+   assert.ok(await shell.evaluate(node=>node.isConnected),'typing preserves the task DOM');
+ }
  // Programmatic insertions (paste, attachments, slash commands) use the same history.
  await select('abcdef',2,4);
  await page.evaluate(()=>{const e=document.querySelector('#prompt-input');e.setRangeText('hello');e.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertFromPaste'}));});
@@ -181,6 +210,30 @@ try {
  assert.equal((await state())[0],ready);
  await page.keyboard.press('Control+y');
  assert.equal((await state())[0],ready+'宇');
+ // Main and queue editors share the CSS registry, never each other's ranges.
+ await select('【后台执行：主任务】',6);
+ assert.deepEqual(await page.evaluate(async()=>{
+   const {initPromptEditor}=await import('/features/composer/prompt-editor.js');
+   const editor=initPromptEditor(document.body.appendChild(document.createElement('textarea')));
+   const ranges=()=>[...(CSS.highlights.get('fox-task-body') || [])].map(range=>range.toString()).sort();
+   editor.value='【后台执行：队列】';
+   const both=ranges();
+   editor.value='';
+   editor.remove();
+   return [both,ranges()];
+ }),[['主任务','队列'],['主任务']]);
+ // Closing a task early changes its boundary without changing the number of tasks.
+ await select('【后台执行：abc】',7);
+ await page.keyboard.insertText('】');
+ assert.equal(await page.evaluate(()=>[...CSS.highlights.get('fox-task-body')][0].toString()),'a');
+ await page.keyboard.insertText('X');
+ assert.equal((await state())[0],'【后台执行：a】Xbc】');
+ // Deletion from the body edge cannot consume just one delimiter.
+ for(const [pos,key] of [[6,'Control+Backspace'],[9,'Control+Delete']]) {
+   await select('【后台执行：abc】',pos);
+   await page.keyboard.press(key);
+   assert.deepEqual(await state(),['【后台执行：abc】',pos,pos]);
+ }
  // Clicking an empty background block places the caret inside, and IME clears/restores its placeholder.
  await select('【后台执行：】',7);
  const bgCloseBox=await page.locator('#prompt-input .bg-task-close').boundingBox();

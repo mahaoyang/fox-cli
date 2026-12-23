@@ -9,6 +9,17 @@ function readPromptNode(node, placeholder) {
   return [...node.childNodes].map(child => readPromptNode(child, placeholder)).join('');
 }
 
+// Typing in an initially empty line-start span can leave multiple text nodes.
+function lineStartPoint(node, remain) {
+  const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+  while (walker.nextNode()) {
+    const child = walker.currentNode;
+    if (remain <= child.length) return [child, remain];
+    remain -= child.length;
+  }
+  return [node, node.childNodes.length];
+}
+
 export function createPromptDocument(input) {
   // Native editing can leave an unmarked caret BR at the end, including after
   // deleting all text or an attachment. Real editor line breaks are text nodes.
@@ -19,24 +30,48 @@ export function createPromptDocument(input) {
     const last = nodes.at(-1);
     return last?.nodeName === 'BR' ? last : null;
   }
-  const read = node => readPromptNode(node, placeholder());
-  const value = () => read(input);
-  function offset(node, pos) {
-    if (!input.contains(node) && node !== input) return value().length;
-    const range = document.createRange();
-    range.setStart(input, 0);
-    range.setEnd(node, pos);
-    return Math.min(readPromptNode(range.cloneContents()).length, value().length);
+  const value = () => readPromptNode(input, placeholder());
+
+  // Read native edits once. Inline controls must match the draft by offset,
+  // not just by count (typing a closing bracket can move a task boundary).
+  function snapshot() {
+    const ignored = placeholder();
+    const tokens = [];
+    let text = '';
+    for (const node of input.childNodes) {
+      if (node.dataset?.token) tokens.push({ start: text.length, node });
+      text += readPromptNode(node, ignored);
+    }
+    return { text, tokens };
   }
+
+  // Walk preceding siblings without cloning file chips, SVGs or annotation cards.
+  function offset(node, pos, ignored) {
+    let length = node.nodeType === Node.TEXT_NODE ? pos : 0;
+    if (node.nodeType !== Node.TEXT_NODE) {
+      for (let i = 0; i < pos; i++) length += readPromptNode(node.childNodes[i], ignored).length;
+    }
+    while (node !== input) {
+      if (node.dataset?.annotationProjection) length = 0;
+      if (node.dataset?.token) length = node.dataset.token.length;
+      for (let prev = node.previousSibling; prev; prev = prev.previousSibling) {
+        length += readPromptNode(prev, ignored).length;
+      }
+      node = node.parentNode;
+    }
+    return length;
+  }
+
   function selection() {
     const selected = window.getSelection();
     if (!selected.rangeCount || !input.contains(selected.anchorNode) || !input.contains(selected.focusNode)) {
       const end = value().length;
       return [end, end];
     }
-    const start = offset(selected.anchorNode, selected.anchorOffset);
-    const end = offset(selected.focusNode, selected.focusOffset);
-    return [Math.min(start, end), Math.max(start, end)];
+    const range = selected.getRangeAt(0);
+    const ignored = placeholder();
+    const start = offset(range.startContainer, range.startOffset, ignored);
+    return [start, range.collapsed ? start : offset(range.endContainer, range.endOffset, ignored)];
   }
   function point(pos) {
     let remain = Math.max(0, pos);
@@ -44,6 +79,12 @@ export function createPromptDocument(input) {
     for (const [index, node] of input.childNodes.entries()) {
       const n = readPromptNode(node, ignored).length;
       if (remain <= n) {
+        if (remain === n && node.nextSibling?.classList?.contains('prompt-line-start')) {
+          return [node.nextSibling, 0];
+        }
+        if (node.classList?.contains('prompt-line-start')) {
+          return lineStartPoint(node, remain);
+        }
         if (node.nodeType === 3) return [node, remain];
         return [input, index + (remain > 0 ? 1 : 0)];
       }
@@ -54,10 +95,11 @@ export function createPromptDocument(input) {
   function setSelection(start, end = start) {
     const range = document.createRange();
     range.setStart(...point(start));
-    range.setEnd(...point(end));
+    if (start === end) range.collapse(true);
+    else range.setEnd(...point(end));
     const selected = window.getSelection();
     selected.removeAllRanges();
     selected.addRange(range);
   }
-  return { value, selection, setSelection, point };
+  return { value, snapshot, selection, setSelection };
 }

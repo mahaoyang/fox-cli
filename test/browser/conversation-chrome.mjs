@@ -72,8 +72,8 @@ try {
     if (rows.breaks.length === 1) assert.equal(rows.lines, 4, 'model, usage, context and tools each follow a line');
     await shot('tabs-' + width);
   }
-  assert.deepEqual(await page.evaluate(() => ['#background-tasks', '#session-playlist-btn'].filter(id => document.querySelector(id)?.offsetWidth)), [],
-    'tools with nothing to show take no room');
+  assert.deepEqual(await page.evaluate(() => ['#background-tasks', '#session-playlist-btn'].filter(id => document.querySelector(id)?.offsetWidth)), ['#background-tasks'],
+    'background insertion remains available when idle');
   // The new-session button stays pinned at the top while a long list scrolls beneath it.
   await page.setViewportSize({ width: 1280, height: 360 });
   const pinned = await page.evaluate(() => {

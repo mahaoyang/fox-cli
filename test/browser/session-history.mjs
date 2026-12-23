@@ -1,18 +1,10 @@
-const { chromium } = await import(process.env.FOX_PLAYWRIGHT_PATH || 'playwright');
-import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { once } from 'node:events';
-const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'fox-history-ui-'));
-const server = spawn(process.execPath, ['server.mjs'], { env: { ...process.env, FOX_DATA_DIR: dir, PORT: '14206', HOST: '127.0.0.1' }, stdio: ['ignore','pipe','pipe'] });
-let browser;
-const api = async (url, body, method = body ? 'POST' : 'GET') => {
- const r = await fetch('http://127.0.0.1:14206/api/'+url,{method,headers:{'content-type':'application/json'},body:body?JSON.stringify(body):undefined}); const data=await r.json();assert.ok(r.ok,JSON.stringify(data));return data;
-};
+import { startFox } from './fox-fixture.mjs';
+import { waitForAsync } from './wait-for-async.mjs';
+
+const { browser, base, api, close } = await startFox();
 try {
- await once(server.stdout,'data');
  const {instance}=await api('instances',{provider:'codex',name:'Browser Test',codexPath:path.resolve('test/fixtures/codex.mjs')});
  const route='instances/'+instance.id;
  const {sessionId}=await api(route+'/sessions',{});
@@ -22,11 +14,12 @@ try {
  await api(route+'/queue',{sessionId,action:'pause'});
  await api(route+'/work-state',{sessionId,value:{draft:'saved draft',autoCompact:true,threshold:73,queue:[{id:'queue1',text:'retained queued task'}]}},'PATCH');
  await api(route+'/archive-session',{sessionId});await api(route+'/stop',{});
- browser=await chromium.launch({...(process.env.FOX_CHROMIUM_PATH ? { executablePath: process.env.FOX_CHROMIUM_PATH } : {}),headless:true,args:['--no-sandbox']});
  const page=await browser.newPage({viewport:{width:1200,height:900}});const errors=[];page.on('pageerror',e=>errors.push(e.message));
  const startup = page.waitForResponse(res => res.url().endsWith(route + '/start') && res.ok());
- await page.goto('http://127.0.0.1:14206');
+ await page.goto(base);
  await startup;
+ // Wait for the UI to consume the startup response before taking the CLI offline.
+ await page.locator('#status-chip.running').waitFor({ state: 'attached' });
  await api(route+'/stop',{});
  await page.locator('#delete-chat').click();
  await page.locator('[data-preview]').click();
@@ -145,7 +138,7 @@ try {
  assert.equal(await page.locator('.session-tab.active .tab-label').textContent(),'renamed session');
  assert.equal((await api('state')).instances[0].status,'stopped','history restore itself stays offline');
  await page.locator('.queue-cancel').click();
- await page.waitForFunction(async sessionId => {
+ await waitForAsync(page, async sessionId => {
    const { instances } = await (await fetch('/api/state')).json();
    return !instances[0].conversations.find(entry => entry.sessionId === sessionId)?.workState?.queue?.length;
  }, sessionId);
@@ -159,9 +152,13 @@ try {
  assert.match(await page.locator('#toast').textContent(),/已关闭|撤销/);
  await page.locator('#toast button').click();await page.waitForFunction(()=>document.querySelectorAll('.session-tab').length===1);
  await page.locator('.session-tab.active').click({ button: 'right' });await page.locator('#session-tab-menu [data-action=close]').click();await page.waitForFunction(()=>document.querySelectorAll('.session-tab').length===0);
- await page.locator('#delete-chat').click();await page.locator('[data-keep]').check();
- await page.waitForTimeout(150);assert.equal((await api(route+'/history')).sessions[0].keep,true);
- await page.locator('[data-keep]').uncheck();
+ await page.locator('#delete-chat').click();
+ for (const keep of [true, false]) {
+   const saved = page.waitForResponse(res => res.url().endsWith(route + '/history') && res.request().method() === 'PATCH');
+   await page.locator('[data-keep]').setChecked(keep);
+   assert.ok((await saved).ok());
+   assert.equal((await api(route+'/history')).sessions[0].keep, keep);
+ }
  await page.locator('[data-delete]').click();await page.locator('#cleanup-workspace').uncheck();await page.locator('#delete-session-confirm').click();
  await page.locator('#delete-session-modal').waitFor({state:'hidden'});assert.equal((await api(route+'/history')).sessions.length,0);
  await page.locator('#history-close').click();
@@ -187,4 +184,4 @@ try {
  assert.deepEqual(errors,[]);
  if (process.env.FOX_UI_SCREENSHOT) await page.screenshot({path:process.env.FOX_UI_SCREENSHOT});
  console.log('PASS browser: paginated offline preview, rename/save/cancel, offline restore, original settings/draft/messages, auto-connect, archive undo, history keep/delete and retention');
-} finally { await browser?.close();if (server.exitCode === null && server.signalCode === null) { server.kill(); await once(server,'exit'); }await fs.rm(dir,{recursive:true,force:true,maxRetries:5}); }
+} finally { await close(); }

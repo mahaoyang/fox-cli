@@ -16,12 +16,13 @@ import { initSelects } from './ui/select.js';
 import { createAnnotationDrafts } from './features/composer/annotation-drafts.js';
 import { initAttachmentLibrary } from './features/composer/attachment-library.js';
 import { createCompressionSettings } from './features/composer/compression-settings.js';
+import { createCompactionGauge } from './features/composer/compaction-gauge.js';
 import { createComposerDefaults } from './features/composer/defaults.js';
 import { createComposerFocus } from './features/composer/focus.js';
 import { bindTranscriptCopy } from './features/conversation/transcript-copy.js';
 import { initPromptEditor } from './features/composer/prompt-editor.js';
 import { initPromptFiles } from './features/composer/prompt-files.js';
-import { createPrompting } from './features/composer/prompting.js';
+import { createPrompting, insertBackgroundTask } from './features/composer/prompting.js';
 import { createSessionTools } from './features/composer/session-tools.js';
 import { cliCommands, initSlashSearch } from './features/composer/slash-commands.js';
 import { createConversationView } from './features/conversation/conversation-view.js';
@@ -203,10 +204,15 @@ const modelUsage = createModelUsage({
   renderCreditPlaceholder: () => renderCreditPlaceholder(),
 });
 function composerModel() { return modelUsage.composerModel(); }
-function renderUsage() { modelUsage.render(); }
+const compactionGauge = createCompactionGauge($('#context-usage'));
+function renderUsage() {
+  modelUsage.render();
+  compactionGauge.sync({ compacting: Boolean(selected()?.sessionId && state.compacting), owner: `${state.selected}:${selected()?.sessionId}` });
+}
 const quietMode = createQuietMode({ onChange: () => renderMessages() });
 bindTranscriptCopy({ quietMode: quietMode.mode });
 const conversationView = createConversationView({
+  insertBackgroundTask,
   onModelLock(scope) {
     if ((state.modelLock ?? null) === scope) return;
     state.modelLock = scope;

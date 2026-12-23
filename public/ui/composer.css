@@ -123,9 +123,9 @@ html[data-glass="on"] .scroll-to-bottom {
 }
 .composer-bottom { container: composer-toolbar / inline-size; align-items: end; margin-top: var(--space-8); }
 /* A hairline between groups, never inside one: account | model | usage | context | tools. */
-.usage-status > :is(#credit-usage, #context-usage, #background-request, .model-controls:not(.chat-target, .session-channel-controls)) { margin-inline-start: 9px; }
+.usage-status > :is(#credit-usage, #context-usage, #background-tasks, .model-controls:not(.chat-target, .session-channel-controls)) { margin-inline-start: 9px; }
 /* A border, not a 1px box: borders keep one thickness at 125% scaling. */
-.usage-status > :is(#credit-usage, #context-usage, #background-request, .model-controls:not(.chat-target, .session-channel-controls))::before { content: ''; position: absolute; inset-inline-start: -9px; top: calc(50% - 6px); height: 12px; border-inline-start: 1px solid color-mix(in oklch, var(--text) 22%, transparent); pointer-events: none; }
+.usage-status > :is(#credit-usage, #context-usage, #background-tasks, .model-controls:not(.chat-target, .session-channel-controls))::before { content: ''; position: absolute; inset-inline-start: -9px; top: calc(50% - 6px); height: 12px; border-inline-start: 1px solid color-mix(in oklch, var(--text) 22%, transparent); pointer-events: none; }
 /* When the bar wraps, a new row starts flush left without a line; layout.js sets the shift. */
 .usage-status > * { position: relative; left: var(--row-shift, 0); }
 .usage-status > .starts-row::before { display: none; }
@@ -189,13 +189,10 @@ html[data-glass="on"] .scroll-to-bottom {
 .usage-status .composer-action { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 3px; min-inline-size: 20px; block-size: 20px; padding: 0 3px; border-radius: 6px; transition: color 120ms ease, background 120ms ease; }
 .usage-status .composer-action:is(:hover, :focus-visible):enabled { background: color-mix(in oklch, var(--text) 8%, transparent); }
 .usage-status .composer-action .lucide { flex: none; width: 14px; height: 14px; }
-.usage-status > #background-request ~ :is(.composer-action, .session-channel-controls) { margin-inline-start: -8px; }
+.usage-status > #background-tasks ~ :is(.composer-action, .session-channel-controls) { margin-inline-start: -8px; }
 /* The icon's own 3px padding counts towards the gap after the line. */
-.usage-status > #background-request { margin-inline-start: 6px; }
-.usage-status > #background-request::before { inset-inline-start: -6px; }
-/* Tools with nothing to show yield their place. */
-.usage-status > .background-tasks.is-idle { display: none; }
-.background-tasks:has(> span:empty) { opacity: .55; }
+.usage-status > #background-tasks { margin-inline-start: 6px; }
+.usage-status > #background-tasks::before { inset-inline-start: -6px; }
 /* Used / limit read as one phrase. Both keep the same size and line box, so they share a baseline at any display scale. */
 .usage-status > .compact-threshold { margin-inline-start: -7px; line-height: 20px; }
 .compact-threshold::before { content: '/'; opacity: .5; }
@@ -206,11 +203,47 @@ html[data-glass="on"] .scroll-to-bottom {
 .context-gauge { flex: none; display: grid; place-items: center; width: 14px; height: 14px; }
 .context-gauge > * { grid-area: 1 / 1; transition: opacity 120ms ease; }
 .usage-status .context-gauge .lucide { opacity: 0; }
-#context-usage:is(:hover, :focus-visible):enabled .context-ring { opacity: 0; }
-#context-usage:is(:hover, :focus-visible):enabled .context-gauge .lucide { opacity: 1; }
-.context-ring { width: 14px; height: 14px; border-radius: 50%; background: conic-gradient(var(--ring-color, var(--dot-selected-connected)) var(--used, 0%), color-mix(in oklch, var(--text) 20%, transparent) 0); mask: radial-gradient(closest-side, transparent 60%, var(--mask-opaque) 64%); }
-.has-limit .context-ring { background: conic-gradient(from calc(var(--limit) * 3.6deg - 12deg), var(--text) 24deg, transparent 0), conic-gradient(var(--ring-color, var(--dot-selected-connected)) var(--used, 0%), color-mix(in oklch, var(--text) 20%, transparent) 0); }
-.usage-high .context-ring { --ring-color: var(--warning-text); }
+#context-usage:is(:hover, :focus-visible):enabled:not(.is-compacting, .is-compacted) .context-ring { opacity: 0; }
+#context-usage:is(:hover, :focus-visible):enabled:not(.is-compacting, .is-compacted) .context-gauge .lucide { opacity: 1; }
+@property --used { syntax: "<percentage>"; inherits: true; initial-value: 0%; }
+.context-ring { width: 14px; height: 14px; border-radius: 50%; --ring-track: conic-gradient(var(--ring-color, var(--dot-selected-connected)) var(--used, 0%), color-mix(in oklch, var(--text) 20%, transparent) 0); background: var(--ring-track); mask: radial-gradient(closest-side, transparent 60%, var(--mask-opaque) 64%); }
+.has-limit .context-ring { background: conic-gradient(from calc(var(--limit) * 3.6deg - 12deg), var(--text) 24deg, transparent 0), var(--ring-track); }
+.usage-high .context-gauge { --ring-color: var(--warning-text); }
+
+/* Compaction: two arcs are drawn into the center and condense into a bright core, spinning faster as they close in.
+   Half a turn per cycle lands each arc on the other, so the loop has no seam. */
+.context-gauge { position: relative; }
+.context-squeeze { width: 14px; height: 14px; overflow: visible; opacity: 0; color: var(--ring-color, var(--dot-selected-connected)); pointer-events: none; }
+.context-squeeze circle { transform-origin: 7px 7px; }
+.squeeze-arcs { fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-dasharray: 26 24; stroke-dashoffset: 13; }
+.squeeze-core { fill: color-mix(in oklch, currentColor 60%, var(--text)); }
+.context-percentage { transition: opacity 240ms ease; }
+.is-compacting .context-percentage { opacity: .5; }
+#context-usage.is-compacting .context-ring { --used: 0%; background: var(--ring-track); opacity: .55; }
+#context-usage.is-compacting .context-squeeze { opacity: 1; }
+.is-compacting .squeeze-arcs { animation: context-squeeze-arcs 1.9s infinite; }
+.is-compacting .squeeze-core { animation: context-squeeze-core 1.9s ease-in-out infinite; }
+/* Release: the core lets go of one ripple while the ring refills to the new share. */
+#context-usage.is-compacted .context-ring { opacity: 1; transition: opacity 200ms ease, --used 700ms cubic-bezier(.2, .8, .2, 1); }
+.is-compacted .context-gauge::after { content: ''; position: absolute; inset: 0; border: 1px solid var(--ring-color, var(--dot-selected-connected)); border-radius: 50%; pointer-events: none; animation: context-release 700ms cubic-bezier(.2, .8, .2, 1) both; }
+@keyframes context-squeeze-arcs {
+  0% { transform: rotate(0deg) scale(1); stroke-dasharray: 26 24; stroke-dashoffset: 13; animation-timing-function: cubic-bezier(.6, 0, .8, .5); }
+  50% { transform: rotate(90deg) scale(.7); stroke-dasharray: 3 47; stroke-dashoffset: 1.5; animation-timing-function: cubic-bezier(.2, .5, .4, 1); }
+  100% { transform: rotate(180deg) scale(1); stroke-dasharray: 26 24; stroke-dashoffset: 13; }
+}
+@keyframes context-squeeze-core {
+  0%, 100% { transform: scale(.35); opacity: .25; }
+  50% { transform: scale(1); opacity: 1; }
+}
+@keyframes context-release {
+  from { transform: scale(.4); opacity: .9; }
+  to { transform: scale(1.9); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .is-compacting :is(.squeeze-arcs, .squeeze-core) { animation: none; }
+  #context-usage.is-compacted .context-ring { transition: none; }
+  .is-compacted .context-gauge::after { content: none; }
+}
 
 @layer semantics {
 .composer-input .prompt-history-preview { grid-area: 1 / 2; min-width: 0; overflow: hidden; white-space: nowrap; color: var(--muted); font: inherit; cursor: pointer; z-index: 1; }
@@ -225,9 +258,10 @@ html[data-glass="on"] .scroll-to-bottom {
 /* A background task is one tinted strip: icon, text, rounded ends. The text stays plain editable text, so its tint is a
    highlight, as tall as the text itself; the end caps are inline without block padding so that they match it. */
 .prompt-editor { --task-tint: color-mix(in srgb, var(--green) 14%, transparent); }
-.bg-task-open, .bg-task-close { display: inline; background: var(--task-tint); color: var(--green); user-select: none; }
+.prompt-line-start:empty { display: inline-block; width: 3px; height: 1em; }
+.bg-task-open, .bg-task-close { display: inline-block; line-height: 1.3; background: var(--task-tint); color: var(--green); user-select: auto; }
 .bg-task-open { margin-inline-start: 2px; padding-inline: 5px; border-radius: 5px 0 0 5px; }
-.bg-task-close { margin-inline-end: 2px; padding-inline-end: 6px; border-radius: 0 5px 5px 0; }
+.bg-task-close { margin-inline-end: 2px; padding-inline-end: 3px; border-radius: 0 5px 5px 0; }
 .bg-task-open .lucide, .background-tag > .lucide { width: 1.1em; height: 1.1em; vertical-align: -.21em; }
 .bg-task-close.is-empty::before { content: attr(data-placeholder); color: color-mix(in srgb, var(--green) 60%, transparent); pointer-events: none; }
 .prompt-editor::highlight(fox-task-body) { background-color: var(--task-tint); }

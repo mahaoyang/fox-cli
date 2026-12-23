@@ -13,13 +13,22 @@ function summarizeToolTitle(title, max = 72) {
   return { label: single.length > max ? `${single.slice(0, max - 1)}…` : single, truncated, raw };
 }
 
+const toolStatuses = { pending: '等待', in_progress: '执行中', completed: '完成', failed: '失败', cancelled: '已停止' };
+
+// Initial HTML and live updates use exactly the same title, fallback input and status.
+export function toolPresentation(message) {
+  const { label, truncated, raw } = summarizeToolTitle(message.title);
+  return {
+    label, raw, input: message.input || (truncated ? raw : ''),
+    status: message.status ?? '', statusLabel: toolStatuses[message.status] ?? message.status ?? '',
+  };
+}
+
 export function renderTranscriptMessage(m, index, { openDetails = new Set(), streaming = false } = {}) {
   if (m.role === 'status') return `<div class="transcript-status" role="note">${esc(m.text)}${Number.isFinite(m.credits) ? ` · ${creditsLabel(m)}` : ''}</div>`;
   if (m.role === 'tool') {
-    const labels = { pending: '等待', in_progress: '执行中', completed: '完成', failed: '失败', cancelled: '已停止' };
-    const { label, truncated, raw } = summarizeToolTitle(m.title);
-    const input = m.input || (truncated ? raw : '');
-    return `<details class="tool-card output-detail" data-detail="${index}" ${openDetails.has(String(index)) ? 'open' : ''}><summary class="transcript-disclosure" title="${esc(raw)}">${icon('chevron-right')} <span class="disclosure-label tool-title">${esc(label)}</span> <span class="tool-status" data-status="${esc(m.status)}">${esc(labels[m.status] || m.status)}</span></summary>${input ? `<pre class="tool-input">${esc(input)}</pre>` : ''}${m.output ? `<pre>${esc(m.output)}</pre>` : ''}</details>`;
+    const { label, raw, input, status, statusLabel } = toolPresentation(m);
+    return `<details class="tool-card output-detail" data-detail="${index}" ${openDetails.has(String(index)) ? 'open' : ''}><summary class="transcript-disclosure" title="${esc(raw)}">${icon('chevron-right')} <span class="disclosure-label tool-title">${esc(label)}</span> <span class="tool-status" data-status="${esc(status)}">${esc(statusLabel)}</span></summary>${input ? `<pre class="tool-input">${esc(input)}</pre>` : ''}${m.output ? `<pre>${esc(m.output)}</pre>` : ''}</details>`;
   }
   if (m.role === 'thought') return `<details class="output-detail thought-card" data-detail="${index}" ${openDetails.has(String(index)) ? 'open' : ''}><summary class="transcript-disclosure">${icon('chevron-right')}<span class="disclosure-label">思考过程</span></summary><div class="markdown-output" data-output-index="${index}">${renderMarkdown(m.text)}</div></details>`;
   const status = m.error ? 'error' : streaming && !m.final ? 'streaming' : 'done';

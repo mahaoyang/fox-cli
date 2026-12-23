@@ -20,6 +20,8 @@ export function describeCommand(command) {
 
 const element = (tag, className = '', text = '') => Object.assign(document.createElement(tag), { className, textContent: text });
 
+// Delay pointer activation so a double click can insert a task without opening the list.
+const singleClickDelayMs = 250;
 const loading = '正在读取…';
 const durableStatus = {
   accepted: '已登记', starting: '启动中', running: '运行中', stopping: '正在结束',
@@ -68,9 +70,40 @@ function taskRow(task, request, output = element('pre')) {
   return row;
 }
 
-export function createBackgroundTasksView(onModelLock = () => {}) {
+export function createBackgroundTasksView(onModelLock = () => {}, insertBackgroundTask = () => {}) {
   let scope, revision, connectionStatus, tasks = [], dialog, refreshRequest, boundTrigger, refreshTimer;
-  let listStatus = '';
+  let listStatus = '', pendingClick;
+
+  function cancelClick() {
+    pendingClick?.abort();
+    pendingClick = undefined;
+  }
+
+  function bindTrigger(trigger) {
+    // Preserve the editor selection through both presses of a double click.
+    trigger.setAttribute('aria-expanded', 'false');
+    trigger.onmousedown = event => { if (event.button === 0) event.preventDefault(); };
+    trigger.ondblclick = () => {
+      cancelClick();
+      dialog?.close();
+      insertBackgroundTask();
+    };
+    trigger.onclick = event => {
+      cancelClick();
+      if (!event.detail) return openPanel(trigger);
+      if (event.detail > 1) return;
+      // A dismissed click must not open a panel after focus has moved away.
+      pendingClick = new AbortController();
+      const { signal } = pendingClick;
+      const timer = setTimeout(() => {
+        cancelClick();
+        openPanel(trigger);
+      }, singleClickDelayMs);
+      signal.addEventListener('abort', () => clearTimeout(timer), { once: true });
+      document.addEventListener('pointerdown', cancelClick, { signal, capture: true });
+      document.addEventListener('keydown', cancelClick, { signal, capture: true });
+    };
+  }
 
   function request(target, action, toolCallId, taskOwner, signal) {
     return api(`/api/instances/${encodeURIComponent(target.profileId)}/background-task`, 'POST',
@@ -83,9 +116,8 @@ export function createBackgroundTasksView(onModelLock = () => {}) {
     const active = tasks.filter(inProgress).length;
     trigger.querySelector('span').textContent = active ? String(active) : '';
     const status = listStatus || (active ? `后台任务 ${active} 个进行中` : tasks.length ? '后台任务已全部结束' : '暂无后台任务');
-    trigger.title = status;
+    trigger.title = status + '\n单击查看进行中的后台任务，双击添加到输入框';
     trigger.setAttribute('aria-label', status);
-    trigger.classList.toggle('is-idle', !tasks.length && (!listStatus || listStatus === loading));
     dialog?.sync(tasks, listStatus);
   }
 
@@ -145,6 +177,7 @@ export function createBackgroundTasksView(onModelLock = () => {}) {
     const view = {
       close() {
         dialog = null;
+        trigger.setAttribute('aria-expanded', 'false');
         controller.abort();
         document.removeEventListener('pointerdown', dismissOutside, true);
         document.removeEventListener('keydown', dismissKey, true);
@@ -153,6 +186,8 @@ export function createBackgroundTasksView(onModelLock = () => {}) {
         scheduleRefresh(trigger);
       },
       sync(next, message) {
+        // Keep output readable if a task finishes while this panel is open.
+        next = next.filter(task => inProgress(task) || rows.get(taskKey(task))?.viewingOutput);
         const ids = new Set(next.map(taskKey));
         for (const [id, entry] of rows) {
           if (!ids.has(id)) {
@@ -166,6 +201,7 @@ export function createBackgroundTasksView(onModelLock = () => {}) {
           const key = taskKey(task), current = rows.get(key);
           if (current?.signature === signature) continue;
           const row = taskRow(task, async (action, id) => {
+            if (action === 'output') rows.get(key).viewingOutput = true;
             const result = await request(target, action, id, task.owner, controller.signal);
             if (action === 'stop' && scope === target) void refresh(trigger);
             return result;
@@ -175,7 +211,7 @@ export function createBackgroundTasksView(onModelLock = () => {}) {
             current.row.replaceWith(row);
           }
           else content.append(row);
-          rows.set(key, { row, signature });
+          rows.set(key, { row, signature, viewingOutput: current?.viewingOutput });
         }
         const text = message || (next.length ? '' : '暂无后台任务');
         if (status.textContent !== text) status.textContent = text;
@@ -183,6 +219,7 @@ export function createBackgroundTasksView(onModelLock = () => {}) {
       },
     };
     dialog = view;
+    trigger.setAttribute('aria-expanded', 'true');
     document.body.append(modal);
     view.sync(tasks, listStatus);
     const box = trigger.getBoundingClientRect(), width = modal.offsetWidth;
@@ -201,15 +238,19 @@ export function createBackgroundTasksView(onModelLock = () => {}) {
     const changed = scope?.profileId !== (sessionId ? profile.id : undefined) || scope?.sessionId !== sessionId;
     const rebound = trigger !== boundTrigger;
     if (rebound) {
+      if (boundTrigger) boundTrigger.onclick = boundTrigger.ondblclick = boundTrigger.onmousedown = null;
       boundTrigger = trigger;
-      trigger.onclick = () => openPanel(trigger);
+      bindTrigger(trigger);
     }
     if (!changed && !rebound && revision === nextRevision && connectionStatus === profile?.status) return;
     revision = nextRevision;
     connectionStatus = profile?.status;
+    if (changed || rebound) {
+      cancelClick();
+      dialog?.close();
+    }
     if (changed) {
       refreshRequest?.abort();
-      dialog?.close();
       scope = sessionId ? { profileId: profile.id, sessionId } : undefined;
       tasks = [];
       listStatus = '';

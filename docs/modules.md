@@ -4,12 +4,15 @@
 
 ## 前端
 
-- `features/conversation/transcript-renderer.js` 按会话维护消息节点和展开状态。`step-groups.js` 排列工具与思考步骤，处理安静模式。
+- `features/conversation/transcript-renderer.js` 按会话维护消息节点，切换会话或加载历史时保存展开状态。`step-groups.js` 排列工具与思考步骤，处理安静模式。
+- `features/conversation/transcript-update.js` 在流式更新时复用同一消息的折叠标题与未改变的正文节点，工具输出通过文本节点更新。`transcript-viewport.js` 统一管理阅读位置、跟随底部和尺寸变化。
+- `features/conversation/background-tasks.js` 管理后台任务列表和按钮的单击、双击及取消。入口通过 `app.js` 接收 `prompting.js` 的插入回调。
 - `features/conversation/transcript-copy.js` 根据选区和安静模式提取正文。`features/composer/prompt-clipboard.js` 处理附件标记和剪贴板格式。
 
 - `public/app.js`：当前配置与会话的界面编排、状态投影和事件订阅。
 - `features/profiles/`、`features/history/`、`features/models/`：账户配置、历史生命周期和模型选择控制器。
 - `features/composer/prompting.js`：提交消息、手动压缩和排队意图。自动压缩由服务端 `application/queues/controller.mjs` 在回复结束后判定，缺少用量时等待更新。
+- `features/composer/compaction-gauge.js`：上下文圆环的压缩中与完成状态，由 `renderUsage` 同步；动画在 `ui/composer.css`。
 - `features/composer/prompt-request.js` 按账号、会话和请求 ID 跟踪异步回复。优先接收任务事件，断流或丢失回执时按原 ID 查询，避免重复提交。
 - `features/composer/queue-view.js`：队列展示、编辑及折叠，位于对话末尾并随消息滚动，按 FIFO 展示和拖动排序，不消费任务、不决定工作区布局。
 - `features/navigation/chat-splitter.js`：分栏拖动、比例持久化和可见面板的最小空间约束；`ui/flow.css` 负责左侧 Bento 布局及队列单列宽度，`ui/queue.css` 负责队列内部样式。
@@ -114,7 +117,11 @@ architecture 测试检查生产依赖图、跨端规则及缺失导入；session
 ## 会话恢复与输入布局
 
 - `server/application/connections/session-recovery.mjs`：恢复请求合并、恢复期间事件缓冲、失败回滚及配置恢复。`runtime.mjs` 负责运行时接线，`server/infrastructure/providers/codex.mjs` 负责原生线程恢复与替换。
-- `public/features/composer/prompt-editor.js`：文本与附件节点转换、选区、输入法及撤销；`features/composer/prompt-layout.js`：高度上限处启用滚动，并在节点重建后保持光标可见。
+- `public/features/composer/prompt-editor.js`：协调原生编辑、输入法、剪贴板及撤销。
+- `public/features/composer/prompt-edits.js` 根据草稿和选区计算插入、剪切和删除范围，不访问 DOM。
+- `public/features/composer/prompt-content.js`：生成附件和后台任务节点，维护占位提示与高亮。普通输入保留原生节点，仅在草稿结构变化时重建。
+- `public/features/composer/prompt-document.js`：在草稿偏移量与浏览器选区之间转换，按完整标记计算附件和后台任务边界，忽略界面占位内容。
+- `public/features/composer/prompt-layout.js`：高度上限处启用滚动，并在节点重建后保持光标可见。
 - `public/features/composer/focus.js`：集中管理输入区操作后的焦点与选区恢复；启动层注册输入框、输入区和外置弹层，业务模块只改变自身界面的开合状态。菜单和阈值编辑完成后回焦，Tab 导航、外部点击及其他弹窗保留各自焦点。
 - `public/ui/attachments.css`：输入框两行最小高度、五行最大高度；`chat-storage.js` 只同步草稿，不写高度。
 

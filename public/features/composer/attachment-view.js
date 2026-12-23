@@ -1,5 +1,5 @@
 import { parseBackgrounds } from '../../../shared/policies/background-request.js';
-import { readAttachmentToken } from '../../../shared/contracts/attachment.js';
+import { readAttachmentToken, inlineTokenPattern } from '../../../shared/contracts/attachment.js';
 import { readFlowInstruction, flowInstructionLabel } from '../../../shared/contracts/flow-instruction.js';
 import { parsePendingToken } from './pending-attachments.js';
 import { readCites, citeSummary } from '../../../shared/contracts/flow-cites.js';
@@ -48,7 +48,7 @@ export function renderUserText(text) {
 }
 function renderInline(text) {
   let result='', end=0;
-  for (const match of text.matchAll(/⟦[^⟧\n]+⟧/g)) {
+  for (const match of text.matchAll(inlineTokenPattern)) {
     result+=esc(text.slice(end,match.index))+renderAttachment(match[0]);
     end=match.index+match[0].length;
   }

@@ -1,7 +1,7 @@
 // One owner for transcript positioning, including delayed layout and session restores.
 export function createTranscriptViewport(box, { onPositionChange } = {}) {
   const positions = new Map();
-  let owner, position, writing = false, lastTop = box.scrollTop, lastAtBottom = true;
+  let owner, position, reading, lastTop = box.scrollTop, lastAtBottom = true;
   box.style.overflowAnchor = 'none';
   box.style.scrollBehavior = 'auto';
   const top = node => node.getBoundingClientRect().top - box.getBoundingClientRect().top;
@@ -14,7 +14,11 @@ export function createTranscriptViewport(box, { onPositionChange } = {}) {
   }
   function capture() {
     const node = [...box.children].find(node => node.dataset.messageKey && node.getBoundingClientRect().bottom > box.getBoundingClientRect().top);
-    return { bottom: box.scrollHeight - box.scrollTop - box.clientHeight < 80,
+    // A short open section may still be within the normal bottom threshold.
+    if (reading && (!box.contains(reading) || !reading.matches('details[open], .quiet-more[aria-expanded="true"]'))) {
+      reading = null;
+    }
+    return { bottom: !reading && isAtBottom(),
       key: node?.dataset.messageKey, offset: node ? top(node) : 0 };
   }
   function remember() {
@@ -25,43 +29,71 @@ export function createTranscriptViewport(box, { onPositionChange } = {}) {
   }
   function restore() {
     if (!position || !box.querySelector('[data-message-key]')) { emit(); return; }
-    writing = true;
     if (position.bottom) box.scrollTop = box.scrollHeight;
     else {
       const node = [...box.children].find(node => node.dataset.messageKey === position.key);
       if (node) box.scrollTop += top(node) - position.offset;
     }
     lastTop = box.scrollTop;
-    writing = false;
     emit();
   }
+  // Opening a disclosure is a request to read here. Do not treat the
+  // resulting increase in height as new output to follow to the bottom.
+  box.addEventListener('click', event => {
+    if (!position?.bottom) return;
+    // Step buttons already toggled in their handler. Native summaries toggle
+    // after dispatch, unless the user was dragging to select the heading.
+    const button = event.target.closest?.('.quiet-more');
+    if (button) {
+      if (button.getAttribute('aria-expanded') !== 'true') return;
+      reading = button;
+    } else {
+      const summary = event.target.closest?.('details[data-detail] > summary');
+      if (!summary || event.defaultPrevented || summary.parentElement.open) return;
+      reading = summary.parentElement;
+    }
+    position.bottom = false;
+  });
   const observer = new ResizeObserver(restore);
   observer.observe(box);
+  const observed = new Set();
+  function observeRows() {
+    for (const node of observed) {
+      if (node.parentNode === box) continue;
+      observer.unobserve(node);
+      observed.delete(node);
+    }
+    for (const node of box.children) {
+      if (observed.has(node)) continue;
+      // Padding and borders also move every subsequent message.
+      observer.observe(node, { box: 'border-box' });
+      observed.add(node);
+    }
+  }
   box.addEventListener('scroll', () => {
-    if (!writing && box.scrollTop !== lastTop) { lastTop = box.scrollTop; remember(); }
+    if (box.scrollTop === lastTop) return;
+    lastTop = box.scrollTop;
+    reading = null;
+    remember();
   }, { passive: true });
   return {
     begin(key) {
       if (owner !== key) {
-        remember(); owner = key;
+        remember(); reading = null; owner = key;
         position = positions.get(key) || { bottom: true };
       } else if (box.querySelector('[data-message-key]')) remember();
       return position;
     },
     end() {
       restore();
-      observer.disconnect(); observer.observe(box);
-      for (const node of box.children) observer.observe(node);
+      observeRows();
       remember();
     },
     scrollToBottom() {
+      reading = null;
       position = { bottom: true };
       if (owner) positions.set(owner, position);
-      writing = true;
-      box.scrollTop = box.scrollHeight;
-      lastTop = box.scrollTop;
-      writing = false;
-      emit();
+      restore();
     },
     get position() { return position; },
     get atBottom() { return isAtBottom(); },
