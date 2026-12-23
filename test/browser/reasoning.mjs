@@ -77,10 +77,14 @@ try {
  await page.waitForFunction(()=>document.querySelector('#current-effort').textContent.includes('低') && !document.querySelector('#current-effort').disabled);
  // Speed is a session choice: it starts at standard and never reaches the profile template.
  assert.equal((await page.locator('#current-speed').innerText()).trim(),'正');
+ const color = selector => page.locator(selector).evaluate(el => getComputedStyle(el).color);
+ assert.equal(await color('#speed-label'), await color('.usage-status'));
+ assert.notEqual(await color('#speed-label'), await color('#effort-label'));
  await page.locator('#current-speed').click();
  if (process.env.SPEED_SHOT) await page.screenshot({path:process.env.SPEED_SHOT});
  await page.locator('[data-speed="fast"]').click();
  await page.waitForFunction(()=>document.querySelector('#speed-label').textContent==='快' && !document.querySelector('#current-speed').disabled);
+ assert.equal(await color('#speed-label'), await color('#effort-label'));
  const second=await api(route+'/sessions',{});
  assert.equal(second.session.configOptions.find(o=>o.id==='speed').currentValue,'standard');
  await api(route+'/select-session',{sessionId:session.sessionId});

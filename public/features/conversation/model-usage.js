@@ -1,7 +1,7 @@
 import { contextTooltip } from '../../../shared/policies/context-usage/index.js';
 import { agentAccountCapabilities } from '../../../shared/policies/agent-features.js';
 import { effortNames, effortChoices, effortOption } from '../../../shared/policies/reasoning.js';
-import { speedOption, speedShortName } from '../../../shared/policies/speed.js';
+import { STANDARD_SPEED, speedOption, speedShortName } from '../../../shared/policies/speed.js';
 
 const CONTEXT_SNAPSHOT_LIMIT = 64;
 // The bar drops provider and family prefixes that carry little; the menu and hover keep full names.
@@ -86,6 +86,7 @@ export function createModelUsage({ modelBlocked = () => false, $, state, selecte
     const speed = speedOption(state.configOptions), speedValue = pending?.speed || speed?.currentValue;
     const speedLabel = speed?.options.find(choice => choice.value === speedValue)?.name || '正常';
     const speedButton = $('#current-speed');
+    speedButton.classList.toggle('is-standard', speedValue === STANDARD_SPEED);
     speedButton.classList.toggle('hidden', !hasSession || !speed || !!(pending?.model && pending.model !== option?.currentValue));
     speedButton.classList.toggle('setting-pending', !!pending?.speed && pending.speed !== speed?.currentValue);
     $('#speed-label').textContent = speedShortName(speedLabel);
