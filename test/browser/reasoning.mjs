@@ -105,6 +105,7 @@ try {
  // Compaction follows the same rule and persists the new session setting.
  await page.locator('#context-usage').click();
  await page.locator('#compact-elapsed').waitFor({state:'visible'});
+ await page.locator('.session-tab .tab-dot[data-state="running"]').waitFor({state:'visible'});
  await page.locator('#current-effort').click();
  await page.locator('[data-depth="low"]').click();
  await page.waitForFunction(()=>document.querySelector('#current-effort').classList.contains('setting-pending'));
@@ -113,6 +114,7 @@ try {
  during=await api('state');
  assert.equal(during.instances.find(i=>i.id===instance.id).conversations.find(c=>c.sessionId===session.sessionId).session.configOptions[1].currentValue,'high');
  await page.waitForFunction(()=>!document.querySelector('#current-effort').classList.contains('setting-pending') && document.querySelector('#current-effort').textContent.includes('低'),null,{timeout:30000});
+ await page.waitForFunction(()=>!document.querySelector('.session-tab .tab-dot[data-state="running"]'));
  await page.reload();
  await page.waitForFunction(()=>document.querySelector('#current-effort').textContent.includes('低'));
  await api(route+'/stop',{});

@@ -12,7 +12,7 @@ export function createTabReplies({ tabKey, selectedKey, onChange }) {
       return;
     }
     running.delete(key);
-    if (reply.status !== 'succeeded') return;
+    if (reply.kind === 'compact' || reply.status !== 'succeeded') return;
     if (notify && completed.get(key) !== reply.taskId && key !== selectedKey()) unread.add(key);
     completed.set(key, reply.taskId);
   }

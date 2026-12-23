@@ -1,5 +1,7 @@
-export function sessionReplyStatus({ profileId, sessionId, taskId, status }) {
-  return { profileId, sessionId, taskId, status };
+// Tasks shown as a breathing session dot. Only prompts can leave an unread reply.
+export const showsSessionActivity = task => task.kind === 'prompt' || task.kind === 'compact';
+export function sessionReplyStatus({ profileId, sessionId, taskId, kind, status }) {
+  return { profileId, sessionId, taskId, kind, status };
 }
 
 export function createBackendQueries({ thresholdRevision = () => 0, cliThreshold = () => 80, instances, conversations, sanitize, formDefaults, DATA, defaultImportPath, machineId, sessions, activeSessionIds, acpProcesses, runner, queueService, compaction }) {
@@ -15,7 +17,7 @@ export function createBackendQueries({ thresholdRevision = () => 0, cliThreshold
       }
       // Replay unread candidates before restoring active indicators. A newer
       // cancellation or running turn must not hide an unseen successful reply.
-      const running = runner.list().filter(task => task.kind === 'prompt' && conversations.get(task.profileId)?.has(task.sessionId));
+      const running = runner.list().filter(task => showsSessionActivity(task) && conversations.get(task.profileId)?.has(task.sessionId));
       return [...latest.values(), ...running.map(sessionReplyStatus)];
     },
     ready(id) {

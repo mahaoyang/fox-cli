@@ -45,6 +45,13 @@ listeners.reply({ ...session, taskId: '1', status: 'succeeded' });
 assert.equal(dot(false), 'background');
 listeners.background([]);
 assert.equal(dot(false), 'unread');
+// Compaction breathes too, but finishing it is not a new reply.
+listeners.reply({ ...session, taskId: '2', kind: 'compact', status: 'running' });
+assert.equal(dot(true), 'running');
+listeners.reply({ ...session, taskId: '2', kind: 'compact', status: 'succeeded' });
+assert.equal(dot(false), 'idle');
+listeners.ready([{ ...session, taskId: '3', kind: 'compact', status: 'running' }]);
+assert.equal(dot(false), 'running', 'a reloaded window restores the compaction dot');
 
 if (process.platform === 'linux') {
   const dir = await mkdtemp(join(tmpdir(), 'fox-background-activity-'));

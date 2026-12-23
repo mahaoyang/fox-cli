@@ -39,7 +39,7 @@ import { createPromptHistoryActions } from '../application/sessions/prompt-histo
 import { createProcessControl } from '../infrastructure/processes/control.mjs';
 import { createModelCatalog } from '../application/system/model-catalog.mjs';
 import { createSessionDiscovery } from '../application/connections/discovery.mjs';
-import { createBackendQueries, sessionReplyStatus } from '../application/state/queries.mjs';
+import { createBackendQueries, sessionReplyStatus, showsSessionActivity } from '../application/state/queries.mjs';
 import { createEventStreams, SESSION_REPLY_STREAM } from '../transport/events.mjs';
 import { machineSeed } from '../infrastructure/system/identity.mjs';
 import { createMaintenance } from '../application/system/maintenance.mjs';
@@ -131,8 +131,8 @@ const providerTurns = createProviderTurnTracker({
 const runner = createSessionRunner({ acquire: id => runtimeResources.acquire(id), onChange(task) {
   if (task.kind === 'prompt') {
     publish(task.profileId, 'activity', { sessionId: task.sessionId, running: task.status === 'running' });
-    publishEvent(SESSION_REPLY_STREAM, 'reply', sessionReplyStatus(task));
   }
+  if (showsSessionActivity(task)) publishEvent(SESSION_REPLY_STREAM, 'reply', sessionReplyStatus(task));
   publish(task.profileId, 'task', task);
   if (task.status !== 'running') providerTurns.resume(task.profileId, task.sessionId);
   queueService?.taskChanged(task);
