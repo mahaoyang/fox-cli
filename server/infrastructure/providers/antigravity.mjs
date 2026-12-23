@@ -44,11 +44,40 @@ function compactSession(call, home, sessionId) {
   return pending;
 }
 
+class MissingModelError extends Error {}
+const hasModel = options => options?.some(option => option.id === 'model' && option.currentValue);
+
 export function configureAntigravitySessions(adapter, { home, compact, context, emit }) {
   const call = adapter.call.bind(adapter);
+  // A failed model lookup can still produce a successful ACP resume with only "mode".
+  adapter.validateLoad = session => {
+    if (!hasModel(session?.configOptions) && !session?.models?.currentModelId) {
+      throw new MissingModelError('Antigravity 未返回模型配置，已保留原会话，请稍后重连');
+    }
+  };
+  // Older Fox versions saved mode-only responses over the last good settings.
+  adapter.recoveryOptions = entry => {
+    const saved = entry.session?.configOptions;
+    if (hasModel(saved)) return saved;
+    const last = entry.events.findLast(({ update }) =>
+      update?.sessionUpdate === 'config_option_update' && hasModel(update.configOptions));
+    return last?.update.configOptions ?? saved;
+  };
+  // /compact runs as a prompt, outside the 120s limit on native RPC methods.
+  if (!compact) adapter.compactTimeoutMs = 300000;
   adapter.call = async (method, params = {}) => {
     if (method === 'session/compact' && !compact) {
       return compactSession(call, home, params.sessionId);
+    }
+    if (method === 'session/load' && params.skipHistory) {
+      // Budget the two isolated resume attempts within the usual RPC window.
+      try { return await call(method, params, 20000); }
+      catch (error) {
+        // The pool has retired the incomplete worker. Retry only the non-replaying
+        // restore, never a prompt, a new session, or a compaction.
+        if (!(error instanceof MissingModelError) && error.code !== 'resume_timeout') throw error;
+        return call(method, params, 90000);
+      }
     }
     const result = await call(method, params);
     if (method === 'session/prompt' && !result?.compacted) {

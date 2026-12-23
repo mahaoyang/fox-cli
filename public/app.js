@@ -275,7 +275,7 @@ function bindProfileExtensions(item, onEvent) {
   bindAccountEvents?.(item, onEvent);
 }
 const { connectEvents } = createSessionEvents({ bindProfileExtensions, acceptInit, acceptQueueSnapshot, acceptSession, activityFor, applyCreatedSession, composerDefaults, conversationScope, focused, handleUpdate, hasSessionLoad, loginInfo, openModels, queueKey, rebuildCommands, refreshProfileModels, reportQueueAttention, renderCancelReply, renderCreditPlaceholder, renderList, renderMessages, renderQueue, renderSessions, replaceHistory, resetLogin, resources, sessionActivity, setConfigOptions, setContextUsage, setStatus, showExternalUrl, showLogin, showPermission, dismissPermission, state });
-bindSessionCreation({ selected, conversationScope, sessionDialogScope, disconnectProfile, composerDefaults, ensureConnected, applyCreatedSession, focusPromptInput, sessionTools });
+bindSessionCreation({ selected, conversationScope, sessionDialogScope, disconnectProfile, composerDefaults, applyCreatedSession, focusPromptInput, sessionTools });
 components.initialize({ $, toast });
 bindAccountDialog({ focused, focusAccount, openCreate, closeCreate });
 bindProfileActions({ state, focused, connectSelected, ensureConnected, disconnectProfile, renderAccountStatus, renderList, accountScope, copyCliCommand });

@@ -1,3 +1,4 @@
+import { acceptPromptResult } from '../composer/prompt-request.js';
 import { connectProfileEvents } from '../../core/profile-events.js';
 import { acceptTaskActivity } from '../../core/session-activity.js';
 import { clearConnection } from '../../core/connection-state.js';
@@ -128,6 +129,7 @@ export function createSessionEvents({ bindProfileExtensions, acceptInit, acceptQ
     onEvent('external-url', e => showExternalUrl(e));
   }
   function acceptTaskSnapshot(item, task) {
+    acceptPromptResult(item.id, task);
     const key = `${item.id}:${task.sessionId}`, activity = activityFor(key);
     if (!acceptTaskActivity(activity, task)) return;
     if (queueKey() === key) {

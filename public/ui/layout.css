@@ -133,8 +133,9 @@
 .chat-body .chat-transcript { --chat-indent: inherit; position: static; }
 .session-surface { position: relative; display: flex; flex: 1 1 0%; min-height: 0px; min-width: 0px; isolation: isolate; }
 .session-surface > .session-layout { flex: 1 1 0%; min-width: 0px; }
-.session-connect-overlay { position: absolute; inset: 0px; z-index: var(--layer-dialog); display: flex; align-items: center; justify-content: center; background: color-mix(in srgb,var(--panel) 45%,transparent); border-radius: var(--radius-5); }
-.session-surface.is-disconnected > .session-layout { filter: blur(3px); pointer-events: none; user-select: none; }
+.session-connect-overlay { pointer-events: none; position: absolute; inset: 0px; z-index: var(--layer-dialog); display: flex; align-items: center; justify-content: center; background: color-mix(in srgb,var(--panel) 45%,transparent); border-radius: var(--radius-5); }
+.session-connect-overlay button { pointer-events: auto; }
+.session-surface.is-disconnected :is(.chat-transcript, .composer-wrap) { filter: blur(3px); pointer-events: none; user-select: none; }
 [data-tone="dark"] .chat-panel { --panel: var(--palette-neutral-01); background: var(--palette-neutral-01); }
 }
 @layer semantics {

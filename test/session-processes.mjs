@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { configureAntigravitySessions } from '../server/infrastructure/providers/antigravity.mjs';
+import { createSessionRecovery } from '../server/application/connections/session-recovery.mjs';
+import { createProviderSessionProtocol } from '../server/infrastructure/providers/session-protocol.mjs';
 import { spawn } from 'node:child_process';
 import { createAcpTransport } from '../server/bootstrap/acp.mjs';
 import { createSessionProcesses } from '../server/infrastructure/processes/sessions.mjs';
@@ -14,8 +17,11 @@ rl.on('line',async line=>{
  if(q.method==='initialize' && process.env.AGY_MOCK) return send(q.id,{pid:process.pid,protocolVersion:1,agentCapabilities:{sessionCapabilities:{resume:{}}}});
  if(q.method==='session/resume'){
   if(process.env.AGY_MOCK==='hang') return;
-  return send(q.id,{sessionId:sid,pid:process.pid,resumed:true});
+  const configOptions = [{id:'mode',currentValue:'default'}];
+  if(process.env.AGY_MOCK==='ok') configOptions.push({id:'model',currentValue:'neon'}, {id:'thought_level',type:'select',category:'thought_level',currentValue:'high',options:[{value:'medium'}]});
+  return send(q.id,{sessionId:sid,pid:process.pid,resumed:true,configOptions});
  }
+ if(q.method==='session/set_config_option' && q.params.configId==='thought_level') return send(q.id,{configOptions:[{id:'model',currentValue:'neon'},{id:'thought_level',type:'select',category:'thought_level',currentValue:q.params.value}]});
  if(q.method==='crash') return process.exit(3);
  if(q.method==='session/cancel'){const p=prompts.get(sid); if(p){clearTimeout(p.timer);send(p.id,{stopReason:'cancelled'});prompts.delete(sid);} return;}
  if(q.method==='session/prompt' && q.params.simulate503) {console.log(JSON.stringify({id:q.id,error:{code:-32603,message:'UNAVAILABLE (code 503)'}}));return;}
@@ -110,6 +116,40 @@ try {
   assert(fronts[2].killed);
   assert.equal((await agy.call('ping',{sessionId:live.sessionId})).pid,live.pid);
  } finally { agy.kill(); }
+ // A successful resume can lack the entire model catalog during an AGY outage.
+ const attempts = [];
+ const recovery = makePool({
+  isolateSessions:true, preferResume:true, rpcTimeoutMs:800,
+  spawn() {
+   const child = spawn(process.execPath, ['-e',fixture], {env:{...process.env,AGY_MOCK:['partial','partial','hang','ok'][attempts.length]}});
+   attempts.push(child); children.push(child); return child;
+  },
+ });
+ try {
+  configureAntigravitySessions(recovery,{});
+  const acpProcesses = new Map([['p',recovery]]);
+  const providerSessions = createProviderSessionProtocol({rpc:(_id,method,params)=>recovery.call(method,params)});
+  const {reconnectSession} = createSessionRecovery({acpProcesses,providerSessions,requireSessionCapability(){}});
+  const configOptions = [{id:'model',currentValue:'neon'},{id:'thought_level',type:'select',category:'thought_level',currentValue:'medium'}];
+  const events = [{update:{sessionUpdate:'user_message_chunk'}},{update:{sessionUpdate:'config_option_update',configOptions}}];
+  const entry = {sessionId:'radar',disconnected:true,events,session:{configOptions},settings:{model:'neon',reasoningEffort:'medium'}};
+  await assert.rejects(reconnectSession('p',entry), /未返回模型配置/);
+  assert.equal(attempts.length,2);
+  assert(attempts.every(child=>child.killed));
+  assert.equal(entry.disconnected,true);
+  assert.equal(entry.session.configOptions,configOptions);
+  assert.equal(entry.events,events);
+  // Previous versions overwrote both settings with blanks on a partial restore.
+  entry.session.configOptions = [{id:'mode',currentValue:'default'}];
+  entry.settings = {model:'',reasoningEffort:''};
+  await Promise.all([reconnectSession('p',entry),reconnectSession('p',entry)]);
+  assert.equal(attempts.length,4);
+  assert(attempts[2].killed);
+  assert.equal(entry.disconnected,undefined);
+  assert.equal(entry.settings.model,'neon');
+  assert.equal(entry.settings.reasoningEffort,'medium');
+  assert.equal(entry.events,events);
+ } finally { recovery.kill(); }
  const idle = makePool({idleMs:60});
  try {
   const a = await idle.call('session/new'), b = await idle.call('session/new');

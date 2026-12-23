@@ -35,6 +35,15 @@ const missing = await Promise.race([pending, new Promise(resolve => setImmediate
 assert.equal(missing?.status, 'unconfirmed');
 assert.equal(missing.error, 'Antigravity未报告结果');
 
+// A provider running /compact as a prompt may exceed the native RPC deadline.
+const slowPrompt = createCompactionManager({
+  waiters: new Map(), operation: () => 'session/compact', timeoutMs: 5,
+  providerTimeout: id => id === 'agy' ? 1000 : undefined,
+  rpc: async () => { await new Promise(resolve => setTimeout(resolve, 20)); return { compacted: true }; },
+  logRuntime: () => assert.fail('premature cancellation'),
+});
+assert.equal((await slowPrompt.prepare('agy', 's')()).status, 'completed');
+
 // No RPC reply, no completion event. Only the affected session may be interrupted.
 for (const confirmation of ['cancelled', 'completed', null]) {
   const waiters = new Map(), calls = [];

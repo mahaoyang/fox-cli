@@ -1,7 +1,7 @@
 import { RESULT_UNCONFIRMED } from '../../../shared/contracts/errors.js';
 
 // Completed jobs remain queryable when a submission response is lost.
-export function createCompactionManager({ waiters, rpc, operation, notify, settleCancelledPrompt, logRuntime = () => {}, timeoutMs = 110000, graceMs = 5000 }) {
+export function createCompactionManager({ waiters, rpc, operation, notify, settleCancelledPrompt, logRuntime = () => {}, timeoutMs = 110000, providerTimeout = () => undefined, graceMs = 5000 }) {
   const jobs = new Map(), cancelling = new Set();
   const keyFor = (id, sessionId) => `${id}:${sessionId}`;
   function get(id, sessionId) { return jobs.get(keyFor(id, sessionId)); }
@@ -15,11 +15,12 @@ export function createCompactionManager({ waiters, rpc, operation, notify, settl
   function clearCancel(id, sessionId) { cancelling.delete(keyFor(id, sessionId)); }
   function prepare(id, sessionId) {
     const key = keyFor(id, sessionId);
+    const limit = providerTimeout(id) ?? timeoutMs;
     const method = operation(id, 'compact', sessionId);
     let settle, timer, deadline, fallback, timedOut = false;
     const terminal = new Promise(resolve => { settle = resolve; });
     waiters.set(key, settle);
-    // Leave room for cancellation before the transport's 120s RPC limit.
+    // Native RPCs need room for cancellation before the 120s transport limit.
     function expire() {
       timedOut = !cancelling.has(key);
       cancelling.add(key);
@@ -29,14 +30,14 @@ export function createCompactionManager({ waiters, rpc, operation, notify, settl
         settleCancelledPrompt(id, sessionId);
       }, graceMs);
       if (!timedOut) return;
-      logRuntime({ source: 'acp', event: 'compact-timeout', profileId: id, sessionId, method, timeoutMs });
+      logRuntime({ source: 'acp', event: 'compact-timeout', profileId: id, sessionId, method, timeoutMs: limit });
       try { notify(id, 'session/cancel', { sessionId }); }
       catch { /* The fallback also covers a disconnected transport. */ }
     }
     async function run() {
       try {
         if (cancelling.has(key)) { settle({ status: 'cancelled' }); return await terminal; }
-        deadline = setTimeout(expire, timeoutMs);
+        deadline = setTimeout(expire, limit);
         const request = Promise.resolve().then(() => rpc(id, method, { sessionId }));
         const first = await Promise.race([
           request.then(result => ({ result }), error => ({ error })),

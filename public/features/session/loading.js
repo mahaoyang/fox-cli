@@ -126,7 +126,7 @@ export function createSessionLoading({ acceptInit, acceptSession, applyPendingMo
         setContextUsage(null);
         renderSessions(); renderMessages(); rememberActiveTab();
       },
-      read: signal => api(`/api/instances/${profileId}/select-session`, 'POST', { sessionId, connect: false, historyPage: true, historyVersion: cached?.historyVersion }, { signal }),
+      read: signal => api(`/api/instances/${profileId}/select-session`, 'POST', { sessionId, connect: false, historyPage: true, historyVersion: cached?.historyVersion }, { signal, timeout: 15000 }),
       commit(entry) {
         initialization = entry.init;
         resources.accept(key, entry.workState || {});
@@ -149,7 +149,12 @@ export function createSessionLoading({ acceptInit, acceptSession, applyPendingMo
     const deferRestore = hasEarlierHistory() && !state.busy && !queued && !work.pendingModelOptions;
     if (!await ensureConnected(item, { accountOnly: deferRestore }) || !isCurrent()) return;
     const currentVersion = transcript?.historyVersion;
-    const connected = await api(`/api/instances/${profileId}/select-session`, 'POST', { sessionId, connect: true, historyPage: true, deferRestore, historyVersion: currentVersion });
+    // A slow native restore may continue on the server. Release this window's
+    // connection when navigation supersedes it, just as for the history read.
+    const signal = conversationScope.signal();
+    const connected = await api(`/api/instances/${profileId}/select-session`, 'POST', {
+      sessionId, connect: true, historyPage: true, deferRestore, historyVersion: currentVersion,
+    }, { signal }).catch(error => { if (!signal.aborted) throw error; });
     if (!isCurrent()) return;
     if (connected.init) acceptInit(connected.init);
     acceptSession(connected.session);

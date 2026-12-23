@@ -31,13 +31,15 @@ export function createSessionProcesses({ spawn, initialize, dispatch, retired, l
       w.turns.clear();
       if (control === w) control = null;
     };
-    w.call = (method, params = {}) => new Promise((resolve, reject) => {
+    w.call = (method, params = {}, limit = rpcTimeoutMs) => new Promise((resolve, reject) => {
       const id = `fox-${++sequence}`;
-      const timeoutMs = w.v2 && method === 'session/close' ? 5000 : rpcTimeoutMs;
+      const timeoutMs = w.v2 && method === 'session/close' ? 5000 : Math.min(limit, rpcTimeoutMs);
       const timer = method === 'session/prompt' && !w.v2 ? null : setTimeout(() => {
         pending.delete(id);
         diagnose({ event: 'rpc-timeout', method, timeoutMs });
-        reject(pendingResultError(method, new Error(`${method} 超时`)));
+        const error = new Error(`${method} 超时`);
+        if (isolateSessions && method === 'session/resume') error.code = 'resume_timeout';
+        reject(pendingResultError(method, error));
       }, timeoutMs);
       pending.set(id, { resolve, reject, timer, method, sessionId: params.sessionId }); w.touched = Date.now();
       try { write({ id, method, params }); }
@@ -98,7 +100,7 @@ export function createSessionProcesses({ spawn, initialize, dispatch, retired, l
     }).catch(error => { close(error); child.kill(); throw error; });
     return w;
   }
-  async function call(method, params = {}) {
+  async function call(method, params = {}, resumeTimeoutMs) {
     if (stopped) throw new Error('会话运行器已停止');
     if (method === 'session/load' && workers.has(params.sessionId)) return workers.get(params.sessionId).sessions.get(params.sessionId);
     const accountMethod = method === 'initialize' || method === 'session/new' || method === 'session/load' || method === 'session/delete' || !params.sessionId;
@@ -151,14 +153,26 @@ export function createSessionProcesses({ spawn, initialize, dispatch, retired, l
     try {
       if (lifecycleMethod) {
         const operation = w.lifecycle.then(async () => {
-          try { return await w.call(wireMethod, wireParams); }
+          try {
+            const limit = isolateSessions && wireMethod === 'session/resume' ? resumeTimeoutMs : undefined;
+            return await w.call(wireMethod, wireParams, limit);
+          }
           catch (error) {
             if (w.v2 || method !== 'session/load' || wireMethod !== 'session/resume' || error.rpcCode !== -32601) throw error;
             return w.call('session/load', wireParams);
           }
         });
         w.lifecycle = operation.catch(() => {});
-        result = await operation;
+        const opened = await operation;
+        // Reject incomplete restores before caching the worker or attaching tools.
+        if (method === 'session/load' && isolateSessions) {
+          try { pool.validateLoad?.(opened); }
+          catch (error) {
+            diagnose({ event: 'incomplete-restore', method: wireMethod, sessionId: params.sessionId });
+            throw error;
+          }
+        }
+        result = opened;
       } else if (method === 'session/prompt') {
         const turn = {};
         w.turns.set(params.sessionId, turn);
@@ -198,11 +212,11 @@ export function createSessionProcesses({ spawn, initialize, dispatch, retired, l
     }
     return result;
   }
-  pool.call = (method, params = {}) => {
+  pool.call = (method, params = {}, resumeTimeoutMs) => {
     if (method !== 'session/load') return call(method, params);
     const sid = params.sessionId;
     if (loads.has(sid)) return loads.get(sid);
-    const task = call(method, params);
+    const task = call(method, params, resumeTimeoutMs);
     loads.set(sid, task);
     const clear = () => { if (loads.get(sid) === task) loads.delete(sid); };
     task.then(clear, clear);

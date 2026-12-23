@@ -25,7 +25,7 @@ export function createSessionRecovery({ checkWorkspace, acpProcesses, requireSes
       !packet.historyOnly && conversationEvents.has((packet.update || packet).sessionUpdate));
     const replay = entry.restoring = [];
     try {
-      const savedOptions = entry.session?.configOptions || [];
+      const savedOptions = acpProcesses.get(id).recoveryOptions?.(entry) ?? entry.session?.configOptions ?? [];
       const session = await providerSessions.load(id, entry, {
         allowEmpty: Boolean(entry.continuation) || !hasTranscript,
         skipHistory: hasTranscript,

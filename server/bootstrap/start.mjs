@@ -160,7 +160,10 @@ const { rpc, notify, answerPermission, handleAcpLine, rejectPending, settleCance
 const { stopChild, stopAndWait: stopAcpAndWait } = createProcessControl({ defaultGroup: acpProcesses, onStop: (group, id) => { if (group === acpProcesses) rejectPending(id, new Error('Kiro ACP 已断开')); } });
 const { operation, requireSessionCapability, listSavedSessions } = createSessionDiscovery({ instances, initializations, conversations, rpc });
 const providerSessions = createProviderSessionProtocol({ rpc, acpProcesses, kiroModels, kiroModelRefreshes, refreshKiroModels: (...args) => refreshKiroModels(...args) });
-const compaction = createCompactionManager({ waiters: compactWaiters, rpc, operation, notify, settleCancelledPrompt, logRuntime });
+const compaction = createCompactionManager({
+  waiters: compactWaiters, rpc, operation, notify, settleCancelledPrompt, logRuntime,
+  providerTimeout: id => acpProcesses.get(id)?.compactTimeoutMs,
+});
 
 const { checkProxyConfig, startProxy, applyProxy, assertProxy, proxyDiagnostics, forgetProxyDiagnostics } = createProxyManager({ createProxyDiagnostics, parseProxy, waitForPort, findLoopbackPort, configStorage: createProxyConfigStorage(DATA), runtimes, spawn, ensureProfile, proxyProcesses, proxyDefaults, publish, logRuntime,
   onFailure: (id, error) => {

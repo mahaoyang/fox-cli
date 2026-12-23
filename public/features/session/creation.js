@@ -1,19 +1,13 @@
-import { $, toast } from '../../ui/dom.js';
+import { $ } from '../../ui/dom.js';
 import { api } from '../../core/api.js';
 import { sessionCreationSettings } from '../../../shared/policies/settings.js';
 
-export function bindSessionCreation({ selected, conversationScope, sessionDialogScope, disconnectProfile, composerDefaults, ensureConnected, applyCreatedSession, focusPromptInput, sessionTools }) {
-  $('#session-tab-new').onclick = async () => {
+export function bindSessionCreation({ selected, conversationScope, sessionDialogScope, disconnectProfile, composerDefaults, applyCreatedSession, focusPromptInput, sessionTools }) {
+  $('#session-tab-new').onclick = () => {
     sessionDialogScope.invalidate();
-    const item = selected(), isCurrent = conversationScope.capture(), dialogCurrent = sessionDialogScope.capture();
+    const item = selected();
     if (!item) return;
-    try {
-      await composerDefaults.refresh(item);
-    } catch (error) {
-      if (isCurrent() && dialogCurrent()) toast(error, { prefix: '默认值读取失败：', suffix: '' });
-      return;
-    }
-    if (!isCurrent() || !dialogCurrent()) return;
+    // ready and session-defaults keep this snapshot current even during long replies.
     $('#session-auto').checked = item.settings.autoCompact;
     $('#session-cwd').value = '';
     $('#session-trust-tools').checked = item.settings.trustAllTools;
@@ -60,7 +54,7 @@ export function bindSessionCreation({ selected, conversationScope, sessionDialog
     const request = { sourceSessionId, settings: sessionCreationSettings(item.settings, { autoCompact: $('#session-auto').checked, trustAllTools: $('#session-trust-tools').checked }), cwd: $('#session-cwd').value.trim() };
     button.disabled = true; button.textContent = '创建中…'; $('#session-error').classList.add('hidden');
     try {
-      if (!await ensureConnected(item)) throw new Error($('#connection-error').textContent || '连接 CLI 失败');
+      // /sessions starts the account itself. Never wait for the previous session to resume.
       const data = await api(`/api/instances/${item.id}/sessions`, 'POST', request);
       applyCreatedSession(item, data, isCurrent() && dialogCurrent());
       if (isCurrent() && dialogCurrent()) { $('#session-modal').classList.add('hidden'); focusPromptInput(); }

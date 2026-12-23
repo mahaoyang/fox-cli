@@ -33,6 +33,8 @@ try {
   await start();
   const { instance } = await api('instances', { name: '历史分页回归', simulation: true });
   const route = 'instances/' + instance.id;
+  const background = [];
+  for (let i = 0; i < 4; i++) background.push((await api(route + '/sessions', {})).sessionId);
   const short = await api(route + '/sessions', {});
   await api(route + '/prompt', { sessionId: short.sessionId, text: 'short history' });
   const long = await api(route + '/sessions', {});
@@ -56,6 +58,19 @@ try {
   });
   await page.goto(base);
   await page.getByText('short history', { exact: true }).waitFor();
+  // Two event streams and four synchronous turns used to exhaust Chromium's
+  // per-origin HTTP/1.1 connections, blocking history, creation and sending.
+  const accepted = [];
+  page.on('response', response => {
+    if (response.url().endsWith('/prompt')) accepted.push(response.status());
+  });
+  await page.evaluate(async ({profile, background}) => {
+    const {runPrompt} = await import('/features/composer/prompt-request.js');
+    window.backgroundTurns = Promise.allSettled(background.map(sessionId =>
+      runPrompt(profile, {sessionId, text:'background', queued:true, requestId:crypto.randomUUID()})));
+  }, {profile:instance.id, background});
+  await page.waitForFunction(async () => (await (await fetch('/api/state')).json()).instances[0].activeSessionIds.length === 4, null, {timeout:3000});
+  assert.deepEqual(accepted, [202,202,202,202]);
   const switchStarted = performance.now();
   const first = page.waitForResponse(response => response.url().endsWith('/select-session') &&
     response.request().postDataJSON()?.sessionId === long.sessionId && response.request().postDataJSON().connect === false);
@@ -76,6 +91,15 @@ try {
     await page.waitForTimeout(150);
   }
   assert.equal(prefetches.length, 3, 'consumption replenishes the next buffer');
+  await page.locator('#session-tab-new').click();
+  await page.locator('#session-modal').waitFor({state:'visible',timeout:1000});
+  await page.locator('#session-create').click();
+  await page.locator('.session-creating-overlay').waitFor({state:'hidden',timeout:2000});
+  const sent = page.waitForResponse(response => response.url().endsWith('/prompt'), {timeout:2000});
+  await page.locator('#prompt-input').fill('still responsive');
+  await page.locator('#prompt-input').press('Enter');
+  assert.equal((await sent).status(), 202);
+  assert.equal((await api('state')).instances[0].activeSessionIds.length, 5);
   assert.deepEqual(errors, []);
   console.log(`PASS browser: 30,000-event session opens with 64 events and refills the two-page buffer (${initialBytes} bytes, ${firstVisibleMs.toFixed(0)}ms to visible including the Playwright click)`);
 } finally {

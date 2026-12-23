@@ -7,7 +7,9 @@ export function createSessionStatus({ selected, renderAccountStatus }) {
     const item = selected();
     const failed = connectionStatus(item) === 'error';
     if (failed && $('.chat-panel').classList.contains('chat-fullscreen')) $('#chat-fullscreen').click();
-    $('.session-layout').inert = !!failed;
+    // Leave session navigation and creation available when the selected session fails.
+    $('.chat-transcript').inert = !!failed;
+    $('.composer-wrap').inert = !!failed;
     $('.session-surface').classList.toggle('is-disconnected', !!failed);
     $('.session-connect-overlay').classList.toggle('hidden', !failed);
     $('#start-button').textContent = '重试连接';

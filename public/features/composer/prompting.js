@@ -6,6 +6,7 @@ import { createQueueView } from './queue-view.js';
 import { createStagingQueue } from './staging-queue.js';
 import { createQueueClient } from '../../core/queue-client.js';
 import { restoreRunningTask } from '../../core/session-activity.js';
+import { runPrompt } from './prompt-request.js';
 import { runCompaction } from './compaction.js';
 import { sessionCreationSettings } from '../../../shared/policies/settings.js';
 import { createChatStorage } from './chat-storage.js';
@@ -118,14 +119,7 @@ export function createPrompting({ clearConversation, isClearing, annotations, st
     const key = `${item.id}:${sessionId}`, activity = activityFor(key);
     activity.localRequest = true; activity.replyPending = true; activity.cancelRequested = false; renderCancelReply();
     try {
-      return await api(`/api/instances/${item.id}/prompt`, 'POST', { text: safeText, queued, sessionId, requestId });
-    } catch (error) {
-      if (!(error instanceof TypeError)) throw error;
-      const query = new URLSearchParams({ sessionId, taskId: requestId });
-      const task = await api(`/api/instances/${item.id}/tasks?${query}`, 'GET', undefined, { timeout: 3000, retry: false }).catch(() => null);
-      if (task?.status === 'succeeded' || task?.status === 'cancelled') return { result: task.result };
-      if (task?.status === 'failed') throw new Error(task.error);
-      throw Object.assign(new Error(task?.error || error.message), { code: RESULT_UNCONFIRMED });
+      return await runPrompt(item.id, { text: safeText, queued, sessionId, requestId });
     } finally { activity.localRequest = false; activity.replyPending = false; restoreRunningTask(activity); if (queueKey() === key) renderCancelReply(); }
   }
   async function executePrompt(text, queued = false, sent = null, optimisticMessage = null) {
