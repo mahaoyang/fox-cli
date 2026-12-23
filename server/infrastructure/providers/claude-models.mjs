@@ -1,3 +1,5 @@
+import { speedOptions } from '../../../shared/policies/speed.js';
+
 // Effort starts at Haiku 5.5, Sonnet 4.6, and Opus 4.5.
 function effortChoices(model) {
   const version = /^claude-(haiku|sonnet|opus)-(\d+)(?:-(\d+))?(?:-|$)/.exec(model);
@@ -49,6 +51,7 @@ export function createClaudeModels({ discover, fixedModel }) {
         resolvedModel: model.resolvedModel,
         overflow: model.overflow === true,
         isDefault: model.value === 'default',
+        fast: model.supportsFastMode === true,
         efforts: model.supportsEffort
           ? ['auto', ...(Array.isArray(model.supportedEffortLevels) ? model.supportedEffortLevels : []).filter(value => value !== 'auto' && Object.hasOwn(effortLabels, value))]
           : [],
@@ -66,14 +69,16 @@ export function createClaudeModels({ discover, fixedModel }) {
   function choicesFor(model) {
     return !fixedModel ? models.find(option => option.value === model)?.efforts ?? [] : effortChoices(model);
   }
-  function configOptions(model, effort) {
+  const supportsFast = model => !fixedModel && models.find(option => option.value === model)?.fast === true;
+  function configOptions(model, effort, speed) {
     const options = claudeModelOptions(model, effort, choicesFor(model));
     if (!fixedModel) options.unshift({ id: 'model', name: '模型', type: 'select', currentValue: model, options: models });
+    if (supportsFast(model)) options.push(...speedOptions([{ id: 'fast', description: '响应更快；订阅账号从额外用量扣费' }], speed));
     return options;
   }
 
   return {
-    configOptions, choicesFor, discoverModels,
+    configOptions, choicesFor, supportsFast, discoverModels,
     has: value => models.some(option => option.value === value),
     first: () => models[0].value,
   };

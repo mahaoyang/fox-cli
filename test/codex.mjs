@@ -13,7 +13,7 @@ createInterface({ input: child.stdin }).on('line', line => {
   const m = JSON.parse(line); requests.push(m);
   if (m.id == null || !m.method) return;
   const reply = result => child.stdout.write(JSON.stringify({ id: m.id, result }) + '\n');
-  if (m.method === 'model/list') { releaseModels = () => reply({ data: [{ model: 'dynamic-model', displayName: 'Dynamic', isDefault: true, defaultReasoningEffort: 'medium', supportedReasoningEfforts: [{reasoningEffort:'low'},{reasoningEffort:'medium'},{reasoningEffort:'high'}] }, {model:'fast-model', displayName:'Fast', defaultReasoningEffort:'low', supportedReasoningEfforts:[{reasoningEffort:'low'}]}], nextCursor: null }); return; }
+  if (m.method === 'model/list') { releaseModels = () => reply({ data: [{ model: 'dynamic-model', displayName: 'Dynamic', isDefault: true, defaultReasoningEffort: 'medium', supportedReasoningEfforts: [{reasoningEffort:'low'},{reasoningEffort:'medium'},{reasoningEffort:'high'}] , serviceTiers: [{ id: 'priority', name: 'Fast', description: '2x speed' }] }, {model:'fast-model', displayName:'Fast', defaultReasoningEffort:'low', supportedReasoningEfforts:[{reasoningEffort:'low'}]}], nextCursor: null }); return; }
   if (m.method === 'thread/resume' && missingRollout) { child.stdout.write(JSON.stringify({id:m.id,error:{message:'no rollout found for thread id thread-1'}}) + '\n'); return; }
   if (m.method === 'thread/resume' && m.params.threadId === 'context-thread') { send('thread/tokenUsage/updated', {threadId:'context-thread',tokenUsage:{last:{totalTokens:50000},modelContextWindow:100000}}); return reply({thread:{id:'context-thread',turns:[]},model:'dynamic-model',cwd:'/work'}); }
   if (m.method === 'thread/start' || m.method === 'thread/resume') return reply({ thread: { id: 'thread-1', turns: [] }, model: 'dynamic-model', cwd: '/work' });
@@ -71,10 +71,23 @@ await adapter.call('session/set_config_option', {sessionId:session.sessionId,con
 const depthChanged = await adapter.call('session/set_config_option', {sessionId:session.sessionId,configId:'reasoning_effort',value:'high'});
 assert.equal(depthChanged.configOptions[1].currentValue,'high');
 await assert.rejects(adapter.call('session/set_config_option', {sessionId:session.sessionId,configId:'reasoning_effort',value:'max'}));
+// Speed: standard is explicit so a /fast choice in config.toml cannot leak in; unsupported models drop back.
+const speedOf = result => result.configOptions.find(o => o.id === 'speed');
+const setOption = (configId, value) => adapter.call('session/set_config_option', { sessionId: session.sessionId, configId, value });
+assert.equal(requests.find(r => r.method === 'thread/start').params.serviceTier, 'default');
+assert.equal(speedOf(depthChanged).currentValue, 'standard');
+assert.equal(speedOf(await setOption('speed', 'priority')).currentValue, 'priority');
+await assert.rejects(setOption('speed', 'ultrafast'));
+assert.equal(speedOf(await setOption('model', 'fast-model')), undefined);
+assert.equal(speedOf(await setOption('model', 'dynamic-model')).currentValue, 'standard');
+await setOption('reasoning_effort', 'high');
+await setOption('speed', 'priority');
 let settled = false;
 const running = adapter.call('session/prompt', { sessionId: session.sessionId, prompt: [{ type:'text', text:'hello' },{type:'image',mimeType:'image/png',data:'aGVsbG8='},{type:'text',text:'after image'}] }).then(v => { settled = true; return v; });
 await new Promise(r => setImmediate(r)); assert.equal(settled, false, 'turn/start response is not task completion');
 assert.equal(requests.filter(r=>r.method==='turn/start').at(-1).params.effort,'high');
+assert.equal(requests.filter(r=>r.method==='turn/start').at(-1).params.serviceTier,'priority');
+await setOption('speed', 'standard');
 send('item/completed', { threadId: 'thread-1', item: { id: 'auto-compaction', type: 'contextCompaction' } });
 await new Promise(r => setImmediate(r));
 assert.equal(settled, false, 'automatic compaction does not complete a running prompt');
@@ -153,4 +166,5 @@ assert.equal((await adapter.call('session/context',{sessionId:'thread-1'})).cont
 autoComplete = false; const lost = adapter.call('session/prompt', { sessionId: 'thread-1', prompt: [{ text: 'disconnect' }] });
 await new Promise(r => setImmediate(r)); child.emit('exit', 1); await assert.rejects(lost, /断开/);
 child.stdin.end(); child.stdout.end();
+assert.equal(requests.filter(r=>r.method==='turn/start').at(-1).params.serviceTier,'default');
 console.log('PASS: Codex wire handshake, dynamic models, item streaming, deduplication, tools, context, steering, permissions, cancel, failure, compaction confirmation and disconnect');

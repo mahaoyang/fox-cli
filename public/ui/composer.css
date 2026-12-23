@@ -151,7 +151,7 @@ html[data-glass="on"] .scroll-to-bottom {
 #model-label { --name-max: 8em; }
 @container composer-toolbar (max-width: 640px) { #account-select, #model-label { --name-max: 7em; } }
 #effort-label { display: inline-block; vertical-align: bottom; --name-max: 2.5em; --fade-width: .75em; }
-:root #current-model:disabled, :root #current-effort:disabled { color: var(--muted); cursor: not-allowed; }
+:root #current-model:disabled, :root #current-effort:disabled, :root #current-speed:disabled { color: var(--muted); cursor: not-allowed; }
 .composer-bottom .usage-status { align-self: end; }
 }
 @layer semantics {
@@ -245,7 +245,7 @@ html[data-glass="on"] .scroll-to-bottom {
 #model-rate, .credit-label, .credit-countdown { opacity: .75; }
 #model-rate, .model-rate-sample, .credit-countdown { font-size: .9em; }
 .credit-window + .credit-window { margin-inline-start: 9px; }
-:root #current-effort { color: var(--text); font-weight: 500; }
+:root :is(#current-effort, #current-speed) { color: var(--text); font-weight: 500; }
 :root #context-usage .context-percentage { color: var(--text); font-weight: 500; }
 .usage-status { column-gap: var(--space-8); }
 #credit-usage[data-stale] .credit-window { opacity: .45; }

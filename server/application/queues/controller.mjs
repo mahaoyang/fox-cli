@@ -230,7 +230,7 @@ export function createQueueService({ editLeaseMs = 180_000, cliThreshold = () =>
   async function applyPending(item, sid, entry) {
     const pending = entry.workState?.pendingModelOptions;
     if (!pending) return;
-    for (const [configId, value] of [['model', pending.model], [pending.effortId, pending.effort]]) {
+    for (const [configId, value] of [['model', pending.model], [pending.effortId, pending.effort], ['speed', pending.speed]]) {
       if (configId && value) await modelService.change(item, sid, { configId, value });
     }
     // A newer choice may have arrived while the old one was applying.

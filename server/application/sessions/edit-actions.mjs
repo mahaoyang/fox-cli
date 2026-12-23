@@ -58,6 +58,7 @@ export function createSessionEditActions({ mountContexts, save, lifecycle, conve
           const pending = value.pendingModelOptions;
           clean.pendingModelOptions = {};
           if (typeof pending.model === 'string' && pending.model.length <= 256) clean.pendingModelOptions.model = pending.model;
+          if (typeof pending.speed === 'string' && pending.speed.length <= 40) clean.pendingModelOptions.speed = pending.speed;
           if (typeof pending.effortId === 'string' && pending.effortId.length <= 256 && typeof pending.effort === 'string' && pending.effort.length <= 256) {
             clean.pendingModelOptions.effortId = pending.effortId; clean.pendingModelOptions.effort = pending.effort;
           }

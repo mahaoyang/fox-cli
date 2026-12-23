@@ -2,6 +2,7 @@ import { restoreRunningTask } from '../../core/session-activity.js';
 import { $, esc, toast } from '../../ui/dom.js';
 import { api } from '../../core/api.js';
 import { effortNames, effortChoices, effortOption } from '../../../shared/policies/reasoning.js';
+import { speedOption } from '../../../shared/policies/speed.js';
 import { ccrClientFamily } from '../../../shared/policies/providers.js';
 import { bindModelKeyboard } from './keyboard.js';
 import { featuredModels, sortByRelease, recentModels, rememberRecentModel } from './featured.js';
@@ -36,8 +37,8 @@ export function createModelsController({ state, selected, conversationScope, res
     try {
       // Save the requested choice before attempting it, so refresh or disconnect can retry.
       if (!await resources.flush()) throw new Error('无法保存待切换的设置');
-      for (const [requestedId, value] of [['model', pending.model], [pending.effortId, pending.effort]]) {
-        const configId = requestedId === 'model' ? 'model' : effortOption(options)?.id || requestedId;
+      for (const [requestedId, value] of [['model', pending.model], [pending.effortId, pending.effort], ['speed', pending.speed]]) {
+        const configId = ['model', 'speed'].includes(requestedId) ? requestedId : effortOption(options)?.id || requestedId;
         if (!configId || !value) continue;
         const option = options.find(o => o.id === configId);
         if (option?.currentValue === value) continue;
@@ -75,6 +76,13 @@ export function createModelsController({ state, selected, conversationScope, res
       const active = choice.value === current;
       const marks = `${choice.isDefault === true || (defaultEffort && choice.value === defaultEffort) ? '<span class="model-default-badge" role="img" aria-label="CLI 默认" title="CLI 默认">◇</span>' : ''}${active ? '<span class="effort-selected-badge" role="img" aria-label="已选中" title="已选中">✓</span>' : ''}`;
       return `<button type="button" class="command-option effort-option" ${attribute}="${esc(choice.value)}" data-effort-config="${esc(option?.id || '')}" aria-pressed="${active}" title="${esc(choice.description || '')}"><span>${esc(effortNames[choice.value] || choice.name || choice.value)}</span>${marks}</button>`;
+    }).join('');
+  }
+  function speedButtons(option) {
+    const current = pendingModelOptions()?.speed || option.currentValue;
+    return option.options.map(choice => {
+      const active = choice.value === current;
+      return `<button type="button" class="command-option effort-option" data-speed="${esc(choice.value)}" aria-pressed="${active}" title="${esc(choice.description || '')}"><span>${esc(choice.name || choice.value)}</span>${active ? '<span class="effort-selected-badge" role="img" aria-label="已选中" title="已选中">✓</span>' : ''}</button>`;
     }).join('');
   }
   // One light popover above the button: featured models first, the rest expand in place. No modal.
@@ -131,6 +139,7 @@ export function createModelsController({ state, selected, conversationScope, res
       });
     }
     $('#effort-menu').classList.add('hidden');
+    $('#speed-menu')?.classList.add('hidden');
     renderModelMenu();
     menu.classList.remove('hidden');
     if (opening && pricing?.hasPrices(item)) void pricing.refresh(item, modelChoices()).then(updated => {
@@ -155,15 +164,17 @@ export function createModelsController({ state, selected, conversationScope, res
         if (!sessionId) setConfigOptions(preview.configOptions || []);
       }
       if (locked()) return;
-      await rememberDefaults(patch);
+      // Speed stays with this session; new sessions start at standard speed.
+      if (configId !== 'speed') await rememberDefaults(patch);
       if (configId === 'model') rememberRecentModel(item?.provider, value);
     } catch (error) { if (current()) toast(error, { prefix: '默认值保存失败：', suffix: '' }); return; }
     function pendingSelection(previous = {}) {
       const pending = { ...previous };
       if (configId === 'model') {
-        pending.model = value; delete pending.effort; delete pending.effortId;
+        pending.model = value; delete pending.effort; delete pending.effortId; delete pending.speed;
         if (patch.reasoningEffort) { pending.effort = patch.reasoningEffort; pending.effortId = effortId; }
-      } else { pending.effortId = configId; pending.effort = value; }
+      } else if (configId === 'speed') pending.speed = value;
+      else { pending.effortId = configId; pending.effort = value; }
       return pending;
     }
     if (!current() || locked()) return;
@@ -199,15 +210,26 @@ export function createModelsController({ state, selected, conversationScope, res
     const option = effortOption(state.configOptions);
     if (!effortChoices(option).length) return;
     $('#model-menu').classList.add('hidden');
+    $('#speed-menu').classList.add('hidden');
     $('#effort-menu').innerHTML = effortButtons(option, 'data-depth');
     $('#effort-menu').classList.toggle('hidden');
     $('#effort-menu').querySelectorAll('[data-depth]').forEach(b => b.onclick = () => { $('#effort-menu').classList.add('hidden'); void changeModel(b.dataset.depth, option.id); });
+  };
+  $('#current-speed').onclick = () => {
+    if (state.busy && !state.replyPending && !state.compacting) return;
+    const option = speedOption(state.configOptions), menu = $('#speed-menu');
+    if (!option) return;
+    $('#model-menu').classList.add('hidden');
+    $('#effort-menu').classList.add('hidden');
+    menu.innerHTML = speedButtons(option);
+    menu.classList.toggle('hidden');
+    menu.querySelectorAll('[data-speed]').forEach(b => b.onclick = () => { menu.classList.add('hidden'); void changeModel(b.dataset.speed, 'speed'); });
   };
   document.addEventListener('keydown', event => { if (event.key === 'Escape' && !$('#model-menu').classList.contains('hidden')) closePickers(); }, true);
   document.addEventListener('click', event => {
     const insideControls = event.target.closest?.('.model-controls')
       || event.composedPath?.().some(node => node.classList?.contains?.('model-controls'));
-    if (!insideControls) { $('#effort-menu').classList.add('hidden'); $('#model-menu').classList.add('hidden'); }
+    if (!insideControls) { $('#effort-menu').classList.add('hidden'); $('#speed-menu').classList.add('hidden'); $('#model-menu').classList.add('hidden'); }
   });
 
   return { modelRate, blocked, pendingModelOptions, applyPendingModelOptions, openModels, changeModel };

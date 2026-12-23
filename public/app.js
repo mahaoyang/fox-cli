@@ -102,7 +102,7 @@ function rememberActiveTab() {
 const { focus: focusPromptInput } = createComposerFocus({
   input: $('#prompt-input'),
   root: $('.composer'),
-  surfaces: ['#model-menu', '#effort-menu', '#target-menu', '#compact-threshold'].map(selector => $(selector)),
+  surfaces: ['#model-menu', '#effort-menu', '#speed-menu', '#target-menu', '#compact-threshold'].map(selector => $(selector)),
 });
 
 function supports(feature) { return !!agentFeatureMethod(state.initialized, feature, selected()?.provider, currentAgentSession(selected())); }

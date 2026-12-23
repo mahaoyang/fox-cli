@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
+import { speedOptions } from '../../../shared/policies/speed.js';
 
 export function createSimulation(emit, savedSessions = []) {
   const child = new EventEmitter();
@@ -7,6 +8,7 @@ export function createSimulation(emit, savedSessions = []) {
   const tasks = new Map();
   const history = new Map(savedSessions.map(session => [session.sessionId, session]));
   const configOptions = [{ id: 'model', name: '模型', type: 'select', currentValue: 'simulation', options: [{ value: 'simulation', name: '模拟测试', _meta: { kiro: { rateMultiplier: 0 } } }] }, { id: 'reasoning_effort', category: 'thought_level', name: '思维深度', type: 'select', currentValue: 'medium', options: ['low','medium','high'].map(value => ({value, name:value})) }];
+  configOptions.push(...speedOptions([{ id: 'fast' }]));
   const init = { agentInfo: { name: '模拟测试' }, agentCapabilities: { promptCapabilities: { image: true, embeddedContext: true }, loadSession: true, sessionCapabilities: { list: {}, close: {}, delete: {} }, _meta: { kiro: { extensionMethods: ['_kiro/session/compact', '_kiro/session/context', '_session/steer'] } } } };
   child.kill = () => { stopped = true; for (const task of tasks.values()) task.cancel(); queueMicrotask(() => child.emit('exit', 0)); };
   child.call = async (method, params) => {

@@ -118,6 +118,29 @@ try {
   assert.equal(updated.configOptions.length, 1);
   const switchedBack = await adapter.call('session/set_config_option', { sessionId, configId: 'model', value: 'haiku' });
   assert.equal(switchedBack.configOptions[1].currentValue, 'auto');
+  // Fast mode is offered only for advertised models and lasts only for the session.
+  const speedOf = result => result.configOptions.find(option => option.id === 'speed')?.currentValue;
+  const setOption = (configId, value) => adapter.call('session/set_config_option', { sessionId, configId, value });
+  assert.equal(speedOf(switchedBack), undefined);
+  await assert.rejects(setOption('speed', 'fast'));
+  const realNow = Date.now;
+  models.push({ value: 'fast-capable', supportsFastMode: true });
+  try {
+    Date.now = () => realNow() + 600000;
+    await adapter.call('fox/modelOptions');
+    assert.equal(speedOf(await setOption('model', 'fast-capable')), 'standard');
+    await adapter.call('session/prompt', prompt);
+    assert(!invocations.at(-1).includes('--settings'));
+    assert.equal(speedOf(await setOption('speed', 'fast')), 'fast');
+    await adapter.call('session/prompt', prompt);
+    assert.equal(invocations.at(-1)[invocations.at(-1).indexOf('--settings') + 1], '{"fastMode":true}');
+    assert.equal(speedOf(await adapter.call('session/new', { cwd: directory, model: 'fast-capable' })), 'standard');
+    await setOption('model', 'haiku');
+    assert.equal(speedOf(await setOption('model', 'fast-capable')), 'standard');
+  } finally {
+    models.pop();
+    Date.now = realNow;
+  }
 } finally {
   adapter.kill();
   await rm(directory, { recursive: true, force: true });

@@ -1,5 +1,6 @@
 import { ApplicationError } from '../../../shared/contracts/errors.js';
 import { effortOption } from '../../../shared/policies/reasoning.js';
+import { speedOption } from '../../../shared/policies/speed.js';
 import { sessionTrustAllTools } from '../../../shared/policies/settings.js';
 import { kiroModelOptions } from '../../../shared/policies/kiro-model-options.js';
 
@@ -71,6 +72,7 @@ export function createProviderModelProtocol({ rpc, acpProcesses, kiroModels, kir
       const fresh = await rpc(id, 'fox/modelOptions', {
         model: modelOption(entry.session)?.currentValue,
         reasoningEffort: effortOption(entry.session.configOptions)?.currentValue,
+        speed: speedOption(entry.session.configOptions)?.currentValue,
       });
       if (fresh.configOptions) entry.session.configOptions = fresh.configOptions;
     } else if (source === 'thread') {

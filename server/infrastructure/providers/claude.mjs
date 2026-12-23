@@ -28,7 +28,7 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   const { hasNativeTranscript, removeSessionFiles } = createClaudeFiles({ directory, configDirectory });
   const models = createClaudeModels({ discover: () => control('initialize'), fixedModel: !defaultModel });
-  const { configOptions, choicesFor } = models;
+  const { configOptions, choicesFor, supportsFast } = models;
   const beginTurn = createClaudeTurns({ active, connections, emit, redact, nativeBackground, scheduleIdleClose });
 
   function stop(id, signal = 'SIGTERM') {
@@ -88,6 +88,7 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
       ...(nativeBackground ? ['--replay-user-messages', '--append-system-prompt', claudeBackgroundGuidance] : []),
       ...(choicesFor(state.model).includes(state.effort) && state.effort !== 'auto' ? ['--effort', state.effort] : []),
       ...(state.model === 'default' ? [] : ['--model', state.model]),
+      ...(state.speed === 'fast' && supportsFast(state.model) ? ['--settings', '{"fastMode":true}'] : []),
       '--permission-mode', state.trusted ? 'bypassPermissions' : 'dontAsk',
       resume ? '--resume' : '--session-id', state.nativeId,
     ];
@@ -384,7 +385,7 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
         _meta: { fox: { extensionMethods: ['session/context', 'session/compact', 'account/usage', ...(nativeBackground ? ['_session/steer'] : [])] } },
       },
     };
-    if (defaultModel && method === 'fox/modelOptions') return { configOptions: configOptions(model, params.reasoningEffort) };
+    if (defaultModel && method === 'fox/modelOptions') return { configOptions: configOptions(model, params.reasoningEffort, params.speed) };
     if (method === 'session/new' || method === 'session/load') {
       if (method === 'session/load' && !nativeSessionId && !params.allowEmpty) throw new Error(defaultModel ? '此会话缺少 Claude Code 原生会话 ID，请迁移到新会话继续' : '旧 CCR 直连会话请通过新会话继续');
       const nativeId = nativeSessionId || randomUUID();
@@ -394,12 +395,12 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
       if (closed) throw new Error('Claude Code 已断开');
       if (active.has(id) || connections.get(id)?.background.size) {
         const existing = sessions.get(id);
-        if (existing?.nativeId === nativeId) return { sessionId: id, nativeSessionId: nativeId, cwd: existing.cwd, configOptions: configOptions(existing.model, existing.effort) };
+        if (existing?.nativeId === nativeId) return { sessionId: id, nativeSessionId: nativeId, cwd: existing.cwd, configOptions: configOptions(existing.model, existing.effort, existing.speed) };
         throw new Error('Claude Code 会话已有运行任务');
       }
       closeConnection(id);
-      sessions.set(id, { binary, nativeId, cwd, model, recoverNative: method === 'session/load', effort: params.reasoningEffort, trusted: params._meta?.kiro?.policyPreset?.includes('allow-all') === true });
-      return { sessionId: id, nativeSessionId: nativeId, cwd, configOptions: configOptions(model, params.reasoningEffort) };
+      sessions.set(id, { binary, nativeId, cwd, model, recoverNative: method === 'session/load', effort: params.reasoningEffort, speed: params.speed || 'standard', trusted: params._meta?.kiro?.policyPreset?.includes('allow-all') === true });
+      return { sessionId: id, nativeSessionId: nativeId, cwd, configOptions: configOptions(model, params.reasoningEffort, params.speed) };
     }
     const state = sessions.get(sessionId);
     if (method === 'session/delete') {
@@ -442,11 +443,13 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
           publishContext(sessionId, null);
         }
         state.model = params.value;
+        if (!supportsFast(state.model)) state.speed = 'standard';
       }
+      else if (params.configId === 'speed' && supportsFast(state.model) && ['standard', 'fast'].includes(params.value)) state.speed = params.value;
       else if (params.configId === 'reasoning_effort' && choicesFor(state.model).includes(params.value)) state.effort = params.value;
-      else throw Object.assign(new Error('此 Claude 模型不支持该思考档位'), { rpcRejected: true });
+      else throw Object.assign(new Error('此 Claude 模型不支持该选项'), { rpcRejected: true });
       closeConnection(sessionId);
-      return { configOptions: configOptions(state.model, state.effort) };
+      return { configOptions: configOptions(state.model, state.effort, state.speed) };
     }
     if (method === '_session/steer') return steer(sessionId, params);
     if (method === 'session/prompt') return prompt(sessionId, state, params.prompt);

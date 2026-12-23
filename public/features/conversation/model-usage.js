@@ -1,6 +1,7 @@
 import { contextTooltip } from '../../../shared/policies/context-usage/index.js';
 import { agentAccountCapabilities } from '../../../shared/policies/agent-features.js';
 import { effortNames, effortChoices, effortOption } from '../../../shared/policies/reasoning.js';
+import { speedOption, speedShortName } from '../../../shared/policies/speed.js';
 
 const CONTEXT_SNAPSHOT_LIMIT = 64;
 // The bar drops provider and family prefixes that carry little; the menu and hover keep full names.
@@ -82,18 +83,28 @@ export function createModelUsage({ modelBlocked = () => false, $, state, selecte
     const effortLabel = effortNames[depthValue] || (depthValue && depthValue !== 'default' ? depthValue : '深度待确认');
     $('#effort-label').textContent = effortLabel;
     $('#current-effort').title = `思考深度：${effortLabel}\n${pending?.effort ? '当前任务结束后生效' : '点击调整'}`;
+    const speed = speedOption(state.configOptions), speedValue = pending?.speed || speed?.currentValue;
+    const speedLabel = speed?.options.find(choice => choice.value === speedValue)?.name || '正常';
+    const speedButton = $('#current-speed');
+    speedButton.classList.toggle('hidden', !hasSession || !speed || !!(pending?.model && pending.model !== option?.currentValue));
+    speedButton.classList.toggle('setting-pending', !!pending?.speed && pending.speed !== speed?.currentValue);
+    $('#speed-label').textContent = speedShortName(speedLabel);
+    speedButton.ariaLabel = `速度：${speedLabel}`;
+    speedButton.title = `速度：${speedLabel}（仅当前会话）\n${pending?.speed ? '当前任务结束后生效' : '点击调整'}`;
     const locked = modelBlocked();
     const modelLocked = locked && selected()?.provider !== 'ccr';
     const hint = '后台任务运行中\n结束后可切换';
     if (locked) {
       $('#current-effort').title = hint;
       $('#effort-menu').classList.add('hidden');
+      speedButton.title = hint;
+      $('#speed-menu').classList.add('hidden');
     }
     if (modelLocked) {
       $('#current-model').title = hint;
       document.querySelectorAll('.model-surface').forEach(el => el.classList.add('hidden'));
     }
-    $('#current-effort').disabled = locked || (state.busy && !state.replyPending && !state.compacting) || (!hasSession && selected()?.status !== 'running');
+    speedButton.disabled = $('#current-effort').disabled = locked || (state.busy && !state.replyPending && !state.compacting) || (!hasSession && selected()?.status !== 'running');
     // Without a session the list comes from the profile catalog. A running profile can open the picker, which re-requests the catalog when the list is still empty.
     $('#current-model').disabled = modelLocked || (!hasSession && selected()?.status !== 'running');
     const percentage = hasSession ? state.contextUsage : null;

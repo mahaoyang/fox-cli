@@ -1,3 +1,4 @@
+import { speedOptions, speedOption, STANDARD_SPEED } from '../../../shared/policies/speed.js';
 import { createOutputProgress, estimateOutputTokens } from '../../../shared/policies/output-progress.js';
 import appInfo from '../../../shared/app-info.cjs';
 import { backgroundTaskName, backgroundTaskDescription, backgroundTaskSchema } from '../../../shared/contracts/background-task.js';
@@ -36,13 +37,20 @@ export function createCodexAdapter(child, { emit, permission, trustSession = () 
   }
   const update = (sessionId, value) => emit({ sessionId, update: value });
   const info = (id, kind, values = {}) => update(id, { sessionUpdate: 'session_info_update', _meta: { fox: { kind, ...values } } });
-  const modelOptions = (current, effort) => {
+  // "default" is explicit standard speed. Omitting the tier would inherit a /fast choice saved in config.toml.
+  const serviceTier = (model, speed) => {
+    const value = speedOption(modelOptions(model, undefined, speed))?.currentValue;
+    return value && value !== STANDARD_SPEED ? value : 'default';
+  };
+  const modelOptions = (current, effort, speed) => {
     const available = models.filter(m => !m.hidden);
     const value = available.some(m => m.model === current) ? current : available.find(m => m.isDefault)?.model || available[0]?.model || current || defaultModel || '';
     const model = models.find(m => m.model === value);
     const levels = (model?.supportedReasoningEfforts || []).map(e => ({ value: e.reasoningEffort, name: e.reasoningEffort, isDefault: e.reasoningEffort === model.defaultReasoningEffort, description: e.description || '' }));
     return [{ id: 'model', name: '模型', type: 'select', currentValue: value, options: models.filter(m => !m.hidden).map(m => ({ value: m.model, name: m.displayName || m.model, isDefault: m.isDefault === true, description: m.description || '' })) },
-      ...(levels.length ? [{ id: 'reasoning_effort', category: 'thought_level', name: '思考深度', type: 'select', currentValue: levels.some(e => e.value === effort) ? effort : model.defaultReasoningEffort || levels[0].value, options: levels }] : [])];
+      ...(levels.length ? [{ id: 'reasoning_effort', category: 'thought_level', name: '思考深度', type: 'select', currentValue: levels.some(e => e.value === effort) ? effort : model.defaultReasoningEffort || levels[0].value, options: levels }] : []),
+      // Relay models keep the upstream's own tier; Codex metadata does not apply to them.
+      ...(gatewayCatalog ? [] : speedOptions(model?.serviceTiers, speed))];
   };
   async function interrupt(id, task) {
     if (!task.turnId || task.interruptSent) return;
@@ -232,7 +240,7 @@ export function createCodexAdapter(child, { emit, permission, trustSession = () 
         refreshAfter = Date.now() + 60000;
       } else models = found;
       notification('fox/modelOptions', { configOptions: modelOptions(defaultModel), ...(gatewayCatalog ? { gatewayCatalog: true } : {}) });
-      for (const [sessionId, state] of states) update(sessionId, { sessionUpdate: 'config_option_update', configOptions: modelOptions(state.model, state.effort) });
+      for (const [sessionId, state] of states) update(sessionId, { sessionUpdate: 'config_option_update', configOptions: modelOptions(state.model, state.effort, state.speed) });
     })().catch(error => {
       modelDiscovery = undefined;
       log(`模型列表加载失败：${error.message}，重新打开模型列表可重试`);
@@ -258,7 +266,7 @@ export function createCodexAdapter(child, { emit, permission, trustSession = () 
       if (params.cached) discoverModels().catch(() => {});
       else await discoverModels();
       const state = params.sessionId && states.get(params.sessionId);
-      return { configOptions: modelOptions(state?.model || params.model || defaultModel, state?.effort || params.reasoningEffort) };
+      return { configOptions: modelOptions(state?.model || params.model || defaultModel, state?.effort || params.reasoningEffort, state?.speed || params.speed) };
     }
     if (method === 'fox/setDefaultModel') {
       await discoverModels();
@@ -271,6 +279,7 @@ export function createCodexAdapter(child, { emit, permission, trustSession = () 
       params = { ...params, model: modelOptions(params.model || defaultModel)[0].currentValue || undefined };
       const threadOptions = {
         cwd: params.cwd, ...(params.model ? { model: params.model } : {}),
+        serviceTier: serviceTier(params.model, params.speed),
         approvalPolicy: trusted ? 'never' : 'on-request',
         sandbox: trusted ? 'danger-full-access' : 'workspace-write',
       };
@@ -296,9 +305,9 @@ export function createCodexAdapter(child, { emit, permission, trustSession = () 
       }
       const sid = id || r.thread.id;
       if (id) { aliases.set(id, r.thread.id); reverseAliases.set(r.thread.id, id); }
-      states.set(sid, { usage: contextByThread.get(r.thread.id), cwd: r.cwd || params.cwd, model: r.model, effort: params.reasoningEffort || r.reasoningEffort, trusted, foxBackgroundTool });
+      states.set(sid, { usage: contextByThread.get(r.thread.id), cwd: r.cwd || params.cwd, model: r.model, effort: params.reasoningEffort || r.reasoningEffort, speed: params.speed || STANDARD_SPEED, trusted, foxBackgroundTool });
       if (id && !params.skipHistory) for (const turn of r.thread.turns || []) for (const item of turn.items || []) itemEvent(sid, item, true, true);
-      return { sessionId: sid, nativeSessionId: r.thread.id, cwd: r.cwd || params.cwd, foxBackgroundTool, configOptions: modelOptions(r.model, states.get(sid).effort) };
+      return { sessionId: sid, nativeSessionId: r.thread.id, cwd: r.cwd || params.cwd, foxBackgroundTool, configOptions: modelOptions(r.model, states.get(sid).effort, states.get(sid).speed) };
     }
     if (method === 'session/list') {
       const r = await wire.request('thread/list', { limit: 100, ...(params.cursor ? { cursor: params.cursor } : {}), sourceKinds: [], modelProviders: [] });
@@ -316,11 +325,12 @@ export function createCodexAdapter(child, { emit, permission, trustSession = () 
     if (method === 'session/set_config_option') {
       if (params.configId === 'model') await discoverModels();
       const state = states.get(id); if (!state) throw new Error('会话未连接');
-      const option = modelOptions(state.model, state.effort).find(o => o.id === params.configId);
+      const option = modelOptions(state.model, state.effort, state.speed).find(o => o.id === params.configId);
       if (!option?.options.some(o => o.value === params.value)) throw new Error('当前模型不支持此选项');
-      if (params.configId === 'model') { if (state.model !== params.value) { state.usage = undefined; state.turnUsage = undefined; contextByThread.delete(physical(id)); emit(contextPacket(id, null)); } state.model = params.value; state.effort = modelOptions(state.model).find(o => o.id === 'reasoning_effort')?.currentValue; }
+      if (params.configId === 'model') { if (state.model !== params.value) { state.usage = undefined; state.turnUsage = undefined; contextByThread.delete(physical(id)); emit(contextPacket(id, null)); } state.model = params.value; state.effort = modelOptions(state.model).find(o => o.id === 'reasoning_effort')?.currentValue; state.speed = speedOption(modelOptions(state.model, state.effort, state.speed))?.currentValue || STANDARD_SPEED; }
+      else if (params.configId === 'speed') state.speed = params.value;
       else state.effort = params.value;
-      return { configOptions: modelOptions(state.model, state.effort) };
+      return { configOptions: modelOptions(state.model, state.effort, state.speed) };
     }
     if (method === 'session/context') { return { usage: states.get(id)?.usage, context: publishContext(id) }; }
     if (method === 'account/usage') return { success: true, data: { provider: 'codex', ...(await wire.request('account/rateLimits/read')) } };
@@ -344,7 +354,7 @@ export function createCodexAdapter(child, { emit, permission, trustSession = () 
       completion.catch(() => {});
       const task = { resolve, reject, startedAt: Date.now(), abort: new AbortController(), compact: method === 'session/compact' }; turns.set(id, task);
       try {
-        const r = await wire.request(task.compact ? 'thread/compact/start' : 'turn/start', task.compact ? { threadId: physical(id) } : { threadId: physical(id), ...(params.foxLiveDirectory && !states.get(id)?.trusted ? { sandboxPolicy: { type: 'workspaceWrite', writableRoots: [states.get(id)?.cwd, params.foxLiveDirectory].filter(Boolean), networkAccess: false } } : {}), input: codexInput(params.prompt), model: states.get(id)?.model, effort: modelOptions(states.get(id)?.model, states.get(id)?.effort).find(o => o.id === 'reasoning_effort')?.currentValue });
+        const r = await wire.request(task.compact ? 'thread/compact/start' : 'turn/start', task.compact ? { threadId: physical(id) } : { threadId: physical(id), ...(params.foxLiveDirectory && !states.get(id)?.trusted ? { sandboxPolicy: { type: 'workspaceWrite', writableRoots: [states.get(id)?.cwd, params.foxLiveDirectory].filter(Boolean), networkAccess: false } } : {}), input: codexInput(params.prompt), model: states.get(id)?.model, serviceTier: serviceTier(states.get(id)?.model, states.get(id)?.speed), effort: modelOptions(states.get(id)?.model, states.get(id)?.effort).find(o => o.id === 'reasoning_effort')?.currentValue });
         if (turns.get(id) === task) {
           task.turnId ||= r.turn?.id;
           if (task.cancelled) await interrupt(id, task);

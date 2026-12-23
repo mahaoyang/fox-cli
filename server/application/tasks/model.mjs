@@ -23,7 +23,7 @@ export function createModelService({ runner, conversations, providerSessions, sa
     return runner.start(id, sessionId, 'model', async () => {
       if (entry.disconnected) await reconnectSession(id, entry);
       const configId = data.configId || 'model';
-      if (lifecycle.isLocked(id, sessionId)) throw new ApplicationError('当前任务进行中，请在任务结束后切换模型或思考深度');
+      if (lifecycle.isLocked(id, sessionId)) throw new ApplicationError('当前任务进行中，请在任务结束后切换模型、思考深度或速度');
       if (configId === 'model') await providerSessions.refreshModelOptions(item, entry, data.value);
       const option = entry.session.configOptions?.find(o => o.id === configId);
       const choices = optionChoices(option);

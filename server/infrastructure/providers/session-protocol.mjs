@@ -1,6 +1,7 @@
 import { applySessionOptions, optionChoices } from '../../../shared/policies/config-options.js';
 import { createProviderModelProtocol } from './model-protocol.mjs';
 import { effortOption } from '../../../shared/policies/reasoning.js';
+import { speedOption } from '../../../shared/policies/speed.js';
 import { sessionTrustAllTools } from '../../../shared/policies/settings.js';
 
 const modelOption = session => session?.configOptions?.find(option => option.id === 'model');
@@ -44,6 +45,7 @@ export function createProviderSessionProtocol({ rpc, acpProcesses, kiroModels, k
     return { ...await rpc(id, 'session/load', {
       sessionId, cwd, nativeSessionId: session?.nativeSessionId, ccrThreads, executionClient: session?.executionClient,
       reasoningEffort: effortOption(session?.configOptions)?.currentValue || entry.settings?.reasoningEffort || undefined,
+      speed: speedOption(session?.configOptions)?.currentValue,
       model: modelOption(session)?.currentValue,
       allowEmpty: allowEmpty || switchedToCodex, mcpServers: [],
       foxBackgroundTool: session?.foxBackgroundTool,

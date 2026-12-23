@@ -6,6 +6,14 @@
 - Kiro V3：使用会话 `configOptions` 中 `thought_level` 类别（兼容 effort/reasoning/thinking 命名）的选项，通过 `session/set_config_option` 的原始 `configId` 和值更新。以切换模型后 CLI 返回的新配置选项为准，不通过提示词冒充深度调节。
 - CLI 未声明支持时不显示可调入口，内部 `default` 不作为深度档位。
 
+## 速度（正常 / 快速）
+
+思考深度右侧的「正 / 快」（正常 / 快速）只作用于当前会话；新会话一律从正常开始，不写入工具或配置模板，也不随跨 CLI 交接或 `/clear` 带走。会话重连后恢复原选择；换到不支持的模型时回到正常。
+
+- Codex：可选项来自 `model/list` 的 `serviceTiers`，通过 `thread/start`、`turn/start` 的 `serviceTier` 发送。正常显式发送 `default`，避免继承终端 `/fast` 写进 `config.toml` 的选择。
+- Claude Code：仅对目录标记 `supportsFastMode` 的模型显示，快速时以 `--settings '{"fastMode":true}'` 启动会话进程。订阅账号的快速用量从额外用量扣费。
+- CCR、Kiro、DeepSeek、Antigravity：未提供此选项，不显示入口。
+
 ## 保存层级
 
 工具 CLI 默认 → 创建配置时复制 → 创建会话时复制。保存位置均为后端已有设置/会话存储，不使用 localStorage。父级后续变化不影响已经创建的子级。
