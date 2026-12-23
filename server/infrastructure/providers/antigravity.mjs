@@ -63,8 +63,8 @@ export function configureAntigravitySessions(adapter, { home, compact, context, 
       update?.sessionUpdate === 'config_option_update' && hasModel(update.configOptions));
     return last?.update.configOptions ?? saved;
   };
-  // /compact runs as a prompt, outside the 120s limit on native RPC methods.
-  if (!compact) adapter.compactTimeoutMs = 300000;
+  // Use the same deadline for native compaction and the /compact prompt.
+  adapter.compactTimeoutMs = 12_000;
   adapter.call = async (method, params = {}) => {
     if (method === 'session/compact' && !compact) {
       return compactSession(call, home, params.sessionId);

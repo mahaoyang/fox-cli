@@ -67,7 +67,7 @@ for (const nativeCompact of [true, false]) {
     rpc: (id, method, params) => processes.get(id).call(method, params),
   });
   await provider.startAcp({ id: 'p', provider: 'antigravity' });
-  assert.equal(processes.get('p').compactTimeoutMs, nativeCompact ? undefined : 300000);
+  assert.equal(processes.get('p').compactTimeoutMs, 12_000);
   const compact = () => processes.get('p').call('session/compact', { sessionId: 's' });
   assert.deepEqual(init.agentCapabilities._meta.fox.extensionMethods, ['session/compact']);
   assert.deepEqual(await compact(), nativeCompact ? { compacted: true, native: true }
