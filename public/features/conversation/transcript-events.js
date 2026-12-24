@@ -1,3 +1,4 @@
+import { estimateTokens } from './output-tokens.js';
 import { toolPaths } from '../../../shared/policies/tool-paths.js';
 import { finishCompactionActivity } from '../../core/session-activity.js';
 import { compactionText } from '../../../shared/policies/compaction.js';
@@ -6,11 +7,6 @@ import { updateMetadata, turnCredits, creditEstimate, applyCreditEstimate } from
 import { contentText } from '../../../shared/policies/content.js';
 
 export function createTranscriptEventHandler({ state, selected, currentModel, setContextUsage, renderUsage, rebuildCommands, setConfigOptions, isReplayingHistory, openModels, activityFor, scheduleMessageRender }) {
-  function estimateTokens(text = '') {
-    if (!text) return 0;
-    const cjk = (text.match(/[\u3000-\u9fff\uf900-\ufaff\uff00-\uffef]/g) || []).length;
-    return Math.max(1, Math.round(cjk * 0.65 + (text.length - cjk) * 0.25));
-  }
   function updateTokenRate(message, { outputTokens, final = false } = {}) {
     if (!message || message.role !== 'assistant' || !message.streamStartedAt) return;
     const elapsedMs = Math.max(final ? 100 : 0, Date.now() - message.streamStartedAt);
@@ -29,6 +25,7 @@ export function createTranscriptEventHandler({ state, selected, currentModel, se
   return function handleUpdate(packet) {
     if (packet.sessionId && packet.sessionId !== selected()?.sessionId) return;
     const u = packet.update || packet; const kind = u.sessionUpdate;
+    const meta = kind === 'session_info_update' ? updateMetadata(u) : undefined;
     const context = readContextUpdate(u, { provider: selected()?.provider, model: currentModel() });
     if (context !== undefined && !packet.historyOnly && !packet.earlierPage) {
       setContextUsage(context, { invalidate: true }); renderUsage();
@@ -52,19 +49,23 @@ export function createTranscriptEventHandler({ state, selected, currentModel, se
       }
       scheduleMessageRender();
     }
-    if (kind === 'session_info_update' && updateMetadata(u).kind === 'output_progress' && !packet.historyOnly && !isReplayingHistory()) {
-      const turn = [...state.messages].reverse().find(m => m.role === 'user');
-      if (turn) { turn.liveTokens = updateMetadata(u).tokens; scheduleMessageRender(); }
+    if (meta?.kind === 'output_progress' && !packet.historyOnly && !isReplayingHistory()) {
+      const turn = state.messages.findLast(m => m.role === 'user');
+      if (turn) { turn.liveTokens = meta.tokens; scheduleMessageRender(); }
     }
-    if (kind === 'session_info_update' && updateMetadata(u).kind === 'context_note') {
+    if (meta?.kind === 'context_note') {
       // Reported once the exchange succeeds; it belongs above the message that started it.
       const at = state.messages.findLastIndex(m => m.role === 'user');
-      state.messages.splice(at < 0 ? state.messages.length : at, 0, { role: 'status', text: updateMetadata(u).text });
+      state.messages.splice(at < 0 ? state.messages.length : at, 0, { role: 'status', text: meta.text });
       scheduleMessageRender();
     }
-    if (kind === 'session_info_update' && updateMetadata(u).kind === 'message_completed') {
-      const message = state.messages.find(m => m.messageId === updateMetadata(u).messageId && m.historyOrigin === packet.historyOrigin);
-      if (message) { message.final = true; if (!packet.historyOnly && !isReplayingHistory()) updateTokenRate(message, { final: true }); }
+    if (meta?.kind === 'message_completed') {
+      const message = state.messages.find(m => m.messageId === meta.messageId && m.historyOrigin === packet.historyOrigin);
+      if (message) {
+        message.final = true;
+        if (!packet.historyOnly && !isReplayingHistory()) updateTokenRate(message, { final: true });
+        scheduleMessageRender();
+      }
     }
     if (kind === 'user_message_chunk' && u._meta?.foxContextNotes) state.messages.push({ role: 'status', text: u._meta.foxContextNotes.map(note => note.text).join('，'), ...(packet.historyOrigin ? { historyOrigin: packet.historyOrigin } : {}) });
     if (kind === 'user_message_chunk') { const text = contentText(packet.historyText ?? u.content); if (text && !(state.messages.at(-1)?.role === 'user' && state.messages.at(-1)?.text === text && state.messages.at(-1)?.historyOrigin === packet.historyOrigin)) { state.messages.push({ role: 'user', text, ...(packet.historyOrigin ? { historyOrigin: packet.historyOrigin } : {}) }); scheduleMessageRender(); } }
@@ -84,8 +85,7 @@ export function createTranscriptEventHandler({ state, selected, currentModel, se
       if (u.rawInput !== undefined) card.input = contentText(u.rawInput);
       scheduleMessageRender();
     }
-    if (kind === 'session_info_update' && updateMetadata(u).kind === 'turn_completion') {
-      const meta = updateMetadata(u);
+    if (meta?.kind === 'turn_completion') {
       const last = state.messages.findLast(m => m.role === 'assistant' && m.historyOrigin === packet.historyOrigin);
       if (last) {
         last.final = true;

@@ -15,7 +15,12 @@ try {
     const { createConversationView } = await import('/features/conversation/conversation-view.js');
     window.item = { id: 'profile', sessionId: 'old', provider: 'kiro' };
     window.state = { messages: [], busy: false };
-    window.view = createConversationView({ state, selected: () => item, renderQueue() {}, isCompacting: () => false, compactElapsed: () => '', aiMarker: () => '', icon: () => '', esc: text => text });
+    window.panelUpdates = [];
+    function syncConversationExtensions(key, messages) {
+      if (key === 'profile:broken-panel') throw new Error('fixture panel failed');
+      panelUpdates.push([key, messages.at(-1)?.text]);
+    }
+    window.view = createConversationView({ state, syncConversationExtensions, selected: () => item, renderQueue() {}, isCompacting: () => false, compactElapsed: () => '', aiMarker: () => '', icon: () => '', esc: text => text });
     view.renderMessages();
     window.oldFinish = view.showHistoryLoading();
   });
@@ -171,5 +176,21 @@ try {
   assert.equal(await page.locator('#scroll-to-bottom').isVisible(), true);
   await page.evaluate(() => { item.sessionId = 'empty-after-scroll'; state.messages = []; view.renderMessages(); });
   assert.equal(await page.locator('#scroll-to-bottom').isVisible(), false, 'switching to an empty session hides scroll-to-bottom');
+  await page.evaluate(() => {
+    item.sessionId = 'before-switch';
+    state.messages = [{ role: 'user', text: 'old' }];
+    view.renderMessages();
+    view.renderMessages();
+    item.sessionId = 'after-switch';
+    state.messages = [{ role: 'user', text: 'new' }];
+  });
+  await page.waitForTimeout(300);
+  assert.deepEqual(await page.evaluate(() => panelUpdates.at(-1)), ['profile:before-switch', 'old'], 'delayed panel update cannot send new messages to the old session');
+  await page.evaluate(() => {
+    item.sessionId = 'broken-panel';
+    state.messages = [{ role: 'user', text: 'core remains available' }];
+    view.renderMessages();
+  });
+  assert.equal(await page.locator('.message-bubble').innerText(), 'core remains available', 'a failed panel cannot interrupt transcript rendering');
   console.log('PASS browser: bounded history paging, no indicator flash, stable frames, session restore, delayed layout, scroll-to-bottom and stale callback isolation');
 } finally { await releaseBrowser(); }
