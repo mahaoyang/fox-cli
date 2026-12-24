@@ -87,6 +87,7 @@ try {
  await page.locator('[data-speed="fast"]').click();
  await page.waitForFunction(()=>document.querySelector('#speed-label').textContent==='快' && !document.querySelector('#current-speed').disabled);
  assert.equal(await color('#speed-label'), await color('#effort-label'));
+ assert.equal(await fontSize('#speed-label'), await fontSize('#model-rate'));
  const second=await api(route+'/sessions',{});
  assert.equal(second.session.configOptions.find(o=>o.id==='speed').currentValue,'standard');
  await api(route+'/select-session',{sessionId:session.sessionId});

@@ -302,7 +302,7 @@ html[data-glass="on"] .scroll-to-bottom {
 :root #model-label, .credit-percent, .usage-status .composer-action > span { color: var(--text); }
 :root .usage-status :is(.session-tools-count, .background-tasks > span) { font-weight: 500; }
 #model-rate, .credit-label, .credit-countdown { opacity: .75; }
-#model-rate, .model-rate-sample, .credit-countdown, #current-speed.is-standard #speed-label { font-size: .9em; }
+#model-rate, .model-rate-sample, .credit-countdown, #speed-label { font-size: .9em; }
 .credit-window + .credit-window { margin-inline-start: 9px; }
 :root :is(#current-effort, #current-speed) { color: var(--text); font-weight: 500; }
 :root #current-speed.is-standard { color: var(--muted); }
