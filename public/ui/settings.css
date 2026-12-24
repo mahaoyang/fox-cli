@@ -230,7 +230,13 @@
 .account-stats { display: grid; gap: var(--space-4); margin-top: var(--space-12); padding-top: var(--space-12); border-top: 1px solid var(--line); }
 .account-stats b { font-size: var(--font-size-12); font-weight: 600; color: var(--text); }
 .account-stats small { font-size: var(--font-size-11); color: var(--muted); }
+.account-stats-head, .account-quota-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 20px; }
+.account-stats-head { justify-content: space-between; }
+.account-stat { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .account-stat-value { color: var(--text); font-variant-numeric: tabular-nums; }
+.account-quota-row .account-stat-value { font-weight: 600; }
+.account-countdown { display: inline-flex; align-items: center; gap: 3px; margin-inline-start: 3px; color: var(--green); font-variant-numeric: tabular-nums; }
+.account-countdown .lucide { width: 1em; height: 1em; }
 
 .modal-card #app-sync-time { width: 24px; height: 24px; min-height: 24px; padding: 0; border-radius: 6px; background: transparent; color: var(--muted); }
 .modal-card #app-sync-time:hover:not(:disabled) { background: color-mix(in oklch, var(--text) 10%, transparent); color: var(--text); }

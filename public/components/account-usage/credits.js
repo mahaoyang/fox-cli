@@ -2,7 +2,13 @@ import { quotaValues, usageAdapter } from './adapters.js';
 import { storeProfileUsage, usageFor } from './profile-quota.js';
 import { $, esc } from '../../ui/dom.js';
 import { api } from '../../core/api.js';
-import { shortTime } from './countdown.js';
+import { exactCountdown, shortTime } from './countdown.js';
+
+function summaryCell(label, value, resetsAt) {
+  const countdown = exactCountdown(resetsAt);
+  return { label, value, countdown, resetTime: countdown ? new Date(resetsAt * 1000).toLocaleString('zh-CN') : '' };
+}
+
 export const accountUsage = {
   read: usageFor,
   row(item) {
@@ -14,9 +20,12 @@ export const accountUsage = {
   },
   summary(item) {
     const usage = usageFor(item.id), adapter = usageAdapter(item.provider);
-    const groups = adapter.groups?.(usage) || [];
-    const cells = adapter.cells(quotaValues(item.provider, usage));
-    if (adapter.groups && !groups.length) cells.push(['额度', '—']);
+    const groups = (adapter.groups?.(usage) || []).map(group => ({
+      name: group.name,
+      cells: group.buckets.map(bucket => summaryCell(bucket.label + '剩余', bucket.remaining, bucket.resetsAt / 1000)),
+    }));
+    const cells = adapter.cells(quotaValues(item.provider, usage), usage).map(cell => summaryCell(...cell));
+    if (adapter.groups && !groups.length) cells.push(summaryCell('额度', '—'));
     return { cells, groups };
   },
 };
@@ -108,6 +117,8 @@ export function createCredits({ state, selected, currentModel, activityFor, focu
     }
   }
   setInterval(() => {
+    // The account being inspected can differ from the active chat, or be offline.
+    if ($('#accounts-modal:not(.hidden) .account-countdown')) renderAccountStats();
     const item = selected();
     if (!item) return;
     const policy = usageAdapter(item.provider).refresh;

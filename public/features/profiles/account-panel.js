@@ -1,7 +1,17 @@
 import { exhausted, usable } from '../navigation/account-pool.js';
 import { profileRow } from '../navigation/profile-row.js';
-import { $, esc, toast } from '../../ui/dom.js';
+import { $, esc, icon, toast } from '../../ui/dom.js';
 import { api } from '../../core/api.js';
+
+function quotaRow(cells, name) {
+  if (!cells.length) return '';
+  const items = cells.map(({ label, value, countdown, resetTime }) => {
+    const reset = countdown ? `<span class="account-countdown" title="${esc(resetTime)} 重置">${icon('clock')}${esc(countdown)}后重置</span>` : '';
+    return `<span class="account-stat">${esc(label)} <span class="account-stat-value">${esc(value || '—')}</span>${reset}</span>`;
+  });
+  return `<small class="account-quota-row">${name ? `<span class="account-stat-value">${esc(name)}</span>` : ''}${items.join('')}</small>`;
+}
+
 // Settings > Accounts: the account list, the selected account's header and summary, and in-place renaming.
 export function createAccountPanel({ accountUsage, state, focused, focusAccount, accountScope, refreshProxyExit, renderAccountStatus, refreshCredits, render }) {
   function renderList() {
@@ -26,16 +36,16 @@ export function createAccountPanel({ accountUsage, state, focused, focusAccount,
     $('#proxy-summary').textContent = item.proxyConfigured ? `${item.proxyType} · ${item.proxyEnabled ? '自动连接' : '已暂停 · 禁止直连'}` : '直连';
     refreshProxyExit(item); renderAccountStatus(); renderAccountStats(item);
   }
+  let lastStats;
   function renderAccountStats(item = focused()) {
     const box = $('#account-stats'); if (!box || !item) return;
     const { cells, groups } = accountUsage?.summary(item) ?? { cells: [], groups: [] };
     const pool = state.instances.filter(usable);
     const rank = usable(item) ? pool.findIndex(p => p.id === item.id) + 1 : 0;
     const open = (item.conversations || []).filter(c => !c.archivedAt).length;
-    cells.push(['池顺位', rank ? `#${rank}` : '—'], ['打开的会话', String(open)]);
-    box.innerHTML = `<b>账号概况</b><small>${cells.map(([label, value]) => `${esc(label)} <span class="account-stat-value">${esc(value || '—')}</span>`).join(' · ')}</small>` +
-      groups.map(group => `<small>${esc(group.name)} · ${group.buckets.map(bucket =>
-        `${esc(bucket.label)}剩余 <span class="account-stat-value">${esc(bucket.remaining)}</span>${bucket.reset ? `（${esc(bucket.reset)} 重置）` : ''}`).join(' · ')}</small>`).join('');
+    const html = `<div class="account-stats-head"><b>账号概况</b><small>池顺位 <span class="account-stat-value">${rank ? `#${rank}` : '—'}</span> · 打开的会话 <span class="account-stat-value">${open}</span></small></div>` +
+      quotaRow(cells) + groups.map(group => quotaRow(group.cells, group.name)).join('');
+    if (html !== lastStats) box.innerHTML = lastStats = html;
   }
   function beginInstanceRename() {
     const item = focused(), heading = $('#instance-title');

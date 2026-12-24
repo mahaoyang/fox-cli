@@ -32,6 +32,8 @@ const quotaLine = (name, remaining, resetsAt) => {
 
 // Rate-limit windows (percent of an allowance that resets), shared by two CLIs.
 function windowed(provider, pickWindows) {
+  const windowFor = (limits, duration) =>
+    [limits?.primary, limits?.secondary].find(candidate => candidate?.windowDurationMins === duration);
   return {
     refreshTitle: '剩余额度\n点击刷新',
     acceptPush: usage => !!accountRateLimits(provider, usage),
@@ -40,7 +42,7 @@ function windowed(provider, pickWindows) {
     quota(usage, now) {
       const limits = accountRateLimits(provider, usage);
       const remaining = duration => {
-        const window = [limits?.primary, limits?.secondary].find(candidate => candidate?.windowDurationMins === duration);
+        const window = windowFor(limits, duration);
         return Number.isFinite(window?.usedPercent) && !quotaResetPassed(window.resetsAt, now) ? codexRemaining(window) : '';
       };
       return { top: remaining(300), bottom: remaining(10080) };
@@ -68,17 +70,23 @@ function windowed(provider, pickWindows) {
       }
       return merged;
     },
-    cells: quota => [['5 小时剩余', quota.top], ['每周剩余', quota.bottom]],
+    cells(quota, usage) {
+      const limits = accountRateLimits(provider, usage);
+      return [
+        ['5 小时剩余', quota.top, windowFor(limits, 300)?.resetsAt],
+        ['每周剩余', quota.bottom, windowFor(limits, 10080)?.resetsAt],
+      ];
+    },
   };
 }
 
-const balance = (label, refreshTitle, describe) => ({
+const balance = (label, refreshTitle, describe, resetAt) => ({
   refreshTitle,
   render(button, usage) {
     if (!usage) { button.textContent = `${label} —`; return ''; }
     return describe(button, usage);
   },
-  cells: quota => [[label === '余额' ? '可用余额' : '剩余积分', quota.bottom]],
+  cells: (quota, usage) => [[label === '余额' ? '可用余额' : '剩余积分', quota.bottom, resetAt?.(usage)]],
 });
 
 function formatCcrPoints(micros) {
@@ -161,7 +169,7 @@ const USAGE_ADAPTERS = {
         left ? `${left}后重置` : '',
         extra.length ? `另有${extra.join('、')}` : '',
       ].filter(Boolean).join('\n');
-    }),
+    }, usage => billingResetSeconds(usage?.billingCycleReset)),
     // An incomplete answer must not replace a good one.
     merge(usage, previous) {
       return previous && creditRemaining(creditAllowance(usage)) == null ? previous : usage;

@@ -21,7 +21,6 @@ export function antigravityQuotaGroups(usage) {
       label: ({ '5h': '5 小时', weekly: '每周' })[bucket.window] || bucket.name,
       remaining: Number.isFinite(bucket.remainingFraction)
         ? Math.max(0, Math.min(1, bucket.remainingFraction)).toLocaleString('zh-CN', { style: 'percent', maximumFractionDigits: 2 }) : '—',
-      reset: bucket.resetsAt ? new Date(bucket.resetsAt).toLocaleString('zh-CN') : '',
     })).sort((a, b) => (quotaWindowOrder[a.window] ?? 2) - (quotaWindowOrder[b.window] ?? 2)),
   }));
 }
