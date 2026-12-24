@@ -23,16 +23,29 @@ try {
   assert.equal(await percentage.textContent(), '12.0%');
   const gaugeWidth = () => page.locator('#context-usage').evaluate(el => el.getBoundingClientRect().width);
   const restingWidth = await gaugeWidth();
-  const shareWidths = await percentage.locator('.context-value').evaluate(el => {
+  const samples = await percentage.locator('.context-value').evaluate(el => {
     const text = el.textContent, button = el.closest('button');
-    const widths = ['', '1.0', '99.9'].map(value => {
+    const suffix = document.createRange();
+    suffix.selectNodeContents(el.nextSibling);
+    const samples = ['', '1.0', '45.0', '99.9', '100.0', '≈45.0'].map(value => {
       el.textContent = value;
-      return button.getBoundingClientRect().width;
+      const pill = getComputedStyle(el, '::before');
+      return {
+        value, width: button.getBoundingClientRect().width, suffixX: suffix.getBoundingClientRect().x,
+        slot: el.getBoundingClientRect().width, pill: parseFloat(pill.width), left: parseFloat(pill.left)
+      };
     });
     el.textContent = text;
-    return widths;
+    return samples;
   });
-  for (const width of shareWidths) assert.ok(Math.abs(width - restingWidth) < 0.5, `unknown and short shares keep the width: ${shareWidths} vs ${restingWidth}`);
+  for (const sample of samples) {
+    assert.equal(sample.left, 0);
+    assert.ok(Math.abs(sample.pill - sample.slot) < 0.5, `pill fills the numeric slot for ${sample.value}`);
+    if (sample.value.length <= 4) {
+      assert.ok(Math.abs(sample.width - restingWidth) < 0.5);
+      assert.equal(sample.suffixX, samples[0].suffixX);
+    }
+  }
   await page.locator('#context-usage.is-compacting').waitFor();
   const waitForPlaceholder = () => page.waitForFunction(() => {
     const share = document.querySelector('.context-percentage');
@@ -46,7 +59,6 @@ try {
     const style = getComputedStyle(el, '::before');
     const range = document.createRange();
     range.selectNodeContents(el.firstChild);
-    range.setStart(el.firstChild, 1); // Last three characters of 12.0 have the width of 1.0.
     return { width: parseFloat(style.width), sample: range.getBoundingClientRect().width, stripes: style.backgroundImage };
   });
   assert.ok(Math.abs(pill.width - pill.sample) < 0.5);

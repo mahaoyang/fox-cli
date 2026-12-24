@@ -229,13 +229,11 @@ html[data-glass="on"] .scroll-to-bottom {
 .context-value { position: relative; text-align: end; transition: -webkit-text-fill-color 200ms ease; }
 .context-value::after { content: '00.0' / ''; display: block; height: 0; overflow: hidden; visibility: hidden; }
 .context-value::before {
-  content: '1.0' / '';
+  content: '';
   position: absolute;
-  inset: 50% 2px auto auto;
+  inset: 50% 0 auto;
   transform: translateY(-50%);
   height: 1cap;
-  overflow: hidden;
-  -webkit-text-fill-color: transparent;
   border-radius: 999px;
   background: repeating-linear-gradient(135deg, color-mix(in oklch, var(--text) 32%, transparent) 0 2px, color-mix(in oklch, var(--text) 16%, transparent) 2px 4px);
   opacity: 0;
