@@ -176,6 +176,13 @@ try {
   assert.equal(await page.locator('#scroll-to-bottom').isVisible(), true);
   await page.evaluate(() => { item.sessionId = 'empty-after-scroll'; state.messages = []; view.renderMessages(); });
   assert.equal(await page.locator('#scroll-to-bottom').isVisible(), false, 'switching to an empty session hides scroll-to-bottom');
+  assert.ok(await page.evaluate(() => {
+    const box = document.querySelector('#messages');
+    item.sessionId = 'continuous-stream';
+    state.messages = Array.from({ length: 50 }, (_, i) => ({ role: 'assistant', messageId: 'new-' + i, text: 'latest ' + i }));
+    view.renderMessages();
+    return box.scrollHeight - box.scrollTop - box.clientHeight < 1;
+  }), 'a saved anchor outside the loaded page falls back to the latest message');
   await page.evaluate(() => {
     item.sessionId = 'before-switch';
     state.messages = [{ role: 'user', text: 'old' }];

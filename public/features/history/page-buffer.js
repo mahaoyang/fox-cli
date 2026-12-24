@@ -1,36 +1,27 @@
-import { api } from '../../core/api.js';
+import { createHistoryCursor } from './pages.js';
 
 const PREFETCH_DEPTH = 2;
 
-export function createHistoryPageBuffer({ isCurrent, url, historyVersion, before }) {
+export function createHistoryPageBuffer({ isCurrent, readPage, historyVersion, before }) {
   const abort = new AbortController();
   const pages = [];
-  let pending, timer, cursor = before, version = historyVersion;
+  const cursor = createHistoryCursor({ readPage, before, historyVersion, signal: abort.signal });
+  let pending, timer;
   function prefetch() {
-    if (abort.signal.aborted || !isCurrent() || cursor == null || pages.length >= PREFETCH_DEPTH || pending || timer) return;
+    if (!cursor.more || !isCurrent() || pages.length >= PREFETCH_DEPTH || pending || timer) return;
     timer = setTimeout(() => {
       timer = undefined;
       void fill();
     }, 40);
   }
   function fill() {
-    if (abort.signal.aborted || !isCurrent() || cursor == null || pages.length >= PREFETCH_DEPTH) return;
+    if (!cursor.more || !isCurrent() || pages.length >= PREFETCH_DEPTH) return;
     if (pending) return pending;
     const run = async () => {
-      const query = new URLSearchParams({ page: '1', before: cursor, historyVersion: version });
-      const response = await api(url + '&' + query, 'GET', undefined, { signal: abort.signal, retry: false });
+      const page = await cursor.next();
       if (!isCurrent() || abort.signal.aborted) return;
-      if (response.stale) {
-        if (response.historyVersion?.split(':')[0] !== version?.split(':')[0]) {
-          cursor = null;
-          return;
-        }
-        version = response.historyVersion;
-        return true;
-      }
-      pages.push(response);
-      cursor = response.before;
-      return true;
+      if (page) pages.push(page);
+      return !!page || cursor.more;
     };
     pending = run().catch(() => false).then(progress => {
       pending = undefined;
@@ -41,7 +32,7 @@ export function createHistoryPageBuffer({ isCurrent, url, historyVersion, before
   }
   return {
     prefetch,
-    get more() { return !abort.signal.aborted && isCurrent() && (pages.length > 0 || cursor != null); },
+    get more() { return !abort.signal.aborted && isCurrent() && (pages.length > 0 || cursor.more); },
     async take() {
       if (!pages.length) {
         clearTimeout(timer); timer = undefined;

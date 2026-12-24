@@ -2,7 +2,7 @@ import { createEmptyChat } from './empty-chat.js';
 import { createBackgroundTasksView } from './background-tasks.js';
 import { transcriptKey } from './transcript-key.js';
 import { createReplyActivity } from './reply-activity.js';
-import { createTranscriptWindow } from './transcript-window.js';
+import { createTranscriptWindow, transcriptView } from './transcript-window.js';
 import { clearTranscript, createTranscriptRenderer, placeLiveRow } from './transcript-renderer.js';
 import { createTranscriptViewport } from './transcript-viewport.js';
 import { $ } from '../../ui/dom.js';
@@ -11,10 +11,12 @@ import { $ } from '../../ui/dom.js';
 export function createConversationView({ onModelLock, insertBackgroundTask, syncConversationExtensions, renderSessionUsage, hasEarlierHistory = () => false, loadEarlierHistory, quiet = () => false, state, selected, renderQueue, isCompacting, compactElapsed, aiMarker, esc }) {
   const renderBackgroundTasks = createBackgroundTasksView(onModelLock, insertBackgroundTask);
   const transcriptWindow = createTranscriptWindow();
+  const box = $('#messages');
+  const currentView = () => transcriptView(box.clientHeight, box.clientWidth, quiet());
   let replayingHistory = false;
   let loadingEarlier = null, historyRequest = null, owner, source;
   let messageRenderFrame, earlierTimer;
-  const renderActivity = createReplyActivity({ box: $('#messages'), aiMarker, esc, compactElapsed, scheduleMessageRender });
+  const renderActivity = createReplyActivity({ box, aiMarker, esc, compactElapsed, scheduleMessageRender });
   let lastSent, rendered = { messages: [], length: 0 };
   let panelOwner, lastPanelSyncAt = 0, panelSyncTimer = null;
   const scrollToBottomButton = $('#scroll-to-bottom');
@@ -25,7 +27,7 @@ export function createConversationView({ onModelLock, insertBackgroundTask, sync
     scrollToBottomButton.setAttribute('aria-hidden', String(!visible));
     scrollToBottomButton.tabIndex = visible ? 0 : -1;
   }
-  const viewport = createTranscriptViewport($('#messages'), {
+  const viewport = createTranscriptViewport(box, {
     onPositionChange: ({ atBottom }) => syncScrollToBottom(atBottom),
   });
   scrollToBottomButton?.addEventListener('click', () => viewport.scrollToBottom());
@@ -79,8 +81,8 @@ export function createConversationView({ onModelLock, insertBackgroundTask, sync
   function updateLoading() {
     const earlier = loadingEarlier?.owner === currentOwner() && loadingEarlier.messages === state.messages;
     const restoring = historyRequest?.owner === currentOwner();
-    if (earlier || restoring) $('#messages').setAttribute('aria-busy', 'true');
-    else $('#messages').removeAttribute('aria-busy');
+    if (earlier || restoring) box.setAttribute('aria-busy', 'true');
+    else box.removeAttribute('aria-busy');
     if (!earlier && !restoring) {
       clearTimeout(loadingTimer); loadingTimer = null;
       historyLoading.classList.add('hidden');
@@ -99,7 +101,7 @@ export function createConversationView({ onModelLock, insertBackgroundTask, sync
     }
     if (source !== state.messages) {
       source = state.messages;
-      $('#messages').dataset.historyStart = '0';
+      box.dataset.historyStart = '0';
     }
     updateLoading();
   }
@@ -115,7 +117,6 @@ export function createConversationView({ onModelLock, insertBackgroundTask, sync
   }
   // Load one more window only while the user is near the top; never page through the whole history unprompted.
   function loadEarlier() {
-    const box = $('#messages');
     syncSource();
     const local = Number(box.dataset.historyStart);
     if (loadingEarlier || box.scrollTop > Math.max(240, box.clientHeight / 2) || (!local && !hasEarlierHistory())) return;
@@ -125,7 +126,7 @@ export function createConversationView({ onModelLock, insertBackgroundTask, sync
       if (loadingEarlier !== request) return;
       try {
         if (currentOwner() !== request.owner || state.messages !== request.messages) return;
-        if (local) transcriptWindow.more(request.messages, box.clientHeight, box.clientWidth);
+        if (local) transcriptWindow.more(request.messages, currentView());
         else if (!await loadEarlierHistory?.()) return;
         if (loadingEarlier !== request || currentOwner() !== request.owner) return;
         request.messages = state.messages;
@@ -137,10 +138,10 @@ export function createConversationView({ onModelLock, insertBackgroundTask, sync
       }
     }, 0));
   }
-  $('#messages').addEventListener('scroll', () => loadEarlier(), { passive: true });
+  box.addEventListener('scroll', () => loadEarlier(), { passive: true });
 
   function scheduleEarlier() {
-    if (!Number($('#messages').dataset.historyStart) && !hasEarlierHistory()) {
+    if (!Number(box.dataset.historyStart) && !hasEarlierHistory()) {
       clearTimeout(earlierTimer); earlierTimer = null;
       return;
     }
@@ -192,8 +193,8 @@ export function createConversationView({ onModelLock, insertBackgroundTask, sync
     const item = selected();
     renderSessionUsage?.(item, state.messages);
 
-    const box = $('#messages');
-    const historyStart = transcriptWindow.range(state.messages, box.clientHeight, box.clientWidth, currentOwner(), position?.key);
+    const view = currentView();
+    const historyStart = transcriptWindow.range(state.messages, view, key, position?.key);
     box.dataset.historyStart = historyStart;
     const pending = renderActivity({ messages: state.messages, busy: state.busy, owner: key, turn: sent, compacting: state.busy && isCompacting() });
     if (!state.messages.length) {
@@ -212,7 +213,7 @@ export function createConversationView({ onModelLock, insertBackgroundTask, sync
       return;
     }
     updateTranscript(box, state.messages, historyStart, {
-      busy: state.busy, owner: key, profileId: item?.id, sessionId: item?.sessionId, quiet: quiet(), pending,
+      busy: state.busy, owner: key, profileId: item?.id, sessionId: item?.sessionId, quiet: view.quiet, pending,
     });
     viewport.end();
     scheduleEarlier();
@@ -223,12 +224,14 @@ export function createConversationView({ onModelLock, insertBackgroundTask, sync
     renderMessages,
     queueTranscript: {
       beforeChange: () => viewport.glide(),
-      placeLiveRow: () => placeLiveRow($('#messages')),
+      placeLiveRow: () => placeLiveRow(box),
       rendered: () => rendered,
     },
     scheduleMessageRender,
     replayHistory,
     showHistoryLoading,
+    // How much history the current mode needs, and whether the reader left the bottom.
+    historyView: () => ({ filled: currentView().filled, reading: viewport.position?.bottom === false }),
     get isReplayingHistory() { return replayingHistory; },
   };
 }

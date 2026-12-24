@@ -36,7 +36,7 @@ try {
   const operations = [];
   await page.route('**/background-fixture', route => route.fulfill({
     contentType: 'text/html',
-    body: '<button id="background-tasks"><span></span></button>',
+    body: '<button id="background-tasks" style="margin-top: 500px"><span></span></button>',
   }));
   await page.route('**' + listPath + '*', async route => {
     const request = route.request();
@@ -56,6 +56,7 @@ try {
     return route.fulfill({ json: { stopped: true } });
   });
   await page.goto(base + '/background-fixture');
+  await page.addStyleTag({ url: '/ui/session-tools.css' });
   await page.evaluate(async () => {
     window.renderBackgroundTasks = (await import('/features/conversation/background-tasks.js')).createBackgroundTasksView(scope => { window.modelLock = scope; });
     window.renderBackgroundTasks(undefined, 0);
@@ -108,6 +109,9 @@ try {
   await trigger.click();
   await dialog.getByText('持久预览', { exact: true }).waitFor();
   await dialog.getByText(/视频制作 · 运行中 · Ubuntu$/).waitFor();
+  const titleBox = await dialog.getByText('持久预览', { exact: true }).boundingBox();
+  const metaBox = await dialog.getByText(/视频制作 · 运行中/).boundingBox();
+  assert.ok(metaBox.y >= titleBox.y + titleBox.height, 'metadata sits below the title instead of squeezing it');
   const outputRequested = page.waitForRequest(request => request.method() === 'POST' && request.url().endsWith(listPath));
   await dialog.getByRole('button', { name: '查看输出' }).click();
   await outputRequested;

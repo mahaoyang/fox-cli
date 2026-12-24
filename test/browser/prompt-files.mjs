@@ -217,9 +217,24 @@ try {
  assert.ok(await input.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
  await page.setViewportSize({width:1200,height:900});
 
- await input.fill('persist '+workspaceToken);await page.waitForTimeout(650);await page.reload();
- await page.waitForFunction(token=>document.querySelector('#prompt-input').value==='persist '+token,workspaceToken);
+ await input.fill('persist');
+ await input.press('End');
+ await input.press('Shift+Enter');
+ await page.keyboard.insertText(workspaceToken);
+ assert.equal(await input.evaluate(el => el.value), 'persist\n' + workspaceToken);
+ await page.waitForTimeout(650);
+ await page.reload();
+ await page.waitForFunction(token=>document.querySelector('#prompt-input').value==='persist\n'+token,workspaceToken);
+ const attachmentOffset = el => {
+   const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+   while (walker.nextNode() && !walker.currentNode.textContent.includes('persist')) {}
+   const range = new Range();
+   range.selectNodeContents(walker.currentNode);
+   return el.querySelector('.prompt-file svg').getBoundingClientRect().left - range.getBoundingClientRect().left;
+ };
+ assert.ok(Math.abs(await input.evaluate(attachmentOffset)) < 1, 'an attachment after a newline aligns with editor text');
  await input.press('Enter');await page.waitForFunction(token=>[...document.querySelectorAll('.message.user')].some(e=>e.textContent.includes('persist') && [...e.querySelectorAll('.prompt-file')].some(chip=>chip.dataset.token===token)),workspaceToken);
+ assert.ok(Math.abs(await page.locator('.message.user .message-bubble').last().evaluate(attachmentOffset)) < 1, 'sent attachments align with the message text');
  await page.mouse.move(0,0);await page.locator('.message.user .prompt-file').last().hover();
  await page.locator('.file-preview:not(.hidden) pre').waitFor();
  assert.equal(await page.locator('.file-preview-path').textContent(),path.join(session.session.cwd,'nested','example.txt'));

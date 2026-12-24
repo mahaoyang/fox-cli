@@ -1,6 +1,11 @@
+// select-session and session-transcript use different names for page offsets.
+function normalizeSnapshot({ start, before, ...entry }) {
+  return { ...entry, historyStart: entry.historyStart ?? start, historyBefore: entry.historyBefore ?? before ?? null };
+}
+
 // Keep rendering live packets while a read is pending. Only a full replacement
 // needs the tail that arrived after the server took its snapshot.
-export function createHistorySnapshot({ currentView, readPage }) {
+export function createHistorySnapshot({ currentView, readPage, completePage }) {
   let active, applied;
   function record(packet) {
     // An HTTP page can also overtake the corresponding stream events.
@@ -17,18 +22,26 @@ export function createHistorySnapshot({ currentView, readPage }) {
     return true;
   }
   async function read(sessionId, request) {
+    active?.extension?.abort();
     const pending = { sessionId, current: currentView(), packets: [] };
     active = pending;
     try {
-      let snapshot = await request();
+      async function readSnapshot(fetchPage) {
+        const entry = normalizeSnapshot(await fetchPage());
+        if (!completePage || !Array.isArray(entry.events) || entry.historyBefore == null ||
+            active !== pending || !pending.current()) return entry;
+        pending.extension = new AbortController();
+        return completePage(sessionId, entry, pending.extension.signal);
+      }
+      let snapshot = await readSnapshot(request);
       while (active === pending && pending.current()) {
         const [epoch, revision] = snapshot.historyVersion?.split(':') || [];
         const changed = pending.packets.some(packet => packet.historyVersion && packet.historyVersion.split(':')[0] !== epoch);
         if (changed || pending.overflow) {
           pending.packets = [];
           pending.overflow = false;
-          const page = await readPage(sessionId);
-          snapshot = { ...snapshot, ...page, historyStart: page.start, historyBefore: page.before };
+          const page = await readSnapshot(() => readPage(sessionId));
+          snapshot = { ...snapshot, ...page };
           continue;
         }
         if (!Array.isArray(snapshot.events)) return snapshot;

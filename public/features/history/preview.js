@@ -1,6 +1,6 @@
 import { bindMessagePaths } from '../conversation/local-paths.js';
 import { $ } from '../../ui/dom.js';
-import { api } from '../../core/api.js';
+import { historyPageReader } from './pages.js';
 import { joinUserRuns } from '../conversation/user-runs.js';
 import { renderTranscriptMessage, enhanceTranscript } from '../conversation/transcript.js';
 import { createHistoryPageBuffer } from './page-buffer.js';
@@ -18,13 +18,13 @@ export function initHistoryPreview() {
     const current = target; loading = true;
     status.textContent = '加载中…'; status.classList.add('is-loading');
     try {
-      const url = `/api/instances/${current.profileId}/session-preview?sessionId=${encodeURIComponent(current.sessionId)}`;
+      const readPage = historyPageReader(`/api/instances/${current.profileId}/session-preview?sessionId=${encodeURIComponent(current.sessionId)}`);
       const data = initial
-        ? await api(url + '&page=1', 'GET', undefined, { signal: current.abort.signal })
+        ? await readPage({ signal: current.abort.signal })
         : await buffer.take();
       if (target !== current) return;
       if (!data) throw new Error('更早消息加载失败');
-      if (initial) buffer = createHistoryPageBuffer({ isCurrent: () => target === current, url,
+      if (initial) buffer = createHistoryPageBuffer({ isCurrent: () => target === current, readPage,
         historyVersion: data.historyVersion, before: data.before });
       status.onclick = null;
       $('#history-preview-title').textContent = data.title || '会话预览';

@@ -40,10 +40,12 @@ function taskRow(task, request, output = element('pre')) {
   const label = element('span', '', [name, port].filter(Boolean).join(' · '));
   // The command is only a hint: enough to recognise it, never a block in the panel.
   label.title = command.length > 160 ? `${command.slice(0, 160)}…` : command;
-  row.append(label);
+  const info = element('div', 'background-task-info');
+  info.append(label);
+  row.append(info);
   if (task.durable) {
     const result = task.exitCode > 0 ? `退出码 ${task.exitCode}` : task.status === 'failed' ? task.signal : '';
-    row.append(element('small', 'settings-note', [task.source, durableKind[task.kind], durableStatus[task.status], result, task.environment].filter(Boolean).join(' · ')));
+    info.append(element('small', 'settings-note', [task.source, durableKind[task.kind], durableStatus[task.status], result, task.environment].filter(Boolean).join(' · ')));
   }
   for (const [action, hint, icon] of [['output', '查看输出', 'terminal'], ['stop', '结束', 'square']]) {
     if (!task.actions.includes(action)) continue;
@@ -65,7 +67,7 @@ function taskRow(task, request, output = element('pre')) {
     };
     row.append(button);
   }
-  if (!task.actions.length) row.append(element('small', 'settings-note', '此 CLI 不支持查看或结束'));
+  if (!task.actions.length) info.append(element('small', 'settings-note', '此 CLI 不支持查看或结束'));
   row.append(output);
   return row;
 }

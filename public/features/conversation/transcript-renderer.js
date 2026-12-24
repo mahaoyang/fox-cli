@@ -1,6 +1,7 @@
 import { createTranscriptViewCache } from './transcript-view-cache.js';
 import { updatePendingRow, updateTranscriptRow } from './transcript-update.js';
-import { createStepGroups, isProcess } from './step-groups.js';
+import { createStepGroups } from './step-groups.js';
+import { isProcess } from './transcript-window.js';
 import { bindMessagePaths } from './local-paths.js';
 import { transcriptKey } from './transcript-key.js';
 import { joinUserRuns } from './user-runs.js';

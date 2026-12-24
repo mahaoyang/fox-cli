@@ -2,7 +2,7 @@ import { createTranscriptViewCache } from './transcript-view-cache.js';
 // One owner for transcript positioning, including delayed layout and session restores.
 export function createTranscriptViewport(box, { onPositionChange } = {}) {
   const positions = createTranscriptViewCache();
-  let owner, position, reading, lastTop = box.scrollTop, lastAtBottom = true;
+  let owner, position, reading, switched = false, lastTop = box.scrollTop, lastAtBottom = true;
   box.style.overflowAnchor = 'none';
   box.style.scrollBehavior = 'auto';
   const top = node => node.getBoundingClientRect().top - box.getBoundingClientRect().top;
@@ -14,7 +14,7 @@ export function createTranscriptViewport(box, { onPositionChange } = {}) {
     onPositionChange?.({ atBottom: next });
   }
   function capture() {
-    const node = [...box.children].find(node => node.dataset.messageKey && node.getBoundingClientRect().bottom > box.getBoundingClientRect().top);
+    const node = [...box.children].find(node => node.dataset.messageKey && node.offsetHeight && node.getBoundingClientRect().bottom > box.getBoundingClientRect().top);
     // A short open section may still be within the normal bottom threshold.
     if (reading && (!box.contains(reading) || !reading.matches('details[open], .quiet-more[aria-expanded="true"]'))) {
       reading = null;
@@ -60,12 +60,19 @@ export function createTranscriptViewport(box, { onPositionChange } = {}) {
     if (!position || !box.querySelector('[data-message-key]')) { emit(); return; }
     if (position.bottom) box.scrollTop = box.scrollHeight;
     else {
-      const node = [...box.children].find(node => node.dataset.messageKey === position.key);
+      const rows = [...box.children];
+      const anchor = rows.find(node => node.dataset.messageKey === position.key);
+      // A quiet mode can hide the saved row. Prefer the next visible message.
+      let node = anchor;
+      while (node && (!node.dataset.messageKey || !node.offsetHeight)) node = node.nextElementSibling;
+      const joined = !anchor && rows.find(row => row.joinedKeys?.includes(position.key));
       if (node) box.scrollTop += top(node) - position.offset;
-      else {
-        // The row was joined into an earlier one: its text now ends that row, so keep the bottom edge in place.
-        const row = [...box.children].find(node => node.joinedKeys?.includes(position.key));
-        if (row) box.scrollTop += top(row) + row.offsetHeight - position.offset - position.height;
+      else if (joined) {
+        // The joined text ends the row, so preserve its bottom edge.
+        box.scrollTop += top(joined) + joined.offsetHeight - position.offset - position.height;
+      } else if (switched || anchor) {
+        position = { bottom: true };
+        box.scrollTop = box.scrollHeight;
       }
     }
     lastTop = box.scrollTop;
@@ -119,6 +126,7 @@ export function createTranscriptViewport(box, { onPositionChange } = {}) {
         if (owner != null && position) positions.save(owner, position);
         reading = null; owner = key;
         position = saved || { bottom: true };
+        switched = true;
       } else if (box.querySelector('[data-message-key]')) remember();
       return position;
     },
@@ -127,6 +135,7 @@ export function createTranscriptViewport(box, { onPositionChange } = {}) {
       restore();
       finishGlide();
       observeRows();
+      if (box.querySelector('[data-message-key]')) switched = false;
       remember();
     },
     scrollToBottom() {

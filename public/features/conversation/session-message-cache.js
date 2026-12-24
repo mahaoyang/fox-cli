@@ -1,8 +1,9 @@
 // Bounded FIFO cache for already replayed transcript messages. It owns only
 // cache bookkeeping; session loading and server revision checks stay in the
 // application flow that composes it.
-export function createSessionMessageCache({ maxEntries = 8, maxBytes = 12 * 1024 * 1024 } = {}) {
+export function createSessionMessageCache({ maxEntries = 8, maxMessages = 800, maxBytes = 12 * 1024 * 1024 } = {}) {
   if (!Number.isInteger(maxEntries) || maxEntries < 1) throw new TypeError('maxEntries must be a positive integer');
+  if (!Number.isInteger(maxMessages) || maxMessages < 1) throw new TypeError('maxMessages must be a positive integer');
   if (!Number.isFinite(maxBytes) || maxBytes < 1) throw new TypeError('maxBytes must be positive');
 
   const entries = new Map();
@@ -37,8 +38,9 @@ export function createSessionMessageCache({ maxEntries = 8, maxBytes = 12 * 1024
 
   function set(key, messages, historyVersion, before, contextUsage) {
     remove(key);
+    if (!Array.isArray(messages) || messages.length > maxMessages) return false;
     const weight = estimate(messages);
-    if (!Array.isArray(messages) || weight > maxBytes) return false;
+    if (weight > maxBytes) return false;
     entries.set(key, { messages, historyVersion, before, contextUsage, bytes: weight });
     bytes += weight;
     while (entries.size > maxEntries || bytes > maxBytes) remove(entries.keys().next().value);

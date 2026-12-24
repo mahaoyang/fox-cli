@@ -279,18 +279,15 @@ html[data-glass="on"] .scroll-to-bottom {
 .prompt-history-dialog { width: min(720px, 90vw); max-height: 80vh; overflow: auto; background: var(--bg); color: var(--text); padding: 20px; }
 }
 
-/* A background task is one tinted strip: icon, text, rounded ends. The text stays plain editable text, so its tint is a
-   highlight, as tall as the text itself; the end caps are inline without block padding so that they match it. */
-.prompt-editor { --task-tint: color-mix(in srgb, var(--green) 14%, transparent); }
-.prompt-line-start:empty { display: inline-block; width: 3px; height: 1em; }
-.bg-task-open, .bg-task-close { display: inline-block; line-height: 1.3; background: var(--task-tint); color: var(--green); user-select: auto; }
-.bg-task-open { margin-inline-start: 2px; padding-inline: 5px; border-radius: 5px 0 0 5px; }
-.bg-task-close { margin-inline-end: 2px; padding-inline-end: 3px; border-radius: 0 5px 5px 0; }
+/* A background task reads like a command: green icon and text, no fill. The body stays plain editable text coloured by a
+   highlight, whose background could never line up with the inline controls at each end. */
+.prompt-line-start:empty { display: inline-block; width: 3px; height: 1em; margin-inline-end: -3px; }
+.bg-task-open, .bg-task-close { display: inline-block; line-height: 1.3; padding-inline-end: 6px; color: var(--green); user-select: auto; }
 .bg-task-open .lucide, .background-tag > .lucide { width: 1.1em; height: 1.1em; vertical-align: -.21em; }
-.bg-task-close.is-empty::before { content: attr(data-placeholder); color: color-mix(in srgb, var(--green) 60%, transparent); pointer-events: none; }
-.prompt-editor::highlight(fox-task-body) { background-color: var(--task-tint); }
-.background-tag { margin-inline: 2px; padding: 2px 7px 2px 6px; border-radius: 6px; background: color-mix(in srgb, var(--green) 14%, transparent); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
-.background-tag > .lucide { margin-inline-end: 5px; color: var(--green); }
+.bg-task-close.is-empty::before { content: attr(data-placeholder); color: var(--muted); pointer-events: none; }
+.prompt-editor::highlight(fox-task-body) { color: var(--green); }
+.background-tag { margin-inline-end: 6px; color: var(--green); }
+.background-tag > .lucide { margin-inline-end: 6px; }
 
 /* Placeholder gets breathing room from the caret. */
 .composer-input .prompt-placeholder { padding-left: 2px; }

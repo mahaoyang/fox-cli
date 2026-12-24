@@ -159,6 +159,7 @@ const {
   renderMessages: (...args) => renderMessages(...args), renderSessions, renderUsage, replayHistory,
   resetLogin, resources, restoreLogin, selected, setConfigOptions, setContextUsage, setStatus,
   showHistoryLoading: () => conversationView.showHistoryLoading(),
+  historyView: () => conversationView.historyView(),
   closeSlashSearch: () => slashSearch.close(), state, syncFocusEvents,
 });
 const {

@@ -1,10 +1,17 @@
 /* Attachments: shared structure, paper skin, then semantic states. */
 @layer paper {
-.composer-input .prompt-editor { grid-area: 1 / 2; min-width: 0px; width: 100%; min-height: 2lh; max-height: 5lh; overflow: hidden; outline: none; border: 0px; background: transparent; color: var(--text); font: var(--font-size-12)/1.85 var(--sans); white-space: pre-wrap; overflow-wrap: anywhere; cursor: text; padding: 0px; }
+/* Reserve space for the attachment fill inside the clipped editor without moving text. */
+.prompt-file, .prompt-editor { --chip-bleed: 4px; }
+.composer-input .prompt-editor {
+  grid-area: 1 / 2; min-width: 0; width: calc(100% + var(--chip-bleed)); box-sizing: border-box;
+  margin-inline-start: calc(-1 * var(--chip-bleed)); padding: 0; padding-inline-start: var(--chip-bleed);
+  min-height: 2lh; max-height: 5lh; overflow: hidden; outline: none; border: 0; background: transparent;
+  color: var(--text); font: var(--font-size-12)/1.85 var(--sans); white-space: pre-wrap; overflow-wrap: anywhere; cursor: text;
+}
 .composer-input .prompt-editor.is-height-limited { overflow-y: auto; }
 .composer-input .prompt-editor.is-empty + .prompt-placeholder { display: block; }
 .prompt-editor[aria-disabled="true"] { opacity: 0.6; cursor: default; }
-.prompt-file { display: inline-flex; align-items: baseline; gap: 0.3em; max-width: min(220px, 85%); height: auto; box-sizing: border-box; margin: 0 0.2em; padding: 0.06em 0.38em 0.14em; border: 0px; border-radius: var(--radius-4); background: color-mix(in srgb,var(--attachment-link) 4%,transparent); color: var(--attachment-link); text-decoration: none; vertical-align: baseline; white-space: nowrap; user-select: all; cursor: default; font: inherit; line-height: 1.25; }
+.prompt-file { display: inline-flex; align-items: baseline; gap: 0.3em; max-width: min(220px, 85%); height: auto; box-sizing: border-box; margin-inline-start: calc(-1 * var(--chip-bleed)); padding: 0.06em var(--chip-bleed) 0.14em; border: 0px; border-radius: var(--radius-4); background: color-mix(in srgb,var(--attachment-link) 4%,transparent); color: var(--attachment-link); text-decoration: none; vertical-align: baseline; white-space: nowrap; user-select: all; cursor: default; font: inherit; line-height: 1.25; }
 /* Align SVG bottoms with the filename baseline, then center on the visible letters. */
 .prompt-file svg { --icon-size: 0.88em; width: var(--icon-size); height: var(--icon-size); display: block; flex: 0 0 auto; align-self: baseline; color: currentcolor; position: relative; top: calc(var(--icon-size) / 2 - (1cap + 1ex) / 4); }
 .prompt-file[data-cjk] svg { top: calc(var(--icon-size) / 2 - var(--chip-cjk-center, 0.38em)); }

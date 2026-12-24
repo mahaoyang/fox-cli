@@ -1,21 +1,54 @@
+import { previewMessages } from '../../../shared/policies/history-preview.js';
 import { transcriptKey } from './transcript-key.js';
 
-// Bound initial Markdown/DOM work by approximate visual rows, not chunk count.
-export function createTranscriptWindow() {
-  let source, start = 0, hadMessages = false;
-  const rows = (message, columns) => 2 + String(message.text || message.output || message.input || '').split('\n').reduce((sum, line) => sum + Math.max(1, Math.ceil(line.length / columns)), 0);
-  function earlier(messages, end, budget, columns) {
-    let used = 0, index = Math.min(end, messages.length);
-    while (index > 0 && used < budget) used += rows(messages[--index], columns);
-    return index;
+// Hidden steps cost no height but still cost DOM nodes.
+const MAX_MESSAGES = 720;
+export const isProcess = message => message?.role === 'tool' || message?.role === 'thought';
+
+function measure(messages, end, budget, { columns, quiet }) {
+  let rows = 0, index = Math.min(end, messages.length);
+  const floor = Math.max(0, index - MAX_MESSAGES);
+  while (index > floor && rows < budget) {
+    const message = messages[--index];
+    if (isProcess(message)) {
+      if (quiet !== 'hide' && !(quiet && isProcess(messages[index + 1]))) rows += 2;
+      continue;
+    }
+    rows += 2;
+    for (const line of String(message.text || message.output || message.input || '').split('\n')) {
+      rows += Math.max(1, Math.ceil(line.length / columns));
+      if (rows >= budget) break;
+    }
   }
+  return { index, rows };
+}
+
+// Network reads and local rendering use the same estimate. Keep a slightly
+// larger local window so scrolling can reveal already loaded messages.
+export function transcriptView(height, width, quiet = false) {
+  const view = { columns: Math.max(25, Math.floor(width / 8)), quiet };
+  const lines = Math.ceil(height / 22);
+  const target = Math.max(40, Math.ceil(height / 22 * 2.5));
   return {
-    range(messages, height, width, owner = messages, anchorKey) {
-      if (owner !== source || !hadMessages || start >= messages.length) {
-        source = owner;
-        const budget = Math.max(60, Math.min(150, Math.ceil(height / 22) * 3));
-        start = earlier(messages, messages.length, budget, Math.max(25, Math.floor(width / 8)));
+    ...view, initial: Math.max(60, Math.min(150, lines * 3)), more: Math.max(60, lines * 2),
+    filled(events) {
+      const messages = previewMessages(events, { includeToolDetails: false });
+      return measure(messages, messages.length, target, view).rows >= target;
+    },
+  };
+}
+
+export function createTranscriptWindow() {
+  let source, list, mode, start = 0, hadMessages = false;
+  return {
+    range(messages, view, owner = messages, anchorKey) {
+      const reset = owner !== source || !hadMessages || start >= messages.length;
+      // A replacement or a mode change can leave too little visible after the old start.
+      if (reset || list !== messages || mode !== view.quiet) {
+        const next = measure(messages, messages.length, view.initial, view).index;
+        start = reset ? next : Math.min(start, next);
       }
+      source = owner; list = messages; mode = view.quiet;
       hadMessages = messages.length > 0;
       if (anchorKey != null) {
         const anchor = messages.findIndex((message, index) => transcriptKey(message, index) === anchorKey);
@@ -23,8 +56,8 @@ export function createTranscriptWindow() {
       }
       return start;
     },
-    more(messages, height, width) {
-      start = earlier(messages, start, Math.max(60, Math.ceil(height / 22) * 2), Math.max(25, Math.floor(width / 8)));
+    more(messages, view) {
+      start = measure(messages, start, view.more, view).index;
       return start;
     },
   };

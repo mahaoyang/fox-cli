@@ -2,22 +2,34 @@ import { beginConnection } from '../../core/connection-state.js';
 import { $, toast } from '../../ui/dom.js';
 import { api } from '../../core/api.js';
 import { createHistorySnapshot } from '../history/snapshot.js';
+import { completeHistoryPage, historyPageReader } from '../history/pages.js';
 import { createHistoryPageBuffer } from '../history/page-buffer.js';
 import { createHistoryRestoreQueue } from '../history/restore-queue.js';
 import { createSessionMessageCache } from '../conversation/session-message-cache.js';
 
 // Opening a session: restores its history and work state, connects the CLI, and keeps overlapping loads from racing each other.
-export function createSessionLoading({ acceptInit, acceptSession, applyPendingModelOptions, connectEvents, conversationScope, drainQueue, ensureConnected, persistChatWork, refreshCredits, refreshProfileModels, rememberActiveTab, render, renderCreditPlaceholder, renderMessages, renderSessions, renderUsage, replayHistory, resetLogin, resources, restoreLogin, selected, setConfigOptions, setContextUsage, setStatus, showHistoryLoading, closeSlashSearch, state, syncFocusEvents }) {
+export function createSessionLoading({ acceptInit, acceptSession, applyPendingModelOptions, connectEvents, conversationScope, drainQueue, ensureConnected, persistChatWork, refreshCredits, refreshProfileModels, rememberActiveTab, render, renderCreditPlaceholder, renderMessages, renderSessions, renderUsage, replayHistory, resetLogin, resources, restoreLogin, selected, setConfigOptions, setContextUsage, setStatus, showHistoryLoading, historyView, closeSlashSearch, state, syncFocusEvents }) {
   const sessionLoads = new Map();
   const historyQueue = createHistoryRestoreQueue({ showHistoryLoading });
-  const messageCache = createSessionMessageCache({ maxEntries: 8, maxBytes: 12 * 1024 * 1024 });
+  const messageCache = createSessionMessageCache();
   let transcript, buffer;
+  const cacheKey = (profileId, sessionId) => `${profileId}:${sessionId}`;
+  const transcriptReader = (profileId, sessionId) =>
+    historyPageReader(`/api/instances/${profileId}/session-transcript?sessionId=${encodeURIComponent(sessionId)}`);
   function readPage(sessionId, historyVersion) {
-    const query = new URLSearchParams({ sessionId, page: '1' });
-    if (historyVersion) query.set('historyVersion', historyVersion);
-    return api(`/api/instances/${selected().id}/session-transcript?${query}`, 'GET', undefined, { signal: conversationScope.signal() });
+    return transcriptReader(selected().id, sessionId)({ historyVersion, signal: conversationScope.signal() });
   }
-  const history = createHistorySnapshot({ currentView: conversationScope.capture, readPage });
+  const history = createHistorySnapshot({
+    currentView: conversationScope.capture, readPage,
+    completePage(sessionId, snapshot, signal) {
+      const profileId = selected().id;
+      const { filled, reading } = historyView();
+      // A null cursor on an existing transcript means the reader has reached the beginning.
+      const coverFrom = reading && transcript?.key === cacheKey(profileId, sessionId) ? transcript.before ?? 0 : undefined;
+      return completeHistoryPage(snapshot, { filled, coverFrom, signal: AbortSignal.any([signal, conversationScope.signal()]),
+        readPage: transcriptReader(profileId, sessionId) });
+    },
+  });
   async function recoverTranscript() {
     const sessionId = selected()?.sessionId;
     if (!sessionId) return;
@@ -35,7 +47,7 @@ export function createSessionLoading({ acceptInit, acceptSession, applyPendingMo
     if (transcript.before == null) return;
     buffer = createHistoryPageBuffer({
       isCurrent: conversationScope.capture(),
-      url: `/api/instances/${item.id}/session-transcript?sessionId=${encodeURIComponent(sessionId)}`,
+      readPage: transcriptReader(item.id, sessionId),
       before: transcript.before,
       historyVersion: transcript?.historyVersion,
     });
@@ -52,17 +64,14 @@ export function createSessionLoading({ acceptInit, acceptSession, applyPendingMo
   function replaceHistory(snapshot) {
     if (!Array.isArray(snapshot.events)) return;
     const item = selected();
-    restoreTranscript({ ...snapshot, historyStart: snapshot.historyStart ?? snapshot.start,
-      historyBefore: snapshot.historyBefore ?? snapshot.before }, item, item.sessionId);
+    restoreTranscript(snapshot, item, item.sessionId);
     buffer?.prefetch();
   }
-  const cacheKey = (profileId, sessionId) => `${profileId}:${sessionId}`;
   function saveTranscript(item, sessionId) {
     if (!item || !sessionId || !Array.isArray(state.messages)) return;
     const key = cacheKey(item.id, sessionId);
     if (transcript?.key === key) {
-      const messages = state.messages;
-      if (messages.length <= 120) messageCache.set(key, messages, transcript.historyVersion, transcript.before, transcript.contextUsage);
+      messageCache.set(key, state.messages, transcript.historyVersion, transcript.before, transcript.contextUsage);
     }
   }
   function restoreTranscript(entry, item, sessionId) {
