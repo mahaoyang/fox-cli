@@ -1,6 +1,7 @@
+import { createTranscriptViewCache } from './transcript-view-cache.js';
 // One owner for transcript positioning, including delayed layout and session restores.
 export function createTranscriptViewport(box, { onPositionChange } = {}) {
-  const positions = new Map();
+  const positions = createTranscriptViewCache();
   let owner, position, reading, lastTop = box.scrollTop, lastAtBottom = true;
   box.style.overflowAnchor = 'none';
   box.style.scrollBehavior = 'auto';
@@ -24,7 +25,6 @@ export function createTranscriptViewport(box, { onPositionChange } = {}) {
   function remember() {
     if (!box.querySelector('[data-message-key]')) { emit(); return; }
     position = capture();
-    if (owner) positions.set(owner, position);
     emit();
   }
   // A sent message or a queue change moves the rows above it. Show that move as a short glide instead of a jump.
@@ -114,8 +114,11 @@ export function createTranscriptViewport(box, { onPositionChange } = {}) {
     begin(key) {
       if (owner !== key) {
         dropGlide(); for (const animation of [...glides]) animation.cancel();
-        remember(); reading = null; owner = key;
-        position = positions.get(key) || { bottom: true };
+        remember();
+        const saved = positions.take(key);
+        if (owner != null && position) positions.save(owner, position);
+        reading = null; owner = key;
+        position = saved || { bottom: true };
       } else if (box.querySelector('[data-message-key]')) remember();
       return position;
     },
@@ -129,7 +132,6 @@ export function createTranscriptViewport(box, { onPositionChange } = {}) {
     scrollToBottom() {
       reading = null;
       position = { bottom: true };
-      if (owner) positions.set(owner, position);
       restore();
     },
     get position() { return position; },

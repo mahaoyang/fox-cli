@@ -1,3 +1,4 @@
+import { createTranscriptViewCache } from './transcript-view-cache.js';
 import { updatePendingRow, updateTranscriptRow } from './transcript-update.js';
 import { createStepGroups, isProcess } from './step-groups.js';
 import { bindMessagePaths } from './local-paths.js';
@@ -24,9 +25,7 @@ export function createTranscriptRenderer() {
   let source, pendingNode, newest;
   const records = new Map();
   const typing = createTyping(key => records.get(key)?.node);
-  const sessions = new Map();
-  const transient = new WeakMap();
-  const cacheFor = owner => owner && typeof owner === 'object' ? transient : sessions;
+  const sessions = createTranscriptViewCache();
   let expanded = new Set(), details = new Map();
   function rememberDetails(key, node) {
     // DOM detail IDs include the row offset, which changes when history is prepended.
@@ -38,12 +37,11 @@ export function createTranscriptRenderer() {
   const renderStepGroups = createStepGroups();
   return (box, messages, start, { busy = false, pending = '', owner = messages, profileId, sessionId, quiet = false } = {}) => {
     // History loading may detach the old nodes before the next session renders.
-    if (source !== owner || [...records.values()].some(record => record.node.parentNode !== box)) {
+    if (source !== owner || !messages.length || [...records.values()].some(record => record.node.parentNode !== box)) {
       for (const [key, record] of records) rememberDetails(key, record.node);
       if (source !== owner) {
-        if (expanded.size || details.size) cacheFor(source).set(source, { expanded, details });
-        const saved = cacheFor(owner).get(owner);
-        cacheFor(owner).delete(owner);
+        const saved = sessions.take(owner);
+        if (expanded.size || details.size) sessions.save(source, { expanded, details });
         expanded = saved?.expanded ?? new Set();
         details = saved?.details ?? new Map();
         source = owner;
