@@ -13,7 +13,7 @@
 - `server/bootstrap/components.mjs` 注册可选组件和会话工具。将 `search-console` 加到 `FOX_DISABLED_COMPONENTS` 后重启可关闭入口。停用组件不会清理本地数据。
 - `server/infrastructure/components/search-console/` 中的 index 注册本机路由并发布技能，oauth 管理 PKCE、state、回调和取消，store 保存本机配置。授权成功且读取站点列表后才替换旧配置。
 - `public/components/cloud-tools/search-console.js` 按需加载。设置界面读取授权进度和站点列表，不回传令牌。清除本地授权只删除 Fox 的 Search Console 配置。若需撤销 Google 端访问，在 Google 账号管理第三方连接，留意同项目的其他授权。
-- `vendor/search-console/` 中的 google 封装固定 Google 接口，cli 只提供 site 和 query。SKILL.md 定义 Agent 的调用和分析方式。查询范围和 API 上限见 [Search Analytics](https://developers.google.com/webmaster-tools/v1/searchanalytics/query)。
+- `vendor/search-console/` 中的 config 统一校验 Fox 与独立 CLI 读取的授权文件，google 封装固定 Google 接口，cli 只提供 site 和 query。SKILL.md 定义 Agent 的调用和分析方式。查询范围和 API 上限见 [Search Analytics](https://developers.google.com/webmaster-tools/v1/searchanalytics/query)。
 - Fox 数据目录下的 `credentials/search-console.json` 含明文刷新令牌和客户端配置。使用系统用户权限保护，不随云厂商配置包导出。站点选择约束内置 CLI，Google 只读授权可覆盖账号有权访问的其他资源。同一系统用户下有文件访问权的程序也可能读取凭据。仅在可信环境使用。
 
 ## 验证

@@ -87,6 +87,31 @@ try {
   const next = new URL(retry.authUrl).searchParams;
   await localFetch(next.get('redirect_uri') + '?state=' + next.get('state') + '&error=access_denied');
   assert.equal((await call()).site, site);
+  // Cancel while Google is still responding. Even a late successful reply must
+  // neither request site data nor replace the previously selected grant.
+  const pending = await call({ action: 'authorize', youtube: true });
+  const auth = new URL(pending.authUrl).searchParams;
+  const waiting = Promise.withResolvers(), result = Promise.withResolvers();
+  let requests = 0;
+  globalThis.fetch = async (_, options) => {
+    requests++;
+    waiting.resolve(options.signal);
+    return result.promise;
+  };
+  const callbackReply = localFetch(auth.get('redirect_uri') + '?state=' + auth.get('state') + '&code=late');
+  const signal = await waiting.promise;
+  await call({ action: 'cancel' });
+  assert.equal(signal.aborted, true);
+  result.resolve(Response.json({ access_token: 'test-access', refresh_token: 'test-refresh', scope }));
+  assert.equal((await callbackReply).status, 409);
+  assert.equal(requests, 1);
+  assert.equal((await call()).site, site);
+  for (const broken of [{ sites: site }, { site: 'https://unknown.example/' }, { refreshToken: '' }]) {
+    fs.writeFileSync(file, JSON.stringify({ ...config, ...broken }));
+    assert.equal((await call()).invalid, true);
+    await call({ action: 'select', site }, 400);
+    assert.throws(() => execFileSync(process.execPath, [cli, 'site'], { stdio: 'pipe' }), /授权文件无效/);
+  }
   assert.equal((await call({ action: 'clear' })).site, '');
   assert.equal(fs.existsSync(file), false);
   assert.equal((await call()).hasYoutubeClient, true);

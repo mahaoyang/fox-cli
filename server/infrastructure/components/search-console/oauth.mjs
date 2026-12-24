@@ -12,7 +12,8 @@ export function createAuthorization(onAuthorized) {
     error = message;
     if (!job) return;
     clearTimeout(job.timer);
-    job.server.close();
+    job.controller.abort();
+    if (job.server.listening) job.server.close();
     job = null;
   }
 
@@ -20,6 +21,7 @@ export function createAuthorization(onAuthorized) {
     if (!client) throw new Error('请先配置 YouTube 桌面客户端或导入 JSON');
     stop();
     const state = random(), verifier = random();
+    const controller = new AbortController();
     const server = http.createServer(async (req, res) => {
       const reply = (code, text) => {
         res.writeHead(code, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
@@ -33,19 +35,21 @@ export function createAuthorization(onAuthorized) {
       try {
         const code = url.searchParams.get('code');
         if (!code) throw new Error('未完成 Google 授权');
-        const result = await token(client, { grant_type: 'authorization_code', code, code_verifier: verifier, redirect_uri: current.redirect });
+        const result = await token(client, { grant_type: 'authorization_code', code, code_verifier: verifier, redirect_uri: current.redirect }, controller.signal);
+        if (job !== current) return reply(409, '授权已取消');
         if (!result.refresh_token) throw new Error('未获得离线访问权限，请重新授权');
-        const list = await sites(result.access_token);
+        const list = await sites(result.access_token, controller.signal);
         if (job !== current) return reply(409, '授权已取消');
         onAuthorized(client, result.refresh_token, list);
         stop();
         reply(200, '授权成功，请返回 Fox 确认站点。可以关闭此页。');
       } catch (e) {
-        if (job === current) stop(e instanceof SyntaxError ? 'Google 响应无效' : e.message);
+        if (job !== current) return reply(409, '授权已取消');
+        stop(e instanceof SyntaxError ? 'Google 响应无效' : e.message);
         reply(400, '授权未完成，请返回 Fox 查看详情。');
       }
     });
-    const current = job = { server, timer: setTimeout(() => stop('授权超时，请重试'), 300000) };
+    const current = job = { server, controller, timer: setTimeout(() => stop('授权超时，请重试'), 300000) };
     try {
       server.listen(0, '127.0.0.1');
       await once(server, 'listening');

@@ -2,7 +2,9 @@ export const scope = 'https://www.googleapis.com/auth/webmasters.readonly';
 const sitesUrl = 'https://www.googleapis.com/webmasters/v3/sites';
 
 async function request(url, options) {
-  const response = await fetch(url, { ...options, signal: AbortSignal.timeout(25000), redirect: 'error' });
+  const timeout = AbortSignal.timeout(25000);
+  const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
+  const response = await fetch(url, { ...options, signal, redirect: 'error' });
   if (!response.ok) {
     if (response.status === 403) throw new Error('请检查 Google Cloud 是否启用了 Search Console API，以及账号的站点权限');
     if ([400, 401].includes(response.status) && url.includes('oauth2.googleapis.com')) {
@@ -13,9 +15,9 @@ async function request(url, options) {
   return response.json();
 }
 
-export async function token(client, grant) {
+export async function token(client, grant, signal) {
   const result = await request('https://oauth2.googleapis.com/token', {
-    method: 'POST', body: new URLSearchParams({ ...client, ...grant }),
+    method: 'POST', signal, body: new URLSearchParams({ ...client, ...grant }),
   });
   if (!result.access_token || (result.scope && !result.scope.split(' ').includes(scope))) {
     throw new Error('未获得 Search Console 读取权限');
@@ -23,8 +25,8 @@ export async function token(client, grant) {
   return result;
 }
 
-export async function sites(accessToken) {
-  const result = await request(sitesUrl, { headers: { Authorization: 'Bearer ' + accessToken } });
+export async function sites(accessToken, signal) {
+  const result = await request(sitesUrl, { signal, headers: { Authorization: 'Bearer ' + accessToken } });
   const list = (result.siteEntry || []).filter(entry => entry.permissionLevel !== 'siteUnverifiedUser')
     .map(entry => entry.siteUrl).filter(Boolean);
   if (!list.length) throw new Error('此 Google 账号没有已验证的 Search Console 站点');

@@ -1,9 +1,9 @@
-import fs from 'node:fs';
+import { readGrant } from './config.mjs';
 import { query } from './google.mjs';
 
 try {
   const file = new URL('../credentials/search-console.json', import.meta.url);
-  const config = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
+  const config = readGrant(file);
   const [command, ...args] = process.argv.slice(2);
   if (!config.site) throw new Error('请在 Fox 设置 → 云厂商 → Google Search Console 授权并选择站点');
   if (command === 'site') console.log(JSON.stringify({ site: config.site }));

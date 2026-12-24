@@ -1,12 +1,13 @@
 import { describeBundledTool, publishBundledFiles } from '../shared/bundled-skill.mjs';
 import { createAuthorization } from './oauth.mjs';
-import { createSiteStore, desktopClient } from './store.mjs';
+import { desktopClient } from '../../../../vendor/search-console/config.mjs';
+import { createSiteStore } from './store.mjs';
 
 const name = 'search-console';
 const id = 'builtin:' + name;
 
 export function createSearchConsoleComponent({ ROOT, DATA }) {
-  publishBundledFiles({ ROOT, DATA, name, files: ['SKILL.md', 'cli.mjs', 'google.mjs'] });
+  publishBundledFiles({ ROOT, DATA, name, files: ['config.mjs', 'google.mjs', 'cli.mjs', 'SKILL.md'] });
   const store = createSiteStore(DATA);
   const auth = createAuthorization(store.connect);
 
@@ -35,7 +36,7 @@ export function createSearchConsoleComponent({ ROOT, DATA }) {
       } else if (req.method !== 'GET') return;
       return sendJson(res, 200, { ...store.status(), ...auth.status() });
     } catch (e) {
-      return sendJson(res, 400, { error: e.cause instanceof SyntaxError ? '授权文件无效，请清除后重新授权' : e.message });
+      return sendJson(res, 400, { error: e.message });
     }
   }
 
