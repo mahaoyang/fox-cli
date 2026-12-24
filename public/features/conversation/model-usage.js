@@ -110,12 +110,12 @@ export function createModelUsage({ modelBlocked = () => false, $, state, selecte
     $('#current-model').disabled = modelLocked || (!hasSession && selected()?.status !== 'running');
     const percentage = hasSession ? state.contextUsage : null;
     const showEstimatedPercentage = state.contextDetails?.percentageEstimated && !state.contextDetails.hideEstimateMark;
-    const shown = percentage == null ? '—' : `${showEstimatedPercentage ? '≈' : ''}${percentage.toFixed(1)}%`;
+    const shown = percentage == null ? '' : `${showEstimatedPercentage ? '≈' : ''}${percentage.toFixed(1)}`;
     const button = $('#context-usage'), canCompact = hasSession && selected()?.status === 'running' && supports('compact');
     button.disabled = !canCompact;
     button.style.setProperty('--used', `${Math.min(100, percentage || 0)}%`);
-    button.querySelector('.context-percentage').textContent = shown;
-    button.ariaLabel = `压缩上下文，已用${percentage == null ? '未知' : ` ${shown}`}`;
+    button.querySelector('.context-value').textContent = shown;
+    button.ariaLabel = `压缩上下文，已用${percentage == null ? '未知' : ` ${shown}%`}`;
     const context = hasSession ? state.contextDetails : null;
     button.title = contextTooltip(context, { brief: agentAccountCapabilities(selected()?.provider).briefContext }) + (canCompact && context ? '\n点击压缩' : '');
     button.classList.toggle('is-unknown', percentage == null);

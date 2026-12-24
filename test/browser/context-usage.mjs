@@ -23,18 +23,34 @@ try {
   assert.equal(await percentage.textContent(), '12.0%');
   const gaugeWidth = () => page.locator('#context-usage').evaluate(el => el.getBoundingClientRect().width);
   const restingWidth = await gaugeWidth();
-  const shareWidths = await percentage.evaluate(el => {
+  const shareWidths = await percentage.locator('.context-value').evaluate(el => {
     const text = el.textContent, button = el.closest('button');
-    const widths = ['—', '0.0%', '99.9%'].map(value => { el.textContent = value; return button.getBoundingClientRect().width; });
+    const widths = ['', '1.0', '99.9'].map(value => {
+      el.textContent = value;
+      return button.getBoundingClientRect().width;
+    });
     el.textContent = text;
     return widths;
   });
   for (const width of shareWidths) assert.ok(Math.abs(width - restingWidth) < 0.5, `unknown and short shares keep the width: ${shareWidths} vs ${restingWidth}`);
   await page.locator('#context-usage.is-compacting').waitFor();
-  await page.waitForFunction(() => {
+  const waitForPlaceholder = () => page.waitForFunction(() => {
     const share = document.querySelector('.context-percentage');
-    return getComputedStyle(share).webkitTextFillColor === 'rgba(0, 0, 0, 0)' && getComputedStyle(share, '::before').opacity === '1';
+    const value = share.querySelector('.context-value');
+    const transparent = 'rgba(0, 0, 0, 0)';
+    return share.lastChild.textContent === '%' && getComputedStyle(share).webkitTextFillColor !== transparent
+      && getComputedStyle(value).webkitTextFillColor === transparent && getComputedStyle(value, '::before').opacity === '1';
   });
+  await waitForPlaceholder();
+  const pill = await percentage.locator('.context-value').evaluate(el => {
+    const style = getComputedStyle(el, '::before');
+    const range = document.createRange();
+    range.selectNodeContents(el.firstChild);
+    range.setStart(el.firstChild, 1); // Last three characters of 12.0 have the width of 1.0.
+    return { width: parseFloat(style.width), sample: range.getBoundingClientRect().width, stripes: style.backgroundImage };
+  });
+  assert.ok(Math.abs(pill.width - pill.sample) < 0.5);
+  assert.match(pill.stripes, /repeating-linear-gradient/);
   assert.equal(await gaugeWidth(), restingWidth, 'compacting keeps the button width');
   await page.locator('#context-usage:not(.is-compacting)').waitFor();
   assert.equal(await gaugeWidth(), restingWidth, 'finishing keeps the button width');
@@ -42,6 +58,8 @@ try {
   await page.locator('#cancel-reply').waitFor({ state: 'hidden' });
   await page.locator('#current-model').click();await page.locator('#model-menu [data-model-pick]').filter({hasText:'Model B'}).click();
   await page.waitForFunction(()=>document.querySelector('#context-usage').getAttribute('aria-label')==='压缩上下文，已用未知');
+  await waitForPlaceholder();
+  assert.equal(await gaugeWidth(), restingWidth, 'unknown usage keeps the button width');
   assert.deepEqual(errors,[]);
   console.log('Context UI: native counters and Codex percentage, reload/resume and model invalidation PASS');
 } finally { await close(); }
