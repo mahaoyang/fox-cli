@@ -121,10 +121,13 @@ try {
  assert.match(await page.locator('#history-preview-messages').textContent(),/earlier preview 0/);
  await page.locator('#history-preview-close').click();
  await page.locator('[data-resume]').click();
- await page.locator('#history-modal').waitFor({state:'hidden'});
+ await page.locator('.history-row').waitFor({state:'detached'});
  assert.equal(await page.locator('#history-count').textContent(), '');
- assert.equal(await page.locator('.history-row').count(), 0);
  assert.match(await page.locator('#history-status').textContent(), /暂无历史会话/);
+ await page.locator('.session-tab.active').waitFor();
+ assert.ok(await page.locator('#history-modal').isVisible(), 'restoring keeps the history dialog open');
+ await page.locator('#history-close').click();
+ await page.waitForFunction(()=>document.activeElement===document.querySelector('#prompt-input'));
  await page.waitForFunction(()=>document.querySelector('#prompt-input').value==='saved draft');
  assert.match(await page.locator('#current-model').textContent(),/model-b|Model B/i);
  assert.equal(await page.locator('#compact-threshold-display').getAttribute('aria-pressed'),'true');

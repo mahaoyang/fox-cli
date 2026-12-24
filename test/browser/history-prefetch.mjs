@@ -43,7 +43,7 @@ try {
   await stop();
   const db = new DatabaseSync(join(dir, 'sessions.sqlite'));
   const events = Array.from({ length: 30000 }, (_, index) => ({ sessionId: long.sessionId, update: {
-    sessionUpdate: 'user_message_chunk', content: { type: 'text', text: `message ${index}: ${'x'.repeat(140)}` },
+    ...(index % 2 ? { sessionUpdate: 'agent_message_chunk', messageId: `reply-${index}` } : { sessionUpdate: 'user_message_chunk' }), content: { type: 'text', text: `message ${index}: ${'x'.repeat(140)}` },
   } }));
   db.prepare('UPDATE conversations SET events=? WHERE profile=? AND session=?').run(JSON.stringify(events), instance.id, long.sessionId);
   db.close();

@@ -250,7 +250,7 @@ try {
   assert.deepEqual(await tabOrder(), beforeCopy, 'copy and switching accounts keep tab positions');
   assert.deepEqual(await page.evaluate(() => window.tabIO), [], 'copy and selection perform no order I/O');
   assert.ok(await page.evaluate(() => window.firstTab === document.querySelector('#session-tabs > .session-tab')));
-  // Restoring another account switches profiles and must also dismiss the global history dialog.
+  // Restoring another account switches profiles and keeps the global history dialog open.
   await separateTab.click({ button: 'right' });
   const menu = page.locator('#session-tab-menu');
   const clear = await menu.locator('[data-action=clear]').boundingBox();
@@ -261,12 +261,26 @@ try {
   assert.ok(await closeButton.isVisible());
   await closeButton.click();
   await separateTab.waitFor({ state: 'detached' });
+  const spare = await api(otherRoute + '/sessions', {});
+  await api(otherRoute + '/archive-session', { sessionId: spare.sessionId });
   await page.locator('#delete-chat').click();
+  const spareRow = page.locator(`.history-row[data-key="${other.id}:${spare.sessionId}"]`);
+  await spareRow.waitFor();
+  await page.evaluate(key => {
+    window.keptRow = document.querySelector(`.history-row[data-key="${key}"]`);
+    window.dialogHidden = false;
+    const modal = document.querySelector('#history-modal');
+    new MutationObserver(() => { if (modal.classList.contains('hidden')) window.dialogHidden = true; }).observe(modal, { attributes: true });
+  }, `${other.id}:${spare.sessionId}`);
   const resume = page.locator(`[data-resume="${other.id}:${separate.sessionId}"]`);
   await resume.click();
   await page.locator(`.session-tab.active[data-tab-session="${separate.sessionId}"]`).waitFor();
-  await page.locator('#history-modal').waitFor({ state: 'hidden', timeout: 3000 });
-  assert.equal(await resume.count(), 0);
+  await resume.waitFor({ state: 'detached' });
+  assert.ok(await page.locator('#history-modal').isVisible());
+  assert.deepEqual(await page.evaluate(() => [window.dialogHidden, window.keptRow.isConnected]), [false, true], 'the dialog never closes and other rows are not redrawn');
+  await page.locator(`[data-resume="${other.id}:${spare.sessionId}"]`).click();
+  await page.locator(`.session-tab.active[data-tab-session="${spare.sessionId}"]`).waitFor();
+  assert.ok(await page.locator('#history-modal').isVisible(), 'several sessions can be restored in a row');
   assert.deepEqual(errors, []);
   console.log('PASS browser: A → B → A stale responses and rename errors, reopened creation dialog and archive restore selection isolation');
 } finally {

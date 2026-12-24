@@ -19,7 +19,7 @@ export function createTranscriptViewport(box, { onPositionChange } = {}) {
       reading = null;
     }
     return { bottom: !reading && isAtBottom(),
-      key: node?.dataset.messageKey, offset: node ? top(node) : 0 };
+      key: node?.dataset.messageKey, offset: node ? top(node) : 0, height: node?.offsetHeight ?? 0 };
   }
   function remember() {
     if (!box.querySelector('[data-message-key]')) { emit(); return; }
@@ -33,6 +33,11 @@ export function createTranscriptViewport(box, { onPositionChange } = {}) {
     else {
       const node = [...box.children].find(node => node.dataset.messageKey === position.key);
       if (node) box.scrollTop += top(node) - position.offset;
+      else {
+        // The row was joined into an earlier one: its text now ends that row, so keep the bottom edge in place.
+        const row = [...box.children].find(node => node.joinedKeys?.includes(position.key));
+        if (row) box.scrollTop += top(row) + row.offsetHeight - position.offset - position.height;
+      }
     }
     lastTop = box.scrollTop;
     emit();

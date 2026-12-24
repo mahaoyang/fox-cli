@@ -1,7 +1,8 @@
 import { updatePendingRow, updateTranscriptRow } from './transcript-update.js';
-import { createStepGroups } from './step-groups.js';
+import { createStepGroups, isProcess } from './step-groups.js';
 import { bindMessagePaths } from './local-paths.js';
 import { transcriptKey } from './transcript-key.js';
+import { joinUserRuns } from './user-runs.js';
 
 // The task queue lives at the end of the transcript. It owns its DOM (open editors included), so clearing or
 // appending messages must never detach it.
@@ -44,8 +45,10 @@ export function createTranscriptRenderer() {
     }
     if (!records.size) clearTranscript(box);
     const visible = new Set();
+    const { joined, followers, members } = joinUserRuns(messages, start, message => quiet === 'hide' && isProcess(message));
     for (let index = start; index < messages.length; index++) {
-      const message = messages[index];
+      if (followers.has(index)) continue;
+      const message = joined.get(index) ?? messages[index];
       const key = transcriptKey(message, index);
       const streaming = message.role === 'assistant' && busy && index === messages.length - 1 && !message.final;
       const values = [message.text, message.title, message.status, message.input, message.output,
@@ -63,6 +66,8 @@ export function createTranscriptRenderer() {
         record = { index, node, values };
         records.set(key, record);
       }
+      // Earlier history can fold the row being read into a longer one; scroll restoration still finds it.
+      record.node.joinedKeys = members.get(index)?.map(at => transcriptKey(messages[at], at));
       bindMessagePaths(record.node, messages, message, profileId, sessionId);
       visible.add(key);
     }

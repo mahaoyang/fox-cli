@@ -38,6 +38,49 @@ try {
     return [other, restored, show('a:1')];
   });
   assert.deepEqual(switches, [['false', false, false], ['true', true, true], ['false', false, false]]);
+  const runs = await page.evaluate(async () => {
+    const { createTranscriptRenderer } = await import('/features/conversation/transcript-renderer.js');
+    const draw = createTranscriptRenderer(), box = document.createElement('div');
+    const messages = [
+      { role: 'user', text: 'one' }, { role: 'user', text: 'two' },
+      { role: 'tool', toolCallId: 'step', title: 'tool' }, { role: 'user', text: 'three' },
+      { role: 'assistant', messageId: 'reply', text: 'reply' }, { role: 'user', text: 'four' },
+    ];
+    const users = quiet => {
+      draw(box, messages, 0, { owner: 'runs', quiet });
+      return [...box.querySelectorAll('.message.user .message-bubble')].map(node => node.textContent);
+    };
+    const shown = [users(false), users('hide'), users('fold')];
+    messages.push({ role: 'user', text: 'five' });
+    shown.push(users('hide'));
+    return { shown, stored: messages.length, order: [...box.children].map(node => node.className.split(' ').slice(0, 2).join(' ')) };
+  });
+  assert.deepEqual(runs, {
+    shown: [['one\ntwo', 'three', 'four'], ['one\ntwo\nthree', 'four'], ['one\ntwo', 'three', 'four'], ['one\ntwo\nthree', 'four\nfive']],
+    stored: 7, order: ['message user', 'tool-card output-detail', 'message assistant', 'message user'],
+  }, 'back-to-back user messages join the first until something visible separates them');
+  const drift = await page.evaluate(async () => {
+    const { createTranscriptRenderer } = await import('/features/conversation/transcript-renderer.js');
+    const { createTranscriptViewport } = await import('/features/conversation/transcript-viewport.js');
+    const box = document.createElement('div');
+    box.className = 'messages';
+    box.style.cssText = 'display:block;position:fixed;inset:0 auto auto 0;width:500px;height:200px;overflow:auto';
+    document.body.append(box);
+    const draw = createTranscriptRenderer(), viewport = createTranscriptViewport(box);
+    const later = [{ role: 'user', historyKey: 'late', text: 'late' }, { role: 'assistant', messageId: 'long', text: 'line\n\n'.repeat(60) }];
+    const show = messages => { viewport.begin('drift'); draw(box, messages, 0, { owner: 'drift' }); viewport.end(); };
+    show(later);
+    box.scrollTop = 5;
+    box.dispatchEvent(new Event('scroll'));
+    const reply = () => box.querySelector('.message.assistant').getBoundingClientRect().top;
+    const before = reply();
+    show([{ role: 'user', historyKey: 'early', text: 'early\nearlier' }, ...later]);
+    const moved = Math.abs(reply() - before), users = box.querySelectorAll('.message.user').length;
+    box.remove();
+    return { moved, users };
+  });
+  assert.equal(drift.users, 1);
+  assert.ok(drift.moved < 2, `loading history that joins the row being read must not move it: ${drift.moved}px`);
   const links = await page.evaluate(async () => {
     const { renderMarkdown } = await import('/ui/markdown.js');
     const output = document.createElement('div');

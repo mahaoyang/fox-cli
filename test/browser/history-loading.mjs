@@ -33,7 +33,7 @@ try {
   await page.evaluate(() => newFinish());
   assert.equal(await page.locator('.history-loading').isVisible(), false);
   await page.evaluate(() => {
-    state.messages = Array.from({ length: 500 }, (_, i) => ({ role: 'user', text: 'old message ' + i }));
+    state.messages = Array.from({ length: 500 }, (_, i) => ({ role: i % 2 ? 'assistant' : 'user', text: 'old message ' + i }));
     view.renderMessages();
     const box = document.querySelector('#messages');
     box.scrollTop = 0; box.dispatchEvent(new Event('scroll'));
@@ -48,7 +48,7 @@ try {
   assert.ok((await page.locator('#messages').innerText()).includes('输入消息开始对话'));
   await page.evaluate(() => {
     item.sessionId = 'running'; state.busy = true;
-    state.messages = Array.from({ length: 500 }, (_, i) => ({ role: 'user', text: 'running message ' + i }));
+    state.messages = Array.from({ length: 500 }, (_, i) => ({ role: i % 2 ? 'assistant' : 'user', text: 'running message ' + i }));
     view.renderMessages();
     const box = document.querySelector('#messages');
     window.initialStart = Number(box.dataset.historyStart);
@@ -126,7 +126,7 @@ try {
   }), 'bottom follows viewport resize, including composer growth');
   await page.evaluate(() => {
     item.sessionId = 'continuous-stream';
-    state.messages = Array.from({ length: 500 }, (_, i) => ({ role: 'user', text: 'history ' + i }));
+    state.messages = Array.from({ length: 500 }, (_, i) => ({ role: i % 2 ? 'assistant' : 'user', text: 'history ' + i }));
     state.messages.push({ role: 'assistant', text: 'reply' });
     view.renderMessages();
     window.streamTimer = setInterval(() => {

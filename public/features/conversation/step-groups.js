@@ -1,6 +1,6 @@
 import { transcriptKey } from './transcript-key.js';
 
-const isProcess = message => message.role === 'tool' || message.role === 'thought';
+export const isProcess = message => message.role === 'tool' || message.role === 'thought';
 // Quiet mode: a run of tool/thought rows that is still running shows only its last step (earlier ones fold into it).
 // A finished run folds away entirely behind one summary button. quiet === 'hide' drops both: only the conversation
 // remains, and the live status row still tells what is running.

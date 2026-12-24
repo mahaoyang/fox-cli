@@ -1,6 +1,7 @@
 import { bindMessagePaths } from '../conversation/local-paths.js';
 import { $ } from '../../ui/dom.js';
 import { api } from '../../core/api.js';
+import { joinUserRuns } from '../conversation/user-runs.js';
 import { renderTranscriptMessage, enhanceTranscript } from '../conversation/transcript.js';
 import { createHistoryPageBuffer } from './page-buffer.js';
 
@@ -29,9 +30,11 @@ export function initHistoryPreview() {
       $('#history-preview-title').textContent = data.title || '会话预览';
       const start = data.start ?? 0;
       const fragment = document.createElement('div');
-      fragment.innerHTML = data.messages.map((m, i) => renderTranscriptMessage(m, start + i)).join('');
+      const { joined, followers } = joinUserRuns(data.messages);
+      const rows = data.messages.map((m, i) => ({ message: m, index: i })).filter(row => !followers.has(row.index));
+      fragment.innerHTML = rows.map(({ message, index }) => renderTranscriptMessage(joined.get(index) ?? message, start + index)).join('');
       current.messages.unshift(...data.messages);
-      Array.from(fragment.children).forEach((node, i) => bindMessagePaths(node, current.messages, data.messages[i], current.profileId, current.sessionId));
+      Array.from(fragment.children).forEach((node, i) => bindMessagePaths(node, current.messages, rows[i].message, current.profileId, current.sessionId));
       enhanceTranscript(fragment, start);
       const height = box.scrollHeight, top = box.scrollTop;
       box.prepend(...fragment.childNodes);

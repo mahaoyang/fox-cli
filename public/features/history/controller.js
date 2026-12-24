@@ -15,11 +15,14 @@ export function createHistoryController({ tabLayout, openSessionTab, state, conv
   const historyModal = $('#history-modal');
   const historyVisible = () => !historyModal.classList.contains('hidden');
   const historyScope = createViewScope(historyVisible);
+  // Restoring keeps the dialog open for more; typing continues in the restored session once it closes.
+  let resumed = false;
   function closeHistory() {
     historyScope.invalidate();
     searchToken++;
     clearTimeout(searchTimer);
     historyModal.classList.add('hidden');
+    if (resumed) { resumed = false; focusPromptInput(); }
   }
   async function archiveSessionTab(profileId, sessionId) {
     const profile = state.instances.find(row => row.id === profileId);
@@ -97,6 +100,27 @@ export function createHistoryController({ tabLayout, openSessionTab, state, conv
     if ([s.profileName, s.settings?.model, s.sessionId, s.cwd].some(v => String(v || '').toLowerCase().includes(searchQuery))) return 1;
     return bodyHits.has(historyKey(s)) ? 2 : -1;
   };
+  // Unchanged rows keep their DOM, so removing one neither redraws nor flashes the others.
+  const rowSource = new WeakMap();
+  function renderRows(list, sessions) {
+    const existing = new Map([...list.children].map(node => [node.dataset.key, node]));
+    const nodes = sessions.map(session => {
+      const html = historyRow(session), node = existing.get(historyKey(session));
+      if (node && rowSource.get(node) === html) {
+        // Controls hold live state that the markup does not show.
+        node.querySelector('[data-keep]').checked = !!session.keep;
+        return node;
+      }
+      const template = document.createElement('template');
+      template.innerHTML = html;
+      const fresh = template.content.firstElementChild;
+      rowSource.set(fresh, html);
+      return fresh;
+    });
+    const wanted = new Set(nodes);
+    for (const node of [...list.children]) if (!wanted.has(node)) node.remove();
+    nodes.forEach((node, index) => { if (list.children[index] !== node) list.insertBefore(node, list.children[index] ?? null); });
+  }
   function renderHistory() {
     const rank = new Map(historyOrder().map((key, i) => [key, i]));
     // Newest closed first. Rows the user has dragged keep their manual order, but never push newly closed rows below them.
@@ -120,8 +144,8 @@ export function createHistoryController({ tabLayout, openSessionTab, state, conv
     $('#history-recent-section').classList.toggle('hidden', !recent.length);
     $('#history-recent-title').classList.toggle('hidden', !kept.length);
     $('#history-keep-count').textContent = kept.length; $('#history-recent-count').textContent = recent.length;
-    $('#history-keep-list').innerHTML = kept.map(historyRow).join('');
-    $('#history-recent-list').innerHTML = recent.map(historyRow).join('');
+    renderRows($('#history-keep-list'), kept);
+    renderRows($('#history-recent-list'), recent);
   }
   function renderSearchNote() {
     const note = $('#history-search-note'), pending = [...bodyProgress.values()].some(p => p.pending);
@@ -193,7 +217,7 @@ export function createHistoryController({ tabLayout, openSessionTab, state, conv
     const isCurrent = historyScope.capture(); button.disabled = true;
     try {
       await restoreArchivedSession(entry.profileId, entry.sessionId, { stillOpen: isCurrent });
-      if (isCurrent()) closeHistory();
+      if (isCurrent()) resumed = true;
     } catch (e) { if (!isCurrent()) return; $('#history-error').textContent = e.message; $('#history-error').classList.remove('hidden'); }
     finally { button.disabled = false; }
   });
