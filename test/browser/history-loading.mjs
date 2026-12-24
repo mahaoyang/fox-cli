@@ -32,7 +32,7 @@ try {
     window.oldFinish = view.showHistoryLoading();
   });
   await page.evaluate(() => view.renderMessages());
-  assert.equal(await page.locator('.empty-chat').count(), 0, 'pending history is not shown as an empty conversation');
+  assert.equal(await page.locator('#messages .empty-chat').count(), 0, 'pending history is not shown as an empty conversation');
   assert.equal(await page.locator('#messages').getAttribute('aria-busy'), 'true');
   assert.equal(await page.locator('.history-loading').innerText(), '加载会话消息…');
   await page.evaluate(() => { item.sessionId = 'new'; state.messages = []; view.renderMessages(); });
@@ -205,7 +205,7 @@ try {
     state.messages = [{ role: 'user', text: 'core remains available' }];
     view.renderMessages();
   });
-  assert.equal(await page.locator('.message-bubble').innerText(), 'core remains available', 'a failed panel cannot interrupt transcript rendering');
+  assert.equal(await page.locator('#messages .message-bubble').innerText(), 'core remains available', 'a failed panel cannot interrupt transcript rendering');
   const changes = await page.evaluate(async () => {
     state.busy = false;
     const box = document.querySelector('#messages');

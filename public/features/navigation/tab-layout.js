@@ -49,6 +49,13 @@ export function createTabLayout(state, initial, persist) {
     return [...keys].filter(key => visible.has(key)).map(key => visible.get(key));
   }
 
+  // Which way the list moves between two sessions: 1 down, -1 up, 0 when they share a tab or one is not listed.
+  function direction(from, to) {
+    const { normalize } = project(), keys = list().map(tab => tab.key);
+    const start = keys.indexOf(normalize(from)), end = keys.indexOf(normalize(to));
+    return start < 0 || end < 0 ? 0 : Math.sign(end - start);
+  }
+
   function initialize() {
     // One complete startup snapshot migrates legacy partial drag preferences.
     if (initialized) return;
@@ -87,5 +94,5 @@ export function createTabLayout(state, initial, persist) {
     const sequence = moved.values();
     commit([...known].map(key => moved.has(key) ? sequence.next().value : key));
   }
-  return { list, initialize, open, replace, close, reorder };
+  return { list, direction, initialize, open, replace, close, reorder };
 }

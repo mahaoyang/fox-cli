@@ -1,9 +1,10 @@
-import { prefersReducedMotion, slideTiming } from '../../ui/motion.js';
+import { prefersReducedMotion, settleEasing, slideTiming } from '../../ui/motion.js';
 import { createDisclosureMotion } from './disclosure-motion.js';
+import { createSessionMotion } from './session-motion.js';
 import { createTranscriptViewCache } from './transcript-view-cache.js';
 // One owner for transcript positioning, including delayed layout and session restores.
-export function createTranscriptViewport(box, { onPositionChange } = {}) {
-  const positions = createTranscriptViewCache();
+export function createTranscriptViewport(box, { onPositionChange, switchDirection = () => null } = {}) {
+  const positions = createTranscriptViewCache(), sessionMotion = createSessionMotion(box);
   let owner, position, reading, switched = false, lastTop = box.scrollTop, lastAtBottom = true;
   box.style.overflowAnchor = 'none';
   box.style.scrollBehavior = 'auto';
@@ -88,7 +89,7 @@ export function createTranscriptViewport(box, { onPositionChange } = {}) {
     const moved = node ? before - top(node) : 0;
     if (Math.abs(moved) < 1 || Math.abs(moved) > box.clientHeight) return;
     // Additive, so a second change during a glide continues from where the rows are.
-    const animation = box.animate({ translate: [`0 ${moved}px`, '0 0'] }, { duration: 220, easing: 'cubic-bezier(.2, .8, .2, 1)', composite: 'add' });
+    const animation = box.animate({ translate: [`0 ${moved}px`, '0 0'] }, { duration: 220, easing: settleEasing, composite: 'add' });
     glides.add(animation);
     animation.onfinish = animation.oncancel = () => glides.delete(animation);
   }
@@ -175,6 +176,8 @@ export function createTranscriptViewport(box, { onPositionChange } = {}) {
         stopReturn();
         const saved = positions.take(key);
         if (owner != null && position) positions.save(owner, position);
+        // The first paint has nothing to switch from.
+        sessionMotion.leave(owner == null ? null : switchDirection(owner, key));
         reading = null; owner = key;
         position = saved || { bottom: true };
         switched = true;
@@ -188,6 +191,7 @@ export function createTranscriptViewport(box, { onPositionChange } = {}) {
       observeRows();
       if (box.querySelector('[data-message-key]')) switched = false;
       remember();
+      sessionMotion.enter();
     },
     scrollToBottom,
     get returning() { return Boolean(returnFrame); },

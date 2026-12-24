@@ -265,3 +265,5 @@
 /* Thin scrollbar that only shows on hover. */
 .messages::-webkit-scrollbar-thumb { background-color: transparent; }
 .messages:hover::-webkit-scrollbar-thumb { background-color: color-mix(in srgb, var(--text) 22%, transparent); }
+/* Rows of the session just left, fading out over the box they came from (session-motion.js). Unlayered: it must win over the live box. */
+.chat-transcript .messages.is-leaving { position: absolute; box-sizing: border-box; padding-block: 0; overflow: hidden; pointer-events: none; animation: none; }

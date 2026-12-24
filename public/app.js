@@ -189,6 +189,7 @@ const modelUsage = createModelUsage({
 const quietMode = createQuietMode({ onChange: () => conversationView.changeQuietMode() });
 bindTranscriptCopy({ quietMode: quietMode.mode });
 const conversationView = createConversationView({
+  switchDirection: tabLayout.direction,
   insertBackgroundTask,
   onModelLock,
   syncConversationExtensions: components.mountConversation({ selected, annotations }),

@@ -52,6 +52,42 @@ try {
   }, other.id);
   assert.deepEqual(crossed, { active: true, slides: 1 }, 'switching accounts slides as well');
 
+  // The conversation fades in, drifting the same way as the selection, and an interrupted entrance never stacks.
+  const entered = await page.evaluate(async id => {
+    const box = document.querySelector('#messages');
+    const entrances = () => box.getAnimations().filter(a => !(a instanceof CSSAnimation) && a.effect.getKeyframes().some(k => 'opacity' in k));
+    async function open(tab) {
+      tab.click();
+      for (let i = 0; i < 300 && !entrances().length; i++) await new Promise(requestAnimationFrame);
+      const list = entrances(), [first] = list[0]?.effect.getKeyframes() || [];
+      return { count: list.length, opacity: first?.opacity, drift: Math.sign(parseFloat(first?.translate.split(' ')[1])) };
+    }
+    const own = rows().filter(tab => tab.dataset.profile !== id);
+    await open(own[0]);
+    const down = await open(own.at(-1)), up = await open(own[0]);
+    await Promise.all(entrances().map(a => a.finished));
+    return { down, up, opacity: getComputedStyle(box).opacity, translate: getComputedStyle(box).translate };
+  }, other.id);
+  assert.deepEqual(entered, { down: { count: 1, opacity: '0', drift: 1 }, up: { count: 1, opacity: '0', drift: -1 }, opacity: '1', translate: 'none' });
+
+  // The old rows stay exactly where they were while they fade, cannot be used and are removed afterwards.
+  const left = await page.evaluate(async id => {
+    const box = document.querySelector('#messages'), own = rows().filter(tab => tab.dataset.profile !== id);
+    const row = box.querySelector('[data-message-key], .empty-chat'), before = row.getBoundingClientRect();
+    own.at(-1).click();
+    const layer = document.querySelector('.messages.is-leaving'), [fade] = layer.getAnimations();
+    fade.pause(); fade.currentTime = 0;
+    const after = row.getBoundingClientRect();
+    const result = { moved: layer.contains(row), inert: layer.inert, tail: !!box.querySelector('[data-transcript-tail]'),
+      shift: Math.max(Math.abs(after.top - before.top), Math.abs(after.left - before.left), Math.abs(after.width - before.width)) };
+    fade.play();
+    await fade.finished;
+    await new Promise(requestAnimationFrame);
+    return { ...result, remaining: document.querySelectorAll('.messages.is-leaving').length };
+  }, other.id);
+  assert.ok(left.shift < 1, `the old rows do not jump: ${left.shift}`);
+  assert.deepEqual({ ...left, shift: 0 }, { moved: true, inert: true, tail: true, shift: 0, remaining: 0 });
+
   // Menus above the composer rise; dialogs stay painted while they fade out, and tabs inside them slide.
   await page.locator('#cli-select').click();
   assert.deepEqual(await page.locator('#target-menu').evaluate(menu => menu.getAnimations().map(a => a.animationName)), ['popover-rise']);
@@ -120,9 +156,11 @@ try {
   const still = await page.evaluate(() => {
     const target = rows().find(tab => !tab.classList.contains('active'));
     target.click();
-    return { active: target.classList.contains('active'), slides: slides(target).length };
+    return { active: target.classList.contains('active'), slides: slides(target).length,
+      entrance: document.querySelector('#messages').getAnimations().filter(a => !(a instanceof CSSAnimation)).length,
+      leaving: document.querySelectorAll('.messages.is-leaving').length };
   });
-  assert.deepEqual(still, { active: true, slides: 0 }, 'reduced motion switches at once');
+  assert.deepEqual(still, { active: true, slides: 0, entrance: 0, leaving: 0 }, 'reduced motion switches at once');
   assert.deepEqual(errors, []);
   console.log('Session tab motion passed');
 } finally { await close(); }

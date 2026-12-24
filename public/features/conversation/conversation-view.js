@@ -8,7 +8,7 @@ import { createTranscriptViewport } from './transcript-viewport.js';
 import { $ } from '../../ui/dom.js';
 
 // Own transcript rendering and scroll-window behavior; message data stays in the app state.
-export function createConversationView({ onModelLock, insertBackgroundTask, syncConversationExtensions, renderSessionUsage, hasEarlierHistory = () => false, loadEarlierHistory, quiet = () => false, state, selected, renderQueue, isCompacting, compactElapsed, aiMarker, esc }) {
+export function createConversationView({ onModelLock, insertBackgroundTask, syncConversationExtensions, renderSessionUsage, hasEarlierHistory = () => false, switchDirection = () => 0, loadEarlierHistory, quiet = () => false, state, selected, renderQueue, isCompacting, compactElapsed, aiMarker, esc }) {
   const renderBackgroundTasks = createBackgroundTasksView(onModelLock, insertBackgroundTask);
   const transcriptWindow = createTranscriptWindow();
   const box = $('#messages');
@@ -28,6 +28,8 @@ export function createConversationView({ onModelLock, insertBackgroundTask, sync
     scrollToBottomButton.tabIndex = visible ? 0 : -1;
   }
   const viewport = createTranscriptViewport(box, {
+    // A first message only gives the open draft its session, so nothing is switched.
+    switchDirection: (from, to) => from === `${selected()?.id}:@new` ? null : switchDirection(from, to),
     onPositionChange: ({ atBottom }) => syncScrollToBottom(atBottom),
   });
   scrollToBottomButton?.addEventListener('click', () => viewport.scrollToBottom());

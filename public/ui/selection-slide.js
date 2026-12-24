@@ -1,4 +1,6 @@
 import { prefersReducedMotion, slideTiming } from './motion.js';
+// A softer start than other motion, and a little more time for a longer trip, so the eye can follow the fill.
+const travelTiming = distance => ({ duration: 260 + Math.min(120, distance / 4), easing: 'cubic-bezier(.32, .72, 0, 1)' });
 // Moves the fill of a selected tab from the old one to the new one. The fill is the tab's ::before.
 // Where the fill is on screen right now, mid-slide included, so a quick second click carries on from there.
 export function selectionRect(tab) {
@@ -23,7 +25,7 @@ export function slideSelection(from, previous, tab, view) {
   const start = { transform: `translate(${x}px, ${y}px)` }, end = { transform: 'none' };
   // Equal sizes stay transform-only, which keeps moving while the page is busy rendering.
   if (Math.abs(from.width - to.width) >= 1) { start.width = `${from.width}px`; end.width = `${to.width}px`; }
-  tab.animate([start, end], { pseudoElement: '::before', ...slideTiming });
+  tab.animate([start, end], { pseudoElement: '::before', ...travelTiming(Math.hypot(x, y)) });
 }
 
 // Keep the tab, its accessible state and its panel in sync, including programmatic navigation.

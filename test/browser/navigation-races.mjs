@@ -44,16 +44,16 @@ try {
     await intercepted.continue();
   }, { times: 1 });
   await page.goto(base);
-  assert.equal(await page.locator('.empty-chat').count(), 0, 'initial markup waits for the saved session selection');
+  assert.equal(await page.locator('#messages .empty-chat').count(), 0, 'initial markup waits for the saved session selection');
   resumeState();
   await page.locator('.history-loading').waitFor();
-  assert.equal(await page.locator('.empty-chat').count(), 0);
+  assert.equal(await page.locator('#messages .empty-chat').count(), 0);
   resumeStartup();
   await startupConnected;
   assert.equal(connectBeforeHistoryFrame, false, 'the startup transcript reaches a frame before the CLI session connects');
   await page.unroute('**/select-session', holdStartup);
   await page.locator(`[data-tab-session="${b.sessionId}"]`).click();
-  await page.locator('.empty-chat').waitFor();
+  await page.locator('#messages .empty-chat').waitFor();
   let started;
   const pending = new Promise(resolve => { started = resolve; });
   const hold = new Promise(resolve => { release = resolve; });
@@ -75,7 +75,7 @@ try {
   assert.ok(await page.locator('#messages [data-message-key]').count(), 'cached messages show before validation completes');
   assert.equal(await page.locator('.history-loading').isVisible(), false);
   await page.locator(`[data-tab-session="${b.sessionId}"]`).click();
-  await page.locator('.empty-chat').waitFor();
+  await page.locator('#messages .empty-chat').waitFor();
   await page.locator(`[data-tab-session="${a.sessionId}"]`).click();
   await page.locator('#messages [data-message-key]').first().waitFor();
   assert.equal(offlineRequests, 2, 'returning to A starts a new restore despite an old pending request');
@@ -99,7 +99,7 @@ try {
   await nameInput.press('Enter');
   await renaming;
   await page.locator(`[data-tab-session="${b.sessionId}"]`).click();
-  await page.locator('.empty-chat').waitFor();
+  await page.locator('#messages .empty-chat').waitFor();
   await originalTab.click();
   await page.locator('#messages [data-message-key]').first().waitFor();
   const rejectedRename = page.waitForResponse(response => response.url().endsWith('/session-title'));
@@ -163,7 +163,7 @@ try {
   await resuming;
   await page.locator('#history-close').click();
   await page.locator(`[data-tab-session="${b.sessionId}"]`).click();
-  await page.locator('.empty-chat').waitFor();
+  await page.locator('#messages .empty-chat').waitFor();
   release();
   await page.waitForTimeout(300);
   assert.equal(await page.locator('.session-tab.active').getAttribute('data-tab-session'), b.sessionId, 'late archive restore cannot steal selection');
@@ -183,7 +183,7 @@ try {
   await page.locator('#target-menu').getByRole('button', { name: '迁移目标' }).click();
   await successPending;
   await page.locator(`[data-tab-session="${b.sessionId}"]`).click();
-  await page.locator('.empty-chat').waitFor();
+  await page.locator('#messages .empty-chat').waitFor();
   await page.locator('#current-model').focus();
   const completedTransfer = page.waitForResponse(response => response.url().endsWith('/transfer'));
   release();
