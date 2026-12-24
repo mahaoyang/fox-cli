@@ -37,7 +37,13 @@
 [data-tone="dark"] .context-percentage { color: var(--palette-olive-14); }
 [data-tone="dark"] .usage-high .context-percentage { color: var(--palette-amber-11); }
 [data-tone="dark"] .composer textarea::placeholder { color: var(--palette-amber-20); }
-.chat-body .composer-wrap { padding-left: calc(var(--chat-indent) + 9px); }
+/* The welcome page and composer share the same center as the sidebar moves. */
+.chat-body :is(.composer-wrap, .messages:has(> .chat-welcome)) {
+  padding-inline: calc(var(--chat-indent) + 9px) var(--space-20);
+}
+@media (max-width: 700px) {
+  .chat-body :is(.composer-wrap, .messages:has(> .chat-welcome)) { padding-right: var(--space-8); }
+}
 .chat-body .composer { position: relative; box-shadow: none; border-color: var(--line); }
 [data-tone="dark"] .chat-body .composer { border-color: var(--line); }
 .composer-input { position: static; display: grid; grid-template-columns: 14px minmax(0px, 1fr); gap: var(--space-8); align-items: start; font: var(--font-size-12)/1.85 var(--sans); padding-right: var(--space-40); }

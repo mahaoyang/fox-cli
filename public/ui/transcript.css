@@ -38,6 +38,46 @@
 }
 @layer paper {
 .empty-chat { color: var(--muted); }
+.empty-chat.chat-welcome {
+  height: auto;
+  min-height: 100%;
+  text-align: center;
+  text-wrap: balance;
+}
+.welcome-art { width: min(220px, 90%); height: auto; color: var(--text); }
+.chat-welcome h2 {
+  margin: var(--space-16) 0 0;
+  font: 500 var(--font-size-21)/1.4 var(--sans);
+  color: var(--text);
+}
+.chat-welcome p { margin: var(--space-6) 0 0; font-size: var(--font-size-12); line-height: 1.7; }
+.welcome-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-10);
+  margin-top: var(--space-20);
+}
+.welcome-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-6);
+  min-height: var(--control-size-lg);
+  padding: 0 var(--space-16);
+  border-radius: var(--radius-8);
+  font-size: var(--font-size-12);
+}
+.welcome-actions button > .lucide {
+  margin: 0;
+  width: 15px;
+  height: 15px;
+  translate: 0 var(--icon-cjk-offset, 0);
+}
+@media (max-height: 520px) {
+  .welcome-art { display: none; }
+  .chat-welcome h2 { margin: 0; }
+}
 .empty-chat > b { font: 400 var(--font-size-25) var(--paper-serif); color: var(--palette-amber-17); }
 .message-bubble { color: var(--text); }
 .user .message-bubble { background: var(--palette-amber-27); border-color: var(--palette-olive-49); border-radius: var(--radius-5) var(--radius-5) 1px; color: var(--text); }

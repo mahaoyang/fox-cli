@@ -42,7 +42,7 @@ export function createAuthorization(onAuthorized) {
         if (job !== current) return reply(409, '授权已取消');
         onAuthorized(client, result.refresh_token, list);
         stop();
-        reply(200, '授权成功，请返回 Fox 确认站点。可以关闭此页。');
+        reply(200, '授权成功，可以关闭此页并返回 Fox。');
       } catch (e) {
         if (job !== current) return reply(409, '授权已取消');
         stop(e instanceof SyntaxError ? 'Google 响应无效' : e.message);

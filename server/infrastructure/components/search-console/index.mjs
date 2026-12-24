@@ -27,10 +27,6 @@ export function createSearchConsoleComponent({ ROOT, DATA }) {
             auth.stop();
             store.clear();
             break;
-          case 'select':
-            if (auth.status().pending) throw new Error('请等待授权完成');
-            store.select(payload.site);
-            break;
           default: throw new Error('未知操作');
         }
       } else if (req.method !== 'GET') return;
@@ -44,7 +40,7 @@ export function createSearchConsoleComponent({ ROOT, DATA }) {
     id, route,
     describe: () => describeBundledTool({
       ROOT, DATA, name, id, displayName: 'Google Search Console',
-      description: '只读查询已选站点的 Google 搜索表现、热门页面、关键词和趋势',
+      description: '按任务选择已授权站点，只读查询 Google 搜索表现、热门页面、关键词和趋势',
     }),
   };
 }

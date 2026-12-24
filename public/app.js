@@ -7,7 +7,7 @@ import { createResourceState } from './core/resource-state.js';
 import { createSessionActivity } from './core/session-activity.js';
 import { createViewScope } from './core/view-scope.js';
 import { bindDirectoryDrop } from './ui/directory-drop.js';
-import { $, icon, esc, toast, dismissToast } from './ui/dom.js';
+import { $, esc, toast, dismissToast } from './ui/dom.js';
 import { initTooltips } from './ui/hover-cards.js';
 import { initGlassOverlays } from './ui/glass.js';
 import { aiMarker } from './ui/indicators.js';
@@ -231,7 +231,6 @@ const conversationView = createConversationView({
   isCompacting: () => state.compacting,
   compactElapsed,
   aiMarker,
-  icon,
   esc,
 });
 const { renderMessages, scheduleMessageRender } = conversationView;

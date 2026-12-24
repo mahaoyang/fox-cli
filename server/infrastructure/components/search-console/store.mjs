@@ -21,18 +21,13 @@ export function createSiteStore(DATA) {
       const hasYoutubeClient = !!youtubeClient();
       try {
         const config = readGrant(file);
-        return { hasYoutubeClient, site: config.site, sites: config.sites };
+        return { hasYoutubeClient, sites: config.sites };
       } catch {
-        return { hasYoutubeClient, site: '', sites: [], invalid: true };
+        return { hasYoutubeClient, sites: [], invalid: true };
       }
     },
     connect(client, refreshToken, sites) {
-      save({ client, refreshToken, sites, site: sites.length === 1 ? sites[0] : '' });
-    },
-    select(site) {
-      const config = readGrant(file);
-      if (!config.sites.includes(site)) throw new Error('请从已授权站点中选择');
-      save({ ...config, site });
+      save({ client, refreshToken, sites });
     },
     clear: () => fs.rmSync(file, { force: true }),
   };

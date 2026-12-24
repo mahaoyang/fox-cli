@@ -12,6 +12,7 @@ const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'fox-gsc-'));
 const component = createSearchConsoleComponent({ ROOT, DATA });
 const site = 'https://www.ping100.cc/';
+const domain = 'sc-domain:ping100.cc';
 const client = { client_id: 'example.apps.googleusercontent.com', client_secret: 'test-secret' };
 const localFetch = globalThis.fetch;
 
@@ -62,10 +63,10 @@ try {
     }
     assert.equal(options.headers.Authorization, 'Bearer test-access');
     if (url === base) return Response.json({ siteEntry: [
-      { siteUrl: site, permissionLevel: 'siteOwner' }, { siteUrl: 'sc-domain:ping100.cc', permissionLevel: 'siteFullUser' },
+      { siteUrl: site, permissionLevel: 'siteOwner' }, { siteUrl: domain, permissionLevel: 'siteFullUser' },
       { siteUrl: 'https://unverified.example/', permissionLevel: 'siteUnverifiedUser' },
     ] });
-    assert.equal(url, base + '/' + encodeURIComponent(site) + '/searchAnalytics/query');
+    assert.ok([site, domain].some(value => url === base + '/' + encodeURIComponent(value) + '/searchAnalytics/query'));
     assert.deepEqual(JSON.parse(options.body), {
       startDate: '2026-01-01', endDate: '2026-01-28', dimensions: ['query'], rowLimit: 50, type: 'web', dataState: 'final',
     });
@@ -73,22 +74,30 @@ try {
   };
   assert.equal((await localFetch(callback + '?state=' + params.get('state') + '&code=good')).status, 200);
   const connected = await call();
-  assert.deepEqual(connected.sites, [site, 'sc-domain:ping100.cc']);
-  assert.equal(connected.site, '');
-  await call({ action: 'select', site: 'https://unverified.example/' }, 400);
-  await call({ action: 'select', site });
-  assert.deepEqual(JSON.parse(execFileSync(process.execPath, [cli, 'site'])), { site });
+  assert.deepEqual(connected.sites, [site, domain]);
+  assert.ok(!('site' in connected));
+  await call({ action: 'select', site }, 400);
+  assert.deepEqual(JSON.parse(execFileSync(process.execPath, [cli, 'sites'])), { sites: [site, domain] });
   const file = path.join(DATA, 'credentials', 'search-console.json');
   const config = JSON.parse(fs.readFileSync(file));
-  assert.deepEqual((await query(config, '2026-01-01', '2026-01-28', 'query', '50')).rows, rows);
-  await assert.rejects(query(config, '2026-02-30', '2026-03-02'), /起止日期/);
-  await assert.rejects(query(config, '2026-01-01', '2026-01-28', 'bad'), /维度/);
+  assert.ok(!('site' in config));
+  const args = ['2026-01-01', '2026-01-28', 'query', '50'];
+  const results = await Promise.all([site, domain].map(value => query(config, value, ...args)));
+  assert.deepEqual(results.map(result => result.site), [site, domain]);
+  assert.deepEqual(results[0].rows, rows);
+  await assert.rejects(query(config, 'https://unverified.example/', ...args), /站点标识/);
+  await assert.rejects(query(config, site, '2026-02-30', '2026-03-02'), /起止日期/);
+  await assert.rejects(query(config, site, '2026-01-01', '2026-01-28', 'bad'), /维度/);
+  // Legacy grants remain valid, but their global selection is ignored.
+  fs.writeFileSync(file, JSON.stringify({ ...config, site }));
+  assert.deepEqual(JSON.parse(execFileSync(process.execPath, [cli, 'sites'])), { sites: [site, domain] });
+  assert.throws(() => execFileSync(process.execPath, [cli, 'query', ...args], { stdio: 'pipe' }), /站点标识/);
   const retry = await call({ action: 'authorize', client: { installed: client } });
   const next = new URL(retry.authUrl).searchParams;
   await localFetch(next.get('redirect_uri') + '?state=' + next.get('state') + '&error=access_denied');
-  assert.equal((await call()).site, site);
+  assert.deepEqual((await call()).sites, [site, domain]);
   // Cancel while Google is still responding. Even a late successful reply must
-  // neither request site data nor replace the previously selected grant.
+  // neither request site data nor replace the previous grant.
   const pending = await call({ action: 'authorize', youtube: true });
   const auth = new URL(pending.authUrl).searchParams;
   const waiting = Promise.withResolvers(), result = Promise.withResolvers();
@@ -105,17 +114,16 @@ try {
   result.resolve(Response.json({ access_token: 'test-access', refresh_token: 'test-refresh', scope }));
   assert.equal((await callbackReply).status, 409);
   assert.equal(requests, 1);
-  assert.equal((await call()).site, site);
-  for (const broken of [{ sites: site }, { site: 'https://unknown.example/' }, { refreshToken: '' }]) {
+  assert.deepEqual((await call()).sites, [site, domain]);
+  for (const broken of [{ sites: site }, { sites: [] }, { refreshToken: '' }]) {
     fs.writeFileSync(file, JSON.stringify({ ...config, ...broken }));
     assert.equal((await call()).invalid, true);
-    await call({ action: 'select', site }, 400);
-    assert.throws(() => execFileSync(process.execPath, [cli, 'site'], { stdio: 'pipe' }), /授权文件无效/);
+    assert.throws(() => execFileSync(process.execPath, [cli, 'sites'], { stdio: 'pipe' }), /授权文件无效/);
   }
-  assert.equal((await call({ action: 'clear' })).site, '');
+  assert.deepEqual((await call({ action: 'clear' })).sites, []);
   assert.equal(fs.existsSync(file), false);
   assert.equal((await call()).hasYoutubeClient, true);
-  console.log('PASS: Search Console OAuth, site selection, skill publication and read-only analytics');
+  console.log('PASS: Search Console OAuth, per-query sites, skill publication and read-only analytics');
 } finally {
   globalThis.fetch = localFetch;
   await call({ action: 'cancel' });

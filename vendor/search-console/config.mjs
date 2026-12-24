@@ -15,13 +15,12 @@ export function desktopClient(raw) {
 // Fox and the standalone skill must accept exactly the same saved grant.
 export function readGrant(file) {
   try {
-    const { client, refreshToken, sites, site } = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const { client, refreshToken, sites } = JSON.parse(fs.readFileSync(file, 'utf8'));
     if (typeof refreshToken !== 'string' || !refreshToken ||
-        !Array.isArray(sites) || !sites.length || !sites.every(value => typeof value === 'string' && value) ||
-        (site !== '' && !sites.includes(site))) throw new Error();
-    return { client: clientFields(client), refreshToken, sites, site };
+        !Array.isArray(sites) || !sites.length || !sites.every(value => typeof value === 'string' && value)) throw new Error();
+    return { client: clientFields(client), refreshToken, sites };
   } catch (error) {
-    if (error.code === 'ENOENT') return { sites: [], site: '' };
+    if (error.code === 'ENOENT') return { sites: [] };
     throw new Error('本地授权文件无效，请重新授权或清除。');
   }
 }

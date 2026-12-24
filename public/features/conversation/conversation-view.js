@@ -1,3 +1,4 @@
+import { createEmptyChat } from './empty-chat.js';
 import { createBackgroundTasksView } from './background-tasks.js';
 import { transcriptKey } from './transcript-key.js';
 import { createTokenTicker } from './token-ticker.js';
@@ -7,7 +8,7 @@ import { createTranscriptViewport } from './transcript-viewport.js';
 import { $ } from '../../ui/dom.js';
 
 // Own transcript rendering and scroll-window behavior; message data stays in the app state.
-export function createConversationView({ onModelLock, insertBackgroundTask, syncConversationExtensions, renderSessionUsage, hasEarlierHistory = () => false, loadEarlierHistory, quiet = () => false, state, selected, renderQueue, isCompacting, compactElapsed, aiMarker, icon, esc }) {
+export function createConversationView({ onModelLock, insertBackgroundTask, syncConversationExtensions, renderSessionUsage, hasEarlierHistory = () => false, loadEarlierHistory, quiet = () => false, state, selected, renderQueue, isCompacting, compactElapsed, aiMarker, esc }) {
   const renderBackgroundTasks = createBackgroundTasksView(onModelLock, insertBackgroundTask);
   const transcriptWindow = createTranscriptWindow();
   let replayingHistory = false;
@@ -245,10 +246,10 @@ export function createConversationView({ onModelLock, insertBackgroundTask, sync
     if (!state.messages.length) {
       if (historyRequest?.owner === currentOwner()) clearTranscript(box);
       else {
-        const hint = item ? '输入消息开始对话' : '新建会话开始';
-        if (box.querySelector('.empty-chat > b')?.textContent !== hint) {
+        const mode = item?.sessionId ? 'session' : item ? 'start' : 'setup';
+        if (box.querySelector('.empty-chat')?.dataset.mode !== mode) {
           clearTranscript(box);
-          box.insertAdjacentHTML('afterbegin', `<div class="empty-chat"><div class="empty-spark">${icon('sparkles')}</div><b>${hint}</b></div>`);
+          box.prepend(createEmptyChat(mode));
         }
       }
       syncLiveTimer(false);

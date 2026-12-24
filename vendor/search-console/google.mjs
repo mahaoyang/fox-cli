@@ -33,8 +33,8 @@ export async function sites(accessToken, signal) {
   return list;
 }
 
-export async function query({ client, refreshToken, site }, startDate, endDate, group = 'total', limit = '100') {
-  if (!site) throw new Error('请在 Fox 设置 → 云厂商 → Google Search Console 授权并选择站点');
+export async function query({ client, refreshToken, sites }, site, startDate, endDate, group = 'total', limit = '100') {
+  if (!sites.includes(site)) throw new Error('请使用 sites 列出的完整站点标识');
   const valid = day => /^\d{4}-\d\d-\d\d$/.test(day) && Number.isFinite(Date.parse(day))
     && new Date(day).toISOString().slice(0, 10) === day;
   if (!valid(startDate) || !valid(endDate) || startDate > endDate) throw new Error('请提供有效的起止日期 YYYY-MM-DD');

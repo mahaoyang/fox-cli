@@ -73,6 +73,7 @@ try {
   assert.ok(toolCatalog.tools.some(tool => tool.id === 'builtin:search-console' && tool.exists));
   await transferPage.locator('#gsc-status').filter({ hasText: '未授权' }).waitFor({ state: 'attached' });
   assert.deepEqual(startupErrors, []);
+  assert.equal(await transferPage.locator('.gsc-provider select').count(), 0);
   await transferPage.locator('#gsc-file').setInputFiles({
     name: 'client.json', mimeType: 'application/json',
     buffer: Buffer.from(JSON.stringify({ installed: { client_id: 'test.apps.googleusercontent.com', client_secret: 'fake' } })),
@@ -80,6 +81,34 @@ try {
   await transferPage.waitForSelector('#gsc-open[href^="https://accounts.google.com/"]', { state: 'attached' });
   await transferPage.locator('#gsc-cancel').dispatchEvent('click');
   await transferPage.locator('#gsc-status').filter({ hasText: '未授权' }).waitFor({ state: 'attached' });
+  const sites = ['sc-domain:example.org', 'https://www.example.org/'];
+  await fs.mkdir(path.join(directory, 'credentials'), { recursive: true });
+  await fs.writeFile(path.join(directory, 'credentials', 'search-console.json'), JSON.stringify({
+    client: { client_id: 'test.apps.googleusercontent.com', client_secret: 'fake' }, refreshToken: 'fake', sites,
+  }));
+  await transferPage.reload();
+  await transferPage.locator('#gsc-status').filter({ hasText: '已授权' }).waitFor({ state: 'attached' });
+  const details = transferPage.locator('#gsc-sites');
+  assert.equal(await details.evaluate(el => el.open), false);
+  await transferPage.locator('#runtime-open').click();
+  assert.equal(await details.locator('summary span').textContent(), '可用站点（2）');
+  await details.locator('summary').click();
+  assert.equal(await details.evaluate(el => el.open), true);
+  assert.deepEqual(await details.locator('li').allTextContents(), sites);
+  const alignment = await transferPage.evaluate(() => {
+    const rect = selector => document.querySelector(selector).getBoundingClientRect();
+    const center = selector => rect(selector).top + rect(selector).height / 2;
+    return {
+      indent: rect('#gsc-sites li').left - rect('#gsc-sites summary span').left,
+      status: center('#gsc-status') - center('#gsc-import'),
+      neighbor: center('#featurize-status') - center('#featurize-refresh'),
+    };
+  });
+  for (const [name, delta] of Object.entries(alignment)) assert.ok(Math.abs(delta) < 1, name + ' offset: ' + delta);
+  await transferPage.locator('#gsc-clear').click();
+  await transferPage.locator('#runtime-close').click();
+  await transferPage.locator('#gsc-sites.hidden').waitFor({ state: 'attached' });
+  assert.deepEqual(startupErrors, []);
   for (const selector of ['[data-el-action="export-mcp"]', '#cloud-export']) {
     const download = transferPage.waitForEvent('download');
     await transferPage.locator(selector).dispatchEvent('click');
