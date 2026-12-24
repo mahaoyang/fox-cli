@@ -419,3 +419,59 @@
   accent-color: var(--accent);
   cursor: pointer;
 }
+
+.gsc-provider { gap: var(--space-8); }
+.gsc-provider .cloud-provider-head { flex-wrap: wrap; row-gap: var(--space-8); }
+.gsc-provider .cloud-provider-head > .gsc-title { align-items: center; }
+.gsc-provider .settings-action { flex-wrap: wrap; gap: var(--space-6); }
+.gsc-name,
+.gsc-badge,
+.gsc-provider button,
+.gsc-provider a.primary-button { white-space: nowrap; }
+.gsc-provider .secondary-button.small,
+.gsc-provider .primary-button.small {
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  height: 28px;
+  min-height: 28px;
+  padding: 0 10px;
+  text-decoration: none;
+}
+.gsc-provider .hidden { display: none !important; }
+.gsc-provider .gsc-danger { color: var(--danger-text); }
+.gsc-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: var(--radius-4);
+  background: var(--panel2);
+  color: var(--muted);
+  font-size: var(--font-size-10);
+  font-weight: 500;
+  line-height: 1;
+}
+.gsc-badge:empty { display: none; }
+.gsc-badge[data-state="ok"] { background: var(--success-bg); color: var(--success-text); }
+.gsc-badge[data-state="pending"] { background: var(--warning-bg); color: var(--warning-text); }
+.gsc-badge[data-state="danger"] { background: var(--danger-bg); color: var(--danger-text); }
+.gsc-panel {
+  display: flex;
+  align-items: center;
+  gap: var(--space-10);
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-8);
+  background: var(--panel);
+  font-size: var(--font-size-11);
+}
+#gsc-pending { flex-wrap: wrap; }
+.gsc-panel-text { flex: 1 1 180px; min-width: 0; color: var(--text); line-height: 1.5; }
+.gsc-panel-actions { display: flex; gap: var(--space-6); margin-left: auto; }
+.gsc-panel-label { flex: 0 0 auto; color: var(--muted); }
+:root .gsc-panel .theme-select { flex: 1 1 0; width: 0; min-height: 28px; padding: 3px 10px; }
+.gsc-error { margin: 0; color: var(--danger-text); font-size: var(--font-size-11); line-height: 1.5; }
+.gsc-error:empty { display: none; }
+.gsc-provider .gsc-hint { margin: 0; }
+.gsc-hint a { color: var(--text); text-underline-offset: 3px; }

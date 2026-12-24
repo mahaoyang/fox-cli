@@ -97,8 +97,12 @@ export function bindCloudToolSettings($, enabled = () => true) {
   if (!enabled('fish-audio')) $('#fish-audio-config-section')?.remove();
   if (!enabled('elevenlabs')) $('#elevenlabs-config-section')?.remove();
   if (!enabled('github-radar')) $('#github-radar-config-section')?.remove();
+  if (enabled('search-console')) {
+    import('./search-console.js').then(module => module.bindSearchConsole($))
+      .catch(error => console.error('Search Console 初始化失败', error));
+  }
   if (enabled('featurize')) bindFeaturizeSettings($);
-  if (!$('#cloud-providers-section .cloud-provider-item')) $('#cloud-providers-section')?.remove();
+  if (!enabled('search-console') && !$('#cloud-providers-section .cloud-provider-item')) $('#cloud-providers-section')?.remove();
   if (enabled('compshare')) bindToolSettings($, transfers, {
     id: 'compshare',
     fields: { publicKey: 'public-key', privateKey: 'private-key' },

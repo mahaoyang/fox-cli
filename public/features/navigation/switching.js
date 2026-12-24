@@ -152,9 +152,9 @@ export function createAccountSwitching({ renderAccountUsage, readAccountUsage = 
     }
     const note = !idle() && item.sessionId ? '<div class="target-note">当前任务完成后切换</div>' : '';
     menu.dataset.kind = kind;
-    menu.innerHTML = rows.map((row, i) => `<button type="button" class="command-option" data-row="${i}" aria-pressed="${row.active}" ${row.disabled ? 'disabled' : ''}>${row.icon ? `<img class="provider-icon" src="${esc(row.icon)}" alt=""> ` : ''}<span>${esc(row.label)}</span>${row.hint ? `<small class="target-hint">${esc(row.hint)}</small>` : ''}</button>`).join('') + note || '<span class="muted">无可选项</span>';
+    menu.innerHTML = rows.map((row, i) => `<button type="button" class="command-option" data-row="${i}" aria-pressed="${row.active}" ${row.disabled ? 'disabled' : ''}>${row.icon ? `<img class="provider-icon" src="${esc(row.icon)}" alt=""> ` : ''}<span>${esc(row.label)}</span>${row.hint ? `<small class="target-hint">${esc(row.hint)}</small>` : ''}${row.active ? '<svg class="lucide row-check" aria-hidden="true"><use href="/icons.svg#check"></use></svg>' : ''}</button>`).join('') + note || '<span class="muted">无可选项</span>';
     if (item.sessionId) {
-      menu.insertAdjacentHTML('beforeend', '<button type="button" class="command-option" data-reset-context>重置上下文</button>');
+      menu.insertAdjacentHTML('beforeend', '<div class="model-menu-divider" role="separator"></div><button type="button" class="command-option" data-reset-context><svg class="lucide" aria-hidden="true"><use href="/icons.svg#rotate-ccw"></use></svg><span>重置上下文</span></button>');
       menu.querySelector('[data-reset-context]').onclick = () => { menu.classList.add('hidden'); void resetContext(); };
     }
     menu.querySelectorAll('[data-row]').forEach(b => b.onclick = () => {

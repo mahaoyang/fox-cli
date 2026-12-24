@@ -2,7 +2,6 @@
 @layer structure {
 .command-option { border: 0px; background: transparent; text-align: left; border-radius: var(--radius-5); padding: 7px; font: var(--font-size-10) var(--mono); }
 .command-option span { font: var(--font-size-9) var(--sans); margin-left: var(--space-8); }
-.effort-menu .command-option { display: block; width: 100%; text-align: left; padding: 7px var(--space-12); }
 }
 @layer paper {
 .command-option:hover { background: var(--palette-amber-25); color: var(--text); }

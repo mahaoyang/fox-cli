@@ -256,8 +256,7 @@
 }
 #session-channel-btn .channel-avatar { inline-size: 18px; block-size: 18px; font-size: 10px; }
 #session-channel-menu .channel-avatar { inline-size: 20px; block-size: 20px; font-size: 10px; }
-#session-channel-menu .effort-option[data-pick-channel] { display: flex; align-items: center; justify-content: flex-start; gap: 8px; }
-#session-channel-menu .effort-option[data-pick-channel] > span { margin-left: 0; font: 12.5px/1.35 var(--sans); color: inherit; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#session-channel-menu .effort-option[data-pick-channel] > span:last-child { overflow: hidden; text-overflow: ellipsis; }
 
 .channel-card-actions {
   display: flex;
@@ -985,44 +984,30 @@
   display: none;
 }
 
-#session-channel-menu:not(.hidden) {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
 #session-channel-menu {
   max-height: min(260px, 50vh);
   overflow-y: auto;
   min-width: 140px;
   max-width: min(320px, 75vw);
-  padding: 5px;
   overflow-x: hidden;
-}
-
-#session-channel-menu .effort-option {
-  flex: 0 0 auto;
-  min-height: 30px;
-  height: auto;
-  padding: 5px 10px;
-  font-size: 12.5px;
-  line-height: 1.35;
-  border-radius: 6px;
-  white-space: nowrap;
 }
 
 .session-playlist-row {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 5px 10px;
+  box-sizing: border-box;
+  min-height: 32px;
+  padding: 6px 10px;
   font-size: 12px;
   line-height: 1.3;
-  border-radius: 6px;
+  border-radius: 7px;
   white-space: nowrap;
   cursor: pointer;
   min-width: 0;
+  transition: background 100ms ease;
 }
+.session-playlist-row:hover { background: var(--row-hover); }
 
 .session-playlist-title {
   flex: 1 1 auto;

@@ -7,7 +7,7 @@ import path from 'node:path';
 
 const { chromium } = await import(process.env.FOX_PLAYWRIGHT_PATH || 'playwright');
 const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'fox-optional-components-'));
-const componentIds = ['channel-bridge', 'compshare', 'xiangongyun', 'fish-audio', 'elevenlabs', 'featurize', 'github-radar', 'local-env', 'image-cli', 'media-postprocess', 'fox-live', 'session-panels', 'storybook', 'flow', 'model-pricing', 'account-usage'];
+const componentIds = ['search-console', 'channel-bridge', 'compshare', 'xiangongyun', 'fish-audio', 'elevenlabs', 'featurize', 'github-radar', 'local-env', 'image-cli', 'media-postprocess', 'fox-live', 'session-panels', 'storybook', 'flow', 'model-pricing', 'account-usage'];
 let server, base, browser;
 
 async function start(disabled = []) {
@@ -67,7 +67,19 @@ try {
   await transferPage.route('**/api/tools/*-config', route => route.fulfill({ json: { configured: false } }));
   await transferPage.route('**/api/tools/elevenlabs-config/export', route => route.fulfill({ json: exported }));
   await transferPage.route('**/api/tools/elevenlabs-config/import', route => route.fulfill({ json: fixture }));
+  const startupErrors = [];
+  transferPage.on('pageerror', error => startupErrors.push(error.message));
   await transferPage.goto(base);
+  assert.ok(toolCatalog.tools.some(tool => tool.id === 'builtin:search-console' && tool.exists));
+  await transferPage.locator('#gsc-status').filter({ hasText: '未授权' }).waitFor({ state: 'attached' });
+  assert.deepEqual(startupErrors, []);
+  await transferPage.locator('#gsc-file').setInputFiles({
+    name: 'client.json', mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({ installed: { client_id: 'test.apps.googleusercontent.com', client_secret: 'fake' } })),
+  });
+  await transferPage.waitForSelector('#gsc-open[href^="https://accounts.google.com/"]', { state: 'attached' });
+  await transferPage.locator('#gsc-cancel').dispatchEvent('click');
+  await transferPage.locator('#gsc-status').filter({ hasText: '未授权' }).waitFor({ state: 'attached' });
   for (const selector of ['[data-el-action="export-mcp"]', '#cloud-export']) {
     const download = transferPage.waitForEvent('download');
     await transferPage.locator(selector).dispatchEvent('click');
@@ -122,6 +134,14 @@ try {
   await mountPage.route('**/api/channels/test-channel/playlists', route =>
     failCatalog ? route.fulfill({ status: 503, json: { error: 'offline' } }) : route.fulfill({ json: { playlists: catalog } }));
   await mountPage.goto(base);
+  await mountPage.locator('#session-tools-btn').click();
+  const gscTool = mountPage.locator('[data-toggle-tool="builtin:search-console"]');
+  assert.equal(await gscTool.isChecked(), false);
+  const savedGsc = mountPage.waitForResponse(response => response.url().endsWith('/work-state')
+    && response.request().method() === 'PATCH' && response.request().postData().includes('builtin:search-console'));
+  await gscTool.check();
+  assert.ok((await (await savedGsc).json()).workState.mounts.selectedTools.includes('builtin:search-console'));
+  await mountPage.locator('#session-tools-btn').click();
   const playlistButton = mountPage.locator('#session-playlist-btn');
   const menu = mountPage.locator('#session-channel-menu');
   const listA = menu.locator('[data-pick-playlist="list_a"]');
@@ -217,7 +237,7 @@ try {
   await start(componentIds);
   assert.deepEqual(await request('/api/components'), Object.fromEntries(componentIds.map(id => [id, false])));
   for (const [route, method] of [
-    ['/api/channels/status', 'GET'], ['/api/fish-audio/test', 'POST'], ['/api/elevenlabs/accounts', 'GET'], ['/api/codex-prices', 'GET'], [`${profile}/live?sessionId=${sessionId}`, 'GET'], [`${profile}/usage`, 'POST'],
+    ['/api/search-console', 'GET'], ['/api/channels/status', 'GET'], ['/api/fish-audio/test', 'POST'], ['/api/elevenlabs/accounts', 'GET'], ['/api/codex-prices', 'GET'], [`${profile}/live?sessionId=${sessionId}`, 'GET'], [`${profile}/usage`, 'POST'],
   ]) {
     assert.equal((await fetch(base + route, { method })).status, 404);
   }

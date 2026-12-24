@@ -23,7 +23,7 @@ export async function createComponentAgentEnvironment() {
 }
 
 export async function registerComponents({ ROOT, DATA, runtimes, local }) {
-  const [compshare, xiangongyun, fishAudio, elevenLabs, featurize, media, bridge, radar, imageCli] = await Promise.all([
+  const [compshare, xiangongyun, fishAudio, elevenLabs, featurize, media, bridge, radar, imageCli, searchConsole] = await Promise.all([
     loadOptionalComponent('compshare', async () => (await import('../infrastructure/components/compshare-cli.mjs')).createCompshareComponent({ ROOT, DATA })),
     loadOptionalComponent('xiangongyun', async () => (await import('../infrastructure/components/xiangongyun.mjs')).createXiangongyunComponent({ ROOT, DATA })),
     loadOptionalComponent('fish-audio', async () => (await import('../infrastructure/components/fish-audio.mjs')).createFishAudioComponent({ ROOT, DATA })),
@@ -57,15 +57,16 @@ export async function registerComponents({ ROOT, DATA, runtimes, local }) {
       return createGithubRadarComponent({ DATA, directory });
     }),
     loadOptionalComponent('image-cli', async () => (await import('../infrastructure/components/image-cli.mjs')).createImageCliComponent({ ROOT })),
+    loadOptionalComponent('search-console', async () => (await import('../infrastructure/components/search-console/index.mjs')).createSearchConsoleComponent({ ROOT, DATA })),
   ]);
-  const components = [local?.createLocalEnvComponent({ ROOT }), imageCli, compshare, xiangongyun, fishAudio, elevenLabs, featurize, media, radar].filter(Boolean);
+  const components = [local?.createLocalEnvComponent({ ROOT }), imageCli, compshare, xiangongyun, fishAudio, elevenLabs, featurize, media, radar, searchConsole].filter(Boolean);
   return {
     availability: {
       'channel-bridge': !!bridge, compshare: !!compshare, xiangongyun: !!xiangongyun,
       'fish-audio': !!fishAudio, elevenlabs: !!elevenLabs, featurize: !!featurize, 'github-radar': !!radar,
-      'local-env': !!local, 'image-cli': !!imageCli, 'media-postprocess': !!media,
+      'local-env': !!local, 'image-cli': !!imageCli, 'media-postprocess': !!media, 'search-console': !!searchConsole,
     },
-    componentRoutes: [bridge?.route, fishAudio?.route, elevenLabs?.route].filter(Boolean),
+    componentRoutes: [bridge?.route, fishAudio?.route, elevenLabs?.route, searchConsole?.route].filter(Boolean),
     toolsService: createToolsService({
       DATA,
       components,

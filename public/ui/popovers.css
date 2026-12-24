@@ -1,0 +1,79 @@
+/* Popover lists: one row treatment for every floating menu. Unlayered, so it outranks the module skins.
+   Rows never touch: hover is a neutral tint, the current choice an accent tint. */
+:root {
+  --row-hover: color-mix(in oklch, var(--text) 8%, transparent);
+  --row-press: color-mix(in oklch, var(--text) 13%, transparent);
+  --row-current: color-mix(in oklch, var(--green) 14%, transparent);
+  --row-current-hover: color-mix(in oklch, var(--green) 21%, transparent);
+}
+:root :is(.effort-menu, .theme-select-menu, .slash-search, .file-search) { padding: 6px; border-radius: 11px; }
+:root :is(.effort-menu, .theme-select-menu, .slash-search, .file-search):not(.hidden) { display: flex; flex-direction: column; gap: 3px; }
+:root :is(.effort-menu, .theme-select-menu, .slash-search, .file-search) > * { flex: 0 0 auto; }
+:root :is(.theme-select-menu, .slash-search, .session-tools-popover, .background-task-popover) {
+  border: 0;
+  box-shadow: 0 14px 36px color-mix(in srgb, var(--mask-opaque) 22%, transparent), 0 3px 10px color-mix(in srgb, var(--mask-opaque) 8%, transparent), 0 0 0 1px color-mix(in oklch, var(--text) 9%, transparent);
+}
+
+/* Rows */
+:root :is(.effort-menu .command-option, .theme-select-option, .slash-search button, .file-search button) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 32px;
+  margin: 0;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 7px;
+  box-shadow: none;
+  background: transparent;
+  color: var(--text);
+  font: 400 var(--font-size-12)/20px var(--sans);
+  text-align: start;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 100ms ease, color 100ms ease;
+}
+:root .theme-select-option { justify-content: space-between; white-space: normal; }
+:root .effort-menu .command-option > span:not([class]) { margin: 0; min-width: 0; font: inherit; color: inherit; }
+:root :is(.effort-menu .command-option, .theme-select-option, .slash-search button, .file-search button):is(:hover, :focus-visible):not(:disabled) { outline: 0; box-shadow: none; background: var(--row-hover); color: var(--text); }
+:root :is(.effort-menu .command-option, .theme-select-option, .slash-search button, .file-search button):active:not(:disabled) { background: var(--row-press); }
+:root :is(.effort-menu .command-option, .theme-select-option, .slash-search button, .file-search button):disabled { opacity: .45; cursor: not-allowed; background: transparent; }
+:root :is(.effort-menu .command-option[aria-pressed="true"], .theme-select-option[aria-selected="true"]) { background: var(--row-current); color: var(--text); font-weight: 500; }
+:root :is(.effort-menu .command-option[aria-pressed="true"], .theme-select-option[aria-selected="true"]):is(:hover, :focus-visible):not(:disabled) { background: var(--row-current-hover); }
+/* Typed searches keep focus in the composer; aria-selected is their keyboard cursor, not a saved choice. */
+:root :is(.slash-search, .file-search) button[aria-selected="true"] { background: var(--row-current); }
+:root :is(.slash-search, .file-search) button[aria-selected="true"]:is(:hover, :focus-visible) { background: var(--row-current-hover); }
+.slash-search > div:not(.slash-heading) { display: flex; flex-direction: column; gap: 3px; }
+
+/* Row details */
+.effort-menu .provider-icon { flex: none; width: 16px; height: 16px; }
+.effort-menu .command-option > .lucide { flex: none; width: 16px; height: 16px; color: var(--muted); }
+.effort-menu .command-option > .row-check { width: 14px; height: 14px; margin-inline-start: auto; color: var(--green); }
+.effort-menu .target-hint { margin-inline-start: auto; padding-inline-start: 14px; color: var(--muted); font-size: var(--font-size-11); }
+:root .effort-menu .effort-selected-badge { flex: 0 0 14px; margin: 0 0 0 auto; color: var(--green); font-size: var(--font-size-12); text-align: center; }
+:root .effort-menu .command-option > :is(.model-default-badge, .channel-avatar) { margin: 0; }
+.effort-menu .target-note { padding: 4px 10px 2px; color: var(--muted); font-size: var(--font-size-11); line-height: 18px; white-space: nowrap; }
+.effort-menu > .model-menu-divider { height: 1px; margin: 3px 10px; background: color-mix(in oklch, var(--text) 10%, transparent); }
+.effort-menu .model-menu-more { justify-content: space-between; color: var(--muted); }
+.slash-search .slash-heading { padding: 4px 10px; }
+.file-search > span { padding: 4px 10px; font-size: var(--font-size-11); }
+
+/* Tools and background tasks: rows hold their own controls, so only the row is tinted. */
+:root :is(.session-tools-popover, .background-task-popover) { border-radius: 11px; }
+:root .session-tools-popover .session-tools-list { padding: 6px; gap: 3px; }
+:root .session-tools-popover .session-tool-row { flex: 0 0 auto; min-height: 36px; box-sizing: border-box; padding: 6px 10px; border-radius: 7px; transition: background 100ms ease; }
+:root .session-tools-popover .session-tool-row:hover { background: var(--row-hover); }
+.session-tools-popover .session-tool-title { font-size: var(--font-size-12); }
+.session-tools-popover .session-tool-title b { font-weight: 500; }
+:root .session-tools-popover .session-tools-footer { padding: 8px 16px; border-top-color: color-mix(in oklch, var(--text) 10%, transparent); }
+:root .background-task-popover { padding: 6px 12px; }
+:root .background-task-popover .background-task-row { padding: 8px 0; }
+:root .background-task-popover .background-task-row + .background-task-row { border-top-color: color-mix(in oklch, var(--text) 10%, transparent); }
+.background-task-popover .background-task-action { border-radius: 6px; }
+.background-task-popover .background-task-action:is(:hover, :focus-visible):enabled { background: var(--row-hover); }
+
+@media (prefers-reduced-motion: reduce) {
+:root :is(.effort-menu .command-option, .theme-select-option, .slash-search button, .file-search button, .session-tools-popover .session-tool-row) { transition: none; }
+}
