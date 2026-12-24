@@ -1,4 +1,5 @@
 import { checkpointReader } from './antigravity-checkpoint.mjs';
+import { antigravityActivity } from './antigravity-activity.mjs';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { installedBinary } from '../processes/installed-binary.mjs';
@@ -49,6 +50,7 @@ const hasModel = options => options?.some(option => option.id === 'model' && opt
 
 export function configureAntigravitySessions(adapter, { home, compact, context, emit }) {
   const call = adapter.call.bind(adapter);
+  if (!compact) adapter.compactionActivity = sid => antigravityActivity(adapter.isolatedPid?.(sid));
   // A failed model lookup can still produce a successful ACP resume with only "mode".
   adapter.validateLoad = session => {
     if (!hasModel(session?.configOptions) && !session?.models?.currentModelId) {
@@ -63,8 +65,6 @@ export function configureAntigravitySessions(adapter, { home, compact, context, 
       update?.sessionUpdate === 'config_option_update' && hasModel(update.configOptions));
     return last?.update.configOptions ?? saved;
   };
-  // Use the same deadline for native compaction and the /compact prompt.
-  adapter.compactTimeoutMs = 12_000;
   adapter.call = async (method, params = {}) => {
     if (method === 'session/compact' && !compact) {
       return compactSession(call, home, params.sessionId);

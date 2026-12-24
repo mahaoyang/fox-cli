@@ -1,5 +1,8 @@
 import { createCompactionManager } from '../server/application/tasks/compaction-jobs.mjs';
 import assert from 'node:assert/strict';
+import { mock } from 'node:test';
+import { configureAntigravitySessions } from '../server/infrastructure/providers/antigravity.mjs';
+import { compactionText } from '../shared/policies/compaction.js';
 import { runCompaction } from '../public/features/composer/compaction.js';
 const sleep = async () => {};
 const options = { sleep, jobId: 'test-job' };
@@ -35,14 +38,52 @@ const missing = await Promise.race([pending, new Promise(resolve => setImmediate
 assert.equal(missing?.status, 'unconfirmed');
 assert.equal(missing.error, 'Antigravity未报告结果');
 
-// A provider running /compact as a prompt may exceed the native RPC deadline.
-const slowPrompt = createCompactionManager({
-  waiters: new Map(), operation: () => 'session/compact', timeoutMs: 5,
-  providerTimeout: id => id === 'agy' ? 1000 : undefined,
-  rpc: async () => { await new Promise(resolve => setTimeout(resolve, 20)); return { compacted: true }; },
-  logRuntime: () => assert.fail('premature cancellation'),
-});
-assert.equal((await slowPrompt.prepare('agy', 's')()).status, 'completed');
+// AGY 1.6.4 stayed silent for ~29s during a successful /compact. Exercise the
+// production deadline and both protocol paths without making a paid request.
+mock.timers.enable({ apis: ['setTimeout'] });
+try {
+  for (const native of [false, true]) {
+    const events = [], calls = [], waiters = new Map();
+    const adapter = { async call(method, params) {
+      calls.push([method, params.prompt?.[0]?.text]);
+      if (params.sessionId === 'hung') return new Promise(() => {});
+      await new Promise(resolve => setTimeout(resolve, 29_000));
+      return { compacted: true };
+    } };
+    configureAntigravitySessions(adapter, { compact: native });
+    const jobs = createCompactionManager({
+      waiters, operation: () => 'session/compact', logRuntime: event => events.push(event),
+      rpc: (_, method, params) => adapter.call(method, params),
+      notify: (_, method, params) => calls.push([method, params.sessionId]),
+      settleCancelledPrompt: (_, sid) => calls.push(['fallback', sid]),
+    });
+    const slow = jobs.prepare('agy', 'slow')();
+    const hung = jobs.prepare('agy', 'hung')();
+    await new Promise(resolve => setImmediate(resolve));
+    const expected = native ? ['session/compact', undefined] : ['session/prompt', '/compact'];
+    assert.deepEqual(calls, [expected, expected]);
+    mock.timers.tick(12_000);
+    assert.equal(calls.length, 2);
+    mock.timers.tick(17_000);
+    assert.equal((await slow).status, 'completed');
+    assert.equal(events[0].event, 'compact-end');
+    assert.equal(events[0].timedOut, false);
+    mock.timers.tick(80_999);
+    assert.equal(calls.length, 2);
+    mock.timers.tick(1);
+    assert.deepEqual(calls.at(-1), ['session/cancel', 'hung']);
+    mock.timers.tick(4999);
+    assert.equal(calls.length, 3);
+    mock.timers.tick(1);
+    const result = await hung;
+    assert.equal(result.status, 'unconfirmed');
+    assert.match(compactionText(result), /^压缩结果未确认.*110 秒.*未确认停止/);
+    assert.deepEqual(calls.slice(2), [['session/cancel', 'hung'], ['fallback', 'hung']]);
+    assert.equal(events.at(-1).timedOut, true);
+    assert.equal(waiters.size, 0);
+  }
+} finally { mock.timers.reset(); }
+console.log('PASS: AGY prompt and native compaction allow silent progress, cancel at 110s and bound confirmation to 5s');
 
 // No RPC reply, no completion event. Only the affected session may be interrupted.
 for (const confirmation of ['cancelled', 'completed', null]) {

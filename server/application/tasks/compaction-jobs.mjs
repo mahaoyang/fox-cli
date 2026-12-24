@@ -1,7 +1,8 @@
 import { RESULT_UNCONFIRMED } from '../../../shared/contracts/errors.js';
+import { watchCompactionDeadline } from './compaction-deadline.mjs';
 
 // Completed jobs remain queryable when a submission response is lost.
-export function createCompactionManager({ waiters, rpc, operation, notify, settleCancelledPrompt, logRuntime = () => {}, timeoutMs = 110000, providerTimeout = () => undefined, graceMs = 5000 }) {
+export function createCompactionManager({ waiters, rpc, operation, notify, settleCancelledPrompt, activity, logRuntime = () => {}, timeoutMs = 110_000, graceMs = 5000 }) {
   const jobs = new Map(), cancelling = new Set();
   const keyFor = (id, sessionId) => `${id}:${sessionId}`;
   function get(id, sessionId) { return jobs.get(keyFor(id, sessionId)); }
@@ -15,29 +16,29 @@ export function createCompactionManager({ waiters, rpc, operation, notify, settl
   function clearCancel(id, sessionId) { cancelling.delete(keyFor(id, sessionId)); }
   function prepare(id, sessionId) {
     const key = keyFor(id, sessionId);
-    const limit = providerTimeout(id) ?? timeoutMs;
     const method = operation(id, 'compact', sessionId);
-    let settle, timer, deadline, fallback, timedOut = false;
+    const details = { source: 'acp', profileId: id, sessionId, method };
+    let settle, timer, stopDeadline, fallback, timeoutMessage;
     const terminal = new Promise(resolve => { settle = resolve; });
     waiters.set(key, settle);
-    // Native RPCs need room for cancellation before the 120s transport limit.
-    function expire() {
-      timedOut = !cancelling.has(key);
+    function expire(reason, limit) {
+      if (cancelling.has(key)) return; // Manual cancellation owns its own fallback.
+      timeoutMessage = reason === 'idle' ? `压缩超时（连续 ${limit / 1000} 秒未检测到明显活动）`
+        : `压缩超时（${limit / 1000} 秒）`;
       cancelling.add(key);
       clearTimeout(timer);
       fallback = setTimeout(() => {
-        settle({ status: 'unconfirmed', error: '压缩超时 · 提供商未确认停止，请重新连接后核实' });
+        settle({ status: 'unconfirmed', error: `${timeoutMessage} · 提供商未确认停止，请重新连接后核实` });
         settleCancelledPrompt(id, sessionId);
       }, graceMs);
-      if (!timedOut) return;
-      logRuntime({ source: 'acp', event: 'compact-timeout', profileId: id, sessionId, method, timeoutMs: limit });
+      logRuntime({ ...details, event: 'compact-timeout', reason, timeoutMs: limit });
       try { notify(id, 'session/cancel', { sessionId }); }
       catch { /* The fallback also covers a disconnected transport. */ }
     }
     async function run() {
       try {
         if (cancelling.has(key)) { settle({ status: 'cancelled' }); return await terminal; }
-        deadline = setTimeout(expire, limit);
+        stopDeadline = watchCompactionDeadline({ sample: activity?.(id, sessionId), timeoutMs, expire });
         const request = Promise.resolve().then(() => rpc(id, method, { sessionId }));
         const first = await Promise.race([
           request.then(result => ({ result }), error => ({ error })),
@@ -58,23 +59,30 @@ export function createCompactionManager({ waiters, rpc, operation, notify, settl
           // The adapter already waited for local confirmation.
           settle({ status: 'unconfirmed', error: result.confirmationMissing });
         }
-        else if (!timedOut) timer = setTimeout(() => settle({
+        else if (!timeoutMessage) timer = setTimeout(() => settle({
           status: 'unconfirmed',
           error: '未收到完成通知',
         }), 30000);
         return { result, ...await terminal };
       } finally {
         clearTimeout(timer);
-        clearTimeout(deadline);
+        stopDeadline?.();
         clearTimeout(fallback);
         waiters.delete(key);
         cancelling.delete(key);
       }
     }
     return async () => {
-      const outcome = await run();
-      if (timedOut && outcome.status === 'cancelled') return { status: 'failed', error: '压缩超时 · 已停止' };
-      return outcome;
+      const started = performance.now();
+      let outcome;
+      try {
+        outcome = await run();
+        if (timeoutMessage && outcome.status === 'cancelled') outcome = { status: 'failed', error: `${timeoutMessage} · 已停止` };
+        return outcome;
+      } finally {
+        logRuntime({ ...details, event: 'compact-end', status: outcome?.status ?? 'failed', timedOut: Boolean(timeoutMessage),
+          durationMs: Math.round(performance.now() - started) });
+      }
     };
   }
   function start(id, sessionId, jobId, run) {

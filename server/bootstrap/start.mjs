@@ -162,7 +162,7 @@ const { operation, requireSessionCapability, listSavedSessions } = createSession
 const providerSessions = createProviderSessionProtocol({ rpc, acpProcesses, kiroModels, kiroModelRefreshes, refreshKiroModels: (...args) => refreshKiroModels(...args) });
 const compaction = createCompactionManager({
   waiters: compactWaiters, rpc, operation, notify, settleCancelledPrompt, logRuntime,
-  providerTimeout: id => acpProcesses.get(id)?.compactTimeoutMs,
+  activity: (id, sid) => acpProcesses.get(id)?.compactionActivity?.(sid),
 });
 
 const { checkProxyConfig, startProxy, applyProxy, assertProxy, proxyDiagnostics, forgetProxyDiagnostics } = createProxyManager({ createProxyDiagnostics, parseProxy, waitForPort, findLoopbackPort, configStorage: createProxyConfigStorage(DATA), runtimes, spawn, ensureProfile, proxyProcesses, proxyDefaults, publish, logRuntime,

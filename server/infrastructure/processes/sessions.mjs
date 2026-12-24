@@ -222,6 +222,7 @@ export function createSessionProcesses({ spawn, initialize, dispatch, retired, l
     task.then(clear, clear);
     return task;
   };
+  pool.isolatedPid = id => isolateSessions ? workers.get(id)?.child.pid : undefined;
   pool.listBackgroundTasks = id => workers.get(id)?.v2?.listBackgroundTasks(id) || [];
   pool.settleCancelledPrompt = sessionId => {
     let settled = false;
