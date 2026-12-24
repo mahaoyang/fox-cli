@@ -77,3 +77,12 @@
 @media (prefers-reduced-motion: reduce) {
 :root :is(.effort-menu .command-option, .theme-select-option, .slash-search button, .file-search button, .session-tools-popover .session-tool-row) { transition: none; }
 }
+
+/* Scrollbars are not clipped by rounded corners, so the track stops where the corner curve begins. */
+:is(.effort-menu, .theme-select-menu, .slash-search, .file-search, .background-task-popover, .session-tools-popover .session-tools-list)::-webkit-scrollbar-track { margin-block: 10px; }
+
+/* Menus above the composer rise out of their button. Closing stays instant, so nothing lingers over the text.
+   No scaling: positions are measured while the menu opens. */
+:is(.effort-menu, .session-tools-popover, .background-task-popover):not(.hidden) { animation: popover-rise 160ms cubic-bezier(.22, 1, .36, 1); }
+@keyframes popover-rise { from { opacity: 0; transform: translateY(6px); } }
+@media (prefers-reduced-motion: reduce) { :is(.effort-menu, .session-tools-popover, .background-task-popover):not(.hidden) { animation: none; } }

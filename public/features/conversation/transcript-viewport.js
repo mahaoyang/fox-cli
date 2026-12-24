@@ -1,3 +1,5 @@
+import { prefersReducedMotion } from '../../ui/motion.js';
+import { createDisclosureMotion } from './disclosure-motion.js';
 import { createTranscriptViewCache } from './transcript-view-cache.js';
 // One owner for transcript positioning, including delayed layout and session restores.
 export function createTranscriptViewport(box, { onPositionChange } = {}) {
@@ -22,18 +24,20 @@ export function createTranscriptViewport(box, { onPositionChange } = {}) {
     return { bottom: !reading && isAtBottom(),
       key: node?.dataset.messageKey, offset: node ? top(node) : 0, height: node?.offsetHeight ?? 0 };
   }
+  // While rows glide after a disclosure click their rects are not their places: keep the last position and settle afterwards.
+  const disclosure = createDisclosureMotion(box, { settle: () => restore() });
   function remember() {
+    if (disclosure.active) return;
     if (!box.querySelector('[data-message-key]')) { emit(); return; }
     position = capture();
     emit();
   }
   // A sent message or a queue change moves the rows above it. Show that move as a short glide instead of a jump.
-  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const glides = new Set();
   let gliding, glideFrame;
   // Call before the change; `end` finishes it, or the next frame when only the queue changed.
   function glide() {
-    if (gliding || reduced.matches) return;
+    if (gliding || prefersReducedMotion()) return;
     const node = [...box.children].findLast(node => node.dataset.messageKey);
     if (!node) return;
     gliding = { key: node.dataset.messageKey, top: top(node) };
@@ -57,6 +61,7 @@ export function createTranscriptViewport(box, { onPositionChange } = {}) {
     gliding = null;
   }
   function restore() {
+    if (disclosure.active) return;
     if (!position || !box.querySelector('[data-message-key]')) { emit(); return; }
     if (position.bottom) box.scrollTop = box.scrollHeight;
     else {
@@ -113,6 +118,7 @@ export function createTranscriptViewport(box, { onPositionChange } = {}) {
   }
   box.addEventListener('scroll', () => {
     if (box.scrollTop === lastTop) return;
+    disclosure.stop();
     lastTop = box.scrollTop;
     reading = null;
     remember();
@@ -120,7 +126,7 @@ export function createTranscriptViewport(box, { onPositionChange } = {}) {
   return {
     begin(key) {
       if (owner !== key) {
-        dropGlide(); for (const animation of [...glides]) animation.cancel();
+        disclosure.stop(); dropGlide(); for (const animation of [...glides]) animation.cancel();
         remember();
         const saved = positions.take(key);
         if (owner != null && position) positions.save(owner, position);
@@ -139,6 +145,7 @@ export function createTranscriptViewport(box, { onPositionChange } = {}) {
       remember();
     },
     scrollToBottom() {
+      disclosure.stop();
       reading = null;
       position = { bottom: true };
       restore();

@@ -8,6 +8,9 @@ function labelMore(button, text, open, icon = true) {
   if (button.dataset.label === text && button.getAttribute('aria-expanded') === String(open)) return;
   button.dataset.label = text;
   button.setAttribute('aria-expanded', String(open));
+  // Keep the arrow, so it turns instead of being swapped.
+  const existing = button.querySelector('.disclosure-label');
+  if (icon && existing) { existing.textContent = text; return; }
   if (!icon) { button.replaceChildren(document.createTextNode(text)); return; }
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.classList.add('lucide'); svg.setAttribute('aria-hidden', 'true');

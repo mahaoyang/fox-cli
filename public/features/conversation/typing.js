@@ -1,7 +1,7 @@
+import { prefersReducedMotion } from '../../ui/motion.js';
 // Type newly joined text in. The full text stays in the DOM, so layout, scrolling, selection and copying are
 // unaffected; a highlight only keeps the part that has not been typed yet transparent.
 const charMs = 32, maxMs = 900;
-const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 
 function untypedRange(bubble, shown) {
   const walker = document.createTreeWalker(bubble, NodeFilter.SHOW_TEXT);
@@ -38,7 +38,7 @@ export function createTyping(rowFor) {
   return {
     revise(key, previous) {
       const row = rowFor(key);
-      if (reduced.matches || !globalThis.Highlight || !row?.isConnected) return;
+      if (prefersReducedMotion() || !globalThis.Highlight || !row?.isConnected) return;
       const run = running.get(key);
       if (run?.range) highlight().delete(run.range);
       running.delete(key);
@@ -66,7 +66,7 @@ export function createTyping(rowFor) {
     // `from` is how much of the row was already on screen. Text joining mid-animation continues from there.
     start(key, from) {
       const row = rowFor(key);
-      if (reduced.matches || !globalThis.Highlight || !row?.isConnected) return;
+      if (prefersReducedMotion() || !globalThis.Highlight || !row?.isConnected) return;
       const previous = running.get(key);
       from = previous?.shown ?? from;
       const length = row.querySelector('.message-bubble').textContent.length - from;

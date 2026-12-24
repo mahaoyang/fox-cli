@@ -5,6 +5,7 @@ import { settingSwitches } from './setting-schema.js';
 import { templateModels } from './template-models.js';
 import { providerFor } from '../../../shared/policies/providers.js';
 import { loadingRegion, reconcileRows } from '../../ui/loading.js';
+import { createTabSwitcher } from '../../ui/selection-slide.js';
 import { $, esc, confirmAction, toast } from '../../ui/dom.js';
 import { api } from '../../core/api.js';
 import { cleanupItems, runCleanup } from './cleanup.js';
@@ -245,18 +246,13 @@ export function initSettings({ onProfilesImported = () => {} } = {}) {
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !document.querySelector('.modal:not(.hidden):not(#runtime-modal)')) closeRuntimes(); });
 
   const settingsNavBtns = [...document.querySelectorAll('#runtime-modal .settings-nav-btn')];
-  const settingsPanes = [...document.querySelectorAll('#runtime-modal .settings-pane')];
-  function selectSettingsTab(tab) {
-    for (const btn of settingsNavBtns) {
-      const active = btn.dataset.settingsTab === tab;
-      btn.classList.toggle('is-active', active);
-      btn.setAttribute('aria-selected', String(active));
-    }
-    for (const pane of settingsPanes) pane.classList.toggle('hidden', pane.dataset.settingsPane !== tab);
-    const panels = $('#runtime-modal .settings-panels');
-    if (panels) panels.scrollTop = 0;
-  }
-  for (const btn of settingsNavBtns) btn.addEventListener('click', () => selectSettingsTab(btn.dataset.settingsTab));
+  const settingsPanels = $('#runtime-modal .settings-panels');
+  createTabSwitcher(settingsNavBtns, {
+    activeClass: 'is-active',
+    key: button => button.dataset.settingsTab,
+    panel: id => settingsPanels.querySelector(`[data-settings-pane="${id}"]`),
+    onSelect: () => { settingsPanels.scrollTop = 0; },
+  });
 
   const videoToolsToggle = $('#video-tools-toggle');
   function applyVideoTools(enabled) {

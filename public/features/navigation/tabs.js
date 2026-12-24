@@ -2,6 +2,7 @@ import { $, toast } from '../../ui/dom.js';
 import { api } from '../../core/api.js';
 import { createContextMenu } from '../../ui/context-menu.js';
 import { bindSortable } from '../../ui/sortable.js';
+import { selectionRect, slideSelection } from '../../ui/selection-slide.js';
 import { tabKey } from './tab-layout.js';
 import { createTabReplies } from './tab-replies.js';
 import { searchTabs } from './tab-search.js';
@@ -81,6 +82,8 @@ export function createSessionTabs({ state, tabLayout, selectInstance, loadSessio
     const nodes = new Map([...box.children].map(node => [node.dataset.key, node]));
     const keys = new Set(tabs.map(tab => tab.key));
     let changed = false, activeTab;
+    const previous = nodes.get(activeKey);
+    const from = tabs.some(tab => tab.active && tab.key !== activeKey) ? selectionRect(previous) : null;
     for (const [key, node] of nodes) {
       if (!keys.has(key)) { node.remove(); changed = true; }
     }
@@ -110,6 +113,7 @@ export function createSessionTabs({ state, tabLayout, selectInstance, loadSessio
       // A session opened from elsewhere, such as a new one, must not stay hidden by an old search.
       if (activeTab.classList.contains('hidden')) { search.value = ''; filterTabs(); }
       activeTab.scrollIntoView({ block: 'nearest' });
+      slideSelection(from, previous, activeTab, box);
     }
     activeKey = activeTab?.dataset.key;
     updateOverflow(box);

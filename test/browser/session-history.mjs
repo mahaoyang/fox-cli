@@ -102,8 +102,15 @@ try {
    const result = { display: getComputedStyle(summary).display, title: summary.textContent,
      input: card.querySelector('.tool-input').textContent, output: card.querySelector('pre:last-child').textContent,
      bodyHidden: [...card.querySelectorAll('pre')].every(el => getComputedStyle(el).display === 'none'), closed: !card.open, iconRailWidth: icon.getBoundingClientRect().width + parseFloat(iconStyle.marginLeft) + parseFloat(iconStyle.marginRight) };
-   summary.click(); result.opened = card.open; host.remove(); return result;
+   summary.scrollIntoView({ block: 'center' });
+   summary.click();
+   result.opened = card.open;
+   await new Promise(requestAnimationFrame);
+   result.moving = card.getAnimations({ subtree: true }).some(a => a.effect.getKeyframes().some(k => 'opacity' in k));
+   host.remove();
+   return result;
  });
+ assert.ok(toolLayout.moving, 'history preview shares disclosure motion');
  assert.equal(toolLayout.display, 'flex');
  assert.match(toolLayout.title, /完成/);
  assert.ok(!toolLayout.title.includes('/workspace/example'), 'closed summary never includes tool output');
@@ -182,9 +189,9 @@ try {
  assert.equal(await page.locator('#prompt-input').evaluate(el => el.value),'');
  await page.locator('#runtime-open').click();
  await page.locator('[data-settings-tab=storage]').click();
- await page.locator('#history-retention-enabled').check();await page.locator('.app-confirm [data-confirm]').click();
+ await page.locator('#history-retention-enabled').check();await page.locator('.app-confirm:not(.hidden) [data-confirm]').click();
  await page.waitForFunction(()=>!document.querySelector('#history-retention-enabled').disabled);
- await page.locator('#history-retention-days').fill('7');await page.locator('#history-retention-days').press('Tab');await page.locator('.app-confirm [data-confirm]').click();
+ await page.locator('#history-retention-days').fill('7');await page.locator('#history-retention-days').press('Tab');await page.locator('.app-confirm:not(.hidden) [data-confirm]').click();
  await page.waitForFunction(()=>!document.querySelector('#history-retention-days').disabled);
  assert.deepEqual((await api('settings')).settings.historyRetention,{enabled:true,days:7});
  assert.deepEqual(errors,[]);

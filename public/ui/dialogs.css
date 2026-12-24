@@ -111,7 +111,13 @@
   from { opacity: 0; transform: translateY(8px) scale(0.985); }
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
-.modal { padding: 20px; }
+/* Closing: .hidden stays the only switch; the dialog is merely painted a moment longer and no longer takes clicks. */
+.modal { padding: 20px; --modal-exit: 140ms; transition: display var(--modal-exit) allow-discrete; }
+.modal.hidden { interactivity: inert; pointer-events: none; }
+.modal.hidden > .modal-backdrop { animation: modal-backdrop-out var(--modal-exit) ease-out forwards; }
+.modal.hidden > .modal-card { animation: modal-card-out var(--modal-exit) ease-in forwards; }
+@keyframes modal-backdrop-out { to { opacity: 0; } }
+@keyframes modal-card-out { to { opacity: 0; transform: translateY(6px) scale(.985); } }
 .modal-backdrop {
   background: color-mix(in srgb, var(--mask-opaque) 28%, transparent);
   backdrop-filter: blur(8px);
@@ -321,6 +327,8 @@ html[data-glass-under] .chat-panel,
   .modal-footer { padding: 10px 16px 14px; }
 }
 @media (prefers-reduced-motion: reduce) {
+  .modal { transition: none; }
+  .modal.hidden > :is(.modal-backdrop, .modal-card),
   .modal-backdrop,
   .modal-card { animation: none; }
 }

@@ -4,6 +4,7 @@ import { mountChannelDialogs } from './channel-view.js';
 import { bindChannelComments } from './channel-comments.js';
 import { bindChannelBundleUi } from './channel-bundle-ui.js';
 import { confirmAction, esc } from '../../ui/dom.js';
+import { createTabSwitcher } from '../../ui/selection-slide.js';
 import { createAssetPanel } from './asset-panel.js';
 import { cleanupFiles, cleanupSummary, runCleanupAction } from './cleanup.js';
 import { createPlatformKeys } from './platform-keys.js';
@@ -23,9 +24,7 @@ export function setupChannels({ $, toast, fishAudio = false, elevenLabs = false 
   const statusNote = $('#channels-status-note');
   const credsBadges = $('#channels-creds-badges');
   const gotoKeysBtn = $('#channels-goto-keys');
-  const panelChannels = $('#channels-panel-channels');
   const panelAssets = $('#channels-panel-assets');
-  const panelKeys = $('#channels-panel-keys');
   const tabBtns = Array.from(modal.querySelectorAll('.channel-platform-tab[data-tab]'));
 
   // Connect channel controls
@@ -34,7 +33,6 @@ export function setupChannels({ $, toast, fishAudio = false, elevenLabs = false 
 
   let currentStatus = null;
   let statusRevision = 0;
-  let activeTab = 'channels';
   const pollTimers = new Map();
   const expandedEpisodes = new Map();
   const episodePageSize = 30;
@@ -52,21 +50,13 @@ export function setupChannels({ $, toast, fishAudio = false, elevenLabs = false 
   const proxyPanel = createChannelProxy({ listEl, render, refreshStatus, toast });
   const voicePanel = createChannelVoice({ listEl, render, refreshStatus, toast });
 
-  const switchTab = (tab) => {
-    activeTab = tab;
-    tabBtns.forEach(btn => {
-      const isCurrent = btn.dataset.tab === tab;
-      btn.classList.toggle('active', isCurrent);
-      btn.setAttribute('aria-selected', isCurrent ? 'true' : 'false');
-    });
-    panelChannels.classList.toggle('hidden', tab !== 'channels');
-    panelAssets?.classList.toggle('hidden', tab !== 'assets');
-    panelKeys.classList.toggle('hidden', tab !== 'keys');
-    if (tab === 'assets') void assets.refresh();
-  };
-
-  tabBtns.forEach(btn => btn.addEventListener('click', () => switchTab(btn.dataset.tab)));
-  gotoKeysBtn?.addEventListener('click', () => switchTab('keys'));
+  const showTab = createTabSwitcher(tabBtns, {
+    activeClass: 'active',
+    key: button => button.dataset.tab,
+    panel: id => $(`#channels-panel-${id}`),
+    onSelect: id => { if (id === 'assets') void assets.refresh(); },
+  });
+  gotoKeysBtn?.addEventListener('click', () => showTab('keys'));
 
   const clearPoll = (channelId) => {
     const timer = pollTimers.get(channelId);
@@ -354,7 +344,7 @@ export function setupChannels({ $, toast, fishAudio = false, elevenLabs = false 
         clearChannel(id);
         toast(cleanupSummary(result));
         await refreshStatus();
-        if (activeTab === 'assets') await assets.refresh();
+        if (panelAssets && !panelAssets.classList.contains('hidden')) await assets.refresh();
       });
       return;
     }
@@ -402,7 +392,7 @@ export function setupChannels({ $, toast, fishAudio = false, elevenLabs = false 
 
     if (action === 'goto-assets') {
       assets.focusChannel(id);
-      switchTab('assets');
+      showTab('assets');
       return;
     }
   });

@@ -42,6 +42,25 @@ export function toast(value, action) {
   toastTimer = setTimeout(dismissToast, action?.run ? 7000 : 4000);
 }
 
+// Retain the painted content through the exit, unless the same dialog has already reopened.
+export function hideModal(modal, afterExit) {
+  modal.classList.add('hidden');
+  const leaving = modal.getAnimations().find(animation => animation.transitionProperty === 'display');
+  if (!leaving) return afterExit();
+  void leaving.finished.then(() => {
+    if (modal.classList.contains('hidden')) afterExit();
+  }, () => {
+    if (getComputedStyle(modal).display === 'none') afterExit();
+  });
+}
+
+// A dialog created on demand gives up its identity immediately, even during the exit.
+export function dismissModal(modal) {
+  modal.inert = true;
+  for (const name of ['id', 'role', 'aria-modal', 'aria-labelledby']) modal.removeAttribute(name);
+  hideModal(modal, () => modal.remove());
+}
+
 // Serialize confirmations so simultaneous ACP requests never overwrite each other.
 let confirmationChain = Promise.resolve();
 export function confirmAction({ title, body, confirmLabel = '确定', cancelLabel = '取消', danger = false, collect, signal }) {
@@ -60,7 +79,8 @@ export function confirmAction({ title, body, confirmLabel = '确定', cancelLabe
       done = true;
       document.removeEventListener('keydown', onKey, true);
       signal?.removeEventListener('abort', onAbort);
-      modal.remove();
+      modal.querySelector('#app-confirm-title').removeAttribute('id');
+      dismissModal(modal);
       if (restoreFocus && previous?.isConnected) previous.focus();
       resolve(value);
     };

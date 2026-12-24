@@ -1,3 +1,4 @@
+import { prefersReducedMotion } from '../../ui/motion.js';
 // CSS owns the two-to-five-line height; this module owns overflow and caret visibility.
 export function createPromptLayout(input) {
   const observer = new ResizeObserver(() => {
@@ -33,6 +34,6 @@ export function closeSmoothly(input, send) {
   const before = box?.getBoundingClientRect().height;
   send();
   const freed = before - box?.getBoundingClientRect().height;
-  if (!(freed >= 1) || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  if (!(freed >= 1) || prefersReducedMotion()) return;
   box.animate({ paddingTop: [`${freed}px`, '0px'] }, { duration: 200, easing: 'cubic-bezier(.2, .8, .2, 1)' });
 }

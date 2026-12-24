@@ -1,5 +1,6 @@
+import { createDisclosureMotion } from '../conversation/disclosure-motion.js';
 import { bindMessagePaths } from '../conversation/local-paths.js';
-import { $ } from '../../ui/dom.js';
+import { $, hideModal } from '../../ui/dom.js';
 import { historyPageReader } from './pages.js';
 import { joinUserRuns } from '../conversation/user-runs.js';
 import { renderTranscriptMessage, enhanceTranscript } from '../conversation/transcript.js';
@@ -7,9 +8,10 @@ import { createHistoryPageBuffer } from './page-buffer.js';
 
 export function initHistoryPreview() {
   const modal = $('#history-preview-modal'), box = $('#history-preview-messages'), status = $('#history-preview-status');
+  const disclosure = createDisclosureMotion(box);
   let target, loading = false, buffer;
-  function clearRequest() { target?.abort.abort(); buffer?.close(); buffer = undefined; }
-  const close = () => { clearRequest(); target = null; modal.classList.add('hidden'); box.replaceChildren(); };
+  function clearRequest() { disclosure.stop(); target?.abort.abort(); buffer?.close(); buffer = undefined; }
+  const close = () => { clearRequest(); target = null; hideModal(modal, () => box.replaceChildren()); };
   $('#history-preview-close').onclick = close;
   modal.querySelector('.modal-backdrop').onclick = close;
   modal.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); close(); } });
@@ -36,6 +38,7 @@ export function initHistoryPreview() {
       current.messages.unshift(...data.messages);
       Array.from(fragment.children).forEach((node, i) => bindMessagePaths(node, current.messages, rows[i].message, current.profileId, current.sessionId));
       enhanceTranscript(fragment, start);
+      disclosure.stop();
       const height = box.scrollHeight, top = box.scrollTop;
       box.prepend(...fragment.childNodes);
       if (initial) box.scrollTop = box.scrollHeight;

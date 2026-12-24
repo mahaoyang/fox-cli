@@ -106,13 +106,18 @@
 .session-tabs[data-overflow-end="true"] { --fade-end: 24px; }
 .session-tabs::-webkit-scrollbar { display: none; }
 /* The fill spans the marker gutter too, so it frames the dot; its right edge and height match the search box above. */
-.session-tab { position: relative; box-sizing: border-box; display: flex; align-items: center; flex: 0 0 32px; width: 100%; height: 32px; padding: 0 var(--tab-pad) 0 var(--tab-text); border: 0; border-radius: 8px; background: transparent; color: var(--muted); font-size: var(--font-size-13); text-align: left; cursor: pointer; isolation: isolate; transition: color 120ms ease; }
+.session-tab { position: relative; box-sizing: border-box; display: flex; align-items: center; flex: 0 0 32px; width: 100%; height: 32px; padding: 0 var(--tab-pad) 0 var(--tab-text); border: 0; border-radius: 8px; background: transparent; color: var(--muted); font-size: var(--font-size-13); text-align: left; cursor: pointer; transition: color 180ms ease; }
+/* Fills share the list's stacking context, so the selection slides beneath every name. A dragged copy leaves the list and needs its own. */
+.session-tab.sortable-fallback { isolation: isolate; }
 .session-tab::before { content: ""; position: absolute; z-index: -1; inset: 2px 0; border-radius: 8px; transition: background 120ms ease; }
 .session-tab:not(.active):is(:hover, .is-menu-open) { color: var(--text); }
 .session-tab:not(.active):is(:hover, .is-menu-open)::before, .tab-add:hover:not(:disabled) { background: color-mix(in oklch, var(--text) 6%, transparent); }
 /* Translucent lift, not an opaque --bg mix: it must stay visible over acrylic / mica backdrops. */
 .session-tab.active { color: var(--text); font-weight: 500; }
-.session-tab.active::before { background: color-mix(in oklch, var(--text) 12%, transparent); }
+/* No fade here: the fill slides in at full strength (selection-slide.js). */
+.session-tab.active::before { background: color-mix(in oklch, var(--text) 12%, transparent); transition: none; }
+/* Answers the press itself, before the session starts loading. */
+.session-tab:not(.active):active::before { background: color-mix(in oklch, var(--text) 10%, transparent); transition: none; }
 .session-tab:focus-visible, .tab-add:focus-visible { outline: 0; }
 .session-tab:focus-visible::before, .tab-add:focus-visible { box-shadow: inset 0 0 0 2px color-mix(in oklch, var(--green) 55%, transparent); }
 .session-tab .tab-label { overflow: hidden; white-space: nowrap; flex: 1 1 auto; min-width: 0; }

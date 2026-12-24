@@ -200,6 +200,7 @@
 .receiving-text:has(.reply-tail:empty) { display: none; }
 @media (prefers-reduced-motion: reduce) {
 .receiving-preview { animation: none; }
+.transcript-disclosure > .lucide, .output-fold-arrow { transition: none; }
 }
 .messages { overflow-anchor: none; scroll-behavior: auto; }
 }

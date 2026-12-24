@@ -108,10 +108,13 @@
 .account-methods { display: flex; align-items: center; gap: var(--space-8); flex-wrap: wrap; }
 #runtime-modal .modal-card { width: min(760px, 100%); height: min(600px, calc(-40px + 100dvh)); max-height: calc(-40px + 100dvh); display: flex; flex-direction: column; }
 .settings-layout { flex: 1 1 auto; min-height: 0px; overflow: hidden; display: grid; grid-template-columns: 156px minmax(0px, 1fr); gap: var(--space-16); padding-top: var(--space-8); }
-.settings-nav { display: flex; flex-direction: column; gap: 4px; padding-right: var(--space-12); border-right: 1px solid var(--line); overflow-y: auto; }
-.settings-nav-btn { appearance: none; border: 0px; background: transparent; color: var(--muted); font-size: var(--font-size-12); font-weight: 500; text-align: left; padding: 8px 12px; border-radius: var(--radius-6, 7px); cursor: pointer; transition: background var(--motion-fast), color var(--motion-fast); }
+.settings-nav { isolation: isolate; display: flex; flex-direction: column; gap: 4px; padding-right: var(--space-12); border-right: 1px solid var(--line); overflow-y: auto; }
+.settings-nav-btn { position: relative; appearance: none; border: 0px; background: transparent; color: var(--muted); font-size: var(--font-size-12); font-weight: 500; text-align: left; padding: 8px 12px; border-radius: var(--radius-6, 7px); cursor: pointer; transition: background var(--motion-fast), color var(--motion-fast); }
 .settings-nav-btn:hover { background: color-mix(in srgb, var(--text) 6%, transparent); color: var(--text); }
-.settings-nav-btn.is-active { background: color-mix(in srgb, var(--text) 10%, transparent); color: var(--text); font-weight: 600; }
+.settings-nav-btn.is-active { background: transparent; color: var(--text); font-weight: 600; }
+/* The selected fill is its own layer, so it can slide between tabs (selection-slide.js). */
+.settings-nav-btn::before { content: ""; position: absolute; z-index: -1; inset: 0; border-radius: inherit; }
+.settings-nav-btn.is-active::before { background: color-mix(in srgb, var(--text) 10%, transparent); }
 .settings-panels { min-width: 0px; min-height: 0px; overflow-y: auto; padding-right: 4px; }
 .settings-pane { display: flex; flex-direction: column; gap: 12px; padding-bottom: var(--space-8); }
 .settings-pane.hidden { display: none; }
