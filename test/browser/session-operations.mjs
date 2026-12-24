@@ -74,7 +74,7 @@ try {
   await page.route('**/compact', async intercepted => { compactStarted(); await hold; await intercepted.continue(); });
   await page.locator('#context-usage').click();
   await started;
-  await page.locator('#context-usage.is-compacting[aria-busy=true]').waitFor();
+  assert.equal(await page.locator('.context-percentage').isVisible(), true, 'submission is still pending');
   // Creating while compact request is held must finish without releasing it.
   await page.locator('#session-tab-new').click();
   await page.locator('#session-create').click();
@@ -92,6 +92,8 @@ try {
   await page.locator('#cancel-reply').waitFor({ state: 'visible' });
   await page.locator(`[data-tab-session="${first.sessionId}"]`).click();
   await page.locator('[data-live-status=compacting]').waitFor();
+  await page.locator('#context-usage.is-compacting[aria-busy=true]').waitFor();
+  assert.equal(await page.locator('.context-percentage').isVisible(), false);
   await page.locator(`[data-tab-session="${second}"]`).click();
   await page.waitForFunction(() => !document.querySelector('#messages').textContent.includes('后台队列继续执行'));
   await waitForAsync(page, async sid => {

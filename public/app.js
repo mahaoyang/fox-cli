@@ -207,7 +207,9 @@ function composerModel() { return modelUsage.composerModel(); }
 const compactionGauge = createCompactionGauge($('#context-usage'));
 function renderUsage() {
   modelUsage.render();
-  compactionGauge.sync({ compacting: Boolean(selected()?.sessionId && state.compacting), owner: `${state.selected}:${selected()?.sessionId}` });
+  // A local request can still be waiting for the server to start compaction.
+  const compacting = Boolean(selected()?.sessionId && activityFor().serverTask?.kind === 'compact');
+  compactionGauge.sync({ compacting, owner: `${state.selected}:${selected()?.sessionId}` });
 }
 const quietMode = createQuietMode({ onChange: () => renderMessages() });
 bindTranscriptCopy({ quietMode: quietMode.mode });

@@ -27,7 +27,12 @@ createInterface({input:process.stdin}).on('line',line=>{
  if(method==='turn/start'||method==='thread/compact/start') {
   const turn={id:crypto.randomUUID(),status:'inProgress',items:[]},threadId=p.threadId;
   active={threadId,turn};event('turn/started',{threadId,turn});reply(method==='turn/start'?{turn}:{});
-  if(method==='thread/compact/start') {event('item/completed',{threadId,item:{id:crypto.randomUUID(),type:'contextCompaction'}});return finish();}
+  if(method==='thread/compact/start') {
+    const complete = () => { event('item/completed',{threadId,item:{id:crypto.randomUUID(),type:'contextCompaction'}}); finish(); };
+    if (!process.env.FOX_FIXTURE_COMPACT_MS) return complete();
+    timer = setTimeout(complete, Number(process.env.FOX_FIXTURE_COMPACT_MS));
+    return;
+  }
   if(p.input?.some(part=>part.text==='register test task')) {
     const namespace=threads[threadId].dynamicTools?.[0];
     const tool=namespace?.tools?.[0];
@@ -42,7 +47,7 @@ createInterface({input:process.stdin}).on('line',line=>{
   if(p.input?.some(part=>part.text==='auto compact once')) {event('item/completed',{threadId,item:{id:crypto.randomUUID(),type:'contextCompaction'}});event('thread/compacted',{threadId});}
   const item={id:crypto.randomUUID(),type:'agentMessage',text:'# Codex\n\n**stream** reply'};turn.items.push(item);
   event('item/agentMessage/delta',{threadId,itemId:item.id,delta:'# Codex\n\n'});
-  timer=setTimeout(()=>{event('item/agentMessage/delta',{threadId,itemId:item.id,delta:'**stream** reply'});event('item/completed',{threadId,item});finish();},300);
+  timer=setTimeout(()=>{event('item/agentMessage/delta',{threadId,itemId:item.id,delta:'**stream** reply'});event('item/completed',{threadId,item});finish();},p.input?.some(part=>part.text==='queue compaction') ? 2000 : 300);
   return;
  }
  reply({});
