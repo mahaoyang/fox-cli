@@ -186,7 +186,7 @@ const modelUsage = createModelUsage({
   modelRate, renderChatTarget: () => renderChatTarget(),
   renderCreditPlaceholder,
 });
-const quietMode = createQuietMode({ onChange: () => renderMessages() });
+const quietMode = createQuietMode({ onChange: () => conversationView.changeQuietMode() });
 bindTranscriptCopy({ quietMode: quietMode.mode });
 const conversationView = createConversationView({
   insertBackgroundTask,

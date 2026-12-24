@@ -140,6 +140,33 @@ export function createConversationView({ onModelLock, insertBackgroundTask, sync
   }
   box.addEventListener('scroll', () => loadEarlier(), { passive: true });
 
+  // Reuse the scroll buffer before the first paint of a denser mode. Rapid
+  // clicks share this read and the latest choice determines when to stop.
+  async function changeQuietMode() {
+    if (loadingEarlier?.modeChange) return;
+    if (loadingEarlier || !hasEarlierHistory() || currentView().coversView(state.messages)) {
+      renderMessages();
+      return;
+    }
+    const request = { owner: currentOwner(), messages: state.messages, modeChange: true };
+    loadingEarlier = request;
+    const deadline = new Promise(resolve => setTimeout(() => resolve(false), 120));
+    try {
+      for (let i = 0; i < 8 && hasEarlierHistory(); i++) {
+        if (!await loadEarlierHistory(deadline) || loadingEarlier !== request) break;
+        request.messages = state.messages;
+        if (currentView().coversView(state.messages)) break;
+      }
+    } catch (error) {
+      console.warn('切换步骤模式时补载历史失败', error);
+    } finally {
+      if (loadingEarlier === request) {
+        loadingEarlier = null;
+        renderMessages();
+      }
+    }
+  }
+
   function scheduleEarlier() {
     if (!Number(box.dataset.historyStart) && !hasEarlierHistory()) {
       clearTimeout(earlierTimer); earlierTimer = null;
@@ -194,7 +221,7 @@ export function createConversationView({ onModelLock, insertBackgroundTask, sync
     renderSessionUsage?.(item, state.messages);
 
     const view = currentView();
-    const historyStart = transcriptWindow.range(state.messages, view, key, position?.key);
+    const historyStart = transcriptWindow.range(state.messages, view, key, position?.bottom ? undefined : position?.key);
     box.dataset.historyStart = historyStart;
     const pending = renderActivity({ messages: state.messages, busy: state.busy, owner: key, turn: sent, compacting: state.busy && isCompacting() });
     if (!state.messages.length) {
@@ -222,6 +249,7 @@ export function createConversationView({ onModelLock, insertBackgroundTask, sync
   const updateTranscript = createTranscriptRenderer();
   return {
     renderMessages,
+    changeQuietMode,
     queueTranscript: {
       beforeChange: () => viewport.glide(),
       placeLiveRow: () => placeLiveRow(box),
@@ -231,7 +259,10 @@ export function createConversationView({ onModelLock, insertBackgroundTask, sync
     replayHistory,
     showHistoryLoading,
     // How much history the current mode needs, and whether the reader left the bottom.
-    historyView: () => ({ filled: currentView().filled, reading: viewport.position?.bottom === false }),
+    historyView() {
+      const { filled, coversView } = currentView();
+      return { filled, coversView, reading: viewport.position?.bottom === false };
+    },
     get isReplayingHistory() { return replayingHistory; },
   };
 }

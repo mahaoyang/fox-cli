@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { completeHistoryPage } from '../public/features/history/pages.js';
+import { createHistoryPageBuffer } from '../public/features/history/page-buffer.js';
 import { createHistorySnapshot } from '../public/features/history/snapshot.js';
 
 const events = Array.from({ length: 1000 }, (_, i) => i);
@@ -59,4 +60,11 @@ const first = overlapping.read('s', async () => latest);
 await started.promise;
 await overlapping.read('s', async () => ({ historyVersion: 'e:3', events: [] }));
 assert((await first).superseded, 'a newer snapshot cancels in-flight extension even in the same view');
+const slow = Promise.withResolvers();
+const buffer = createHistoryPageBuffer({ isCurrent: () => true, before: 12, historyVersion: 'e:3', readPage: () => slow.promise });
+assert.equal(await buffer.take(Promise.resolve(false)), undefined);
+const older = { before: null, start: 0, events: events.slice(0, 12) };
+slow.resolve(older);
+assert.equal(await buffer.take(), older, 'a slow mode change leaves its page available for scrolling');
+buffer.close();
 console.log('PASS bounded history reads, version changes, cancellation and live tail');

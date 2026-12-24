@@ -33,11 +33,14 @@ export function createHistoryPageBuffer({ isCurrent, readPage, historyVersion, b
   return {
     prefetch,
     get more() { return !abort.signal.aborted && isCurrent() && (pages.length > 0 || cursor.more); },
-    async take() {
+    async take(deadline) {
       if (!pages.length) {
         clearTimeout(timer); timer = undefined;
-        if (!await fill() || !isCurrent()) return;
-        if (!pages.length) await fill();
+        // A display change may stop waiting without consuming the pending page.
+        for (let attempt = 0; attempt < 2 && !pages.length; attempt++) {
+          const progress = fill();
+          if (!await (deadline ? Promise.race([progress, deadline]) : progress) || !isCurrent()) return;
+        }
       }
       const page = isCurrent() ? pages.shift() : undefined;
       prefetch();

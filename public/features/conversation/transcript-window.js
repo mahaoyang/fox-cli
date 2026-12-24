@@ -29,11 +29,11 @@ export function transcriptView(height, width, quiet = false) {
   const view = { columns: Math.max(25, Math.floor(width / 8)), quiet };
   const lines = Math.ceil(height / 22);
   const target = Math.max(40, Math.ceil(height / 22 * 2.5));
+  const coversView = messages => measure(messages, messages.length, target, view).rows >= target;
   return {
-    ...view, initial: Math.max(60, Math.min(150, lines * 3)), more: Math.max(60, lines * 2),
+    coversView, ...view, initial: Math.max(60, Math.min(150, lines * 3)), more: Math.max(60, lines * 2),
     filled(events) {
-      const messages = previewMessages(events, { includeToolDetails: false });
-      return measure(messages, messages.length, target, view).rows >= target;
+      return coversView(previewMessages(events, { includeToolDetails: false }));
     },
   };
 }
@@ -46,7 +46,8 @@ export function createTranscriptWindow() {
       // A replacement or a mode change can leave too little visible after the old start.
       if (reset || list !== messages || mode !== view.quiet) {
         const next = measure(messages, messages.length, view.initial, view).index;
-        start = reset ? next : Math.min(start, next);
+        // At the bottom, switching back to visible steps can discard a much larger hidden window.
+        start = reset || (mode !== view.quiet && anchorKey == null) ? next : Math.min(start, next);
       }
       source = owner; list = messages; mode = view.quiet;
       hadMessages = messages.length > 0;

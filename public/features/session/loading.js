@@ -52,9 +52,9 @@ export function createSessionLoading({ acceptInit, acceptSession, applyPendingMo
       historyVersion: transcript?.historyVersion,
     });
   }
-  async function loadEarlierHistory() {
+  async function loadEarlierHistory(deadline) {
     const current = buffer;
-    const page = await current?.take();
+    const page = await current?.take(deadline);
     if (current !== buffer || !page) return false;
     replayHistory(page.events, { start: page.start, prepend: true });
     transcript.source = state.messages;
@@ -140,7 +140,10 @@ export function createSessionLoading({ acceptInit, acceptSession, applyPendingMo
     const previousSessionId = item.sessionId;
     if (previousSessionId && previousSessionId !== sessionId) saveTranscript(item, previousSessionId);
     const saved = item.conversations?.find(c => c.sessionId === sessionId);
-    const key = cacheKey(profileId, sessionId), cached = messageCache.take(key);
+    const key = cacheKey(profileId, sessionId);
+    const entry = messageCache.take(key);
+    // A different mode or viewport may need more than the previously cached page.
+    const cached = entry?.before != null && !historyView().coversView(entry.messages) ? undefined : entry;
     item.sessionId = sessionId;
     const isCurrent = conversationScope.capture();
 

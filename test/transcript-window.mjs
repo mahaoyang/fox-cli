@@ -24,6 +24,7 @@ const switching = createTranscriptWindow();
 const shown = switching.range(steps, transcriptView(900, 900, false), 'a');
 assert(switching.range(steps, transcriptView(900, 900, 'hide'), 'a') < shown, 'changing the mode widens the window');
 
+assert.equal(switching.range(steps, transcriptView(900, 900), 'a'), shown, 'returning to all steps at the bottom shrinks the DOM window');
 const stored = steps.map((m, i) => ({ update: m.role === 'tool' ? { sessionUpdate: 'tool_call', toolCallId: i }
   : { sessionUpdate: 'agent_message_chunk', messageId: i, content: { type: 'text', text: 'reply' } } }));
 assert(transcriptView(900, 900).filled(stored.slice(-64)));

@@ -66,7 +66,7 @@ export function createTranscriptViewport(box, { onPositionChange } = {}) {
       let node = anchor;
       while (node && (!node.dataset.messageKey || !node.offsetHeight)) node = node.nextElementSibling;
       const joined = !anchor && rows.find(row => row.joinedKeys?.includes(position.key));
-      if (node) box.scrollTop += top(node) - position.offset;
+      if (node) box.scrollTop += top(node) - (node === anchor ? position.offset : 0);
       else if (joined) {
         // The joined text ends the row, so preserve its bottom edge.
         box.scrollTop += top(joined) + joined.offsetHeight - position.offset - position.height;

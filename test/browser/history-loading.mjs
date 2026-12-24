@@ -6,7 +6,7 @@ try {
   const page = await browser.newPage();
   await page.route('http://fox.test/**', async route => {
     const pathname = new URL(route.request().url()).pathname;
-    if (pathname === '/') return route.fulfill({ contentType: 'text/html', body: '<style>.hidden{display:none}#messages{height:200px;overflow:auto}.scroll-to-bottom{visibility:hidden}.scroll-to-bottom.is-visible{visibility:visible}</style><button id="flow-toggle"></button><button id="storybook-toggle"></button><textarea id="prompt-input"></textarea><div class="chat-body"><div class="chat-transcript"><div id="messages"></div></div><div class="composer"><button id="scroll-to-bottom" class="scroll-to-bottom" type="button" aria-hidden="true" tabindex="-1">回到底部</button></div></div><span id="session-credits"></span><script src="/vendor/marked.js"></script><script src="/vendor/purify.js"></script>' });
+    if (pathname === '/') return route.fulfill({ contentType: 'text/html', body: '<style>.quiet-hidden,.hidden{display:none}#messages{height:200px;overflow:auto}.scroll-to-bottom{visibility:hidden}.scroll-to-bottom.is-visible{visibility:visible}</style><button id="flow-toggle"></button><button id="storybook-toggle"></button><textarea id="prompt-input"></textarea><div class="chat-body"><div class="chat-transcript"><div id="messages"></div></div><div class="composer"><button id="scroll-to-bottom" class="scroll-to-bottom" type="button" aria-hidden="true" tabindex="-1">回到底部</button></div></div><span id="session-credits"></span><script src="/vendor/marked.js"></script><script src="/vendor/purify.js"></script>' });
     if (pathname.startsWith('/api/')) return route.fulfill({ status: 404, json: { error: 'fixture' } });
     await route.fulfill({ contentType: 'text/javascript', body: await readPublicAsset(pathname) });
   });
@@ -20,7 +20,14 @@ try {
       if (key === 'profile:broken-panel') throw new Error('fixture panel failed');
       panelUpdates.push([key, messages.at(-1)?.text]);
     }
-    window.view = createConversationView({ state, syncConversationExtensions, selected: () => item, renderQueue() {}, isCompacting: () => false, compactElapsed: () => '', aiMarker: () => '', icon: () => '', esc: text => text });
+    window.mode = false;
+    window.older = [];
+    window.view = createConversationView({ state, quiet: () => window.mode,
+      hasEarlierHistory: () => older.length > 0,
+      async loadEarlierHistory() {
+        state.messages = older.splice(-64).concat(state.messages);
+        return true;
+      }, syncConversationExtensions, selected: () => item, renderQueue() {}, isCompacting: () => false, compactElapsed: () => '', aiMarker: () => '', icon: () => '', esc: text => text });
     view.renderMessages();
     window.oldFinish = view.showHistoryLoading();
   });
@@ -199,5 +206,49 @@ try {
     view.renderMessages();
   });
   assert.equal(await page.locator('.message-bubble').innerText(), 'core remains available', 'a failed panel cannot interrupt transcript rendering');
+  const changes = await page.evaluate(async () => {
+    state.busy = false;
+    const box = document.querySelector('#messages');
+    const rows = spacing => Array.from({ length: 240 }, (_, i) => (i + 1) % spacing
+      ? { role: 'tool', toolCallId: 'step-' + i, title: 'tool', status: 'completed' }
+      : { role: 'assistant', messageId: 'reply-' + i, text: 'reply ' + i });
+    const bottomGap = () => box.scrollHeight - box.clientHeight - box.scrollTop;
+    const switchMode = async mode => { window.mode = mode; await view.changeQuietMode(); };
+    const results = [];
+    for (const from of [false, 'fold', 'hide']) {
+      for (const to of [false, 'fold', 'hide']) {
+        if (from === to) continue;
+        window.mode = from;
+        item.sessionId = 'bottom-' + from + to;
+        window.older = rows(10);
+        state.messages = older.splice(-64);
+        view.renderMessages();
+        await switchMode(to);
+        const bottom = bottomGap(), height = box.scrollHeight;
+        const filled = height > box.clientHeight && (to !== 'hide' || state.messages.length >= 140);
+        window.older = [];
+        item.sessionId = 'reading-' + from + to;
+        window.mode = from;
+        state.messages = rows(2);
+        view.renderMessages();
+        const anchor = [...box.children].find(node => node.dataset.messageKey?.includes('reply-219'));
+        box.scrollTop += anchor.getBoundingClientRect().top - box.getBoundingClientRect().top + 2;
+        box.dispatchEvent(new Event('scroll'));
+        const top = anchor.getBoundingClientRect().top;
+        await switchMode(to);
+        const offset = anchor.getBoundingClientRect().top - top;
+        const saved = state.messages;
+        item.sessionId = 'away'; state.messages = []; view.renderMessages();
+        item.sessionId = 'reading-' + from + to; state.messages = saved; view.renderMessages();
+        const restored = [...box.children].find(node => node.dataset.messageKey?.includes('reply-219'));
+        results.push({ from, to, bottom, filled, offset, restored: restored?.getBoundingClientRect().top - top });
+      }
+    }
+    return results;
+  });
+  assert.equal(changes.length, 6);
+  for (const change of changes) {
+    assert.ok(change.filled && Math.abs(change.bottom) < 1 && Math.abs(change.offset) < 1 && Math.abs(change.restored) < 1, JSON.stringify(change));
+  }
   console.log('PASS browser: bounded history paging, no indicator flash, stable frames, session restore, delayed layout, scroll-to-bottom and stale callback isolation');
 } finally { await releaseBrowser(); }
