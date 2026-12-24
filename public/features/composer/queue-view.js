@@ -1,3 +1,4 @@
+import { canJoinPrompt } from '../../../shared/policies/queue.js';
 import { renderUserText } from './attachment-view.js';
 import { initPromptEditor } from './prompt-editor.js';
 import { bindUserInputFiles, captureUserInput } from './user-input.js';
@@ -5,16 +6,18 @@ import { $, icon } from '../../ui/dom.js';
 import { browserPreference, rememberBrowserPreference } from '../../core/preferences.js';
 import { bindSortable } from '../../ui/sortable.js';
 
-export function createQueueView({ state, selected, activeQueue, shownQueue = activeQueue, pendingQueue = () => [], beforeChange = () => {}, cancelPending = () => {}, captureView, persistChatWork, beginEdit, activityFor, ensureSession }) {
-  let queueCollapsed = false;
+export function createQueueView({ state, selected, activeQueue, shownQueue = activeQueue, pendingQueue = () => [], transcript, cancelPending = () => {}, captureView, persistChatWork, beginEdit, activityFor, ensureSession }) {
+  let queueCollapsed = false, arrivingTimer, lastKey;
   try { queueCollapsed = browserPreference('queue-collapsed') === 'true'; } catch {}
   let activeQueueEditor = null, openingEditor = false;
-  function bindQueueEditButton(button, entry, row) {
+  function bindQueueEditButton(button, row) {
     // A press starts a drag, so editing takes a double click; from the keyboard Enter or Space opens it directly.
     button.onclick = event => { if (event.detail === 0) void edit(); };
     button.ondblclick = event => { event.preventDefault(); void edit(); };
     async function edit() {
-      if (openingEditor || entry.editing || entry.staging || entry.kind === 'compact') return;
+      // A rejected steer can restore the same ID with a new entry object.
+      const entry = activeQueue().find(entry => entry.id === row.dataset.queueId);
+      if (!entry || openingEditor || entry.editing || entry.kind === 'compact') return;
       openingEditor = true;
       const isCurrent = captureView();
       let finishEdit;
@@ -96,17 +99,36 @@ export function createQueueView({ state, selected, activeQueue, shownQueue = act
   function renderQueue() {
     const panel = $('#prompt-queue');
     const entries = [...shownQueue(), ...pendingQueue()];
-    const shown = [...panel.querySelectorAll('.queue-row')].map(row => row.dataset.queueId);
-    if (shown.join() !== entries.map(entry => entry.id).join()) beforeChange();
-    const { queueAttention, queuePauseReason, queueResultAttention } = activityFor(`${selected()?.id}:${selected()?.sessionId || '@new'}`);
+    const existing = new Map([...panel.querySelectorAll('.queue-row')].map(row => [row.dataset.queueId, row]));
+    const shown = [...existing.keys()];
+    const item = selected(), key = `${item?.id}:${item?.sessionId || '@new'}`;
+    const { queueAttention, queuePauseReason, queueResultAttention } = activityFor(key);
     const pauseNotice = entries.length && {
       attachment: '队列首项的附件尚未就绪，请编辑后重新上传',
     }[queuePauseReason];
     const message = queueAttention || pauseNotice || (!state.queueDraining && queueResultAttention) || '';
+    // Give an ordinary prompt a short chance to enter the live turn. Paused queues,
+    // commands, uploads and restored sessions need their controls immediately.
+    const eligible = entries.length && state.busy && !state.compacting && state.queueMayContinue !== false
+      && !message && !queueCollapsed && !entries[0].staging && canJoinPrompt(entries[0]);
+    if (!eligible || lastKey !== key) {
+      clearTimeout(arrivingTimer);
+      arrivingTimer = undefined;
+    } else if (!shown.length) {
+      arrivingTimer = setTimeout(() => { arrivingTimer = undefined; renderQueue(); }, 300);
+    }
+    lastKey = key;
+    const arriving = arrivingTimer !== undefined;
+    const moved = panel.classList.contains('is-arriving') !== arriving;
+    if (moved || shown.length !== entries.length || shown.some((id, i) => id !== entries[i].id)) transcript?.beforeChange();
     const notice = $('#queue-attention');
     notice.textContent = message; notice.classList.toggle('hidden', !message);
     panel.classList.toggle('hidden', !entries.length && !message);
     panel.classList.toggle('is-collapsed', queueCollapsed);
+    if (moved) {
+      panel.classList.toggle('is-arriving', arriving);
+      transcript?.placeLiveRow();
+    }
     const collapse = $('#queue-collapse');
     collapse.setAttribute('aria-expanded', String(!queueCollapsed));
     collapse.title = queueCollapsed ? '展开队列' : '折叠队列';
@@ -119,8 +141,7 @@ export function createQueueView({ state, selected, activeQueue, shownQueue = act
     resume.title = running ? '停止队列（当前回复继续）' : '运行队列';
     resume.setAttribute('aria-label', resume.title);
     resume.setAttribute('aria-pressed', String(running));
-    const existing = new Map([...panel.querySelectorAll('.queue-row')].map(row => [row.dataset.queueId, row]));
-    const kept = new Set();
+
     let nextRow = panel.querySelector('.queue-heading').nextElementSibling;
     entries.forEach(entry => {
       let row = existing.get(entry.id);
@@ -131,23 +152,25 @@ export function createQueueView({ state, selected, activeQueue, shownQueue = act
         const marker = document.createElement('span'); marker.className = 'user-marker'; marker.setAttribute('aria-hidden', 'true'); marker.innerHTML = icon('chevron-right');
         row.append(marker, edit, cancel);
         cancel.onclick = () => {
-          if (entry.staging) { cancelPending(entry); return; }
-          if (activeQueueEditor?.entry === entry) void activeQueueEditor.finish(false);
-          const current = activeQueue(), index = current.findIndex(row => row.id === entry.id);
+          const id = row.dataset.queueId;
+          const pending = pendingQueue().find(entry => entry.id === id);
+          if (pending) { cancelPending(pending); return; }
+          const current = activeQueue(), index = current.findIndex(entry => entry.id === id);
           if (index === -1) return;
+          if (activeQueueEditor?.entry === current[index]) void activeQueueEditor.finish(false);
           current.splice(index, 1);
           persistChatWork();
           renderQueue();
         };
-        bindQueueEditButton(edit, entry, row);
+        bindQueueEditButton(edit, row);
       }
       row.classList.toggle('is-staging', !!entry.staging || !!entry.delivering);
       row.querySelector('.queue-cancel').disabled = !!entry.delivering;
       row.classList.toggle('is-next', entry.id === entries[0]?.id && !entry.editing);
-      kept.add(entry.id);
+      existing.delete(entry.id);
       if (!entry.editing && row.querySelector('.queue-editor')) {
         const button = document.createElement('button'); button.className = 'queue-edit';
-        bindQueueEditButton(button, entry, row);
+        bindQueueEditButton(button, row);
         row.querySelector('.queue-editor').replaceWith(button);
       }
       if (!row.querySelector('.queue-editor')) {
@@ -163,7 +186,7 @@ export function createQueueView({ state, selected, activeQueue, shownQueue = act
       if (nextRow !== row) panel.insertBefore(row, nextRow || null);
       nextRow = row.nextElementSibling;
     });
-    for (const row of panel.querySelectorAll('.queue-row')) if (!kept.has(row.dataset.queueId)) row.remove();
+    for (const row of existing.values()) row.remove();
     if (activeQueueEditor && !activeQueueEditor.editor.isConnected) void activeQueueEditor.finish(true);
   }
   $('#queue-collapse').onclick = () => {

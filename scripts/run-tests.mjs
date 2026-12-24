@@ -35,13 +35,23 @@ const suite = smoke ? [
   ['transcript-performance', 'history-loading', 'session-history'],
   ['session-operations', 'first-message', 'history-prefetch'],
   ['concurrent-sessions', 'context-usage'],
-  ['send-motion'],
+  ['send-motion', 'steer-motion'],
   ['navigation-races', 'sorting', 'queue-edit-recovery'],
   ['channel-assets', 'app-update', 'prompt-editor-history'],
   ['prompt-files', 'background-tasks', 'local-paths', 'flow-panel'],
 ].map(group => group.map(name => 'browser/' + name + '.mjs'))
   : [...tests.filter(name => !grouped.has(name)).map(name => [name]), ...groups];
 
+
+// Run ungrouped browser tests too. Only support modules are exempt from discovery.
+if (browser && !smoke) {
+  const included = new Set(suite.flat());
+  const helpers = new Set(['fixture-files.mjs', 'fox-fixture.mjs', 'wait-for-async.mjs']);
+  for (const file of (await readdir(path.join(directory, 'browser'))).sort()) {
+    const name = 'browser/' + file;
+    if (file.endsWith('.mjs') && !helpers.has(file) && !included.has(name)) suite.push([name]);
+  }
+}
 
 if (!suite.length) throw new Error('No test files found');
 const limit = Number(process.env.FOX_TEST_JOBS ?? (browser ? 2 : 4));

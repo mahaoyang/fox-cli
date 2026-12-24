@@ -68,6 +68,15 @@ try {
   await page.locator('.queue-cancel').click();
   assert.equal(await page.evaluate(() => queueSaves), 1, 'removing an entry explicitly saves the queue');
   assert.equal(await page.locator('.queue-row').count(), 0);
+  await page.evaluate(() => {
+    queueEntries.push({ id: 'returned', text: 'first copy' });
+    view.renderQueue();
+    queueEntries[0] = { id: 'returned', text: 'server copy' };
+    view.renderQueue();
+  });
+  assert.ok(!await page.locator('#prompt-queue').evaluate(panel => panel.classList.contains('is-arriving')), 'paused queue shows its controls immediately');
+  await page.locator('.queue-edit').dblclick();
+  assert.equal(await page.locator('.queue-editor').evaluate(editor => editor.value), 'server copy');
   assert.deepEqual(errors,[]);
   console.log('PASS: queue header Lucide run/stop reflects intent while busy and collapsed');
 } finally {await browser.close();}

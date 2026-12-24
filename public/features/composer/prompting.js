@@ -4,6 +4,7 @@ import { QUEUE_BUSY, RESULT_UNCONFIRMED } from '../../../shared/contracts/errors
 import { compactionText } from '../../../shared/policies/compaction.js';
 import { createComposerHistory } from './history-controller.js';
 import { closeSmoothly } from './prompt-layout.js';
+import { createQueueEdits } from './queue-edits.js';
 import { createQueueHandoff } from './queue-handoff.js';
 import { createQueueView } from './queue-view.js';
 import { createStagingQueue } from './staging-queue.js';
@@ -34,7 +35,7 @@ export function insertBackgroundTask() {
 }
 
 // Sending prompts: compaction requests, the per-session queue, session creation on first send, and draft/work persistence.
-export function createPrompting({ glideTranscript = () => {}, renderedMessages, clearConversation, isClearing, annotations, state, selected, activityFor, resources, composerDefaults, acceptInit, acceptSession, cancelReply, changeModel, openModels, refreshCredits, replaceHistory, currentHistoryVersion, sessionLoads, renderMessages, renderUsage, renderSaveStatus, renderCancelReply, applyPendingModelOptions, ensureConnected, focusPromptInput, applyCreatedSession, renderSessions, conversationScope, sessionTools }) {
+export function createPrompting({ transcript, clearConversation, isClearing, annotations, state, selected, activityFor, resources, composerDefaults, acceptInit, acceptSession, cancelReply, changeModel, openModels, refreshCredits, replaceHistory, currentHistoryVersion, sessionLoads, renderMessages, renderUsage, renderSaveStatus, renderCancelReply, applyPendingModelOptions, ensureConnected, focusPromptInput, applyCreatedSession, renderSessions, conversationScope, sessionTools }) {
   async function compactSession(clearInput = false) {
     if (state.busy) return toast('请等待当前回复完成');
     const item = selected();
@@ -236,32 +237,19 @@ export function createPrompting({ glideTranscript = () => {}, renderedMessages, 
   function queueKey() { const item = selected(); return item?.sessionId ? `${item.id}:${item.sessionId}` : null; }
   function activeQueue() { return promptQueues.get(queueKey()) || []; }
   function pendingQueue() { return stagingQueue.list(queueKey()); }
-  // Edit locks the server still holds because saving or releasing them failed.
-  const heldEdits = new Map();
-  const visibleQueue = createQueueHandoff({ rendered: renderedMessages, onExpire: () => renderQueue() });
-  const shownQueue = () => visibleQueue(queueKey(), activeQueue(), resources.get(queueKey()));
-  const queueView = createQueueView({ state, selected, activityFor, activeQueue, shownQueue, beforeChange: glideTranscript, pendingQueue, cancelPending: entry => stagingQueue.cancel(queueKey(), entry.id), captureView: conversationScope.capture, persistChatWork, ensureSession, beginEdit: async entry => {
-    const item = selected(), sessionId = item.sessionId, editToken = crypto.randomUUID();
-    try { await queueClient.pause(item, sessionId, 'editing', entry?.id, editToken); }
-    catch (error) { toast(error); return null; }
-    // The server drops the lock of a page that stops renewing it (reload, crash).
-    let renewal;
-    const renew = () => { clearInterval(renewal); renewal = setInterval(() => queueClient.renewEditing(item, sessionId, entry?.id, editToken).catch(() => {}), 30_000); };
-    renew();
-    return async (failure = null) => {
-      clearInterval(renewal);
-      const key = `${item.id}:${sessionId}`;
-      try {
-        if (failure) await queueClient.pause(item, sessionId);
-        await queueClient.finishEditing(item, sessionId, editToken);
-        if (failure) reportQueueAttention(key, `队列编辑未保存：${failure.message}`);
-      } catch (error) {
-        renew();
-        heldEdits.set(key, { editToken, renew, stop: () => clearInterval(renewal) });
-        reportQueueAttention(key, `队列编辑未保存，点击继续可重试：${error.message}`);
-      }
-    };
-  } });
+  const queueClient = createQueueClient({
+    api, resources, persist: persistChatWork, onSnapshot: acceptQueueSnapshot,
+    report: (error, key) => reportQueueAttention(key, error.message),
+  });
+  const edits = createQueueEdits({ client: queueClient, report: reportQueueAttention, onError: toast });
+  const visibleQueue = createQueueHandoff({ rendered: transcript.rendered, onExpire: renderQueue });
+  const queueView = createQueueView({
+    state, selected, activityFor, activeQueue, pendingQueue, transcript, persistChatWork, ensureSession,
+    shownQueue: () => visibleQueue(queueKey(), activeQueue(), resources.get(queueKey())),
+    cancelPending: entry => stagingQueue.cancel(queueKey(), entry.id),
+    captureView: conversationScope.capture,
+    beginEdit: entry => edits.begin(selected(), entry),
+  });
   function renderQueue() { queueView.renderQueue(); renderSaveStatus(); }
   $('#queue-resume').onclick = async () => {
     const item = selected(), sid = item?.sessionId;
@@ -269,17 +257,8 @@ export function createPrompting({ glideTranscript = () => {}, renderedMessages, 
     const button = $('#queue-resume');
     button.disabled = true;
     try {
-      if (activityFor(`${item.id}:${sid}`).queueMayContinue !== false) await queueClient.pause(item, sid);
-      else {
-        const key = `${item.id}:${sid}`, held = heldEdits.get(key);
-        if (held) {
-          held.stop();
-          try { await queueClient.finishEditing(item, sid, held.editToken); }
-          catch (error) { held.renew(); throw error; }
-          if (heldEdits.get(key) === held) heldEdits.delete(key);
-        }
-        await queueClient.resume(item, sid);
-      }
+      if (shouldResumeQueue(`${item.id}:${sid}`)) await queueClient.pause(item, sid);
+      else await edits.resume(item, sid);
     } catch (error) { toast(error); }
     finally { button.disabled = false; }
   };
@@ -385,10 +364,6 @@ export function createPrompting({ glideTranscript = () => {}, renderedMessages, 
     scheduleQueueNoticeDismiss(key, 'queueAttention', message);
     if (queueKey() === key) renderQueue();
   }
-  const queueClient = createQueueClient({
-    api, resources, persist: persistChatWork, onSnapshot: acceptQueueSnapshot,
-    report: (error, key) => reportQueueAttention(key, error.message),
-  });
   function acceptQueueSnapshot(item, data) {
     const key = `${item.id}:${data.sessionId}`, activity = activityFor(key);
     if (activity.queueGeneration === data.generation && (activity.queueRevision || 0) > data.revision) return;
@@ -523,6 +498,7 @@ export function createPrompting({ glideTranscript = () => {}, renderedMessages, 
   function clearChatWork(profileId, sessionId) {
     clearStoredWork(profileId, sessionId);
     stagingQueue.discard(profileId, sessionId);
+    edits.discard(profileId, sessionId);
   }
   return { stagedCount: key => stagingQueue.list(key).length, waitForStaged: stagingQueue.wait, saveDraft, syncDraft, persistChatWork, clearChatWork, migrateNewDraft, carryNewDraft, insertAttachment, replaceAttachment, queueKey, hasQueued: () => activeQueue().length + pendingQueue().length > 0, renderQueue, ensureSession, acceptQueueSnapshot, reportQueueAttention, drainQueue };
 }

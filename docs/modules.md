@@ -65,7 +65,7 @@
 
 ## 检查
 
-`npm test` 运行冒烟测试，`npm run test:full` 自动发现 `test/` 顶层测试。真实 CLI 升级协议检查使用 `npm run test:cli`，`npm run test:browser` 按 `scripts/run-tests.mjs` 的分组运行选定的浏览器回归。
+`npm test` 运行冒烟测试，`npm run test:full` 自动发现 `test/` 顶层测试。真实 CLI 升级协议检查使用 `npm run test:cli`，`npm run test:browser` 保留现有分组并自动发现 `test/browser/` 的其他回归用例。辅助模块在 `scripts/run-tests.mjs` 中单独排除。
 
 ## UI 系统
 
@@ -113,6 +113,12 @@ sing-box 的 connection 级日志只代表单条流失败，保留到每账户�
 ## 边界回归
 
 architecture 测试检查生产依赖图、跨端规则及缺失导入；session-runner、compression-queue、server-queue、runtime-resources 分别验证任务隔离、唯一队列消费者、无浏览器执行和资源回收。浏览器异步接口轮询统一使用 wait-for-async，检查已解析布尔值。chat-fullscreen 回归覆盖管理区隐藏、菜单关闭、Esc 恢复及桌面标题栏偏移。proxy-fail-closed 使用真实 curl 验证回环留在本机、外部目标仍进入代理。
+
+## 队列与插话
+
+- `shared/policies/queue.js` 统一识别可合并的提示和批量任务 ID。服务端 `server/application/queues/controller.mjs` 管理执行与插话确认。
+- `public/features/composer/queue-edits.js` 负责编辑锁的续期、释放与重试。`queue-handoff.js` 只根据队列快照和已渲染的消息决定哪些条目还需要显示。
+- `queue-view.js` 管理队列控件。回复期间，新消息先以正文样式显示，300 毫秒后仍需等待时展开队列控件。插话确认前一直保留内容，确认后最多等 3 秒接收正文。会话视图通过 `queueTranscript` 提供已显示消息、滚动过渡和状态行定位。
 
 ## 会话恢复与输入布局
 

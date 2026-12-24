@@ -1,4 +1,4 @@
-import { mergeQueue, reservedQueueIds } from '../../shared/policies/queue.js';
+import { canJoinPrompt, mergeQueue, queueCommandIds, reservedQueueIds } from '../../shared/policies/queue.js';
 import { hasPendingAttachments } from '../../shared/contracts/pending-attachment.js';
 
 const HISTORY_LIMIT = 1000;
@@ -30,9 +30,7 @@ function commandKind(command) {
 }
 
 // Only ordinary messages may be joined: a CLI command must open its own message.
-export function joinable(command) {
-  return commandKind(command) === 'prompt' && !command.text.trimStart().startsWith('/');
-}
+export const joinable = canJoinPrompt;
 
 export function nextBatch(queue, editingId) {
   const first = queue[0], entries = [first], seen = new Set([first.id]);
@@ -52,7 +50,7 @@ export function recordResult(work, command, status, error, task) {
   const result = { kind: commandKind(command), status, error, startedAt: task?.startedAt, finishedAt: task?.finishedAt ?? Date.now() };
   const previous = work.lastQueueResult;
   const history = work.queueResults || (previous ? [{ id: previous.id, kind: commandKind(previous), status: previous.status, error: previous.error }] : []);
-  const ids = new Set(command.batchIds || [command.id]);
+  const ids = new Set(queueCommandIds(command));
   work.queueResults = [...history.filter(value => !ids.has(value.id)), ...Array.from(ids, id => ({ ...result, id }))].slice(-HISTORY_LIMIT);
   work.lastQueueResult = { ...command, status, error };
 }
@@ -67,7 +65,7 @@ export function recoverReservations(work) {
   for (const slot of ['queueRunning', 'queueSteering']) {
     const command = work?.[slot];
     if (!command) continue;
-    const ids = new Set(command.batchIds || [command.id]);
+    const ids = new Set(queueCommandIds(command));
     work.queue = (work.queue || []).filter(value => !ids.has(value.id));
     consume(work, ids);
     recordResult(work, command, 'unconfirmed', '应用重启，原任务结果待核实');

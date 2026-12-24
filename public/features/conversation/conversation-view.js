@@ -2,7 +2,7 @@ import { createBackgroundTasksView } from './background-tasks.js';
 import { transcriptKey } from './transcript-key.js';
 import { createTokenTicker } from './token-ticker.js';
 import { createTranscriptWindow } from './transcript-window.js';
-import { clearTranscript, createTranscriptRenderer } from './transcript-renderer.js';
+import { clearTranscript, createTranscriptRenderer, placeLiveRow } from './transcript-renderer.js';
 import { createTranscriptViewport } from './transcript-viewport.js';
 import { $ } from '../../ui/dom.js';
 
@@ -299,8 +299,11 @@ export function createConversationView({ onModelLock, insertBackgroundTask, sync
   const updateTranscript = createTranscriptRenderer();
   return {
     renderMessages,
-    glide: () => viewport.glide(),
-    renderedMessages: () => rendered,
+    queueTranscript: {
+      beforeChange: () => viewport.glide(),
+      placeLiveRow: () => placeLiveRow($('#messages')),
+      rendered: () => rendered,
+    },
     scheduleMessageRender,
     replayHistory,
     showHistoryLoading,

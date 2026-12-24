@@ -270,7 +270,7 @@ const sessionTools = createSessionTools({ $, toast, selected, bindMountContext: 
   isBusy: () => state.replyPending || state.busy || state.compacting || hasQueued(),
 })) });
 const { stagedCount, waitForStaged, saveDraft, syncDraft, persistChatWork, clearChatWork, migrateNewDraft, carryNewDraft, insertAttachment, replaceAttachment, queueKey, hasQueued, renderQueue, ensureSession, acceptQueueSnapshot, reportQueueAttention, drainQueue } = createPrompting({
-  glideTranscript: conversationView.glide, renderedMessages: conversationView.renderedMessages,
+  transcript: conversationView.queueTranscript,
   clearConversation, isClearing, annotations, state, selected, activityFor, resources, composerDefaults, acceptInit, acceptSession, cancelReply, changeModel, openModels, refreshCredits, replaceHistory, currentHistoryVersion, sessionLoads, renderMessages, renderUsage, renderSaveStatus, renderCancelReply, applyPendingModelOptions, ensureConnected, focusPromptInput, applyCreatedSession: (...args) => applyCreatedSession(...args), renderSessions, conversationScope, sessionTools,
 });
 const applyCreatedSession = createSessionResultHandler({

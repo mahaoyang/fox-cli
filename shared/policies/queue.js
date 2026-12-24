@@ -35,7 +35,14 @@ export function mergeQueue(base = [], desired = [], current = [], consumed = [])
 }
 
 // A merged prompt retains every original ID until the provider settles it.
+export function queueCommandIds(command) {
+  return command ? command.batchIds || [command.id] : [];
+}
+
 export function reservedQueueIds(work) {
-  return [work?.queueRunning, work?.queueSteering].flatMap(command =>
-    command ? command.batchIds || [command.id] : []);
+  return [work?.queueRunning, work?.queueSteering].flatMap(queueCommandIds);
+}
+
+export function canJoinPrompt(command) {
+  return command.kind !== 'compact' && !command.text.trimStart().startsWith('/');
 }

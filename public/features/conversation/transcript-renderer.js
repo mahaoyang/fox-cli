@@ -8,6 +8,12 @@ import { createTyping } from './typing.js';
 // The task queue lives at the end of the transcript. It owns its DOM (open editors included), so clearing or
 // appending messages must never detach it.
 const transcriptTail = box => box.querySelector(':scope > [data-transcript-tail]');
+// The live status row ends the transcript, above waiting tasks. A message on its way in already stands where it
+// will land: above the status row.
+export function placeLiveRow(box, node = box.querySelector(':scope > [data-live-status]')) {
+  const tail = transcriptTail(box), next = tail?.classList.contains('is-arriving') ? null : tail;
+  if (node && (node.parentNode !== box || node.nextSibling !== next)) box.insertBefore(node, next);
+}
 export function clearTranscript(box) {
   const tail = transcriptTail(box);
   for (const node of [...box.childNodes]) if (node !== tail) node.remove();
@@ -93,7 +99,6 @@ export function createTranscriptRenderer() {
       return;
     }
     pendingNode = updatePendingRow(pendingNode, pending);
-    const tail = transcriptTail(box), { node } = pendingNode;
-    if (node.parentNode !== box || node.nextSibling !== tail) box.insertBefore(node, tail);
+    placeLiveRow(box, pendingNode.node);
   };
 }

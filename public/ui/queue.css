@@ -12,11 +12,17 @@
 .queue-resume:active { transform: scale(0.94); }
 .queue-resume .lucide { width: 10px; height: 10px; fill: none; stroke-width: 2.1; }
 .prompt-queue.is-collapsed .queue-row { display: none; }
+.prompt-queue.is-arriving :is(.queue-heading, .queue-cancel) { display: none; }
 /* Same rail, bleed and fill as .message.user, one step quieter because it has not been sent yet. */
 .queue-row { position: relative; display: grid; grid-template-columns: var(--transcript-rail) minmax(0px, 1fr) 20px; align-items: start; gap: var(--transcript-gap); margin: 6px -10px 0px; padding: 8px 10px; border-radius: 6px; background: color-mix(in srgb, var(--text) 4%, transparent); font-size: var(--font-size-12); line-height: 1.85; }
 .queue-row:hover, .queue-row.is-editing { background: color-mix(in srgb, var(--text) 7%, transparent); }
 .queue-row:not(.is-editing, .is-staging) { cursor: grab; }
 .queue-row > .user-marker { opacity: .5; }
+/* On its way into a running reply: already looks and stands like the message it is about to become. */
+.is-arriving .queue-row { grid-template-columns: var(--transcript-rail) minmax(0px, 1fr); margin-top: 14px; background: color-mix(in srgb, var(--text) 7%, transparent); }
+.is-arriving .queue-row > .user-marker { opacity: 1; animation: none; }
+.prompt-queue.is-arriving .queue-text { max-height: none; }
+.prompt-queue.is-arriving .queue-edit { color: var(--text); }
 .queue-edit { min-width: 0px; padding: 0px; border: 0px; background: transparent; color: var(--muted); font: inherit; text-align: left; cursor: inherit; }
 .queue-edit:hover { color: var(--text); }
 /* Long prompts stop at three whole lines; editing or the tooltip shows the rest. */

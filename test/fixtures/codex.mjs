@@ -23,6 +23,7 @@ createInterface({input:process.stdin}).on('line',line=>{
  if(method==='thread/delete') {delete threads[p.threadId];save();return reply({});}
  if(method==='account/rateLimits/read') return reply({rateLimits:{primary:{usedPercent:25,windowDurationMins:300}}});
  if(method==='account/login/start') { reply({type:'chatgptDeviceCode',loginId:'login-test',verificationUrl:'https://auth.openai.com/codex/device',userCode:'TEST-CODE'}); if(process.env.FOX_FIXTURE_LOGIN==='success') setTimeout(()=>{fs.writeFileSync(path.join(home,'auth.json'),JSON.stringify({testAccount:'new'}));event('account/login/completed',{loginId:'login-test',success:true});},20); return; }
+ if(method==='turn/steer') return void setTimeout(reply,Number(process.env.FOX_FIXTURE_STEER_MS || 0),{});
  if(method==='turn/interrupt') { reply({}); return finish('interrupted'); }
  if(method==='turn/start'||method==='thread/compact/start') {
   const turn={id:crypto.randomUUID(),status:'inProgress',items:[]},threadId=p.threadId;
@@ -47,7 +48,7 @@ createInterface({input:process.stdin}).on('line',line=>{
   if(p.input?.some(part=>part.text==='auto compact once')) {event('item/completed',{threadId,item:{id:crypto.randomUUID(),type:'contextCompaction'}});event('thread/compacted',{threadId});}
   const item={id:crypto.randomUUID(),type:'agentMessage',text:'# Codex\n\n**stream** reply'};turn.items.push(item);
   event('item/agentMessage/delta',{threadId,itemId:item.id,delta:'# Codex\n\n'});
-  timer=setTimeout(()=>{event('item/agentMessage/delta',{threadId,itemId:item.id,delta:'**stream** reply'});event('item/completed',{threadId,item});finish();},p.input?.some(part=>part.text==='queue compaction') ? 2000 : 300);
+  timer=setTimeout(()=>{event('item/agentMessage/delta',{threadId,itemId:item.id,delta:'**stream** reply'});event('item/completed',{threadId,item});finish();},p.input?.some(part=>part.text==='queue compaction') ? 2000 : Number(process.env.FOX_FIXTURE_TURN_MS || 300));
   return;
  }
  reply({});
