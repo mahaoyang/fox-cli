@@ -114,7 +114,10 @@ export function createModelUsage({ modelBlocked = () => false, $, state, selecte
     const button = $('#context-usage'), canCompact = hasSession && selected()?.status === 'running' && supports('compact');
     button.disabled = !canCompact;
     button.style.setProperty('--used', `${Math.min(100, percentage || 0)}%`);
-    button.querySelector('.context-value').textContent = shown;
+    const [whole, fraction = ''] = shown.split('.');
+    const share = button.querySelector('.context-percentage');
+    share.firstElementChild.textContent = whole;
+    share.lastElementChild.textContent = fraction;
     button.ariaLabel = `压缩上下文，已用${percentage == null ? '未知' : ` ${shown}%`}`;
     const context = hasSession ? state.contextDetails : null;
     button.title = contextTooltip(context, { brief: agentAccountCapabilities(selected()?.provider).briefContext }) + (canCompact && context ? '\n点击压缩' : '');

@@ -23,48 +23,53 @@ try {
   assert.equal(await percentage.textContent(), '12.0%');
   const gaugeWidth = () => page.locator('#context-usage').evaluate(el => el.getBoundingClientRect().width);
   const restingWidth = await gaugeWidth();
-  const samples = await percentage.locator('.context-value').evaluate(el => {
-    const text = el.textContent, button = el.closest('button');
+  const samples = await percentage.evaluate(share => {
+    const whole = share.firstElementChild, text = whole.textContent;
     const suffix = document.createRange();
-    suffix.selectNodeContents(el.nextSibling);
-    const samples = ['', '1.0', '45.0', '99.9', '100.0', '≈45.0'].map(value => {
-      el.textContent = value;
-      const block = getComputedStyle(el, '::before');
+    suffix.selectNodeContents(share.lastChild);
+    const samples = ['', '1', '45', '99', '100', '≈45'].map(value => {
+      whole.textContent = value;
       return {
-        value, width: button.getBoundingClientRect().width, suffixX: suffix.getBoundingClientRect().x,
-        slot: el.getBoundingClientRect().width, block: parseFloat(block.width), left: parseFloat(block.left)
+        value, width: share.closest('button').getBoundingClientRect().width,
+        suffixX: suffix.getBoundingClientRect().x, slot: whole.getBoundingClientRect().width
       };
     });
-    el.textContent = text;
+    whole.textContent = text;
     return samples;
   });
   for (const sample of samples) {
-    assert.equal(sample.left, 0);
-    assert.ok(Math.abs(sample.slot - sample.block - 3) < 0.5, `block leaves a gap before % for ${sample.value}`);
-    if (sample.value.length <= 4) {
+    if (sample.value.length <= 2) {
       assert.ok(Math.abs(sample.width - restingWidth) < 0.5);
       assert.equal(sample.suffixX, samples[0].suffixX);
+    } else {
+      assert.ok(sample.slot > samples[0].slot);
     }
   }
   await page.locator('#context-usage.is-compacting').waitFor();
   const waitForPlaceholder = () => page.waitForFunction(() => {
     const share = document.querySelector('.context-percentage');
-    const value = share.querySelector('.context-value');
     const transparent = 'rgba(0, 0, 0, 0)';
-    return share.lastChild.textContent === '%' && getComputedStyle(share).webkitTextFillColor !== transparent
-      && getComputedStyle(value).webkitTextFillColor === transparent && getComputedStyle(value, '::before').opacity === '1';
+    return share.firstElementChild.nextSibling.textContent === '.' && share.lastChild.textContent === '%'
+      && getComputedStyle(share).webkitTextFillColor !== transparent && share.children.length === 2
+      && [...share.children].every(el => getComputedStyle(el).webkitTextFillColor === transparent
+        && getComputedStyle(el, '::before').opacity === '1');
   });
   await waitForPlaceholder();
-  const block = await percentage.locator('.context-value').evaluate(el => {
+  const blocks = await percentage.locator('.context-digits').evaluateAll(groups => groups.map(el => {
     const style = getComputedStyle(el, '::before');
     return {
+      width: parseFloat(style.width), slot: el.getBoundingClientRect().width, gap: parseFloat(style.right),
       height: parseFloat(style.height), font: parseFloat(style.fontSize),
       radius: parseFloat(style.borderRadius), stripes: style.backgroundImage
     };
-  });
-  assert.ok(Math.abs(block.height - block.font * .875) < .5);
-  assert.equal(block.radius, 2);
-  assert.match(block.stripes, /repeating-linear-gradient/);
+  }));
+  assert.ok(Math.abs(blocks[0].width - 2 * blocks[1].width) < .5);
+  for (const block of blocks) {
+    assert.ok(block.gap > 1 && block.width + block.gap <= block.slot + .1);
+    assert.ok(Math.abs(block.height - block.font * .875) < .5);
+    assert.equal(block.radius, 2);
+    assert.match(block.stripes, /repeating-linear-gradient/);
+  }
   assert.equal(await gaugeWidth(), restingWidth, 'compacting keeps the button width');
   await page.locator('#context-usage:not(.is-compacting)').waitFor();
   assert.equal(await gaugeWidth(), restingWidth, 'finishing keeps the button width');
