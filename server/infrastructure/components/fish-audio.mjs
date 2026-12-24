@@ -128,7 +128,7 @@ async function testFishAudioConnection({ fetchImpl = fetch } = {}) {
     signal: AbortSignal.timeout(15000),
   });
   if (resp.status === 401 || resp.status === 403) {
-    throw new Error('Fish Audio API Key 验证失败，请在设置 → 云厂商 → Fish Audio 更换新 Key');
+    throw new Error('Fish Audio API Key 验证失败，请在设置 → 第三方服务 → Fish Audio 更换新 Key');
   }
   if (!resp.ok) {
     throw new Error(`Fish Audio 连接失败（HTTP ${resp.status}）`);
@@ -139,7 +139,7 @@ async function testFishAudioConnection({ fetchImpl = fetch } = {}) {
 async function synthesizeFishAudioPreview({ referenceId, text, model = 's1', fetchImpl = fetch } = {}) {
   const creds = resolveFishAudioCredentials();
   if (!creds.apiKey) {
-    throw new Error('尚未配置 Fish Audio API Key，请先在设置 → 云厂商 → Fish Audio 中配置');
+    throw new Error('尚未配置 Fish Audio API Key，请先在设置 → 第三方服务 → Fish Audio 中配置');
   }
   const cleanText = String(text || '').trim() || '你好，这是一段 Fish Audio 音色试听。';
   const payload = {
@@ -160,7 +160,7 @@ async function synthesizeFishAudioPreview({ referenceId, text, model = 's1', fet
     signal: AbortSignal.timeout(30000),
   });
   if (resp.status === 401 || resp.status === 403) {
-    throw new Error('Fish Audio API Key 验证失败，请在设置 → 云厂商 → Fish Audio 更换新 Key');
+    throw new Error('Fish Audio API Key 验证失败，请在设置 → 第三方服务 → Fish Audio 更换新 Key');
   }
   if (!resp.ok) {
     let detail = '';

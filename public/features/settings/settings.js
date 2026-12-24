@@ -103,7 +103,7 @@ export function initSettings({ onProfilesImported = () => {} } = {}) {
       const failed = result.failures || [];
       const details = failed.slice(0, 3).map(item => `${item.name || item.provider || '配置'}：${item.error}`).join('；');
       const more = failed.length > 3 ? `；另有 ${failed.length - 3} 个失败` : '';
-      const cloudPart = result.cloudImported ? `，${result.cloudImported} 项云厂商 Key` : '';
+      const cloudPart = result.cloudImported ? `，${result.cloudImported} 项第三方服务密钥` : '';
       settingsNotice(failed.length ? `已导入 ${result.imported} 个配置${cloudPart}，${failed.length} 个失败${details ? `：${details}` : ''}${more}` : `已导入 ${result.imported} 个配置${cloudPart}`, undefined, feedbackScope);
     } catch (error) { settingsNotice(error); }
     finally { btn.textContent = idleLabel; resetTransferProgress(); transferBusy(false); }

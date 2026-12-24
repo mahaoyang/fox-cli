@@ -20,7 +20,7 @@ export function readCloudBundle(text) {
   if (data?.format !== 'fox-cloud-v1' || !data.providers || Array.isArray(data.providers)
       || typeof data.providers !== 'object' || !Object.keys(data.providers).length
       || Object.values(data.providers).some(value => !value || typeof value !== 'object' || Array.isArray(value))) {
-    throw new Error('请选择 Fox CLI 云配置包，单项文件请在对应厂商下导入');
+    throw new Error('请选择 Fox CLI 第三方服务配置包，单项文件请在对应服务下导入');
   }
   return data.providers;
 }
@@ -51,12 +51,12 @@ export function bindCloudTransfer($, transfers) {
       const config = await api(id === 'elevenlabs' ? '/api/elevenlabs/accounts' : `/api/tools/${id}-config`);
       if (config.configured || config.totalCount) ids.push(id);
     }
-    if (!ids.length) return '没有可导出的云配置';
+    if (!ids.length) return '没有可导出的第三方服务配置';
     if (!window.confirm(`导出 ${ids.join('、')}？文件含明文密钥、密码、令牌和代理配置，仅限可信设备使用，导入后请删除。`)) return '已取消';
     const providers = {};
     for (const id of ids) providers[id] = await api(`/api/tools/${id}-config/export`);
     downloadJson('fox-cloud.json', { format: 'fox-cloud-v1', providers });
-    return '在另一台电脑的「云厂商 → 导入配置包」选择 fox-cloud.json';
+    return '在另一台电脑的「第三方服务 → 导入配置包」选择 fox-cloud.json';
   }));
   load.addEventListener('click', () => file.click());
   file.addEventListener('change', () => {
@@ -67,7 +67,7 @@ export function bindCloudTransfer($, transfers) {
       const providers = readCloudBundle(await selected.text());
       const ids = Object.keys(providers).filter(id => transfers.has(id));
       if (!ids.length) return '请先启用配置包对应的组件';
-      if (!window.confirm(`导入 ${ids.join('、')}？ElevenLabs 合并账户并更新模式，其他厂商覆盖现有配置。仅导入可信来源的文件。`)) return '已取消';
+      if (!window.confirm(`导入 ${ids.join('、')}？ElevenLabs 合并账户并更新模式，其他服务的现有配置将被覆盖。仅导入可信来源的文件。`)) return '已取消';
       const results = [];
       for (const [id, payload] of Object.entries(providers)) {
         if (!transfers.has(id)) {

@@ -22,7 +22,7 @@ Read credentials from `~/.config/xiangongyun/config.json` (or `$XIANGONGYUN_CONF
 - **Auth Header**: `Authorization: Bearer <api_key>`
 - **Content-Type**: `application/json`
 - Never echo or print the raw `api_key` in logs or responses.
-- If no API key is configured, ask the user to configure it in **Fox CLI 设置 → 云厂商 → 仙宫云**.
+- If no API key is configured, ask the user to configure it in **Fox CLI 设置 → 第三方服务 → 仙宫云**.
 
 ## Common Open API Endpoints
 

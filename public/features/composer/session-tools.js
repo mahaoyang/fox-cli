@@ -289,7 +289,7 @@ export function createSessionTools({ $, toast, selected, bindMountContext }) {
   manageBtn?.addEventListener('click', () => {
     modal?.classList.add('hidden');
     runtimeOpenBtn?.click();
-    document.querySelector('#runtime-modal .settings-nav-btn[data-settings-tab="general"]')?.click();
+    document.querySelector('#runtime-modal .settings-nav-btn[data-settings-tab="tools"]')?.click();
     void loadCatalog(true);
     requestAnimationFrame(() => {
       globalSection?.scrollIntoView({ behavior: 'smooth', block: 'start' });

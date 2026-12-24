@@ -71,6 +71,20 @@ try {
   transferPage.on('pageerror', error => startupErrors.push(error.message));
   await transferPage.goto(base);
   assert.ok(toolCatalog.tools.some(tool => tool.id === 'builtin:search-console' && tool.exists));
+  await transferPage.locator('.gsc-provider').waitFor({ state: 'attached' });
+  await transferPage.locator('#runtime-open').click();
+  assert.deepEqual(await transferPage.locator('[data-settings-pane=general] .settings-section').evaluateAll(
+    sections => sections.map(section => section.id)), ['app-update', 'desktop-appearance']);
+  await transferPage.locator('[data-settings-tab=tools]').click();
+  assert.ok(await transferPage.locator('[data-settings-pane=tools] > :last-child #video-tools-toggle').isVisible());
+  assert.ok(await transferPage.locator('#global-tools-section').isHidden());
+  await transferPage.locator('[data-settings-tab=cloud]').click();
+  assert.ok(await transferPage.locator('.gsc-provider').isHidden());
+  assert.equal(await transferPage.locator('#gsc-status').textContent(), '');
+  await transferPage.locator('[data-settings-tab=tools]').click();
+  await transferPage.locator('#video-tools-toggle').check();
+  await transferPage.locator('[data-settings-tab=cloud]').click();
+  await transferPage.locator('.gsc-provider').waitFor();
   await transferPage.locator('#gsc-status').filter({ hasText: '未授权' }).waitFor({ state: 'attached' });
   assert.deepEqual(startupErrors, []);
   assert.equal(await transferPage.locator('.gsc-provider select').count(), 0);
@@ -91,6 +105,16 @@ try {
   const details = transferPage.locator('#gsc-sites');
   assert.equal(await details.evaluate(el => el.open), false);
   await transferPage.locator('#runtime-open').click();
+  await transferPage.locator('[data-settings-tab=tools]').click();
+  await transferPage.locator('#video-tools-toggle').uncheck();
+  await transferPage.locator('[data-settings-tab=cloud]').click();
+  assert.ok(await transferPage.locator('.gsc-provider').isHidden());
+  await transferPage.locator('[data-settings-tab=tools]').click();
+  const refreshed = transferPage.waitForResponse('**/api/search-console');
+  await transferPage.locator('#video-tools-toggle').check();
+  assert.ok((await refreshed).ok());
+  await transferPage.locator('[data-settings-tab=cloud]').click();
+  await transferPage.locator('.gsc-provider').waitFor();
   assert.equal(await details.locator('summary span').textContent(), '可用站点（2）');
   await details.locator('summary').click();
   assert.equal(await details.evaluate(el => el.open), true);
@@ -170,7 +194,10 @@ try {
     && response.request().method() === 'PATCH' && response.request().postData().includes('builtin:search-console'));
   await gscTool.check();
   assert.ok((await (await savedGsc).json()).workState.mounts.selectedTools.includes('builtin:search-console'));
-  await mountPage.locator('#session-tools-btn').click();
+  await mountPage.locator('#session-tools-manage').click();
+  await mountPage.locator('[data-settings-pane=tools] #global-tools-section').waitFor();
+  assert.equal(await mountPage.locator('[data-settings-tab=tools]').getAttribute('aria-selected'), 'true');
+  await mountPage.locator('#runtime-close').click();
   const playlistButton = mountPage.locator('#session-playlist-btn');
   const menu = mountPage.locator('#session-channel-menu');
   const listA = menu.locator('[data-pick-playlist="list_a"]');
@@ -276,6 +303,7 @@ try {
   await page.goto(base);
   await page.locator('#messages').getByText('组件开关前的历史', { exact: true }).first().waitFor();
   assert.equal(await page.locator('#flow-toggle, #storybook-toggle, #channels-open, #cloud-providers-section, #credit-usage, .profile-refresh').count(), 0);
+  assert.equal(await page.locator('[data-settings-tab=cloud]:not(.hidden)').count(), 0);
   await page.locator('#account-open').click();
   await page.locator('#instance-title').getByText('组件隔离', { exact: true }).waitFor();
   await page.locator('#accounts-close').click();
@@ -309,6 +337,7 @@ try {
   assert.equal((await fetch(base + `${profile}/live?sessionId=${sessionId}`)).status, 404);
   for (const [id, selector] of [['storybook', '#storybook-toggle'], ['fox-live', '#fox-live-toggle'], ['flow', '#flow-toggle']]) {
     await page.locator('#runtime-open').click();
+    await page.locator('[data-settings-tab=tools]').click();
     const toggle = page.locator(`[data-session-component="${id}"]`);
     assert.equal(await toggle.isChecked(), false);
     const saved = page.waitForResponse(response => response.url().endsWith('/api/settings') && response.request().method() === 'PATCH');

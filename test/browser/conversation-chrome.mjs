@@ -219,9 +219,30 @@ try {
   await page.locator('#runtime-open').click();
   await page.locator('#runtime-modal .modal-card').waitFor();
   await seeThrough('#runtime-modal .modal-card');
+  async function checkTopFade(selector) {
+    for (const reducedMotion of ['no-preference', 'reduce']) {
+      await page.emulateMedia({ reducedMotion });
+      const fades = await page.evaluate(async selector => {
+        const box = document.querySelector(selector), pad = box.appendChild(document.createElement('div')), read = [];
+        pad.style.height = '3000px';
+        const before = box.scrollTop;
+        for (const top of [400, 14, 0]) {
+          box.scrollTop = top;
+          await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+          read.push([box.scrollTop, parseFloat(getComputedStyle(box).getPropertyValue('--top-fade'))]);
+        }
+        pad.remove(); box.scrollTop = before;
+        return read;
+      }, selector);
+      assert.deepEqual([fades[0][1], ...fades.slice(1)], [28, [14, 14], [0, 0]], `${reducedMotion}: ${fades}`);
+    }
+    await page.emulateMedia({ reducedMotion: null });
+  }
   // Pressing, opening and picking with the mouse never flashes the focus ring; the keyboard still gets one.
   await page.locator('[data-settings-tab=sessions]').click();
   const select = page.locator('#cli-templates .theme-select').nth(1);
+  await select.waitFor();
+  await checkTopFade('.settings-panels');
   await select.hover();
   const looks = [];
   const look = async () => { await page.waitForTimeout(200); looks.push(await select.evaluate(node => { const { borderColor, backgroundColor, boxShadow, outlineStyle } = getComputedStyle(node); return [borderColor, backgroundColor, boxShadow, outlineStyle].join(' | '); })); };
@@ -279,24 +300,7 @@ try {
   await input.press('Enter');
   await page.locator('#messages > .message.assistant:not(.receiving-preview)').first().waitFor();
   await page.waitForFunction(() => document.querySelector('#cancel-reply').classList.contains('hidden'));
-  // Scrolled-out text fades at the top edge; the very start of a conversation does not.
-  for (const reducedMotion of ['no-preference', 'reduce']) {
-    await page.emulateMedia({ reducedMotion });
-    const fades = await page.evaluate(async () => {
-      const box = document.querySelector('#messages'), pad = box.appendChild(document.createElement('div')), read = [];
-      pad.style.height = '3000px';
-      const before = box.scrollTop;
-      for (const top of [400, 14, 0]) {
-        box.scrollTop = top;
-        await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
-        read.push([box.scrollTop, parseFloat(getComputedStyle(box).getPropertyValue('--top-fade'))]);
-      }
-      pad.remove(); box.scrollTop = before;
-      return read;
-    });
-    assert.deepEqual([fades[0][1], ...fades.slice(1)], [28, [14, 14], [0, 0]], `${reducedMotion}: ${fades}`);
-  }
-  await page.emulateMedia({ reducedMotion: null });
+  await checkTopFade('#messages');
   await api(route + '/queue', { sessionId, action: 'pause' });
   await api(route + '/work-state', { sessionId, value: { queue: [
     { id: 'q1', text: '检查标签宽度' },

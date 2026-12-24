@@ -1975,7 +1975,7 @@ export async function callWithFailover({
   let store = resolveAccountStore({ env, configPath });
   const effectiveMode = normalizeMode(mode || store.mode || DEFAULT_MODE);
   if (store.accounts.length === 0) {
-    throw new ElevenLabsError('尚未配置 ElevenLabs 账户，请先在设置 → 云厂商 → ElevenLabs 中添加账户', {
+    throw new ElevenLabsError('尚未配置 ElevenLabs 账户，请先在设置 → 第三方服务 → ElevenLabs 中添加账户', {
       status: 400,
       code: 'not_configured',
     });

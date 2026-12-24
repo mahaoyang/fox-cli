@@ -27,3 +27,16 @@
 @media (prefers-reduced-motion: reduce) {
   ::view-transition-group(root) { animation-duration: 0s; }
 }
+
+@property --top-fade { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@keyframes scroll-top-fade { to { --top-fade: 28px; } }
+@layer structure {
+/* Text scrolling out at the top fades instead of being cut; nothing fades at the very start. */
+.chat-transcript .messages,
+.settings-panels {
+  mask-image: linear-gradient(to bottom, transparent, var(--mask-opaque) var(--top-fade));
+  animation: scroll-top-fade linear both;
+  animation-timeline: scroll(self);
+  animation-range: 0 28px;
+}
+}

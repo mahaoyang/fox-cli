@@ -811,7 +811,7 @@ export function bindElevenLabsSettings($, transfers) {
       void run(async () => {
         const payload = await api('/api/tools/elevenlabs-config/export');
         downloadJson('elevenlabs-mcp.json', mcpAccountConfig(payload, id));
-        noteEl.textContent = '在另一台电脑的「云厂商 → ElevenLabs → 导入」选择此文件。授权失效时请重新授权。';
+        noteEl.textContent = '在另一台电脑的「第三方服务 → ElevenLabs → 导入」选择此文件。授权失效时请重新授权。';
       }, '导出 MCP 失败');
     } else if (action === 'oauth') {
       void startOAuthFlow({ accountId: id });

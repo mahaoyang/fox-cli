@@ -14,7 +14,7 @@ export function voiceForm(id, voice, { fishAudio, elevenLabs }) {
   const currentModel = voiceModels.includes(voice?.model) ? voice.model : voiceModels[0];
   return `
     <div class="channel-proxy-box">
-      <p class="settings-note">配置该频道的默认配音音色 ID，随频道备份迁移；API Key 在设置 → 云厂商中统一管理。</p>
+      <p class="settings-note">配置该频道的默认配音音色 ID，随频道备份迁移；API Key 在设置 → 第三方服务中统一管理。</p>
       <div class="channel-proxy-row" style="margin-top:6px">
         <select data-voice-provider="${esc(id)}" class="channel-inline-select" aria-label="配音引擎">
           ${fishAudio ? `<option value="fish-audio" ${voiceProvider === 'fish-audio' ? 'selected' : ''}>Fish Audio</option>` : ''}

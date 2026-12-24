@@ -97,9 +97,9 @@ export function createAccountRegistrationActions({ createZip, readZip, toolSetti
         let cloudProvidersPayload = null;
         if (cloudEntry) {
           try { cloudProvidersPayload = JSON.parse(utf8Decoder.decode(cloudEntry.data)); }
-          catch { return actionResult(400, { error: '云厂商配置 JSON 格式无效' }); }
+          catch { return actionResult(400, { error: '第三方服务配置 JSON 格式无效' }); }
           if (!cloudProvidersPayload || typeof cloudProvidersPayload !== 'object' || Array.isArray(cloudProvidersPayload)) {
-            return actionResult(400, { error: '云厂商配置格式无效' });
+            return actionResult(400, { error: '第三方服务配置格式无效' });
           }
         }
         let imported = 0;

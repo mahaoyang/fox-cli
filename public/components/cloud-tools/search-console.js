@@ -3,6 +3,7 @@ import { api } from '../../core/api.js';
 export function bindSearchConsole($) {
   const provider = document.createElement('div');
   provider.className = 'cloud-provider-item gsc-provider';
+  provider.dataset.videoTool = '';
   provider.innerHTML = `
     <div class="cloud-provider-head">
       <span>Google Search Console <span id="gsc-status" class="settings-note" role="status"></span></span>
@@ -34,6 +35,7 @@ export function bindSearchConsole($) {
   const open = $('#gsc-open'), details = $('#gsc-sites');
   let timer, revision = 0;
   async function update(payload) {
+    if (document.documentElement.dataset.videoTools !== 'on') return;
     clearTimeout(timer);
     const request = ++revision;
     try {
@@ -82,5 +84,10 @@ export function bindSearchConsole($) {
   $('#gsc-clear').onclick = () => {
     if (confirm('清除所有 Fox 会话使用的本地 Search Console 授权？Google 端授权将保留。')) update({ action: 'clear' });
   };
+  window.addEventListener('fox:video-tools-changed', ({ detail }) => {
+    if (detail.enabled) return update();
+    clearTimeout(timer);
+    revision++;
+  });
   update();
 }

@@ -202,13 +202,6 @@
 .receiving-preview { animation: none; }
 }
 .messages { overflow-anchor: none; scroll-behavior: auto; }
-/* Text scrolling out at the top fades instead of being cut; nothing fades at the very start. */
-.chat-transcript .messages {
-  mask-image: linear-gradient(to bottom, transparent, var(--mask-opaque) var(--top-fade));
-  animation: transcript-top-fade linear both;
-  animation-timeline: scroll(self);
-  animation-range: 0 28px;
-}
 }
 @layer semantics {
 :root .ai-marker.error { color: var(--danger-text); }
@@ -271,6 +264,3 @@
 /* Thin scrollbar that only shows on hover. */
 .messages::-webkit-scrollbar-thumb { background-color: transparent; }
 .messages:hover::-webkit-scrollbar-thumb { background-color: color-mix(in srgb, var(--text) 22%, transparent); }
-
-@property --top-fade { syntax: "<length>"; inherits: false; initial-value: 0px; }
-@keyframes transcript-top-fade { to { --top-fade: 28px; } }

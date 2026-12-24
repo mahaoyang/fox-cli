@@ -43,6 +43,8 @@
   <div id="runtime-modal" class="modal hidden"><div class="modal-backdrop"></div><div class="modal-card"><div class="modal-head"><h2>设置</h2><button id="runtime-close" class="icon-button" aria-label="关闭"><svg class="lucide" aria-hidden="true"><use href="/icons.svg#x"></use></svg></button></div><div id="settings-panel-system" class="modal-content settings-layout">
 <nav class="settings-nav" role="tablist" aria-label="设置分类">
   <button class="settings-nav-btn is-active" type="button" role="tab" data-settings-tab="general" aria-selected="true">常规</button>
+  <button class="settings-nav-btn" type="button" role="tab" data-settings-tab="tools" aria-selected="false">工具与扩展</button>
+  <button class="settings-nav-btn hidden" type="button" role="tab" data-settings-tab="cloud" aria-selected="false">第三方服务</button>
   <button class="settings-nav-btn" type="button" role="tab" data-settings-tab="sessions" aria-selected="false">会话与默认</button>
   <button class="settings-nav-btn" type="button" role="tab" data-settings-tab="runtime" aria-selected="false">运行环境</button>
   <button class="settings-nav-btn" type="button" role="tab" data-settings-tab="storage" aria-selected="false">数据与清理</button>
@@ -65,8 +67,8 @@
       </div>
     </section>
     <section id="desktop-appearance" class="settings-section hidden"><h3>窗口外观 <span id="desktop-appearance-value" class="settings-note">关闭</span></h3><div class="appearance-controls"><select id="desktop-material" aria-label="毛玻璃材质"><option value="none">关闭（实色）</option><option value="acrylic">亚克力（Acrylic）</option><option value="mica">云母（Mica）</option><option value="tabbed">云母 Alt（Tabbed）</option></select><label class="appearance-slider"><span>不透明度</span><input id="desktop-opacity" type="range" min="20" max="100" step="1" value="80" aria-label="背景不透明度"></label></div></section>
-    <section class="settings-section" id="video-tools-section"><div class="runtime-section-heading"><h3>视频工具</h3><label class="checkbox-label"><input id="video-tools-toggle" type="checkbox" role="switch" aria-label="启用视频工具">启用</label></div><p class="settings-note">包括频道管理、播放列表和本地工具。</p></section>
-    <section class="settings-section" id="global-tools-section"><h3>本地工具库</h3><p class="settings-note">添加后，在输入框下方「工具」里按会话开关。</p><div id="global-tools-list" class="session-tools-list"></div><div class="session-tool-add-bar"><input id="global-tool-path" data-role="path" autocomplete="off" placeholder="输入本地工具目录路径，如 /home/ha/workspace/my-tool" /><input id="global-tool-name" data-role="name" autocomplete="off" placeholder="名称（可选）" /><button id="global-tool-add" class="primary-button small" type="button">添加</button></div></section>
+  </div>
+  <div class="settings-pane hidden" data-settings-pane="tools" role="tabpanel">
     <section class="settings-section" id="session-component-settings">
       <h3>会话扩展</h3>
       <div class="appearance-controls">
@@ -76,11 +78,15 @@
       </div>
       <button id="session-components-reload" class="secondary-button small hidden" type="button">重新加载界面以应用</button>
     </section>
-    <template data-component-slot="general-settings"></template>
+    <section class="settings-section" id="global-tools-section"><h3>本地工具库</h3><p class="settings-note">添加后，在输入框下方「工具」里按会话开关。</p><div id="global-tools-list" class="session-tools-list"></div><div class="session-tool-add-bar"><input id="global-tool-path" data-role="path" autocomplete="off" placeholder="输入本地工具目录路径，如 /home/ha/workspace/my-tool" /><input id="global-tool-name" data-role="name" autocomplete="off" placeholder="名称（可选）" /><button id="global-tool-add" class="primary-button small" type="button">添加</button></div></section>
+    <section class="settings-section" id="video-tools-section"><div class="runtime-section-heading"><h3>视频工具</h3><label class="checkbox-label"><input id="video-tools-toggle" type="checkbox" role="switch" aria-label="启用视频工具">启用</label></div><p class="settings-note">包括频道管理、播放列表、本地工具和 Google Search Console。</p></section>
+  </div>
+  <div class="settings-pane hidden" data-settings-pane="cloud" role="tabpanel">
+    <template data-component-slot="cloud-settings"></template>
   </div>
   <div class="settings-pane hidden" data-settings-pane="sessions" role="tabpanel">
     <section class="settings-section"><h3>新会话全局默认值</h3><p class="settings-note">压缩阈值立即对所有会话生效；其余只影响新建会话，账号单独设置的优先。</p><div id="cli-templates"></div></section>
-    <section class="settings-section" id="profiles-transfer"><div class="runtime-section-heading"><h3>配置迁移</h3><div class="settings-action"><button id="profiles-import" class="secondary-button small" title="也可以把导出的文件拖到这里">导入配置</button><button id="profiles-export" class="secondary-button small">导出配置</button></div></div><p class="settings-note">包含账号、代理、模型设置和云厂商 Key，不含会话。导出文件带登录凭据，请妥善保管。</p><div id="profiles-transfer-progress" class="transfer-progress hidden"><div id="profiles-transfer-progress-bar" class="transfer-progress-bar"></div></div><input id="profiles-import-file" type="file" accept=".zip,application/zip,.json,application/json" hidden></section>
+    <section class="settings-section" id="profiles-transfer"><div class="runtime-section-heading"><h3>配置迁移</h3><div class="settings-action"><button id="profiles-import" class="secondary-button small" title="也可以把导出的文件拖到这里">导入配置</button><button id="profiles-export" class="secondary-button small">导出配置</button></div></div><p class="settings-note">包含账号、代理、模型设置和第三方服务密钥，不含会话。导出文件带登录凭据，请妥善保管。</p><div id="profiles-transfer-progress" class="transfer-progress hidden"><div id="profiles-transfer-progress-bar" class="transfer-progress-bar"></div></div><input id="profiles-import-file" type="file" accept=".zip,application/zip,.json,application/json" hidden></section>
   </div>
   <div class="settings-pane hidden" data-settings-pane="runtime" role="tabpanel">
     <section id="desktop-runtime" class="settings-section hidden"><h3>工具链 <span id="desktop-runtime-current" class="settings-note">—</span></h3><div class="runtime-versions"><select id="desktop-mode" aria-label="工具链"><option value="wsl">WSL</option><option value="native">Windows</option></select><select id="desktop-distro" aria-label="WSL 发行版"></select><button id="desktop-runtime-save" class="secondary-button small">切换并重启</button></div><p id="desktop-runtime-note" class="settings-note"></p></section>
