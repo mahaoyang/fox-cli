@@ -163,20 +163,21 @@
 }
 
 /* Sizes are multiples of 4px so every row lands on whole pixels at 125% and 150% scaling; otherwise icon and text round apart. */
-.tab-menu { position: fixed; z-index: var(--layer-select); min-width: 152px; padding: 4px; display: grid; background: var(--panel); transform-origin: top left; animation: tab-menu-in 110ms ease-out; }
-/* One faint device pixel. It starts at the labels, so the icon column reads as one clear rail. */
-.tab-menu > hr { margin: 6px 10px 6px 35px; border: 0; border-top: 1px solid color-mix(in oklch, var(--text) 13%, transparent); }
-@media (min-resolution: 2dppx) { .tab-menu > hr { transform: scaleY(.5); } }
-.tab-menu > button { display: flex; align-items: center; gap: 10px; width: 100%; height: 30px; padding: 0 14px 0 10px; border: 0; border-radius: 7px; background: transparent; color: var(--text); font-size: var(--font-size-13); line-height: 20px; text-align: left; white-space: nowrap; cursor: pointer; transition: background 100ms ease, color 100ms ease; }
-.tab-menu > button .lucide { flex: none; width: 15px; height: 15px; color: color-mix(in oklch, var(--text) 58%, transparent); transition: color 100ms ease; }
+.tab-menu { position: fixed; z-index: var(--layer-select); min-width: 160px; padding: 4px; display: grid; background: var(--panel); animation: tab-menu-in 110ms ease-out; }
+/* A hairline inset equally on both sides, from the icon edge to its mirror. The 12px box keeps a slip off Clear from landing on Close. */
+.tab-menu > hr { position: relative; height: 12px; margin: 0 12px; border: 0; }
+.tab-menu > hr::before { content: ""; position: absolute; inset: 6px 0 auto; border-top: 1px solid color-mix(in oklch, var(--text) 9%, transparent); }
+@media (min-resolution: 2dppx) { .tab-menu > hr::before { transform: scaleY(.5); } }
+.tab-menu > button { display: flex; align-items: center; gap: 12px; width: 100%; height: 32px; padding: 0 16px 0 12px; border: 0; border-radius: 7px; background: transparent; color: color-mix(in oklch, var(--text) 88%, transparent); font-size: var(--font-size-13); line-height: 20px; text-align: left; white-space: nowrap; cursor: pointer; transition: background 100ms ease, color 100ms ease; }
+.tab-menu > button .lucide { flex: none; width: 16px; height: 16px; color: color-mix(in oklch, var(--text) 50%, transparent); transition: color 100ms ease; }
 .tab-menu > button .lucide { transform: translateY(var(--icon-cjk-offset, 0)); }
 /* The folder glyph sits half a unit high in its own box. */
 .tab-menu > [data-action="folder"] .lucide { translate: 0 .33px; }
-.tab-menu > button:is(:hover, :focus-visible) { outline: 0; background: color-mix(in oklch, var(--text) 9%, transparent); }
-.tab-menu > button:is(:hover, :focus-visible) .lucide { color: color-mix(in oklch, var(--dot-selected-connected) 72%, var(--text)); }
+.tab-menu > button:is(:hover, :focus-visible) { outline: 0; background: color-mix(in oklch, var(--text) 8%, transparent); color: var(--text); }
+.tab-menu > button:is(:hover, :focus-visible) .lucide { color: currentColor; }
 .tab-menu > button:active { background: color-mix(in oklch, var(--text) 14%, transparent); }
-.tab-menu > button:is([data-action="clear"], [data-action="close"]):is(:hover, :focus-visible) { background: color-mix(in oklch, var(--danger-text) 11%, transparent); }
+.tab-menu > button:is([data-action="clear"], [data-action="close"]):is(:hover, :focus-visible) { background: color-mix(in oklch, var(--danger-text) 8%, transparent); }
 .tab-menu > button:is([data-action="clear"], [data-action="close"]):is(:hover, :focus-visible, :active), .tab-menu > button:is([data-action="clear"], [data-action="close"]):is(:hover, :focus-visible) .lucide { color: var(--danger-text); }
-.tab-menu > button:is([data-action="clear"], [data-action="close"]):active { background: color-mix(in oklch, var(--danger-text) 18%, transparent); }
-@keyframes tab-menu-in { from { opacity: 0; transform: scale(.97); } }
+.tab-menu > button:is([data-action="clear"], [data-action="close"]):active { background: color-mix(in oklch, var(--danger-text) 14%, transparent); }
+@keyframes tab-menu-in { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .tab-menu { animation: none; } }

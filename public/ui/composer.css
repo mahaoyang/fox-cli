@@ -218,10 +218,11 @@ html[data-glass="on"] .scroll-to-bottom {
 .squeeze-arcs { fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-dasharray: 26 24; stroke-dashoffset: 13; }
 .squeeze-core { fill: color-mix(in oklch, currentColor 60%, var(--text)); }
 /* Without a current share (unknown or compacting) a drawn placeholder takes the number's place.
-   The hidden sample reserves two digits, so none of these states changes the button's width. */
+   The hidden sample reserves two digits, so none of these states changes the button's width.
+   A solid bar reads heavier than digits, so it is inset within that slot. */
 #context-usage .context-percentage { position: relative; display: block; transition: -webkit-text-fill-color 200ms ease; }
 .context-percentage::after { content: '00.0%' / ''; display: block; height: 0; overflow: hidden; visibility: hidden; }
-.context-percentage::before { content: ''; position: absolute; inset: calc(50% - 2px) 0 auto; height: 4px; border-radius: 2px; background: color-mix(in oklch, var(--text) 20%, transparent); opacity: 0; transition: opacity 200ms ease; }
+.context-percentage::before { content: ''; position: absolute; inset: calc(50% - 2px) 20% auto; height: 4px; border-radius: 2px; background: color-mix(in oklch, var(--text) 20%, transparent); opacity: 0; transition: opacity 200ms ease; }
 #context-usage:is(.is-unknown, .is-compacting) .context-percentage { -webkit-text-fill-color: transparent; }
 #context-usage:is(.is-unknown, .is-compacting) .context-percentage::before { opacity: 1; }
 #context-usage.is-compacting .context-ring { --used: 0%; background: var(--ring-track); opacity: .55; }
