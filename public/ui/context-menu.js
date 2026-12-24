@@ -1,4 +1,4 @@
-// Right-click menu shared by session tabs and file links. `entries` are [action, icon, label].
+// Right-click menu shared by session tabs and file links. `entries` are [action, icon, label] or null for a separator.
 export function createContextMenu({ id, entries, onAction }) {
   let menu, owner;
   function close() {
@@ -10,7 +10,11 @@ export function createContextMenu({ id, entries, onAction }) {
   function build() {
     menu = document.createElement('div');
     menu.id = id; menu.className = 'tab-menu hidden'; menu.setAttribute('role', 'menu');
-    menu.innerHTML = entries.map(([action, icon, label]) => `<button type="button" role="menuitem" data-action="${action}"><svg class="lucide" aria-hidden="true"><use href="/icons.svg#${icon}"></use></svg><span>${label}</span></button>`).join('');
+    menu.innerHTML = entries.map(entry => {
+      if (!entry) return '<hr>';
+      const [action, icon, label] = entry;
+      return `<button type="button" role="menuitem" data-action="${action}"><svg class="lucide" aria-hidden="true"><use href="/icons.svg#${icon}"></use></svg><span>${label}</span></button>`;
+    }).join('');
     menu.oncontextmenu = event => event.preventDefault();
     menu.onclick = event => {
       const action = event.target.closest('[data-action]')?.dataset.action, target = owner;

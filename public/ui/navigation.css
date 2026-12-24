@@ -164,6 +164,7 @@
 
 /* Sizes are multiples of 4px so every row lands on whole pixels at 125% and 150% scaling; otherwise icon and text round apart. */
 .tab-menu { position: fixed; z-index: var(--layer-select); min-width: 152px; padding: 4px; display: grid; background: var(--panel); transform-origin: top left; animation: tab-menu-in 110ms ease-out; }
+.tab-menu > hr { margin: 7px 8px; border: 0; border-top: 1px solid var(--line); }
 .tab-menu > button { display: flex; align-items: center; gap: 10px; width: 100%; height: 32px; padding: 0 12px 0 10px; border: 0; border-radius: 7px; background: transparent; color: var(--text); font-size: var(--font-size-13); line-height: 20px; text-align: left; white-space: nowrap; cursor: pointer; transition: background 100ms ease, color 100ms ease; }
 .tab-menu > button .lucide { flex: none; width: 16px; height: 16px; color: var(--muted); transition: color 100ms ease; }
 .tab-menu > button .lucide { transform: translateY(var(--icon-cjk-offset, 0)); }

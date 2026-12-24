@@ -122,6 +122,9 @@ try {
  await page.locator('#history-preview-close').click();
  await page.locator('[data-resume]').click();
  await page.locator('#history-modal').waitFor({state:'hidden'});
+ assert.equal(await page.locator('#history-count').textContent(), '');
+ assert.equal(await page.locator('.history-row').count(), 0);
+ assert.match(await page.locator('#history-status').textContent(), /暂无历史会话/);
  await page.waitForFunction(()=>document.querySelector('#prompt-input').value==='saved draft');
  assert.match(await page.locator('#current-model').textContent(),/model-b|Model B/i);
  assert.equal(await page.locator('#compact-threshold-display').getAttribute('aria-pressed'),'true');

@@ -5,11 +5,22 @@ import { reconcileProfiles } from '../../core/profile-state.js';
 import { initHistoryPreview } from './preview.js';
 import { logicalKey } from '../navigation/tab-layout.js';
 import { $, esc, toast, confirmAction, downloadJson } from '../../ui/dom.js';
+import { createViewScope } from '../../core/view-scope.js';
 import { api } from '../../core/api.js';
 import { providerFor } from '../../../shared/policies/providers.js';
 import { enabledCleanupKinds, runCleanup } from '../settings/cleanup.js';
 
-export function createHistoryController({ tabLayout, openSessionTab, state, conversationScope, historyScope, resources, saveDraft, persistChatWork, renderSessions, renderMessages, loadSession, invalidateSession = () => {}, setConfigOptions, setContextUsage, rememberActiveTab, focusPromptInput, activityFor, releaseActivity, clearChatWork }) {
+export function createHistoryController({ tabLayout, openSessionTab, state, conversationScope, resources, saveDraft, persistChatWork, renderSessions, renderMessages, loadSession, invalidateSession = () => {}, setConfigOptions, setContextUsage, rememberActiveTab, focusPromptInput, activityFor, releaseActivity, clearChatWork }) {
+  // History spans all profiles. Switching to a restored profile must not invalidate the dialog.
+  const historyModal = $('#history-modal');
+  const historyVisible = () => !historyModal.classList.contains('hidden');
+  const historyScope = createViewScope(historyVisible);
+  function closeHistory() {
+    historyScope.invalidate();
+    searchToken++;
+    clearTimeout(searchTimer);
+    historyModal.classList.add('hidden');
+  }
   async function archiveSessionTab(profileId, sessionId) {
     const profile = state.instances.find(row => row.id === profileId);
     const entry = profile?.conversations?.find(row => row.sessionId === sessionId);
@@ -54,6 +65,11 @@ export function createHistoryController({ tabLayout, openSessionTab, state, conv
   async function restoreArchivedSession(profileId, sessionId, { stillOpen = () => true, before } = {}) {
     const isCurrent = conversationScope.latest('resume');
     const entry = await api(`/api/instances/${profileId}/resume-session`, 'POST', { sessionId, historyPage: true });
+    const key = historyKey({ profileId, sessionId });
+    if (historyEntry(key)) {
+      historyItems = historyItems.filter(row => historyKey(row) !== key);
+      renderHistory();
+    }
     resources.accept(`${profileId}:${entry.sessionId}`, entry.workState || {});
     const snapshot = await api('/api/state');
     state.instances = reconcileProfiles(state.instances, snapshot.instances);
@@ -153,19 +169,19 @@ export function createHistoryController({ tabLayout, openSessionTab, state, conv
   for (const list of ['#history-keep-list', '#history-recent-list']) bindSortable(list, '.history-row', saveHistoryZoneOrder, { filter: '.history-actions, .is-searching .history-row' });
   const historyEntry = key => historyItems.find(s => historyKey(s) === key);
   async function openHistory() {
-    const isCurrent = historyScope.latest('list');
     const profiles = state.instances.filter(p => !p.archived);
-    $('#history-modal').classList.remove('hidden'); $('#history-error').classList.add('hidden');
+    historyModal.classList.remove('hidden'); $('#history-error').classList.add('hidden');
+    const isCurrent = historyScope.latest('list');
     searchQuery = ''; searchToken++; clearTimeout(searchTimer); bodyHits = new Set(); bodyProgress = new Map(); $('#history-search').value = '';
     historyItems = []; ['#history-keep-section', '#history-recent-section'].forEach(id => $(id).classList.add('hidden'));
     $('#history-status').classList.remove('hidden'); $('#history-status').textContent = '加载中…'; $('#history-count').textContent = '';
     try {
       const lists = await Promise.all(profiles.map(p => api(`/api/instances/${p.id}/history`).then(data => data.sessions.map(s => ({ ...s, profileId: p.id, profileName: p.name, cli: providerFor(p) })), () => [])));
-      if (!isCurrent() || $('#history-modal').classList.contains('hidden')) return;
+      if (!isCurrent()) return;
       historyItems = lists.flat();
       renderHistory();
       if (searchQuery.length >= 2) void searchBodies();
-    } catch (e) { if (!isCurrent() || $('#history-modal').classList.contains('hidden')) return; $('#history-status').classList.add('hidden'); $('#history-error').textContent = e.message; $('#history-error').classList.remove('hidden'); }
+    } catch (e) { if (!isCurrent()) return; $('#history-status').classList.add('hidden'); $('#history-error').textContent = e.message; $('#history-error').classList.remove('hidden'); }
   }
   // Rows are re-rendered on every change (keep toggle, reorder), so actions are delegated from the stable list container.
   $('#history-list').addEventListener('click', async event => {
@@ -177,7 +193,7 @@ export function createHistoryController({ tabLayout, openSessionTab, state, conv
     const isCurrent = historyScope.capture(); button.disabled = true;
     try {
       await restoreArchivedSession(entry.profileId, entry.sessionId, { stillOpen: isCurrent });
-      if (isCurrent()) { historyScope.invalidate(); $('#history-modal').classList.add('hidden'); }
+      if (isCurrent()) closeHistory();
     } catch (e) { if (!isCurrent()) return; $('#history-error').textContent = e.message; $('#history-error').classList.remove('hidden'); }
     finally { button.disabled = false; }
   });
@@ -208,7 +224,7 @@ export function createHistoryController({ tabLayout, openSessionTab, state, conv
     const button = $('#history-sync'), profileId = state.selected, isCurrent = historyScope.capture(); button.disabled = true;
     try {
       await api(`/api/instances/${profileId}/history-sync`, 'POST', {});
-      if (isCurrent() && !$('#history-modal').classList.contains('hidden')) await openHistory();
+      if (isCurrent()) await openHistory();
     } catch (e) { toast(e); } finally { button.disabled = false; }
   };
   function renderDeleteSessionScope() {
@@ -233,7 +249,7 @@ export function createHistoryController({ tabLayout, openSessionTab, state, conv
     renderDeleteSessionScope();
     $('#delete-session-error').classList.add('hidden'); $('#delete-session-modal').classList.remove('hidden');
   }
-  $('#history-close').onclick = () => { historyScope.invalidate(); $('#history-modal').classList.add('hidden'); };
+  $('#history-close').onclick = closeHistory;
   $('#delete-chat').onclick = openHistory;
   $('#trash-clean').onclick = async () => {
     const button = $('#trash-clean'); button.disabled = true;
@@ -256,7 +272,7 @@ export function createHistoryController({ tabLayout, openSessionTab, state, conv
       toast(summary || '没有可清理的历史或垃圾');
       if (historyResult?.pendingNative) toast(`CLI 会话资源待回收 ${historyResult.pendingNative}`);
       if (total.errors.length) toast(`部分清理失败：${total.errors[0]}`);
-      if (!$('#history-modal').classList.contains('hidden')) await openHistory();
+      if (historyVisible()) await openHistory();
     } catch (error) {
       toast(error);
     } finally { button.disabled = false; }
@@ -273,7 +289,7 @@ export function createHistoryController({ tabLayout, openSessionTab, state, conv
       // History contains archived records only. Deleting one cannot navigate open tabs.
       $('#delete-session-modal').classList.add('hidden'); if (result.warning && state.selected === target.profileId) toast(result.warning);
       activity.busy = false;
-      if (!$('#history-modal').classList.contains('hidden')) await openHistory();
+      if (historyVisible()) await openHistory();
     } catch (e) { $('#delete-session-error').textContent = e.message; $('#delete-session-error').classList.remove('hidden'); }
     finally { activity.busy = false; $('#delete-session-confirm').disabled = false; }
   };

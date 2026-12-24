@@ -6,7 +6,7 @@ import { createHistoryRestoreQueue } from '../history/restore-queue.js';
 import { createSessionMessageCache } from '../conversation/session-message-cache.js';
 
 // Opening a session: restores its history and work state, connects the CLI, and keeps overlapping loads from racing each other.
-export function createSessionLoading({ acceptInit, acceptSession, applyPendingModelOptions, connectEvents, conversationScope, drainQueue, ensureConnected, historyScope, persistChatWork, refreshCredits, refreshProfileModels, rememberActiveTab, render, renderCreditPlaceholder, renderMessages, renderSessions, renderUsage, replayHistory, resetLogin, resources, restoreLogin, selected, setConfigOptions, setContextUsage, setStatus, showHistoryLoading, closeSlashSearch, state, syncFocusEvents }) {
+export function createSessionLoading({ acceptInit, acceptSession, applyPendingModelOptions, connectEvents, conversationScope, drainQueue, ensureConnected, persistChatWork, refreshCredits, refreshProfileModels, rememberActiveTab, render, renderCreditPlaceholder, renderMessages, renderSessions, renderUsage, replayHistory, resetLogin, resources, restoreLogin, selected, setConfigOptions, setContextUsage, setStatus, showHistoryLoading, closeSlashSearch, state, syncFocusEvents }) {
   const sessionLoads = new Map();
   const historyQueue = createHistoryRestoreQueue({ showHistoryLoading });
   const messageCache = createSessionMessageCache({ maxEntries: 8, maxBytes: 12 * 1024 * 1024 });
@@ -172,7 +172,6 @@ export function createSessionLoading({ acceptInit, acceptSession, applyPendingMo
     const previous = selected();
     if (previous?.sessionId) saveTranscript(previous, previous.sessionId);
     conversationScope.invalidate();
-    historyScope.invalidate();
     $('#connection-error').classList.add('hidden');
     persistChatWork();
     const previousId = state.selected;

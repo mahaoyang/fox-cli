@@ -131,12 +131,12 @@ export function createSessionTabs({ state, tabLayout, selectInstance, loadSessio
   }
   const menu = createContextMenu({
     id: 'session-tab-menu',
-    entries: [['rename', 'pencil', '重命名'], ['folder', 'folder', '打开目录'], ['clear', 'eraser', '清空消息'], ['close', 'x', '关闭会话']],
+    entries: [['rename', 'pencil', '重命名'], ['folder', 'folder', '打开目录'], ['clear', 'eraser', '清空消息'], null, ['close', 'x', '关闭会话']],
     onAction(action, tab) {
       if (action === 'rename') tab.dispatchEvent(new Event('session-rename', { bubbles: true }));
       else if (action === 'folder') void openDirectory(tab.dataset.profile, tab.dataset.tabSession);
       else if (action === 'clear') void clearSession({ item: state.instances.find(profile => profile.id === tab.dataset.profile), sessionId: tab.dataset.tabSession, confirm: true });
-      else void archiveSessionTab(tab.dataset.profile, tab.dataset.tabSession);
+      else if (action === 'close') void archiveSessionTab(tab.dataset.profile, tab.dataset.tabSession);
     },
   });
   function openSessionTab(profileId, sessionId) {

@@ -167,6 +167,7 @@ try {
   release();
   await page.waitForTimeout(300);
   assert.equal(await page.locator('.session-tab.active').getAttribute('data-tab-session'), b.sessionId, 'late archive restore cannot steal selection');
+  await page.unroute('**/resume-session');
   await page.unroute('**/transfer');
   let successStarted;
   const successPending = new Promise(resolve => { successStarted = resolve; });
@@ -249,6 +250,23 @@ try {
   assert.deepEqual(await tabOrder(), beforeCopy, 'copy and switching accounts keep tab positions');
   assert.deepEqual(await page.evaluate(() => window.tabIO), [], 'copy and selection perform no order I/O');
   assert.ok(await page.evaluate(() => window.firstTab === document.querySelector('#session-tabs > .session-tab')));
+  // Restoring another account switches profiles and must also dismiss the global history dialog.
+  await separateTab.click({ button: 'right' });
+  const menu = page.locator('#session-tab-menu');
+  const clear = await menu.locator('[data-action=clear]').boundingBox();
+  const closeButton = menu.locator('[data-action=close]');
+  const gap = (await closeButton.boundingBox()).y - clear.y - clear.height;
+  assert.ok(gap >= 12);
+  await menu.getByRole('separator').click();
+  assert.ok(await closeButton.isVisible());
+  await closeButton.click();
+  await separateTab.waitFor({ state: 'detached' });
+  await page.locator('#delete-chat').click();
+  const resume = page.locator(`[data-resume="${other.id}:${separate.sessionId}"]`);
+  await resume.click();
+  await page.locator(`.session-tab.active[data-tab-session="${separate.sessionId}"]`).waitFor();
+  await page.locator('#history-modal').waitFor({ state: 'hidden', timeout: 3000 });
+  assert.equal(await resume.count(), 0);
   assert.deepEqual(errors, []);
   console.log('PASS browser: A → B → A stale responses and rename errors, reopened creation dialog and archive restore selection isolation');
 } finally {
