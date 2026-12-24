@@ -294,3 +294,55 @@
 #runtime-modal #cli-templates > .creation-template:first-child {
   margin-top: 4px;
 }
+
+/* Compact settings forms share the small dialog button height. */
+.settings-note.is-error { color: var(--danger-text); }
+.settings-form-row { display: flex; align-items: center; gap: var(--space-8); }
+.settings-form-row > :is(input, select, .theme-select) {
+  flex: 1 1 0%;
+  min-width: 0;
+  height: var(--control-size-compact);
+  min-height: var(--control-size-compact);
+  padding: 0 var(--space-10);
+  font-size: var(--font-size-12);
+}
+.settings-form-row > :is(.primary-button, .secondary-button) { flex: none; }
+.settings-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: color-mix(in oklch, var(--text) 5%, transparent);
+  font-size: var(--font-size-12);
+}
+.settings-panel.is-row { flex-flow: row wrap; align-items: center; justify-content: space-between; }
+.settings-panel a.primary-button { text-decoration: none; }
+.settings-details summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  width: fit-content;
+  list-style: none;
+  cursor: pointer;
+}
+.settings-details summary::-webkit-details-marker { display: none; }
+.settings-details summary:hover { color: var(--text); }
+.settings-details .lucide {
+  flex: none;
+  width: var(--icon-size-sm);
+  height: var(--icon-size-sm);
+  translate: 0 var(--icon-cjk-offset, 0);
+  transition: rotate var(--motion-fast);
+}
+.settings-details[open] > summary .lucide { rotate: 90deg; }
+.settings-list {
+  margin: var(--space-4) 0 0;
+  padding: 0;
+  list-style: none;
+  line-height: 1.8;
+  color: var(--text);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.settings-details .settings-list { margin-inline-start: calc(var(--icon-size-sm) + var(--space-4)); }

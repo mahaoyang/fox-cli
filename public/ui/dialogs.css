@@ -287,8 +287,8 @@ html[data-glass-under] .chat-panel,
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 30px;
-  min-height: 30px;
+  height: var(--control-size-compact);
+  min-height: var(--control-size-compact);
   padding: 0 12px;
   font-size: var(--font-size-12);
   line-height: 1;

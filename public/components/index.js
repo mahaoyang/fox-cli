@@ -15,15 +15,16 @@ async function load(id, initialize) {
 }
 
 const credentials = () => import('./cloud-tools/credential-settings.js');
-const cloudViews = {
-  compshare: credentials,
-  xiangongyun: credentials,
-  'fish-audio': credentials,
-  elevenlabs: () => import('./cloud-tools/elevenlabs-settings.js'),
-  'github-radar': credentials,
-  featurize: () => import('./cloud-tools/featurize-settings.js'),
-  'search-console': () => import('./cloud-tools/search-console.js'),
-};
+// Registration order is the display order within each settings group.
+const cloudViews = [
+  { group: '云算力', id: 'compshare', view: credentials },
+  { group: '云算力', id: 'xiangongyun', view: credentials },
+  { group: '云算力', id: 'featurize', view: () => import('./cloud-tools/featurize-settings.js') },
+  { group: '语音合成', id: 'elevenlabs', view: () => import('./cloud-tools/elevenlabs-settings.js') },
+  { group: '语音合成', id: 'fish-audio', view: credentials },
+  { group: '数据与趋势', id: 'github-radar', view: credentials },
+  { group: '数据与趋势', id: 'search-console', view: () => import('./cloud-tools/search-console.js') },
+];
 
 // Current servers send availability with the first state, so partial outages
 // cannot turn a disabled extension back on. Only a legacy 404 implies defaults.
@@ -40,11 +41,11 @@ export async function loadComponents(snapshot) {
     realtime: availability?.['fox-live'] === true,
   };
   const optional = (id, initialize) => enabled(id) ? load(id, initialize) : undefined;
-  const providers = Object.entries(cloudViews).filter(([id]) => enabled(id));
+  const providers = cloudViews.filter(({ id }) => enabled(id));
   const [channels, cloudSettings, providerViews, panels, rates, credits] = await Promise.all([
     optional('channel-bridge', () => import('./channels/channels.js')),
     providers.length && load('cloud-tool-settings', () => import('./cloud-tools/cloud-tool-settings.js')),
-    Promise.all(providers.map(([id, view]) => load(id, async () => ({ id, mount: (await view()).mount })))),
+    Promise.all(providers.map(({ group, id, view }) => load(id, async () => ({ group, id, mount: (await view()).mount })))),
     Object.values(views).some(Boolean) && load('session-panels', () => import('./session-panels/session-panels.js')),
     optional('model-pricing', () => import('./model-pricing/model-pricing.js')),
     optional('account-usage', () => import('./account-usage/credits.js')),

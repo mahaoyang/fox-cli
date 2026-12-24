@@ -1,5 +1,8 @@
+import { fileDropButton } from '../../ui/settings.js';
 import { api } from '../../core/api.js';
 import { downloadJson } from '../../ui/dom.js';
+import { loadComponentStyle } from '../../ui/component-slots.js';
+import { bindProviderConfig, configHeader } from './provider-config.js';
 import { extractHy2ProxyNodes } from '../../../shared/policies/proxy-config.js';
 
 export function mcpAccountConfig(config, id) {
@@ -36,58 +39,61 @@ function formatTierLabel(tier) {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
+function proxySelect(pending) {
+  const select = document.createElement('select');
+  select.setAttribute('aria-label', '选择 HY2 代理节点');
+  pending.nodes.forEach((node, index) => select.add(new Option(node.name, String(index))));
+  select.selectedIndex = pending.selectedIndex;
+  select.onchange = () => { pending.selectedIndex = select.selectedIndex; };
+  return select;
+}
+
+function proxyFileInput() {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = '.json,application/json';
+  input.hidden = true;
+  return input;
+}
+
 // Account pool, MCP sign-in and per-account proxies.
-export function mount({ $, section, transfers }) {
+export function mount({ id, $, section }) {
+  loadComponentStyle(new URL('./elevenlabs-settings.css', import.meta.url));
   section.innerHTML = `
-    <div class="cloud-provider-head">
-      <span>ElevenLabs <span id="elevenlabs-status" class="settings-note">未配置</span>
-      </span>
-      <div class="settings-action">
-        <button id="elevenlabs-refresh-btn" class="secondary-button small hidden" type="button" title="刷新全部账户额度与到期状态">刷新</button>
-        <button id="elevenlabs-import-btn" class="secondary-button small" type="button">导入</button>
-        <button id="elevenlabs-export-btn" class="secondary-button small hidden" type="button">导出</button>
-        <button id="elevenlabs-clear-btn" class="secondary-button small hidden" type="button">清空</button>
-      </div>
-    </div>
+    ${configHeader(id, 'ElevenLabs', '<button id="elevenlabs-refresh-btn" class="secondary-button small hidden" type="button" title="刷新全部账户额度与到期状态">刷新</button>')}
     <div class="elevenlabs-mode-bar">
-      <div class="elevenlabs-mode-switch" role="radiogroup" aria-label="ElevenLabs 调用方式">
+      <div class="segmented-control" role="radiogroup" aria-label="ElevenLabs 调用方式">
         <button type="button" role="radio" aria-checked="false" data-el-mode="mcp">MCP</button>
-        <button type="button" role="radio" aria-checked="true" class="is-active" data-el-mode="api">API</button>
+        <button type="button" role="radio" aria-checked="true" data-el-mode="api">API</button>
       </div>
-      <div id="elevenlabs-mcp-controls" class="elevenlabs-mcp-controls hidden">
+      <div id="elevenlabs-mcp-controls" class="settings-action hidden">
         <button id="elevenlabs-mcp-create-btn" class="primary-button small" type="button">新建账户</button>
       </div>
     </div>
-    <div id="elevenlabs-oauth-box" class="elevenlabs-oauth-box hidden">
-      <div id="elevenlabs-oauth-title" class="elevenlabs-oauth-title">请打开链接完成 ElevenLabs MCP OAuth 授权</div>
-      <div class="cloud-provider-bar">
+    <div id="elevenlabs-oauth-box" class="settings-panel hidden">
+      <div id="elevenlabs-oauth-title" class="elevenlabs-oauth-title">请打开链接完成该账户的 MCP OAuth 授权</div>
+      <div class="settings-form-row">
         <input id="elevenlabs-oauth-url" type="text" readonly aria-label="ElevenLabs OAuth 授权链接" />
         <a id="elevenlabs-oauth-open" class="primary-button small" href="#" target="_blank" rel="noopener noreferrer">打开授权页</a>
         <button id="elevenlabs-oauth-copy" class="secondary-button small" type="button">复制</button>
         <button id="elevenlabs-oauth-cancel" class="secondary-button small" type="button">取消</button>
       </div>
     </div>
-    <div id="elevenlabs-add-bar" class="cloud-provider-bar elevenlabs-add-bar">
-      <input id="elevenlabs-label" autocomplete="off" placeholder="备注名（可选）" />
-      <input id="elevenlabs-api-key" type="password" autocomplete="off" placeholder="API Key (sk_...)" />
+    <div id="elevenlabs-add-bar" class="settings-form-row elevenlabs-add-bar">
+      <input id="elevenlabs-label" autocomplete="off" aria-label="备注（可选）" placeholder="备注（可选）" />
+      <input id="elevenlabs-api-key" type="password" autocomplete="off" aria-label="API Key" placeholder="API Key" />
       <input id="elevenlabs-expires-at" type="date" autocomplete="off" aria-label="手动到期日（可选）" title="手动到期日（可选，留空自动读取订阅重置/到期时间）" />
       <button id="elevenlabs-add-btn" class="primary-button small" type="button">添加</button>
     </div>
-    <div id="elevenlabs-api-proxy-bar" class="elevenlabs-api-proxy-bar">
-    </div>
-    <div id="elevenlabs-account-list" class="elevenlabs-account-list">
-    </div>
-    <input id="elevenlabs-import-file" type="file" accept=".json,.txt,.env" hidden>
-    <p id="elevenlabs-note" class="settings-note" role="status">
-    </p>`;
+    <div id="elevenlabs-api-proxy-bar" class="elevenlabs-api-proxy-bar"></div>
+    <div id="elevenlabs-account-list" class="elevenlabs-account-list"></div>
+    <p id="elevenlabs-note" class="settings-note" role="status"></p>`;
   const statusEl = $('#elevenlabs-status');
-  const noteEl = $('#elevenlabs-note');
   const listEl = $('#elevenlabs-account-list');
   const modeButtons = Array.from(section.querySelectorAll('button[data-el-mode]'));
   const mcpControls = $('#elevenlabs-mcp-controls');
   const mcpCreateBtn = $('#elevenlabs-mcp-create-btn');
   const oauthBox = $('#elevenlabs-oauth-box');
-  const oauthTitle = $('#elevenlabs-oauth-title');
   const oauthUrlInput = $('#elevenlabs-oauth-url');
   const oauthOpenLink = $('#elevenlabs-oauth-open');
   const oauthCopyBtn = $('#elevenlabs-oauth-copy');
@@ -99,18 +105,26 @@ export function mount({ $, section, transfers }) {
   const expiresInput = $('#elevenlabs-expires-at');
   const addBtn = $('#elevenlabs-add-btn');
   const refreshBtn = $('#elevenlabs-refresh-btn');
-  const importBtn = $('#elevenlabs-import-btn');
   const exportBtn = $('#elevenlabs-export-btn');
   const clearBtn = $('#elevenlabs-clear-btn');
-  const importFile = $('#elevenlabs-import-file');
-  let busy = false;
-  let revision = 0;
   let currentConfig = null;
   let activeOAuthJobId = null;
   let oauthPollTimer = null;
   const expandedProxies = new Set();
   const pendingRowNodes = new Map();
   let pendingApiProxy = null;
+
+  const { run, say, transfer } = bindProviderConfig({
+    id, $, render, setBusy,
+    status: '/api/elevenlabs/accounts',
+    importNotice: 'ElevenLabs 合并账户并更新模式',
+    async afterImport(imported, say) {
+      say(`已导入 ${imported.importedCount || 0} 个账户，正在自省额度…`);
+      const refreshed = await api('/api/elevenlabs/refresh', 'POST', {}, { timeout: 30000, retry: false });
+      render(refreshed);
+      say(`已导入并完成自省：${refreshed.usableCount}/${refreshed.totalCount} 个账户可用`);
+    },
+  });
 
   function stopOAuthPoll() {
     if (oauthPollTimer) {
@@ -128,8 +142,7 @@ export function mount({ $, section, transfers }) {
   }
 
   function setBusy(next) {
-    busy = next;
-    for (const btn of [addBtn, refreshBtn, importBtn, exportBtn, clearBtn, mcpCreateBtn, ...modeButtons]) {
+    for (const btn of [addBtn, refreshBtn, mcpCreateBtn, ...modeButtons]) {
       if (btn) btn.disabled = next;
     }
     listEl?.querySelectorAll('button, input[type="checkbox"], select').forEach(el => { el.disabled = next; });
@@ -139,19 +152,16 @@ export function mount({ $, section, transfers }) {
   function renderApiProxyBar() {
     if (!apiProxyBar) return;
     apiProxyBar.replaceChildren();
-    const fileInput = document.createElement('input');
-    fileInput.type = 'file';
-    fileInput.accept = '.json,application/json';
-    fileInput.hidden = true;
+    const fileInput = proxyFileInput();
     fileInput.dataset.elApiProxyFile = '1';
 
     if (pendingApiProxy && pendingApiProxy.nodes.length > 0) {
       const chip = document.createElement('div');
-      chip.className = 'elevenlabs-proxy-chip';
+      chip.className = 'settings-panel is-row';
       const info = document.createElement('div');
       info.className = 'elevenlabs-proxy-chip-info';
       const tag = document.createElement('span');
-      tag.className = 'elevenlabs-cred-tag is-ok';
+      tag.className = 'status-badge ok';
       tag.textContent = 'HY2';
       info.append(tag);
 
@@ -162,41 +172,21 @@ export function mount({ $, section, transfers }) {
         nameEl.title = pendingApiProxy.nodes[0].name;
         info.append(nameEl);
       } else {
-        const sel = document.createElement('select');
-        sel.setAttribute('aria-label', '选择 HY2 代理节点');
-        sel.dataset.elApiProxySelect = '1';
-        pendingApiProxy.nodes.forEach((node, idx) => {
-          const opt = document.createElement('option');
-          opt.value = String(idx);
-          opt.textContent = node.name;
-          if (idx === pendingApiProxy.selectedIndex) opt.selected = true;
-          sel.append(opt);
-        });
-        info.append(sel);
+        info.append(proxySelect(pendingApiProxy));
       }
 
       const clearProxyBtn = document.createElement('button');
       clearProxyBtn.type = 'button';
       clearProxyBtn.className = 'secondary-button small';
-      clearProxyBtn.textContent = '移除';
+      clearProxyBtn.textContent = '清除';
       clearProxyBtn.dataset.elApiProxyClear = '1';
       chip.append(info, clearProxyBtn);
       apiProxyBar.append(chip, fileInput);
       return;
     }
 
-    const dz = document.createElement('div');
-    dz.className = 'elevenlabs-proxy-dropzone';
+    const dz = fileDropButton('拖入 HY2 JSON 代理（可选），或点击选择', '.json');
     dz.dataset.elApiProxyDrop = '1';
-    dz.setAttribute('role', 'button');
-    dz.setAttribute('tabindex', '0');
-    const txt = document.createElement('span');
-    txt.className = 'elevenlabs-proxy-dropzone-text';
-    txt.textContent = '拖入 HY2 JSON 代理（可选），或点击选择';
-    const hint = document.createElement('span');
-    hint.className = 'elevenlabs-proxy-dropzone-hint';
-    hint.textContent = '.json';
-    dz.append(txt, hint);
     apiProxyBar.append(dz, fileInput);
   }
 
@@ -209,7 +199,6 @@ export function mount({ $, section, transfers }) {
 
     for (const btn of modeButtons) {
       const active = btn.dataset.elMode === mode;
-      btn.classList.toggle('is-active', active);
       btn.setAttribute('aria-checked', active ? 'true' : 'false');
     }
     mcpControls?.classList.toggle('hidden', mode !== 'mcp');
@@ -250,7 +239,7 @@ export function mount({ $, section, transfers }) {
       const proxyOpen = expandedProxies.has(acc.id);
 
       const row = document.createElement('div');
-      row.className = 'elevenlabs-account-row';
+      row.className = 'elevenlabs-account-row file-drop-target';
       row.dataset.elProxyDrop = acc.id;
       if (!acc.usable) row.classList.add('is-inactive');
 
@@ -264,21 +253,19 @@ export function mount({ $, section, transfers }) {
       top.className = 'elevenlabs-account-top';
 
       const badge = document.createElement('span');
-      badge.className = 'elevenlabs-badge';
+      badge.className = 'status-badge';
       if (acc.priorityRank === 1) {
-        badge.classList.add('is-priority');
+        badge.classList.add('ok');
         badge.textContent = '#1 优先';
       } else if (acc.priorityRank) {
-        badge.classList.add('is-ready');
         badge.textContent = `#${acc.priorityRank}`;
       } else if (acc.state === 'expired' || acc.state === 'invalid') {
-        badge.classList.add('is-danger');
+        badge.classList.add('danger');
         badge.textContent = acc.statusText;
       } else if (acc.state === 'proxy_disabled' || acc.state === 'exhausted' || acc.state === 'insufficient' || acc.state === 'missing_oauth' || acc.state === 'missing_api_key') {
-        badge.classList.add('is-warn');
+        badge.classList.add('warn');
         badge.textContent = acc.statusText;
       } else {
-        badge.classList.add('is-muted');
         badge.textContent = acc.statusText;
       }
       top.append(badge);
@@ -290,7 +277,7 @@ export function mount({ $, section, transfers }) {
 
       if (proxy.configured && acc.state !== 'proxy_disabled') {
         const proxyTag = document.createElement('span');
-        proxyTag.className = `elevenlabs-cred-tag ${proxy.enabled ? 'is-ok' : 'is-warn'}`;
+        proxyTag.className = `status-badge ${proxy.enabled ? 'ok' : 'warn'}`;
         proxyTag.textContent = proxy.enabled ? 'HY2' : '代理已停';
         const endpoint = proxy.server ? `${proxy.server}:${proxy.serverPort}` : '';
         proxyTag.title = endpoint && !proxy.label.includes(proxy.server)
@@ -301,7 +288,7 @@ export function mount({ $, section, transfers }) {
 
       if (acc.oauth?.invalid) {
         const mcpTag = document.createElement('span');
-        mcpTag.className = 'elevenlabs-cred-tag is-danger';
+        mcpTag.className = 'status-badge danger';
         mcpTag.textContent = '授权失效';
         top.append(mcpTag);
       }
@@ -315,7 +302,7 @@ export function mount({ $, section, transfers }) {
 
       if (acc.quota?.tier) {
         const tier = document.createElement('span');
-        tier.className = 'elevenlabs-tier';
+        tier.className = 'status-badge';
         tier.textContent = formatTierLabel(acc.quota.tier);
         top.append(tier);
       }
@@ -422,11 +409,11 @@ export function mount({ $, section, transfers }) {
 
         if (proxy.configured) {
           const cur = document.createElement('div');
-          cur.className = 'elevenlabs-proxy-current';
+          cur.className = 'settings-panel is-row';
           const curMeta = document.createElement('div');
-          curMeta.className = 'elevenlabs-proxy-current-meta';
+          curMeta.className = 'elevenlabs-proxy-chip-info';
           const curTag = document.createElement('span');
-          curTag.className = `elevenlabs-cred-tag ${proxy.enabled ? 'is-ok' : 'is-warn'}`;
+          curTag.className = `status-badge ${proxy.enabled ? 'ok' : 'warn'}`;
           curTag.textContent = 'HY2';
           const curLabel = document.createElement('span');
           curLabel.className = 'elevenlabs-proxy-chip-label';
@@ -436,18 +423,19 @@ export function mount({ $, section, transfers }) {
           curMeta.append(curTag, curLabel);
 
           const curCtrls = document.createElement('div');
-          curCtrls.className = 'elevenlabs-proxy-current-controls';
+          curCtrls.className = 'ui-row';
           const toggleLabel = document.createElement('label');
-          toggleLabel.className = 'elevenlabs-proxy-toggle';
+          toggleLabel.className = 'checkbox-label';
           const toggleInput = document.createElement('input');
           toggleInput.type = 'checkbox';
+          toggleInput.setAttribute('role', 'switch');
           toggleInput.checked = proxy.enabled !== false;
           toggleInput.dataset.elProxyEnable = acc.id;
           toggleLabel.append(toggleInput, document.createTextNode('启用'));
 
           const clearProxyBtn = document.createElement('button');
           clearProxyBtn.type = 'button';
-          clearProxyBtn.className = 'secondary-button small danger';
+          clearProxyBtn.className = 'secondary-button small';
           clearProxyBtn.textContent = '清除';
           clearProxyBtn.title = '清除代理后该账户将改为直连';
           clearProxyBtn.dataset.elAction = 'proxy-clear';
@@ -458,23 +446,9 @@ export function mount({ $, section, transfers }) {
           panel.append(cur);
         }
 
-        const dz = document.createElement('div');
-        dz.className = 'elevenlabs-proxy-dropzone';
+        const dz = fileDropButton(proxy.configured ? '拖入 HY2 JSON 替换代理，或点击选择' : '拖入 HY2 JSON 文件挂载代理，或点击选择', '.json');
         dz.dataset.elProxyPick = acc.id;
-        dz.setAttribute('role', 'button');
-        dz.setAttribute('tabindex', '0');
-        const dzText = document.createElement('span');
-        dzText.className = 'elevenlabs-proxy-dropzone-text';
-        dzText.textContent = proxy.configured ? '拖入 HY2 JSON 替换代理，或点击选择' : '拖入 HY2 JSON 文件挂载代理，或点击选择';
-        const dzHint = document.createElement('span');
-        dzHint.className = 'elevenlabs-proxy-dropzone-hint';
-        dzHint.textContent = '.json';
-        dz.append(dzText, dzHint);
-
-        const fileInput = document.createElement('input');
-        fileInput.type = 'file';
-        fileInput.accept = '.json,application/json';
-        fileInput.hidden = true;
+        const fileInput = proxyFileInput();
         fileInput.dataset.elProxyFile = acc.id;
 
         panel.append(dz, fileInput);
@@ -482,17 +456,7 @@ export function mount({ $, section, transfers }) {
         const pending = pendingRowNodes.get(acc.id);
         if (pending && pending.nodes.length > 1) {
           const picker = document.createElement('div');
-          picker.className = 'elevenlabs-proxy-picker';
-          const sel = document.createElement('select');
-          sel.setAttribute('aria-label', '选择 HY2 代理节点');
-          sel.dataset.elProxySelect = acc.id;
-          pending.nodes.forEach((node, idx) => {
-            const opt = document.createElement('option');
-            opt.value = String(idx);
-            opt.textContent = node.name;
-            if (idx === pending.selectedIndex) opt.selected = true;
-            sel.append(opt);
-          });
+          picker.className = 'settings-form-row';
           const saveNodeBtn = document.createElement('button');
           saveNodeBtn.type = 'button';
           saveNodeBtn.className = 'primary-button small';
@@ -505,7 +469,7 @@ export function mount({ $, section, transfers }) {
           cancelNodeBtn.textContent = '取消';
           cancelNodeBtn.dataset.elAction = 'proxy-cancel-node';
           cancelNodeBtn.dataset.id = acc.id;
-          picker.append(sel, saveNodeBtn, cancelNodeBtn);
+          picker.append(proxySelect(pending), saveNodeBtn, cancelNodeBtn);
           panel.append(picker);
         }
 
@@ -519,7 +483,7 @@ export function mount({ $, section, transfers }) {
 
   async function saveRowProxyNode(id, node) {
     await run(async () => {
-      if (noteEl) noteEl.textContent = `正在校验并挂载 HY2 代理「${node.label}」…`;
+      say(`正在校验并挂载 HY2 代理「${node.label}」…`);
       const config = await api(`/api/elevenlabs/accounts/${encodeURIComponent(id)}/proxy`, 'PUT', {
         label: node.label,
         outbound: node.outbound,
@@ -531,27 +495,24 @@ export function mount({ $, section, transfers }) {
         expandedProxies.delete(id);
       }
       render(config);
-      if (noteEl) {
-        noteEl.textContent = config.mode === 'mcp' && updatedAcc && !updatedAcc.hasOAuth
+      say(config.mode === 'mcp' && updatedAcc && !updatedAcc.hasOAuth
           ? `已通过 sing-box 校验并挂载 HY2 代理「${node.label}」，请点击「授权」同步账户信息`
-          : `已通过 sing-box 校验并挂载 HY2 代理「${node.label}」`;
-      }
+          : `已通过 sing-box 校验并挂载 HY2 代理「${node.label}」`);
     }, '挂载 HY2 代理失败');
   }
 
-  async function handleRowProxyFile(id, file) {
-    if (!file) return;
-    if (file.size > 900000) {
-      if (noteEl) noteEl.textContent = 'HY2 JSON 文件过大';
-      return;
-    }
-    let nodes;
+  async function readProxyFile(file) {
     try {
-      nodes = extractHy2ProxyNodes(await file.text());
+      if (file.size > 900000) throw new Error('HY2 JSON 文件过大');
+      return extractHy2ProxyNodes(await file.text());
     } catch (error) {
-      if (noteEl) noteEl.textContent = error.message || '仅支持导入 HY2 JSON 配置文件';
-      return;
+      say(error.message || '仅支持导入 HY2 JSON 配置文件', true);
     }
+  }
+
+  async function handleRowProxyFile(id, file) {
+    const nodes = await readProxyFile(file);
+    if (!nodes || !currentConfig?.accounts.some(account => account.id === id)) return;
     if (nodes.length === 1) {
       await saveRowProxyNode(id, nodes[0]);
       return;
@@ -559,59 +520,34 @@ export function mount({ $, section, transfers }) {
     pendingRowNodes.set(id, { nodes, selectedIndex: 0 });
     expandedProxies.add(id);
     if (currentConfig) render(currentConfig);
-    if (noteEl) noteEl.textContent = `检测到 ${nodes.length} 个 HY2 节点，请选择节点并点击「保存节点」`;
+    say(`检测到 ${nodes.length} 个 HY2 节点，请选择节点并点击「保存节点」`);
   }
 
   async function handleApiProxyFile(file) {
     if (!file) return;
-    if (file.size > 900000) {
-      if (noteEl) noteEl.textContent = 'HY2 JSON 文件过大';
-      return;
-    }
-    try {
-      const nodes = extractHy2ProxyNodes(await file.text());
-      pendingApiProxy = { nodes, selectedIndex: 0 };
-      renderApiProxyBar();
-      if (noteEl) {
-        noteEl.textContent = nodes.length > 1
-          ? `已载入 ${nodes.length} 个 HY2 节点，添加 API Key 时将挂载所选节点`
-          : `已载入 HY2 代理「${nodes[0].label}」，填写 API Key 后点「添加」即可生效`;
-      }
-    } catch (error) {
-      if (noteEl) noteEl.textContent = error.message || '仅支持导入 HY2 JSON 配置文件';
-    }
+    const nodes = await readProxyFile(file);
+    if (!nodes) return;
+    pendingApiProxy = { nodes, selectedIndex: 0 };
+    renderApiProxyBar();
+    say(nodes.length > 1
+      ? `已载入 ${nodes.length} 个 HY2 节点，添加 API Key 时将挂载所选节点`
+      : `已载入 HY2 代理「${nodes[0].label}」，填写 API Key 后点「添加」即可生效`);
   }
 
-  async function run(operation, failure) {
-    if (busy) return;
-    setBusy(true);
-    revision++;
-    try { await operation(); }
-    catch (error) { if (noteEl) noteEl.textContent = error.message || failure; }
-    finally { setBusy(false); }
-  }
-
-  async function startOAuthFlow({ accountId = null, label = '', expiresAt = '' } = {}) {
+  async function startOAuthFlow(accountId) {
     await run(async () => {
       if (activeOAuthJobId) {
         await api(`/api/elevenlabs/oauth/jobs/${encodeURIComponent(activeOAuthJobId)}/cancel`, 'POST', {}).catch(() => {});
         hideOAuthBox();
       }
-      if (noteEl) noteEl.textContent = '正在准备 ElevenLabs MCP OAuth 授权链接…';
-      const job = await api('/api/elevenlabs/oauth/start', 'POST', {
-        ...(accountId ? { accountId } : {}),
-        ...(label ? { label } : {}),
-        ...(expiresAt ? { expiresAt } : {}),
-      }, { timeout: 15000, retry: false });
+      say('正在准备 ElevenLabs MCP OAuth 授权链接…');
+      const job = await api('/api/elevenlabs/oauth/start', 'POST', { accountId }, { timeout: 15000, retry: false });
 
       activeOAuthJobId = job.jobId;
-      if (oauthTitle) {
-        oauthTitle.textContent = accountId ? '请打开链接完成该账户的 MCP OAuth 授权' : '请打开链接完成新 MCP 账户的 OAuth 授权';
-      }
       if (oauthUrlInput) oauthUrlInput.value = job.authUrl || '';
       if (oauthOpenLink) oauthOpenLink.href = job.authUrl || '#';
       oauthBox?.classList.remove('hidden');
-      if (noteEl) noteEl.textContent = '等待浏览器完成 ElevenLabs OAuth 授权…';
+      say('等待浏览器完成 ElevenLabs OAuth 授权…');
 
       const active = () => activeOAuthJobId === job.jobId;
       const poll = async () => {
@@ -629,19 +565,17 @@ export function mount({ $, section, transfers }) {
             if (!active()) return;
             hideOAuthBox();
             render(config);
-            if (labelInput) labelInput.value = '';
-            if (expiresInput) expiresInput.value = '';
-            if (noteEl) noteEl.textContent = 'ElevenLabs MCP OAuth 授权成功并已完成额度自省';
+            say('ElevenLabs MCP OAuth 授权成功并已完成额度自省');
           } else {
             hideOAuthBox();
-            if (noteEl) noteEl.textContent = state.error || 'OAuth 授权未完成';
+            say(state.error || 'OAuth 授权未完成', true);
           }
         } catch (error) {
           if (!active()) return;
           // Jobs live in the backend process: after a restart this one never comes back.
           if (error.status === 404) {
             hideOAuthBox();
-            if (noteEl) noteEl.textContent = '授权任务已失效，请重新发起授权';
+            say('授权任务已失效，请重新发起授权', true);
             return;
           }
           oauthPollTimer = setTimeout(() => void poll(), 2000);
@@ -658,11 +592,9 @@ export function mount({ $, section, transfers }) {
       void run(async () => {
         const config = await api('/api/elevenlabs/settings', 'PATCH', { mode: nextMode });
         render(config);
-        if (noteEl) {
-          noteEl.textContent = nextMode === 'mcp'
+        say(nextMode === 'mcp'
             ? '已切换为 MCP 模式，将按到期最早优先使用已授权 MCP 的账户'
-            : '已切换为 API 直连模式，将按到期最早优先使用已配置 API Key 的账户';
-        }
+            : '已切换为 API 直连模式，将按到期最早优先使用已配置 API Key 的账户');
       }, '切换模式失败');
     });
   }
@@ -672,7 +604,7 @@ export function mount({ $, section, transfers }) {
       const config = await api('/api/elevenlabs/accounts', 'POST', { shell: true }, { timeout: 15000, retry: false });
       if (config.accountId) expandedProxies.add(config.accountId);
       render(config);
-      if (noteEl) noteEl.textContent = '已新建账户，请拖入 HY2 JSON 代理后再点击「授权」同步账户信息';
+      say('已新建账户，请拖入 HY2 JSON 代理后再点击「授权」同步账户信息');
     }, '新建账户失败');
   });
 
@@ -686,12 +618,6 @@ export function mount({ $, section, transfers }) {
       apiProxyBar.querySelector('input[data-el-api-proxy-file]')?.click();
     }
   });
-  apiProxyBar?.addEventListener('keydown', (event) => {
-    if ((event.key === 'Enter' || event.key === ' ') && event.target.closest('[data-el-api-proxy-drop]')) {
-      event.preventDefault();
-      apiProxyBar.querySelector('input[data-el-api-proxy-file]')?.click();
-    }
-  });
   apiProxyBar?.addEventListener('change', (event) => {
     const fileInput = event.target.closest('input[data-el-api-proxy-file]');
     if (fileInput) {
@@ -699,10 +625,6 @@ export function mount({ $, section, transfers }) {
       fileInput.value = '';
       void handleApiProxyFile(file);
       return;
-    }
-    const sel = event.target.closest('select[data-el-api-proxy-select]');
-    if (sel && pendingApiProxy) {
-      pendingApiProxy.selectedIndex = Math.max(0, Number(sel.value) || 0);
     }
   });
   apiProxyBar?.addEventListener('dragover', (event) => {
@@ -730,10 +652,10 @@ export function mount({ $, section, transfers }) {
     if (!url) return;
     try {
       await navigator.clipboard.writeText(url);
-      if (noteEl) noteEl.textContent = '授权链接已复制到剪贴板';
+      say('授权链接已复制到剪贴板');
     } catch {
       oauthUrlInput?.select();
-      if (noteEl) noteEl.textContent = '请手动复制输入框中的授权链接';
+      say('请手动复制输入框中的授权链接');
     }
   });
 
@@ -743,80 +665,55 @@ export function mount({ $, section, transfers }) {
     if (jobId) {
       void api(`/api/elevenlabs/oauth/jobs/${encodeURIComponent(jobId)}/cancel`, 'POST', {}).catch(() => {});
     }
-    if (noteEl) noteEl.textContent = '已取消 ElevenLabs MCP 授权';
+    say('已取消 ElevenLabs MCP 授权');
   });
 
   addBtn?.addEventListener('click', () => {
     const apiKey = keyInput?.value.trim() || '';
     if (!apiKey) {
-      if (noteEl) noteEl.textContent = '请填写 ElevenLabs API Key';
+      say('请填写 ElevenLabs API Key', true);
       return;
     }
     const label = labelInput?.value.trim() || '';
     const expiresAt = expiresInput?.value.trim() || '';
-    const pickedProxy = pendingApiProxy?.nodes?.[pendingApiProxy.selectedIndex || 0] || null;
+    const pickedProxy = pendingApiProxy?.nodes[pendingApiProxy.selectedIndex];
     void run(async () => {
-      if (noteEl) {
-        noteEl.textContent = pickedProxy
+      say(pickedProxy
           ? `正在校验 HY2 代理「${pickedProxy.label}」并自省额度…`
-          : '正在保存并自省额度与到期时间…';
-      }
+          : '正在保存并自省额度与到期时间…');
       const config = await api('/api/elevenlabs/accounts', 'POST', {
         label,
         apiKey,
         expiresAt: expiresAt || undefined,
         ...(pickedProxy ? { proxy: { label: pickedProxy.label, outbound: pickedProxy.outbound, enabled: true } } : {}),
       }, { timeout: 30000, retry: false });
-      pendingApiProxy = null;
+      if (pendingApiProxy?.nodes[pendingApiProxy.selectedIndex] === pickedProxy) pendingApiProxy = null;
       render(config);
-      if (labelInput) labelInput.value = '';
-      if (keyInput) keyInput.value = '';
-      if (expiresInput) expiresInput.value = '';
+      if (labelInput.value.trim() === label) labelInput.value = '';
+      if (keyInput.value.trim() === apiKey) keyInput.value = '';
+      if (expiresInput.value === expiresAt) expiresInput.value = '';
       const added = config.accounts?.find(acc => acc.id === config.accountId);
       if (added?.expiredReason) {
-        if (noteEl) noteEl.textContent = `已保存「${added.label}」，自省提示：${added.expiredReason}`;
+        say(`已保存「${added.label}」，自省提示：${added.expiredReason}`);
       } else if (added?.quota?.error) {
-        if (noteEl) noteEl.textContent = `已保存「${added.label}」，自省提示：${added.quota.error}`;
+        say(`已保存「${added.label}」，自省提示：${added.quota.error}`);
       } else if (added?.state === 'missing_oauth') {
-        if (noteEl) noteEl.textContent = `已保存「${added.label}」并完成额度自省，当前为 MCP 模式，请先挂载代理再点「授权」`;
+        say(`已保存「${added.label}」并完成额度自省，当前为 MCP 模式，请先挂载代理再点「授权」`);
       } else if (added?.priorityRank) {
-        if (noteEl) noteEl.textContent = `已添加「${added.label}」并完成自省，当前优先级 #${added.priorityRank}（按到期最早优先）`;
+        say(`已添加「${added.label}」并完成自省，当前优先级 #${added.priorityRank}（按到期最早优先）`);
       } else {
-        if (noteEl) noteEl.textContent = `已写入 ${config.configPath}`;
+        say(`已写入 ${config.configPath}`);
       }
     }, '添加失败');
   });
 
   refreshBtn?.addEventListener('click', () => {
     void run(async () => {
-      if (noteEl) noteEl.textContent = '正在刷新全部账户额度与过期状态…';
+      say('正在刷新全部账户额度与过期状态…');
       const config = await api('/api/elevenlabs/refresh', 'POST', {}, { timeout: 30000, retry: false });
       render(config);
-      if (noteEl) noteEl.textContent = `已完成自省：${config.usableCount}/${config.totalCount} 个账户可用`;
+      say(`已完成自省：${config.usableCount}/${config.totalCount} 个账户可用`);
     }, '刷新失败');
-  });
-
-  importBtn?.addEventListener('click', () => importFile?.click());
-  exportBtn?.addEventListener('click', () => {
-    void run(async () => {
-      const payload = await api('/api/tools/elevenlabs-config/export');
-      downloadJson('elevenlabs-config.json', payload);
-      if (noteEl) noteEl.textContent = '已导出 elevenlabs-config.json';
-    }, '导出失败');
-  });
-
-  importFile?.addEventListener('change', () => {
-    const file = importFile.files?.[0];
-    importFile.value = '';
-    if (!file) return;
-    void run(async () => {
-      const imported = await api('/api/tools/elevenlabs-config/import', 'POST', { text: await file.text() });
-      render(imported);
-      if (noteEl) noteEl.textContent = `已导入 ${imported.importedCount || 0} 个账户，正在自省额度…`;
-      const refreshed = await api('/api/elevenlabs/refresh', 'POST', {}, { timeout: 30000, retry: false });
-      render(refreshed);
-      if (noteEl) noteEl.textContent = `已导入并完成自省：${refreshed.usableCount}/${refreshed.totalCount} 个账户可用`;
-    }, '导入失败');
   });
 
   clearBtn?.addEventListener('click', () => {
@@ -824,8 +721,8 @@ export function mount({ $, section, transfers }) {
       hideOAuthBox();
       const config = await api('/api/tools/elevenlabs-config', 'DELETE');
       render(config);
-      if (noteEl) noteEl.textContent = '已清空 ElevenLabs 账户配置';
-    }, '清空失败');
+      say('已清除 ElevenLabs 账户配置');
+    }, '清除失败');
   });
 
   listEl?.addEventListener('click', (event) => {
@@ -857,31 +754,23 @@ export function mount({ $, section, transfers }) {
         const config = await api(`/api/elevenlabs/accounts/${encodeURIComponent(id)}/proxy`, 'PUT', { clear: true });
         pendingRowNodes.delete(id);
         render(config);
-        if (noteEl) noteEl.textContent = '已清除该账户 HY2 代理（已改为直连）';
+        say('已清除该账户 HY2 代理（已改为直连）');
       }, '清除代理失败');
     } else if (action === 'export-mcp') {
       if (!window.confirm('文件含此账户的明文 OAuth 令牌和代理凭据。请仅传给可信设备，导入后删除。继续导出？')) return;
       void run(async () => {
         const payload = await api('/api/tools/elevenlabs-config/export');
         downloadJson('elevenlabs-mcp.json', mcpAccountConfig(payload, id));
-        noteEl.textContent = '在另一台电脑的「第三方服务 → ElevenLabs → 导入」选择此文件。授权失效时请重新授权。';
+        say('在另一台电脑的「第三方服务 → ElevenLabs → 导入」选择此文件。授权失效时请重新授权。');
       }, '导出 MCP 失败');
     } else if (action === 'oauth') {
-      void startOAuthFlow({ accountId: id });
-    } else if (action === 'refresh') {
-      void run(async () => {
-        if (noteEl) noteEl.textContent = '正在自省账户额度…';
-        const config = await api('/api/elevenlabs/refresh', 'POST', { id }, { timeout: 20000, retry: false });
-        render(config);
-        const acc = config.accounts?.find(a => a.id === id);
-        if (noteEl) noteEl.textContent = acc ? `已更新「${acc.label}」状态：${acc.statusText}` : '已更新';
-      }, '自省失败');
+      void startOAuthFlow(id);
     } else if (action === 'toggle') {
       const nextEnabled = btn.dataset.enabled !== '1';
       void run(async () => {
         const config = await api(`/api/elevenlabs/accounts/${encodeURIComponent(id)}`, 'PATCH', { enabled: nextEnabled });
         render(config);
-        if (noteEl) noteEl.textContent = nextEnabled ? '已启用账户并重排优先级' : '已停用账户并重排优先级';
+        say(nextEnabled ? '已启用账户并重排优先级' : '已停用账户并重排优先级');
       }, '切换失败');
     } else if (action === 'delete') {
       void run(async () => {
@@ -889,18 +778,9 @@ export function mount({ $, section, transfers }) {
         expandedProxies.delete(id);
         pendingRowNodes.delete(id);
         render(config);
-        if (noteEl) noteEl.textContent = '已删除账户';
+        say('已删除账户');
       }, '删除失败');
     }
-  });
-
-  listEl?.addEventListener('keydown', (event) => {
-    if (event.key !== 'Enter' && event.key !== ' ') return;
-    const pick = event.target.closest('[data-el-proxy-pick]');
-    if (!pick) return;
-    event.preventDefault();
-    const id = pick.dataset.elProxyPick;
-    pick.closest('.elevenlabs-account-row')?.querySelector(`input[data-el-proxy-file="${CSS.escape(id)}"]`)?.click();
   });
 
   listEl?.addEventListener('change', (event) => {
@@ -912,13 +792,6 @@ export function mount({ $, section, transfers }) {
       if (id && file) void handleRowProxyFile(id, file);
       return;
     }
-    const sel = event.target.closest('select[data-el-proxy-select]');
-    if (sel) {
-      const id = sel.dataset.elProxySelect;
-      const pending = id ? pendingRowNodes.get(id) : null;
-      if (pending) pending.selectedIndex = Math.max(0, Number(sel.value) || 0);
-      return;
-    }
     const enableBox = event.target.closest('input[data-el-proxy-enable]');
     if (enableBox) {
       const id = enableBox.dataset.elProxyEnable;
@@ -927,7 +800,7 @@ export function mount({ $, section, transfers }) {
       void run(async () => {
         const config = await api(`/api/elevenlabs/accounts/${encodeURIComponent(id)}/proxy`, 'PUT', { enabled });
         render(config);
-        if (noteEl) noteEl.textContent = enabled ? '已启用账户 HY2 代理' : '已暂停账户 HY2 代理（已阻止直连）';
+        say(enabled ? '已启用账户 HY2 代理' : '已暂停账户 HY2 代理（已阻止直连）');
       }, '切换代理状态失败');
     }
   });
@@ -937,12 +810,12 @@ export function mount({ $, section, transfers }) {
     if (!row) return;
     event.preventDefault();
     row.classList.add('is-dragover');
-    const dz = event.target.closest('.elevenlabs-proxy-dropzone');
+    const dz = event.target.closest('.file-dropzone');
     if (dz) dz.classList.add('is-dragover');
   });
 
   listEl?.addEventListener('dragleave', (event) => {
-    const dz = event.target.closest('.elevenlabs-proxy-dropzone');
+    const dz = event.target.closest('.file-dropzone');
     if (dz && !dz.contains(event.relatedTarget)) dz.classList.remove('is-dragover');
     const row = event.target.closest('[data-el-proxy-drop]');
     if (!row || row.contains(event.relatedTarget)) return;
@@ -954,19 +827,11 @@ export function mount({ $, section, transfers }) {
     if (!row) return;
     event.preventDefault();
     row.classList.remove('is-dragover');
-    row.querySelector('.elevenlabs-proxy-dropzone')?.classList.remove('is-dragover');
+    row.querySelector('.file-dropzone')?.classList.remove('is-dragover');
     const id = row.dataset.elProxyDrop;
     const file = event.dataTransfer?.files?.[0];
     if (id && file) void handleRowProxyFile(id, file);
   });
 
-  transfers.set('elevenlabs', {
-    status: '/api/elevenlabs/accounts',
-    importNotice: 'ElevenLabs 合并账户并更新模式',
-    accept(config) { revision++; render(config); },
-  });
-  const initialRevision = revision;
-  void api('/api/elevenlabs/accounts').then(config => {
-    if (revision === initialRevision) render(config);
-  }).catch(() => {});
+  return transfer;
 }

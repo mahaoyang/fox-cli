@@ -442,7 +442,7 @@ export function createAssetPanel({ panel: panelAssets, toast, getStatus }) {
     const failures = [];
     if (revision === assetModalRevision) {
       if (assetDropzoneTitle) assetDropzoneTitle.textContent = `正在导入 ${files.length} 个素材…`;
-      assetDropzone?.classList.add('is-uploading');
+      if (assetDropzone) assetDropzone.disabled = true;
     }
 
     try {
@@ -486,7 +486,7 @@ export function createAssetPanel({ panel: panelAssets, toast, getStatus }) {
   }
 
   function resetAssetUploadIndicator() {
-    assetDropzone?.classList.remove('is-uploading');
+    if (assetDropzone) assetDropzone.disabled = false;
     if (assetDropzoneTitle) assetDropzoneTitle.textContent = '拖入素材文件到这里，或点击选择文件';
   }
 
@@ -623,12 +623,6 @@ export function createAssetPanel({ panel: panelAssets, toast, getStatus }) {
   }
 
   assetDropzone?.addEventListener('click', () => assetFileInput?.click());
-  assetDropzone?.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' || e.key === ' ') {
-      e.preventDefault();
-      assetFileInput?.click();
-    }
-  });
   assetDropzone?.addEventListener('dragover', (e) => {
     e.preventDefault();
     assetDropzone.classList.add('is-dragover');

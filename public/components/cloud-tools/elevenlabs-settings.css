@@ -1,0 +1,129 @@
+#elevenlabs-config-section { container-type: inline-size; }
+#elevenlabs-config-section .cloud-provider-head > span { overflow: hidden; }
+#elevenlabs-status {
+  line-height: 1.4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#elevenlabs-config-section .cloud-provider-head .ui-cluster { flex: 0 0 auto; }
+
+.elevenlabs-mode-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+}
+.elevenlabs-oauth-title {
+  font-size: var(--font-size-12);
+  font-weight: 500;
+  color: var(--text);
+}
+.elevenlabs-add-bar {
+  display: grid;
+  grid-template-columns: minmax(0, 0.72fr) minmax(0, 1.38fr) minmax(130px, 0.9fr) auto;
+  align-items: center;
+}
+#elevenlabs-expires-at {
+  padding: 0 8px;
+}
+.elevenlabs-api-proxy-bar {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+.elevenlabs-proxy-chip-info {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
+  min-width: 0;
+  overflow: hidden;
+}
+.elevenlabs-proxy-chip-label {
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: var(--font-size-11);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.elevenlabs-account-list:empty { display: none; }
+.elevenlabs-account-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+.elevenlabs-account-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: color-mix(in oklch, var(--text) 5%, transparent);
+  transition: background-color 0.14s ease;
+}
+.elevenlabs-account-row.is-inactive .elevenlabs-account-main { opacity: 0.72; }
+.elevenlabs-account-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+}
+.elevenlabs-account-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+  flex: 1 1 240px;
+}
+.elevenlabs-account-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-6);
+  min-width: 0;
+  font-size: var(--font-size-12);
+}
+.elevenlabs-account-label {
+  font-weight: 500;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.elevenlabs-account-key {
+  font-family: var(--mono);
+  font-size: var(--font-size-11);
+  color: var(--muted);
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+.elevenlabs-account-meta {
+  font-size: var(--font-size-11);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.elevenlabs-account-actions { display: flex; flex-wrap: wrap; gap: var(--space-8); }
+.elevenlabs-account-actions .secondary-button.is-active {
+  background: var(--surface-selected);
+  color: var(--text-selected);
+}
+.elevenlabs-proxy-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  padding-top: var(--space-4);
+}
+@container (max-width: 455px) {
+  .elevenlabs-add-bar { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
+  #elevenlabs-api-key, #elevenlabs-expires-at { grid-column: span 2; }
+  #elevenlabs-config-section .cloud-provider-head {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-6);
+  }
+}

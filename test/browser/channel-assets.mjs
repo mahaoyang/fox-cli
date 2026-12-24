@@ -183,7 +183,9 @@ try {
   const input = page.locator('#asset-file-input');
   const file = name => ({ name, mimeType: 'image/png', buffer: Buffer.from(name) });
   const firstRequest = page.waitForRequest(request => request.headers()['x-file-name'] === 'first.png');
-  await input.setInputFiles([file('first.png'), file('second.png')]);
+  const chooser = page.waitForEvent('filechooser');
+  await page.locator('#channel-asset-dropzone').press('Enter');
+  await (await chooser).setFiles([file('first.png'), file('second.png')]);
   await firstRequest;
   await input.setInputFiles(file('third.png'));
   assert.deepEqual(uploads, ['first.png']);

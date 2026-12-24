@@ -1,8 +1,8 @@
+import { settingsDetails, settingsList, noteWriter } from '../../ui/settings.js';
 import { api } from '../../core/api.js';
 
 // Read-only account status; Featurize itself is installed and signed in from WSL.
 export function mount({ $, section: provider }) {
-  provider.className = 'cloud-provider-item';
   provider.innerHTML = `
     <div class="cloud-provider-head">
       <span>Featurize <span id="featurize-status" class="settings-note" role="status">待查询</span></span>
@@ -15,21 +15,13 @@ export function mount({ $, section: provider }) {
   const install = $('#featurize-install');
   const details = $('#featurize-details');
   const price = value => value === null ? '—' : `¥${value}/小时`;
-  const list = labels => {
-    const element = document.createElement('ul');
-    for (const label of labels) {
-      const row = document.createElement('li');
-      row.textContent = label;
-      element.append(row);
-    }
-    return element;
-  };
+  const say = noteWriter(details);
 
   button.addEventListener('click', async () => {
     button.disabled = true;
     status.textContent = '查询中…';
     install.classList.add('hidden');
-    details.replaceChildren();
+    say('');
     try {
       const data = await api('/api/tools/featurize-status', 'GET', undefined, { timeout: 30000, retry: false });
       if (data.status === 'uninstalled') {
@@ -42,20 +34,17 @@ export function mount({ $, section: provider }) {
       const balance = data.balance === null ? '—' : `¥${data.balance.toFixed(2)}`;
       overview.textContent = `余额 ${balance} · ${data.instances.length} 台实例 · ${data.queueCount} 个排队`;
       details.append(overview);
-      if (data.instances.length) details.append(list(data.instances.map(item => [
+      if (data.instances.length) details.append(settingsList(data.instances.map(item => [
         item.name || item.id, item.status, item.gpu && `${item.gpu}${item.units ? ` × ${item.units}` : ''}`,
         price(item.price), item.dueAt && `到期 ${item.dueAt}`,
       ].filter(Boolean).join(' · '))));
-      const catalog = document.createElement('details');
-      const summary = document.createElement('summary');
-      summary.textContent = '机型与参考价格';
-      catalog.append(summary);
-      catalog.append(data.catalog.length ? list(data.catalog.map(item =>
+      const catalog = settingsDetails('机型与参考价格');
+      catalog.append(data.catalog.length ? settingsList(data.catalog.map(item =>
         `${item.type} · 可用 ${item.available ?? '—'} · ${price(item.price)}`)) : '暂无机型');
       details.append(catalog);
     } catch (error) {
       status.textContent = '查询失败';
-      details.textContent = error.message;
+      say(error.message, true);
     } finally {
       button.disabled = false;
     }

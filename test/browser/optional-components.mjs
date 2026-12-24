@@ -101,6 +101,74 @@ try {
   await transferPage.locator('[data-settings-tab=cloud]').click();
   await transferPage.locator('.gsc-provider').waitFor();
   await transferPage.locator('#gsc-status').filter({ hasText: '未授权' }).waitFor({ state: 'attached' });
+  assert.deepEqual(await transferPage.locator('.cloud-provider-group').evaluateAll(groups => groups.map(group => [
+    group.querySelector('h3').textContent, ...[...group.querySelectorAll('.cloud-provider-item')].map(item => item.id.replace('-config-section', '')),
+  ])), [
+    ['云算力', 'compshare', 'xiangongyun', 'featurize'],
+    ['语音合成', 'elevenlabs', 'fish-audio'],
+    ['数据与趋势', 'github-radar', 'search-console'],
+  ]);
+  await transferPage.locator('#fish-audio-save-btn').click();
+  await transferPage.locator('#fish-audio-note.is-error').waitFor();
+  // A bundle must not race an individual save or overwrite edits made after submission.
+  const radar = transferPage.locator('#github-radar-config-section');
+  const address = radar.locator('#github-radar-base-url');
+  const ip = radar.locator('#github-radar-server-ip');
+  const password = radar.locator('#github-radar-password');
+  await address.fill('https://radar.example.test');
+  await radar.locator('#github-radar-username').fill('sample');
+  await password.fill('fake');
+  const { promise: gate, resolve: releaseSave } = Promise.withResolvers();
+  const saveRadar = transferPage.waitForRequest(req => req.url().endsWith('/github-radar-config') && req.method() === 'PUT');
+  await transferPage.route('**/api/tools/github-radar-config', async route => {
+    await gate;
+    await route.fulfill({ json: { configured: true, source: 'file', configPath: 'fixture', baseUrl: 'https://radar.example.test' } });
+  });
+  let imports = 0;
+  await transferPage.route('**/api/tools/github-radar-config/import', route => {
+    imports++;
+    return route.fulfill({ json: {} });
+  });
+  try {
+    await radar.locator('#github-radar-save-btn').click();
+    await saveRadar;
+    await ip.fill('192.0.2.1');
+    await transferPage.locator('#cloud-file').setInputFiles({
+      name: 'bundle.json', mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify({ format: 'fox-cloud-v1', providers: { 'github-radar': {} } })),
+    });
+    await transferPage.locator('#cloud-transfer-note.is-error').filter({ hasText: '正在处理其他操作' }).waitFor();
+    assert.equal(imports, 0);
+    assert.ok(await transferPage.locator('#compshare-save-btn').isEnabled());
+  } finally {
+    releaseSave();
+  }
+  await radar.locator('#github-radar-note').filter({ hasText: '已写入' }).waitFor();
+  assert.equal(await address.inputValue(), 'https://radar.example.test');
+  assert.equal(await ip.inputValue(), '192.0.2.1');
+  assert.equal(await password.inputValue(), '');
+  await transferPage.unroute('**/api/tools/github-radar-config');
+  await transferPage.unroute('**/api/tools/github-radar-config/import');
+  await transferPage.locator('[data-el-action="proxy-toggle"]').click();
+  const proxyPicker = transferPage.locator('button[data-el-proxy-pick]');
+  const fileChooser = transferPage.waitForEvent('filechooser');
+  await proxyPicker.press('Enter');
+  await (await fileChooser).setFiles({
+    name: 'nodes.json', mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(['first', 'second'].map(tag => ({
+      tag, type: 'hysteria2', server: 'proxy.example.test', server_port: 443, password: 'fake', tls: { enabled: true },
+    })))),
+  });
+  const nodePicker = transferPage.locator('#elevenlabs-account-list .theme-select');
+  await nodePicker.click();
+  await transferPage.getByRole('option', { name: /second/ }).click();
+  const proxyRoute = '**/api/elevenlabs/accounts/sample/proxy';
+  await transferPage.route(proxyRoute, route => route.fulfill({ json: fixture }));
+  const proxySave = transferPage.waitForRequest(proxyRoute);
+  await transferPage.locator('[data-el-action="proxy-save-node"]').click();
+  assert.equal((await proxySave).postDataJSON().label, 'second');
+  await transferPage.locator('#elevenlabs-note').filter({ hasText: '已通过' }).waitFor();
+  await transferPage.locator('[data-el-action="proxy-toggle"]').click();
   assert.deepEqual(startupErrors, []);
   assert.equal(await transferPage.locator('.gsc-provider select').count(), 0);
   await transferPage.locator('#gsc-file').setInputFiles({

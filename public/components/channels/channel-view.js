@@ -93,7 +93,7 @@ export function mountChannelDialogs() {
         </div>
 
         <div id="channels-panel-keys" class="channels-panel hidden">
-          <div id="channel-key-dropzone" class="channel-dropzone">
+          <div id="channel-key-dropzone" class="file-dropzone">
             <div class="channel-dropzone-head">
               <b>添加平台 Key / API 配置</b>
               <span class="settings-note">支持直接粘贴内容，或拖入 .json / .txt 配置文件（同平台可保存多个 Key 并随时切换）</span>
@@ -184,11 +184,11 @@ export function mountChannelDialogs() {
             <input id="asset-input-notes" autocomplete="off" placeholder="如 建议音量 -18dB，片尾淡出" />
           </label>
         </div>
-        <div id="channel-asset-dropzone" class="channel-asset-dropzone" tabindex="0" role="button" aria-label="拖入或点击选择素材文件">
-          <input id="asset-file-input" type="file" multiple hidden />
+        <input id="asset-file-input" type="file" multiple hidden />
+        <button id="channel-asset-dropzone" class="file-dropzone" type="button" aria-label="拖入或点击选择素材文件">
           <b id="asset-dropzone-title">拖入素材文件到这里，或点击选择文件</b>
           <span class="settings-note">自动托管并智能归类；导入后下方可直接下拉改分类，不改即认可</span>
-        </div>
+        </button>
         <div id="asset-recent-imported" class="asset-recent-imported hidden"></div>
         <div id="asset-edit-actions" class="channel-actions-row hidden" style="justify-content:flex-end">
           <button id="asset-edit-cancel" class="secondary-button small" type="button">取消</button>

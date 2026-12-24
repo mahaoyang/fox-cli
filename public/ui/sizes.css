@@ -58,6 +58,7 @@
   --layer-tooltip: 2000;
   --hover-layer: var(--layer-tooltip);
   --control-size-sm: 29px;
+  --control-size-compact: 30px;
   --control-size-md: 32px;
   --control-size-lg: 36px;
   --icon-size-sm: 12px;

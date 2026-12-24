@@ -1,4 +1,4 @@
-import { api } from '../../core/api.js';
+import { noteWriter } from '../../ui/settings.js';
 import { downloadJson } from '../../ui/dom.js';
 
 export function readCloudBundle(text) {
@@ -15,18 +15,19 @@ export function bindCloudTransfer($, transfers) {
   const save = $('#cloud-export');
   const load = $('#cloud-import');
   const file = $('#cloud-file');
-  const note = $('#cloud-transfer-note');
+  const say = noteWriter($('#cloud-transfer-note'));
   if (!save || !transfers.size) {
     save?.parentElement.remove();
     return;
   }
   async function run(operation) {
+    if (save.disabled) return;
     save.disabled = load.disabled = true;
-    note.textContent = '处理中…';
+    say('处理中…');
     try {
-      note.textContent = await operation();
+      await operation();
     } catch (error) {
-      note.textContent = error.message;
+      say(error.message, true);
     } finally {
       save.disabled = load.disabled = false;
     }
@@ -34,15 +35,14 @@ export function bindCloudTransfer($, transfers) {
   save.addEventListener('click', () => run(async () => {
     const ids = [];
     for (const [id, provider] of transfers) {
-      const config = await api(provider.status);
-      if (config.configured || config.totalCount) ids.push(id);
+      if (await provider.configured()) ids.push(id);
     }
-    if (!ids.length) return '没有可导出的第三方服务配置';
-    if (!window.confirm(`导出 ${ids.join('、')}？文件含明文密钥、密码、令牌和代理配置，仅限可信设备使用，导入后请删除。`)) return '已取消';
+    if (!ids.length) return say('没有可导出的第三方服务配置');
+    if (!window.confirm(`导出 ${ids.join('、')}？文件含明文密钥、密码、令牌和代理配置，仅限可信设备使用，导入后请删除。`)) return say('已取消');
     const providers = {};
-    for (const id of ids) providers[id] = await api(`/api/tools/${id}-config/export`);
+    for (const id of ids) providers[id] = await transfers.get(id).exportConfig();
     downloadJson('fox-cloud.json', { format: 'fox-cloud-v1', providers });
-    return '在另一台电脑的「第三方服务 → 导入配置包」选择 fox-cloud.json';
+    say('在另一台电脑的「第三方服务 → 导入配置包」选择 fox-cloud.json');
   }));
   load.addEventListener('click', () => file.click());
   file.addEventListener('change', () => {
@@ -52,24 +52,25 @@ export function bindCloudTransfer($, transfers) {
     void run(async () => {
       const providers = readCloudBundle(await selected.text());
       const ids = Object.keys(providers).filter(id => transfers.has(id));
-      if (!ids.length) return '请先启用配置包对应的组件';
+      if (!ids.length) return say('请先启用配置包对应的组件', true);
       const notices = ids.map(id => transfers.get(id).importNotice || `${id} 的现有配置将被覆盖`);
-      if (!window.confirm(`导入 ${ids.join('、')}？${notices.join('，')}。仅导入可信来源的文件。`)) return '已取消';
+      if (!window.confirm(`导入 ${ids.join('、')}？${notices.join('，')}。仅导入可信来源的文件。`)) return say('已取消');
       const results = [];
+      let failed = false;
       for (const [id, payload] of Object.entries(providers)) {
         if (!transfers.has(id)) {
           results.push(`${id} 未启用，已跳过`);
           continue;
         }
         try {
-          const config = await api(`/api/tools/${id}-config/import`, 'POST', { text: JSON.stringify(payload) });
-          transfers.get(id).accept(config);
+          await transfers.get(id).importConfig(payload);
           results.push(`${id} 已导入`);
         } catch (error) {
+          failed = true;
           results.push(`${id} 导入失败：${error.message}`);
         }
       }
-      return results.join(' · ');
+      say(results.join(' · '), failed);
     });
   });
 }

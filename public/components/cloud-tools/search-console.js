@@ -1,36 +1,35 @@
+import { settingsDetails, settingsList, noteWriter } from '../../ui/settings.js';
 import { api } from '../../core/api.js';
 
 export function mount({ $, section: provider }) {
-  provider.className = 'cloud-provider-item gsc-provider';
+  provider.classList.add('gsc-provider');
   provider.dataset.videoTool = '';
   provider.innerHTML = `
     <div class="cloud-provider-head">
       <span>Google Search Console <span id="gsc-status" class="settings-note" role="status"></span></span>
-      <div class="settings-action">
+      <div class="ui-cluster">
         <button id="gsc-youtube" class="secondary-button small hidden" type="button" title="使用已导入的 YouTube 桌面客户端授权">用 YouTube 客户端</button>
         <button id="gsc-import" class="secondary-button small" type="button" title="导入 Google 桌面客户端 JSON 并授权">导入 JSON</button>
         <input id="gsc-file" type="file" accept=".json" hidden>
         <button id="gsc-clear" class="secondary-button small hidden" type="button" title="清除本地授权">清除</button>
       </div>
     </div>
-    <div id="gsc-pending" class="gsc-panel hidden">
-      <span id="gsc-pending-text" class="gsc-panel-text"></span>
-      <div class="gsc-panel-actions">
+    <div id="gsc-pending" class="settings-panel is-row hidden">
+      <span id="gsc-pending-text"></span>
+      <div class="ui-cluster">
         <button id="gsc-cancel" class="secondary-button small" type="button">取消</button>
         <a id="gsc-open" target="_blank" rel="noopener noreferrer" class="primary-button small">打开授权页</a>
       </div>
     </div>
-    <details id="gsc-sites" class="settings-note hidden">
-      <summary>
-        <svg class="lucide" aria-hidden="true"><use href="/icons.svg#chevron-right"></use></svg>
-        <span></span>
-      </summary>
-      <ul></ul>
-    </details>
-    <p id="gsc-error" class="gsc-error" role="alert"></p>
+    <p id="gsc-error" class="settings-note" role="alert"></p>
     <p class="settings-note gsc-hint hidden">只读访问。授权前请先<a href="https://console.cloud.google.com/apis/library/searchconsole.googleapis.com" target="_blank" rel="noopener noreferrer">启用 Search Console API</a>。</p>`;
   const status = $('#gsc-status'), file = $('#gsc-file'), error = $('#gsc-error');
-  const open = $('#gsc-open'), details = $('#gsc-sites');
+  const say = noteWriter(error);
+  const open = $('#gsc-open');
+  const details = settingsDetails('');
+  details.id = 'gsc-sites';
+  details.classList.add('settings-note', 'hidden');
+  error.before(details);
   let timer, revision = 0;
   async function update(payload) {
     if (document.documentElement.dataset.videoTools !== 'on') return;
@@ -44,13 +43,10 @@ export function mount({ $, section: provider }) {
       details.classList.toggle('hidden', pending || !authorized);
       if (pending || !authorized) details.open = false;
       $('#gsc-sites summary span').textContent = `可用站点（${sites.length}）`;
-      $('#gsc-sites ul').replaceChildren(...sites.map(site => {
-        const item = document.createElement('li');
-        item.textContent = site;
-        return item;
-      }));
+      details.querySelector('ul')?.remove();
+      details.append(settingsList(sites));
       $('.gsc-hint').classList.toggle('hidden', pending || authorized);
-      error.textContent = data.error || (data.invalid ? '本地授权文件无法读取，请重新授权或清除。' : '');
+      say(data.error || (data.invalid ? '本地授权文件无法读取，请重新授权或清除。' : ''), true);
       status.textContent = data.invalid && !pending ? '授权无效' : pending ? (authUrl ? '等待授权' : '验证中') : authorized ? '已授权' : '未授权';
       $('#gsc-pending').classList.toggle('hidden', !pending);
       $('#gsc-pending-text').textContent = authUrl ? '在浏览器中登录 Google 并同意只读授权' : '正在验证授权并读取站点…';
@@ -63,7 +59,7 @@ export function mount({ $, section: provider }) {
       if (pending) timer = setTimeout(() => update(), 1500);
     } catch (e) {
       if (request !== revision) return;
-      error.textContent = e.message;
+      say(e.message, true);
       if (!payload && !$('#gsc-pending').classList.contains('hidden')) timer = setTimeout(() => update(), 3000);
     }
   }
@@ -73,10 +69,11 @@ export function mount({ $, section: provider }) {
     const selected = file.files[0];
     file.value = '';
     if (!selected) return;
+    const request = ++revision;
     try {
       const client = JSON.parse(await selected.text());
-      await update({ action: 'authorize', client });
-    } catch { error.textContent = '无法读取客户端 JSON'; }
+      if (request === revision) await update({ action: 'authorize', client });
+    } catch { if (request === revision) say('无法读取客户端 JSON', true); }
   };
   $('#gsc-cancel').onclick = () => update({ action: 'cancel' });
   $('#gsc-clear').onclick = () => {
