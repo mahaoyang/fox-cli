@@ -77,6 +77,8 @@ try {
  await page.waitForFunction(()=>document.querySelector('#current-effort').textContent.includes('低') && !document.querySelector('#current-effort').disabled);
  // Speed is a session choice: it starts at standard and never reaches the profile template.
  assert.equal((await page.locator('#current-speed').innerText()).trim(),'正');
+ const fontSize = selector => page.locator(selector).evaluate(el => getComputedStyle(el).fontSize);
+ assert.equal(await fontSize('#speed-label'), await fontSize('#model-rate'));
  const color = selector => page.locator(selector).evaluate(el => getComputedStyle(el).color);
  assert.equal(await color('#speed-label'), await color('.usage-status'));
  assert.notEqual(await color('#speed-label'), await color('#effort-label'));
