@@ -224,17 +224,16 @@ html[data-glass="on"] .scroll-to-bottom {
 .context-squeeze circle { transform-origin: 7px 7px; }
 .squeeze-arcs { fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-dasharray: 26 24; stroke-dashoffset: 13; }
 .squeeze-core { fill: color-mix(in oklch, currentColor 60%, var(--text)); }
-/* Keep the decimal point and % in place while the two digit groups fade out. */
+/* Reserve the full numeric width so the placeholder never moves the % sign. */
 #context-usage .context-percentage { display: flex; }
-.context-digits { position: relative; text-align: end; transition: -webkit-text-fill-color 200ms ease; }
+.context-digits { text-align: end; }
+.context-value { display: flex; position: relative; transition: -webkit-text-fill-color 200ms ease; }
 .context-digits::after { content: '0' / ''; display: block; height: 0; overflow: hidden; visibility: hidden; }
 .context-digits:first-child::after { content: '00' / ''; }
-.context-digits:first-child::before { width: 1.6ch; }
-.context-digits::before {
+.context-value::before {
   content: '';
   position: absolute;
-  inset: 50% .2ch auto auto;
-  width: .8ch;
+  inset: 50% .4ch auto .4ch;
   transform: translateY(-50%);
   height: .875em;
   border-radius: 2px;
@@ -242,8 +241,8 @@ html[data-glass="on"] .scroll-to-bottom {
   opacity: 0;
   transition: opacity 200ms ease;
 }
-#context-usage:is(.is-unknown, .is-compacting) .context-digits { -webkit-text-fill-color: transparent; }
-#context-usage:is(.is-unknown, .is-compacting) .context-digits::before { opacity: 1; }
+#context-usage:is(.is-unknown, .is-compacting) .context-value { -webkit-text-fill-color: transparent; }
+#context-usage:is(.is-unknown, .is-compacting) .context-value::before { opacity: 1; }
 #context-usage.is-compacting .context-ring { --used: 0%; background: var(--ring-track); opacity: .55; }
 #context-usage.is-compacting .context-squeeze { opacity: 1; }
 .is-compacting .squeeze-arcs { animation: context-squeeze-arcs 1.9s infinite; }
@@ -266,7 +265,7 @@ html[data-glass="on"] .scroll-to-bottom {
 }
 @media (prefers-reduced-motion: reduce) {
   .is-compacting :is(.squeeze-arcs, .squeeze-core) { animation: none; }
-  #context-usage.is-compacted .context-ring, .context-digits, .context-digits::before { transition: none; }
+  #context-usage.is-compacted .context-ring, .context-value, .context-value::before { transition: none; }
   .is-compacted .context-gauge::after { content: none; }
 }
 

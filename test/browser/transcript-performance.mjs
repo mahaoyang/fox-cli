@@ -87,6 +87,43 @@ try {
   assert.deepEqual(typing.seen, [[], [], ['\nthree four'], []], 'only a newly sent message is typed in, not a display change or loaded history');
   assert.equal(typing.text, 'one\ntwo\nthree four', 'the full text is in the DOM from the start');
   assert.ok(typing.falling && typing.steps > 3 && typing.left === 0, `typing reveals the text step by step: ${JSON.stringify(typing)}`);
+  const revision = await page.evaluate(async () => {
+    const { createTranscriptRenderer } = await import('/features/conversation/transcript-renderer.js');
+    const { attachmentToken } = await import('/shared/contracts/attachment.js');
+    const box = document.createElement('div'), draw = createTranscriptRenderer();
+    box.className = 'messages';
+    document.body.append(box);
+    const user = text => ({ role: 'user', text });
+    const old = '小数点去掉，连成1条好了；右侧和%稍微再留一点点空';
+    const next = old + '，即 条缩短来留';
+    const messages = [user('保留这条'), user(attachmentToken('/a.png', 'image.png') + old)];
+    draw(box, messages, 0);
+    messages.push(user(attachmentToken('/b.png', 'image.png') + next));
+    draw(box, messages, 0);
+    const outgoing = box.querySelector('.revision-out'), incoming = box.querySelector('.revision-in');
+    const before = [outgoing.lastElementChild, incoming, incoming.previousElementSibling].map(el => getComputedStyle(el).visibility);
+    const fade = outgoing.getAnimations()[0];
+    fade.pause();
+    fade.currentTime = fade.effect.getTiming().duration / 2;
+    const opacity = Number(getComputedStyle(outgoing).opacity);
+    fade.finish();
+    await new Promise(resolve => fade.addEventListener('finish', resolve, { once: true }));
+    const range = [...CSS.highlights.get('untyped')][0];
+    const typing = incoming.contains(range?.startContainer) && !outgoing.isConnected;
+    const finalText = box.querySelector('.message-bubble').textContent;
+    draw(box, messages, 0, { owner: 'reopened' });
+    const restored = box.querySelector('.message-bubble').textContent === finalText
+      && !box.querySelector('.revision-out') && !CSS.highlights.get('untyped').size;
+    const path = box.querySelector('.prompt-file').dataset.path;
+    box.remove();
+    return { before, opacity, typing, finalText, restored, path, stored: messages.length };
+  });
+  assert.deepEqual(revision.before, ['visible', 'hidden', 'visible']);
+  assert.ok(revision.opacity > 0 && revision.opacity < 1);
+  assert.ok(revision.typing && revision.restored);
+  assert.equal(revision.finalText, '保留这条\n图片小数点去掉，连成1条好了；右侧和%稍微再留一点点空，即 条缩短来留');
+  assert.equal(revision.path, '/b.png');
+  assert.equal(revision.stored, 3);
   const drift = await page.evaluate(async () => {
     const { createTranscriptRenderer } = await import('/features/conversation/transcript-renderer.js');
     const { createTranscriptViewport } = await import('/features/conversation/transcript-viewport.js');

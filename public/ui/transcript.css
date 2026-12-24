@@ -219,6 +219,8 @@
 }
 
 @layer paper {
+.message.user:has(.revision-out) > .message-bubble { grid-area: 1 / 2; }
+.message-bubble:not(.revision-out) > .revision-in, .revision-out > .user-part:not(:last-child) { visibility: hidden; }
 ::highlight(untyped) { color: transparent; text-decoration-color: transparent; }
 .local-path { display: inline; padding: 0; border: 0; border-radius: 0; background: transparent; color: var(--green); font: inherit; line-height: inherit; text-align: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
 .local-path:hover { color: var(--text); }

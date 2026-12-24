@@ -115,7 +115,7 @@ export function createModelUsage({ modelBlocked = () => false, $, state, selecte
     button.disabled = !canCompact;
     button.style.setProperty('--used', `${Math.min(100, percentage || 0)}%`);
     const [whole, fraction = ''] = shown.split('.');
-    const share = button.querySelector('.context-percentage');
+    const share = button.querySelector('.context-value');
     share.firstElementChild.textContent = whole;
     share.lastElementChild.textContent = fraction;
     button.ariaLabel = `压缩上下文，已用${percentage == null ? '未知' : ` ${shown}%`}`;

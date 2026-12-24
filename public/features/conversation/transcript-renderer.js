@@ -57,7 +57,7 @@ export function createTranscriptRenderer() {
     const known = records.size ? messages.lastIndexOf(newest) : -1;
     newest = messages.at(-1);
     const visible = new Set();
-    const { joined, followers, members } = joinUserRuns(messages, start, message => quiet === 'hide' && isProcess(message));
+    const { joined, followers, members, revisions } = joinUserRuns(messages, start, message => quiet === 'hide' && isProcess(message));
     for (let index = start; index < messages.length; index++) {
       if (followers.has(index)) continue;
       const message = joined.get(index) ?? messages[index];
@@ -70,8 +70,8 @@ export function createTranscriptRenderer() {
       if (!record || moved || values.some((value, i) => value !== record.values[i])) {
         if (moved) rememberDetails(key, record.node);
         const openDetails = new Set(details.get(key)?.map(id => id.replace('@', String(index))));
-        const typed = record && !moved && known >= 0 && members.get(index)?.at(-1) > known
-          && record.node.querySelector('.message-bubble').textContent.length;
+        const incoming = record && !moved && known >= 0 && members.get(index)?.find(at => at > known);
+        const previous = incoming && record.node.querySelector('.message-bubble');
         const node = updateTranscriptRow(moved ? null : record?.node, message, index, { openDetails, streaming });
         if (node !== record?.node) {
           node.dataset.messageKey = key;
@@ -79,7 +79,8 @@ export function createTranscriptRenderer() {
         }
         record = { index, node, values };
         records.set(key, record);
-        if (typed) typing.start(key, typed);
+        if (previous && revisions.has(incoming)) typing.revise(key, previous);
+        else if (previous) typing.start(key, previous.textContent.length);
       }
       // Earlier history can fold the row being read into a longer one; scroll restoration still finds it.
       record.node.joinedKeys = members.get(index)?.map(at => transcriptKey(messages[at], at));

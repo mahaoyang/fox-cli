@@ -24,7 +24,7 @@ try {
   const gaugeWidth = () => page.locator('#context-usage').evaluate(el => el.getBoundingClientRect().width);
   const restingWidth = await gaugeWidth();
   const samples = await percentage.evaluate(share => {
-    const whole = share.firstElementChild, text = whole.textContent;
+    const whole = share.querySelector('.context-digits'), text = whole.textContent;
     const suffix = document.createRange();
     suffix.selectNodeContents(share.lastChild);
     const samples = ['', '1', '45', '99', '100', '≈45'].map(value => {
@@ -49,27 +49,24 @@ try {
   const waitForPlaceholder = () => page.waitForFunction(() => {
     const share = document.querySelector('.context-percentage');
     const transparent = 'rgba(0, 0, 0, 0)';
-    return share.firstElementChild.nextSibling.textContent === '.' && share.lastChild.textContent === '%'
-      && getComputedStyle(share).webkitTextFillColor !== transparent && share.children.length === 2
-      && [...share.children].every(el => getComputedStyle(el).webkitTextFillColor === transparent
-        && getComputedStyle(el, '::before').opacity === '1');
+    const value = share.querySelector('.context-value');
+    return share.lastChild.textContent === '%' && getComputedStyle(share).webkitTextFillColor !== transparent
+      && getComputedStyle(value).webkitTextFillColor === transparent
+      && getComputedStyle(value, '::before').opacity === '1';
   });
   await waitForPlaceholder();
-  const blocks = await percentage.locator('.context-digits').evaluateAll(groups => groups.map(el => {
+  const block = await percentage.locator('.context-value').evaluate(el => {
     const style = getComputedStyle(el, '::before');
     return {
       width: parseFloat(style.width), slot: el.getBoundingClientRect().width, gap: parseFloat(style.right),
       height: parseFloat(style.height), font: parseFloat(style.fontSize),
       radius: parseFloat(style.borderRadius), stripes: style.backgroundImage
     };
-  }));
-  assert.ok(Math.abs(blocks[0].width - 2 * blocks[1].width) < .5);
-  for (const block of blocks) {
-    assert.ok(block.gap > 1 && block.width + block.gap <= block.slot + .1);
-    assert.ok(Math.abs(block.height - block.font * .875) < .5);
-    assert.equal(block.radius, 2);
-    assert.match(block.stripes, /repeating-linear-gradient/);
-  }
+  });
+  assert.ok(block.gap > 2 && Math.abs(block.width + 2 * block.gap - block.slot) < .5);
+  assert.ok(Math.abs(block.height - block.font * .875) < .5);
+  assert.equal(block.radius, 2);
+  assert.match(block.stripes, /repeating-linear-gradient/);
   assert.equal(await gaugeWidth(), restingWidth, 'compacting keeps the button width');
   await page.locator('#context-usage:not(.is-compacting)').waitFor();
   assert.equal(await gaugeWidth(), restingWidth, 'finishing keeps the button width');

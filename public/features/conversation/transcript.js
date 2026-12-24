@@ -24,6 +24,10 @@ export function toolPresentation(message) {
   };
 }
 
+function renderUserParts(message) {
+  return (message.userParts ?? [message.text]).map(text => `<span class="user-part">${renderUserText(text)}</span>`).join('\n');
+}
+
 export function renderTranscriptMessage(m, index, { openDetails = new Set(), streaming = false } = {}) {
   if (m.role === 'status') return `<div class="transcript-status" role="note">${esc(m.text)}${Number.isFinite(m.credits) ? ` · ${creditsLabel(m)}` : ''}</div>`;
   if (m.role === 'tool') {
@@ -34,7 +38,7 @@ export function renderTranscriptMessage(m, index, { openDetails = new Set(), str
   const status = m.error ? 'error' : streaming && !m.final ? 'streaming' : 'done';
   const marker = m.role === 'user' ? `<span class="user-marker" aria-label="用户">${icon('chevron-right')}</span>` : aiMarker(status);
   const credits = m.role === 'assistant' && m.final && Number.isFinite(m.credits) ? `<div class="turn-credits"${m.creditsEstimated ? ' title="CLI 未返回本轮用量，按账户已用积分的变化估算"' : ''}>${creditsLabel(m)}</div>` : '';
-  return `<div class="message ${m.role}">${marker}<div data-output-index="${index}" class="message-bubble ${m.role === 'assistant' ? 'markdown-output' : ''}">${m.role === 'assistant' ? renderMarkdown(m.text) : m.role === 'user' ? renderUserText(m.text) : esc(m.text)}${credits}</div></div>`;
+  return `<div class="message ${m.role}">${marker}<div data-output-index="${index}" class="message-bubble ${m.role === 'assistant' ? 'markdown-output' : ''}">${m.role === 'assistant' ? renderMarkdown(m.text) : m.role === 'user' ? renderUserParts(m) : esc(m.text)}${credits}</div></div>`;
 }
 
 export function enhanceTranscript(box, offset = 0, openDetails = new Set()) {

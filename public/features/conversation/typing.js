@@ -36,6 +36,33 @@ export function createTyping(rowFor) {
     if (running.size) frame ??= requestAnimationFrame(paint);
   }
   return {
+    revise(key, previous) {
+      const row = rowFor(key);
+      if (reduced.matches || !globalThis.Highlight || !row?.isConnected) return;
+      const run = running.get(key);
+      if (run?.range) highlight().delete(run.range);
+      running.delete(key);
+
+      // Stack the outgoing line over the final layout. Earlier messages stay visible.
+      const bubble = row.querySelector('.message-bubble');
+      const index = previous.childElementCount - 1;
+      const incoming = [...bubble.children].slice(index);
+      if (!incoming.length) return;
+      const from = previous.textContent.length - previous.lastElementChild.textContent.length;
+      previous.removeAttribute('data-output-index');
+      previous.setAttribute('aria-hidden', 'true');
+      previous.inert = true;
+      previous.classList.add('revision-out');
+      for (const part of incoming) part.classList.add('revision-in');
+      row.append(previous);
+      const fade = previous.animate({ opacity: [1, 0] }, { duration: 170, easing: 'ease-out' });
+      fade.onfinish = fade.oncancel = () => {
+        previous.remove();
+        if (rowFor(key) !== row || !row.isConnected) return;
+        for (const part of incoming) part.classList.remove('revision-in');
+        this.start(key, from);
+      };
+    },
     // `from` is how much of the row was already on screen. Text joining mid-animation continues from there.
     start(key, from) {
       const row = rowFor(key);
