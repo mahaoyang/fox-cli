@@ -23,19 +23,25 @@ try {
   assert.equal(await percentage.textContent(), '12.0%');
   const gaugeWidth = () => page.locator('#context-usage').evaluate(el => el.getBoundingClientRect().width);
   const restingWidth = await gaugeWidth();
-  await page.locator('#context-usage.is-compacting').waitFor();
-  await percentage.waitFor({ state: 'hidden' });
-  const compactingWidth = await gaugeWidth(), chrome = await page.locator('#context-usage').evaluate(el => {
-    const style = getComputedStyle(el);
-    return ['paddingLeft', 'paddingRight', 'borderLeftWidth', 'borderRightWidth'].reduce((sum, key) => sum + parseFloat(style[key]), 0);
+  const shareWidths = await percentage.evaluate(el => {
+    const text = el.textContent, button = el.closest('button');
+    const widths = ['—', '0.0%', '99.9%'].map(value => { el.textContent = value; return button.getBoundingClientRect().width; });
+    el.textContent = text;
+    return widths;
   });
-  assert.ok(Math.abs(compactingWidth - chrome - 14) < 1, `compacting shrinks to the ring: ${compactingWidth}, chrome ${chrome}`);
+  for (const width of shareWidths) assert.ok(Math.abs(width - restingWidth) < 0.5, `unknown and short shares keep the width: ${shareWidths} vs ${restingWidth}`);
+  await page.locator('#context-usage.is-compacting').waitFor();
+  await page.waitForFunction(() => {
+    const share = document.querySelector('.context-percentage');
+    return getComputedStyle(share).webkitTextFillColor === 'rgba(0, 0, 0, 0)' && getComputedStyle(share, '::before').opacity === '1';
+  });
+  assert.equal(await gaugeWidth(), restingWidth, 'compacting keeps the button width');
   await page.locator('#context-usage:not(.is-compacting)').waitFor();
-  await page.waitForFunction(width => Math.abs(document.querySelector('#context-usage').getBoundingClientRect().width - width) < 1, restingWidth);
+  assert.equal(await gaugeWidth(), restingWidth, 'finishing keeps the button width');
   assert.equal(await percentage.textContent(), '12.0%');
   await page.locator('#cancel-reply').waitFor({ state: 'hidden' });
   await page.locator('#current-model').click();await page.locator('#model-menu [data-model-pick]').filter({hasText:'Model B'}).click();
-  await page.waitForFunction(()=>document.querySelector('#context-usage').getAttribute('aria-label')==='压缩上下文，已用 —');
+  await page.waitForFunction(()=>document.querySelector('#context-usage').getAttribute('aria-label')==='压缩上下文，已用未知');
   assert.deepEqual(errors,[]);
   console.log('Context UI: native counters and Codex percentage, reload/resume and model invalidation PASS');
 } finally { await close(); }

@@ -93,7 +93,7 @@ try {
   await page.locator(`[data-tab-session="${first.sessionId}"]`).click();
   await page.locator('[data-live-status=compacting]').waitFor();
   await page.locator('#context-usage.is-compacting[aria-busy=true]').waitFor();
-  await page.locator('.context-percentage').waitFor({ state: 'hidden' });
+  assert.equal(await page.locator('.context-percentage').isVisible(), true, 'the share stays in place while compacting');
   await page.locator(`[data-tab-session="${second}"]`).click();
   await page.waitForFunction(() => !document.querySelector('#messages').textContent.includes('后台队列继续执行'));
   await waitForAsync(page, async sid => {

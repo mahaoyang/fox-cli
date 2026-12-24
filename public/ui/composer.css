@@ -197,7 +197,7 @@ html[data-glass="on"] .scroll-to-bottom {
 .usage-status > .compact-threshold { margin-inline-start: -7px; line-height: 20px; }
 .compact-threshold::before { content: '/'; opacity: .5; }
 /* The used share is the compaction button: pointing at it folds the ring into the icon in the same place. */
-.usage-status > #context-usage { gap: 0; interpolate-size: allow-keywords; margin-inline-start: 6px; line-height: 20px; }
+.usage-status > #context-usage { gap: 5px; margin-inline-start: 6px; line-height: 20px; }
 .usage-status > #context-usage::before { inset-inline-start: -6px; }
 .usage-status > #context-usage:disabled { opacity: 1; cursor: default; }
 .context-gauge { flex: none; display: grid; place-items: center; width: 14px; height: 14px; }
@@ -217,9 +217,13 @@ html[data-glass="on"] .scroll-to-bottom {
 .context-squeeze circle { transform-origin: 7px 7px; }
 .squeeze-arcs { fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-dasharray: 26 24; stroke-dashoffset: 13; }
 .squeeze-core { fill: color-mix(in oklch, currentColor 60%, var(--text)); }
-/* The share folds away with its gap, so the button shrinks to the ring and grows back without a jump. */
-#context-usage .context-percentage { margin-inline-start: 5px; overflow: clip; transition: width 240ms ease, margin 240ms ease, opacity 160ms ease, visibility 240ms; }
-#context-usage.is-compacting .context-percentage { width: 0; margin-inline-start: 0; opacity: 0; visibility: hidden; }
+/* Without a current share (unknown or compacting) a drawn placeholder takes the number's place.
+   The hidden sample reserves two digits, so none of these states changes the button's width. */
+#context-usage .context-percentage { position: relative; display: block; transition: -webkit-text-fill-color 200ms ease; }
+.context-percentage::after { content: '00.0%' / ''; display: block; height: 0; overflow: hidden; visibility: hidden; }
+.context-percentage::before { content: ''; position: absolute; inset: calc(50% - 2px) 0 auto; height: 4px; border-radius: 2px; background: color-mix(in oklch, var(--text) 20%, transparent); opacity: 0; transition: opacity 200ms ease; }
+#context-usage:is(.is-unknown, .is-compacting) .context-percentage { -webkit-text-fill-color: transparent; }
+#context-usage:is(.is-unknown, .is-compacting) .context-percentage::before { opacity: 1; }
 #context-usage.is-compacting .context-ring { --used: 0%; background: var(--ring-track); opacity: .55; }
 #context-usage.is-compacting .context-squeeze { opacity: 1; }
 .is-compacting .squeeze-arcs { animation: context-squeeze-arcs 1.9s infinite; }
@@ -242,7 +246,7 @@ html[data-glass="on"] .scroll-to-bottom {
 }
 @media (prefers-reduced-motion: reduce) {
   .is-compacting :is(.squeeze-arcs, .squeeze-core) { animation: none; }
-  #context-usage.is-compacted .context-ring, #context-usage .context-percentage { transition: none; }
+  #context-usage.is-compacted .context-ring, #context-usage .context-percentage, .context-percentage::before { transition: none; }
   .is-compacted .context-gauge::after { content: none; }
 }
 
