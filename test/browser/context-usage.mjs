@@ -21,9 +21,17 @@ try {
   const percentage = page.locator('.context-percentage');
   assert.equal(await percentage.isVisible(), true);
   assert.equal(await percentage.textContent(), '12.0%');
+  const gaugeWidth = () => page.locator('#context-usage').evaluate(el => el.getBoundingClientRect().width);
+  const restingWidth = await gaugeWidth();
   await page.locator('#context-usage.is-compacting').waitFor();
-  assert.equal(await percentage.isVisible(), false);
-  await percentage.waitFor();
+  await percentage.waitFor({ state: 'hidden' });
+  const compactingWidth = await gaugeWidth(), chrome = await page.locator('#context-usage').evaluate(el => {
+    const style = getComputedStyle(el);
+    return ['paddingLeft', 'paddingRight', 'borderLeftWidth', 'borderRightWidth'].reduce((sum, key) => sum + parseFloat(style[key]), 0);
+  });
+  assert.ok(Math.abs(compactingWidth - chrome - 14) < 1, `compacting shrinks to the ring: ${compactingWidth}, chrome ${chrome}`);
+  await page.locator('#context-usage:not(.is-compacting)').waitFor();
+  await page.waitForFunction(width => Math.abs(document.querySelector('#context-usage').getBoundingClientRect().width - width) < 1, restingWidth);
   assert.equal(await percentage.textContent(), '12.0%');
   await page.locator('#cancel-reply').waitFor({ state: 'hidden' });
   await page.locator('#current-model').click();await page.locator('#model-menu [data-model-pick]').filter({hasText:'Model B'}).click();

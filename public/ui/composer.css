@@ -197,7 +197,7 @@ html[data-glass="on"] .scroll-to-bottom {
 .usage-status > .compact-threshold { margin-inline-start: -7px; line-height: 20px; }
 .compact-threshold::before { content: '/'; opacity: .5; }
 /* The used share is the compaction button: pointing at it folds the ring into the icon in the same place. */
-.usage-status > #context-usage { gap: 5px; margin-inline-start: 6px; line-height: 20px; }
+.usage-status > #context-usage { gap: 0; interpolate-size: allow-keywords; margin-inline-start: 6px; line-height: 20px; }
 .usage-status > #context-usage::before { inset-inline-start: -6px; }
 .usage-status > #context-usage:disabled { opacity: 1; cursor: default; }
 .context-gauge { flex: none; display: grid; place-items: center; width: 14px; height: 14px; }
@@ -217,7 +217,9 @@ html[data-glass="on"] .scroll-to-bottom {
 .context-squeeze circle { transform-origin: 7px 7px; }
 .squeeze-arcs { fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-dasharray: 26 24; stroke-dashoffset: 13; }
 .squeeze-core { fill: color-mix(in oklch, currentColor 60%, var(--text)); }
-.is-compacting .context-percentage { visibility: hidden; }
+/* The share folds away with its gap, so the button shrinks to the ring and grows back without a jump. */
+#context-usage .context-percentage { margin-inline-start: 5px; overflow: clip; transition: width 240ms ease, margin 240ms ease, opacity 160ms ease, visibility 240ms; }
+#context-usage.is-compacting .context-percentage { width: 0; margin-inline-start: 0; opacity: 0; visibility: hidden; }
 #context-usage.is-compacting .context-ring { --used: 0%; background: var(--ring-track); opacity: .55; }
 #context-usage.is-compacting .context-squeeze { opacity: 1; }
 .is-compacting .squeeze-arcs { animation: context-squeeze-arcs 1.9s infinite; }
@@ -240,7 +242,7 @@ html[data-glass="on"] .scroll-to-bottom {
 }
 @media (prefers-reduced-motion: reduce) {
   .is-compacting :is(.squeeze-arcs, .squeeze-core) { animation: none; }
-  #context-usage.is-compacted .context-ring { transition: none; }
+  #context-usage.is-compacted .context-ring, #context-usage .context-percentage { transition: none; }
   .is-compacted .context-gauge::after { content: none; }
 }
 
