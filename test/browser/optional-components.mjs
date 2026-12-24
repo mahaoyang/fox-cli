@@ -7,12 +7,24 @@ import path from 'node:path';
 
 const { chromium } = await import(process.env.FOX_PLAYWRIGHT_PATH || 'playwright');
 const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'fox-optional-components-'));
+// FOX_DATA_DIR does not redirect CLI credentials. Override inherited file paths
+// even when a browser request is expected to be intercepted by Playwright.
+const configRoot = path.join(directory, 'config');
+const cloudEnv = {
+  XDG_CONFIG_HOME: configRoot,
+  COMPSHARE_CONFIG_FILE: path.join(configRoot, 'compshare', 'config.json'),
+  XIANGONGYUN_CONFIG_FILE: path.join(configRoot, 'xiangongyun', 'config.json'),
+  FISH_AUDIO_CONFIG_FILE: path.join(configRoot, 'fish-audio', 'config.json'),
+  ELEVENLABS_CONFIG_FILE: path.join(configRoot, 'elevenlabs', 'config.json'),
+  COMPSHARE_PUBLIC_KEY: '', COMPSHARE_PRIVATE_KEY: '',
+  XIANGONGYUN_API_KEY: '', FISH_AUDIO_API_KEY: '', ELEVENLABS_API_KEY: '',
+};
 const componentIds = ['search-console', 'channel-bridge', 'compshare', 'xiangongyun', 'fish-audio', 'elevenlabs', 'featurize', 'github-radar', 'local-env', 'image-cli', 'media-postprocess', 'fox-live', 'session-panels', 'storybook', 'flow', 'model-pricing', 'account-usage'];
 let server, base, browser;
 
 async function start(disabled = []) {
   server = spawn(process.execPath, ['server.mjs'], {
-    env: { ...process.env, FOX_DESKTOP: '0', FOX_DATA_DIR: directory, PORT: '0', HOST: '127.0.0.1', FOX_DISABLED_COMPONENTS: disabled.join(',') },
+    env: { ...process.env, ...cloudEnv, FOX_DESKTOP: '0', FOX_DATA_DIR: directory, PORT: '0', HOST: '127.0.0.1', FOX_DISABLED_COMPONENTS: disabled.join(',') },
     stdio: ['ignore', 'pipe', 'inherit'],
   });
   for await (const chunk of server.stdout) {
@@ -43,6 +55,9 @@ async function request(route, method = 'GET', body) {
 
 try {
   await start();
+  const compshare = await request('/api/tools/compshare-config');
+  assert.equal(compshare.configPath, cloudEnv.COMPSHARE_CONFIG_FILE);
+  assert.equal(compshare.configured, false);
   const imageId = 'builtin:image-cli';
   const toolCatalog = await request('/api/tools');
   assert.deepEqual(toolCatalog.tools.slice(0, 2).map(tool => tool.id), ['builtin:local-env', imageId]);
@@ -186,11 +201,14 @@ try {
   await transferPage.locator('#messages .message.user').filter({ hasText: '组件开关前的历史' }).waitFor();
   assert.equal(await transferPage.locator('#elevenlabs-config-section, #featurize-config-section').count(), 0);
   assert.equal(await transferPage.locator('#compshare-save-btn, #gsc-status').count(), 2);
-  const save = transferPage.waitForRequest(req => req.url().endsWith('/api/tools/compshare-config') && req.method() === 'PUT');
+  const save = transferPage.waitForResponse(res => res.url().endsWith('/api/tools/compshare-config') && res.request().method() === 'PUT');
   await transferPage.locator('#compshare-public-key').evaluate(input => input.value = 'id');
   await transferPage.locator('#compshare-private-key').evaluate(input => input.value = 'secret');
   await transferPage.locator('#compshare-save-btn').dispatchEvent('click');
-  assert.deepEqual((await save).postDataJSON(), { publicKey: 'id', privateKey: 'secret' });
+  const saveResponse = await save;
+  assert.deepEqual(saveResponse.request().postDataJSON(), { publicKey: 'id', privateKey: 'secret' });
+  assert.deepEqual(await saveResponse.json(), { configured: false });
+  await assert.rejects(fs.access(cloudEnv.COMPSHARE_CONFIG_FILE), { code: 'ENOENT' });
   assert.deepEqual(startupErrors, []);
   await transferPage.close();
   await mountPage.addInitScript(() => localStorage.setItem('fox:ui:video-tools', '1'));
