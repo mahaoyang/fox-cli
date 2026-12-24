@@ -90,7 +90,7 @@ export function createTaskControls({ state, selected, focused, sessionActivity, 
       }
     }, 2500);
     if (!compacting) for (const message of state.messages) if (message.role === 'tool' && !['completed', 'failed', 'cancelled'].includes(message.status)) message.status = 'cancelled';
-    renderMessages(true); renderCancelReply();
+    renderMessages(); renderCancelReply();
     // Cancel this reply only; queue run/stop is controlled by its header button.
     try { await api(`/api/instances/${item.id}/cancel`, 'POST', target); }
     catch (error) {

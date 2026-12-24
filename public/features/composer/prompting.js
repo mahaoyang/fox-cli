@@ -46,7 +46,7 @@ export function createPrompting({ transcript, clearConversation, isClearing, ann
     const current = conversationScope.capture();
     const originalSession = item.sessionId, key = queueKey(), activity = activityFor(key);
     state.compactStartedAt = Date.now();
-    renderUsage(); renderMessages(true);
+    renderUsage(); renderMessages();
     try {
       const data = await runCompaction(item.id, originalSession);
       if (!current()) return;
@@ -59,7 +59,7 @@ export function createPrompting({ transcript, clearConversation, isClearing, ann
       if (!current()) return;
       await applyPendingModelOptions();
       if (!current()) return;
-      renderUsage(); renderMessages(true);
+      renderUsage(); renderMessages();
     }
   }
   async function requestCompression() {
@@ -89,7 +89,7 @@ export function createPrompting({ transcript, clearConversation, isClearing, ann
   });
   function queueStagedPrompt(key, target, sent, text, initialText = text) {
     if (!annotations.begin(sent)) return;
-    consumeSnapshot(sent);
+    consumeMessage(sent);
     const current = conversationScope.capture();
     const content = captureUserInput(text);
     stagingQueue.enqueue(key, {
@@ -135,10 +135,14 @@ export function createPrompting({ transcript, clearConversation, isClearing, ann
     if (text.startsWith('/model ')) { openModels(); await changeModel(text.slice(7).trim()); if (!current()) return; if (!queued && sent) consumeSnapshot(sent); saveDraft(); return; }
     const displayed = optimisticMessage || { role: 'user', text };
     if (!optimisticMessage) {
-      if (sent && !queued) consumeSnapshot(sent);
-      if (!queued && !sent) $('#prompt-input').value = ''; saveDraft(); state.messages.push(displayed); state.busy = true; renderMessages(true);
+      if (sent && !queued) consumeMessage(sent);
+      if (!queued && !sent) $('#prompt-input').value = '';
+      saveDraft();
+      state.messages.push(displayed);
+      state.busy = true;
+      renderMessages();
     }
-    if (text === '/help') { if (sent && queued) consumeSnapshot(sent); state.messages.push({ role: 'assistant', text: `快捷命令\n${state.commands.map(c => `${c.name}  ${c.description}`).join('\n')}\n\n其他 / 命令作为文本发送，具体支持由当前 CLI 决定。` }); state.busy = false; renderMessages(true); renderQueue(); return 'completed'; }
+    if (text === '/help') { if (sent && queued) consumeSnapshot(sent); state.messages.push({ role: 'assistant', text: `快捷命令\n${state.commands.map(c => `${c.name}  ${c.description}`).join('\n')}\n\n其他 / 命令作为文本发送，具体支持由当前 CLI 决定。` }); state.busy = false; renderMessages(); renderQueue(); return 'completed'; }
 
     const sessionId = item.sessionId, key = `${item.id}:${sessionId}`, activity = activityFor(key);
     const mode = text.match(/^\/mode\s+(\S+)$/);
@@ -161,7 +165,7 @@ export function createPrompting({ transcript, clearConversation, isClearing, ann
         if (current()) {
           const index = state.messages.indexOf(displayed);
           if (index >= 0) state.messages.splice(index, 1);
-          renderMessages(true);
+          renderMessages();
         }
         try {
           await addPromptToQueue(text, { ...item, sessionId }, { requestId: sent.id });
@@ -184,7 +188,7 @@ export function createPrompting({ transcript, clearConversation, isClearing, ann
     const last = [...state.messages].reverse().find(m => m.role === 'assistant'); if (last) last.final = true;
     await applyPendingModelOptions();
     if (!current()) return cancelled ? 'cancelled' : 'completed';
-    renderCancelReply(); renderMessages(true); renderQueue(); refreshCredits();
+    renderCancelReply(); renderMessages(); renderQueue(); refreshCredits();
     return cancelled ? 'cancelled' : 'completed';
   }
 
@@ -229,6 +233,12 @@ export function createPrompting({ transcript, clearConversation, isClearing, ann
     if (captureUserInput(sent.text).status === 'failed') { toast('请移除上传失败的附件，再重新粘贴或发送'); return null; }
     if (sent.text.length > WORK_TEXT_LIMIT) { toast('正文与批注合计过长，请分批发送；草稿已保留'); return null; }
     return sent;
+  }
+  // Only a message explicitly submitted here resumes following the conversation.
+  // Model commands, retries and background queue handoffs must leave the reader alone.
+  function consumeMessage(sent, current = true) {
+    consumeSnapshot(sent);
+    if (current) transcript.followSend();
   }
   function consumeSnapshot(sent) {
     closeSmoothly($('#prompt-input'), () => {
@@ -285,7 +295,7 @@ export function createPrompting({ transcript, clearConversation, isClearing, ann
       const queue = promptQueues.get(key) || [];
       if (!queue.some(entry => entry.id === requestId)) queue.push({ id: requestId, text });
       promptQueues.set(key, queue);
-      if (sent) consumeSnapshot(sent);
+      if (sent) consumeMessage(sent, current());
       persistChatWork(key);
       if (onQueued) onQueued();
       else if (queueKey() === key) renderQueue();
@@ -332,7 +342,7 @@ export function createPrompting({ transcript, clearConversation, isClearing, ann
         if (Array.isArray(entry.events)) {
           replaceHistory(entry);
           if (pendingUserMessage) state.messages.push(pendingUserMessage);
-          renderMessages(true);
+          renderMessages();
         }
         return true;
       } catch (error) { if (isCurrent()) toast(error); return false; }
@@ -443,11 +453,11 @@ export function createPrompting({ transcript, clearConversation, isClearing, ann
         const text = sent.text, key = `${item.id}:${item.sessionId}`, activity = activityFor(key);
         const current = conversationScope.capture();
         if (!annotations.begin(sent)) return;
-        consumeSnapshot(sent);
+        consumeMessage(sent);
         const optimisticMessage = { role: 'user', text };
         state.messages.push(optimisticMessage);
         activity.busy = true;
-        renderMessages(true);
+        renderMessages();
         renderCancelReply();
         submitting.delete(initial.key);
         try {
@@ -464,7 +474,7 @@ export function createPrompting({ transcript, clearConversation, isClearing, ann
             const idx = state.messages.indexOf(optimisticMessage);
             if (idx >= 0) state.messages.splice(idx, 1);
             renderCancelReply();
-            renderMessages(true);
+            renderMessages();
           }
         } finally { annotations.end(sent); }
         return;

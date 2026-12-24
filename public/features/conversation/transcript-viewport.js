@@ -1,4 +1,4 @@
-import { prefersReducedMotion } from '../../ui/motion.js';
+import { prefersReducedMotion, slideTiming } from '../../ui/motion.js';
 import { createDisclosureMotion } from './disclosure-motion.js';
 import { createTranscriptViewCache } from './transcript-view-cache.js';
 // One owner for transcript positioning, including delayed layout and session restores.
@@ -24,10 +24,46 @@ export function createTranscriptViewport(box, { onPositionChange } = {}) {
     return { bottom: !reading && isAtBottom(),
       key: node?.dataset.messageKey, offset: node ? top(node) : 0, height: node?.offsetHeight ?? 0 };
   }
-  // While rows glide after a disclosure click their rects are not their places: keep the last position and settle afterwards.
   const disclosure = createDisclosureMotion(box, { settle: () => restore() });
+  // During a local send, the composer shrinks and the reply can grow on every frame.
+  // Ease the remaining distance to the live bottom without restarting on each resize.
+  let returnFrame = 0;
+  function stopReturn() {
+    cancelAnimationFrame(returnFrame);
+    returnFrame = 0;
+  }
+  function scrollToBottom({ smooth = false } = {}) {
+    disclosure.stop();
+    reading = null;
+    position = { bottom: true };
+    if (smooth && returnFrame) return;
+    stopReturn();
+    const distance = () => box.scrollHeight - box.clientHeight - box.scrollTop;
+    const gap = distance();
+    if (!smooth || prefersReducedMotion() || gap < 2) return restore();
+    dropGlide();
+    // A short trip gets the normal slide time. Even a long history settles within 360ms.
+    const screens = gap / Math.max(1, box.clientHeight);
+    const duration = slideTiming.duration + Math.min(140, 56 * Math.log2(1 + screens));
+    let start, remaining = 1;
+    function step(now) {
+      start ??= now - 1000 / 60;
+      const next = Math.max(0, 1 - (now - start) / duration);
+      if (!next || prefersReducedMotion()) {
+        returnFrame = 0;
+        restore();
+        return;
+      }
+      box.scrollTop += distance() * (1 - (next / remaining) ** 3);
+      lastTop = box.scrollTop;
+      remaining = next;
+      returnFrame = requestAnimationFrame(step);
+    }
+    returnFrame = requestAnimationFrame(step);
+  }
+  // Intermediate scroll offsets and transformed row positions are not reading anchors.
   function remember() {
-    if (disclosure.active) return;
+    if (returnFrame || disclosure.active) return;
     if (!box.querySelector('[data-message-key]')) { emit(); return; }
     position = capture();
     emit();
@@ -37,7 +73,7 @@ export function createTranscriptViewport(box, { onPositionChange } = {}) {
   let gliding, glideFrame;
   // Call before the change; `end` finishes it, or the next frame when only the queue changed.
   function glide() {
-    if (gliding || prefersReducedMotion()) return;
+    if (returnFrame || gliding || prefersReducedMotion()) return;
     const node = [...box.children].findLast(node => node.dataset.messageKey);
     if (!node) return;
     gliding = { key: node.dataset.messageKey, top: top(node) };
@@ -61,7 +97,7 @@ export function createTranscriptViewport(box, { onPositionChange } = {}) {
     gliding = null;
   }
   function restore() {
-    if (disclosure.active) return;
+    if (returnFrame || disclosure.active) return;
     if (!position || !box.querySelector('[data-message-key]')) { emit(); return; }
     if (position.bottom) box.scrollTop = box.scrollHeight;
     else {
@@ -86,6 +122,10 @@ export function createTranscriptViewport(box, { onPositionChange } = {}) {
   // Opening a disclosure is a request to read here. Do not treat the
   // resulting increase in height as new output to follow to the bottom.
   box.addEventListener('click', event => {
+    if (returnFrame && event.target.closest?.('.quiet-more, details > summary')) {
+      stopReturn();
+      remember();
+    }
     if (!position?.bottom) return;
     // Step buttons already toggled in their handler. Native summaries toggle
     // after dispatch, unless the user was dragging to select the heading.
@@ -118,6 +158,7 @@ export function createTranscriptViewport(box, { onPositionChange } = {}) {
   }
   box.addEventListener('scroll', () => {
     if (box.scrollTop === lastTop) return;
+    stopReturn();
     disclosure.stop();
     lastTop = box.scrollTop;
     reading = null;
@@ -126,8 +167,12 @@ export function createTranscriptViewport(box, { onPositionChange } = {}) {
   return {
     begin(key) {
       if (owner !== key) {
-        disclosure.stop(); dropGlide(); for (const animation of [...glides]) animation.cancel();
+        disclosure.stop();
+        dropGlide();
+        for (const animation of glides) animation.cancel();
+        // Keep the bottom intent when leaving mid-return, never cache a halfway frame.
         remember();
+        stopReturn();
         const saved = positions.take(key);
         if (owner != null && position) positions.save(owner, position);
         reading = null; owner = key;
@@ -144,12 +189,8 @@ export function createTranscriptViewport(box, { onPositionChange } = {}) {
       if (box.querySelector('[data-message-key]')) switched = false;
       remember();
     },
-    scrollToBottom() {
-      disclosure.stop();
-      reading = null;
-      position = { bottom: true };
-      restore();
-    },
+    scrollToBottom,
+    get returning() { return Boolean(returnFrame); },
     get position() { return position; },
     get atBottom() { return isAtBottom(); },
   };

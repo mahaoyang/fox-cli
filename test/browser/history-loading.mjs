@@ -100,7 +100,7 @@ try {
     // Array replacement and streaming must not reset a history reader to the bottom.
     state.messages = state.messages.map(message => ({ ...message }));
     state.messages.push({ role: 'assistant', text: 'streaming reply' });
-    view.renderMessages(true);
+    view.renderMessages();
   });
   await page.waitForTimeout(120);
   assert.ok(await page.evaluate(() => frameOffsets.every(offset => Math.abs(offset) < 1)), 'every rendered frame retains the history anchor during streaming and array replacement');
@@ -250,5 +250,41 @@ try {
   for (const change of changes) {
     assert.ok(change.filled && Math.abs(change.bottom) < 1 && Math.abs(change.offset) < 1 && Math.abs(change.restored) < 1, JSON.stringify(change));
   }
+  const interrupted = await page.evaluate(async () => {
+    const box = document.querySelector('#messages');
+    const frame = () => new Promise(requestAnimationFrame);
+    const read = () => { box.scrollTop = 350; box.dispatchEvent(new Event('scroll')); };
+    window.mode = false;
+    item.sessionId = 'return-one';
+    state.messages = Array.from({ length: 60 }, (_, i) => ({ role: 'assistant', text: 'earlier ' + i }));
+    view.renderMessages();
+    read();
+    state.messages.push({ role: 'user', text: 'background queue' });
+    view.renderMessages();
+    await frame();
+    const background = box.scrollTop;
+    view.queueTranscript.followSend();
+    await frame();
+    const moved = box.scrollTop;
+    read();
+    await frame();
+    view.renderMessages();
+    const manual = box.scrollTop;
+    view.queueTranscript.followSend();
+    item.sessionId = 'return-two';
+    state.messages = state.messages.slice();
+    view.renderMessages();
+    read();
+    await new Promise(resolve => setTimeout(resolve, 420));
+    const switched = box.scrollTop;
+    item.sessionId = 'return-one';
+    view.renderMessages();
+    return { background, moved, manual, switched, gap: box.scrollHeight - box.clientHeight - box.scrollTop };
+  });
+  assert.ok(interrupted.moved > 350, 'scroll starts on the first frame');
+  assert.equal(interrupted.background, 350, 'a background queue handoff never starts a return');
+  assert.equal(interrupted.manual, 350, 'a manual scroll interrupts the return');
+  assert.equal(interrupted.switched, 350, 'no old frame writes into the new session');
+  assert.ok(Math.abs(interrupted.gap) <= 1, 'a halfway frame is never saved as a reading anchor');
   console.log('PASS browser: bounded history paging, no indicator flash, stable frames, session restore, delayed layout, scroll-to-bottom and stale callback isolation');
 } finally { await releaseBrowser(); }

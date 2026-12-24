@@ -33,7 +33,8 @@ try {
       const frames = window.frames_ = [], stop = performance.now() + 1500;
       const sample = () => {
         const count = selector => [...document.querySelectorAll(selector)].filter(node => node.getClientRects().length).map(node => node.textContent.split(mark).length - 1).reduce((a, b) => a + b, 0);
-        frames.push({ top: document.querySelector('.composer').getBoundingClientRect().top, queue: count('#prompt-queue .queue-text'), sent: count('#messages .message.user') });
+        const box = document.querySelector('#messages');
+        frames.push({ scroll: box.scrollTop, gap: box.scrollHeight - box.clientHeight - box.scrollTop, top: document.querySelector('.composer').getBoundingClientRect().top, queue: count('#prompt-queue .queue-text'), sent: count('#messages .message.user') });
       };
       const channel = new MessageChannel();
       channel.port1.onmessage = sample;
@@ -61,6 +62,24 @@ try {
     const wrong = frames.slice(from).filter(frame => frame.queue + frame.sent !== 1);
     assert.deepEqual(wrong, [], `${mark} is on screen exactly once in every frame`);
   }
+  await page.waitForFunction(() => document.querySelector('.cancel-reply').classList.contains('hidden'));
+  const readEarlier = async () => {
+    await page.locator('#messages').evaluate(box => { box.scrollTop = 0; });
+    await page.locator('#scroll-to-bottom.is-visible').waitFor();
+  };
+  await readEarlier();
+  const travel = await send('follow my new message', 'follow my new message');
+  const moving = travel.filter(frame => frame.scroll > 0 && frame.gap > 1);
+  assert.ok(new Set(moving.map(frame => frame.scroll)).size >= 3, 'the viewport travels over multiple painted frames');
+  // The live status row disappears on completion, so scrollTop can decrease while pinned at the bottom.
+  assert.ok(travel.every((frame, i) => !i || frame.gap <= 1 || frame.scroll >= travel[i - 1].scroll - 1), 'no reversal on the way down');
+  assert.ok(moving[0].scroll > moving.at(-1).gap, 'slows on approach');
+  assert.ok(Math.abs(travel.at(-1).gap) <= 1, 'follows the live bottom through new replies');
+  await page.locator('#scroll-to-bottom.is-visible').waitFor({ state: 'detached' });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await readEarlier();
+  const instant = await send('instant return', 'instant return');
+  assert.ok(instant.some(frame => frame.sent) && instant.filter(frame => frame.sent).every(frame => Math.abs(frame.gap) <= 1), 'reduced motion lands immediately');
   assert.deepEqual(errors, []);
   console.log('PASS browser: the composer closes smoothly and queued messages hand over without a gap or duplicate');
 } finally {

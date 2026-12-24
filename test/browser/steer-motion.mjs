@@ -32,7 +32,8 @@ async function scenario(browser, steerMs) {
     await page.waitForFunction(() => document.querySelector('#current-model').textContent !== '—');
     const input = page.locator('#prompt-input');
     const enter = async text => { await input.click(); await page.keyboard.insertText(text); await page.keyboard.press('Enter'); };
-    await enter('start');
+    const checkReturn = steerMs === 3600;
+    await enter(checkReturn ? 'history line '.repeat(600) : 'start');
     await page.locator('#messages .message.assistant:not(.receiving-preview)').first().waitFor();
     const marks = ['alpha', 'beta', 'gamma'];
     await page.evaluate(marks => {
@@ -50,9 +51,26 @@ async function scenario(browser, steerMs) {
       const tick = () => { channel.port2.postMessage(0); requestAnimationFrame(tick); };
       tick();
     }, marks);
+    if (checkReturn) {
+      await page.locator('.composer-input').evaluate(async input => {
+        await Promise.allSettled(input.getAnimations().map(a => a.finished));
+      });
+      await page.locator('#messages').evaluate(box => {
+        if (box.scrollHeight <= box.clientHeight + 80) throw new Error('History must extend beyond the viewport');
+        box.scrollTop = 0;
+      });
+      await page.locator('#scroll-to-bottom.is-visible').waitFor({ timeout: 3000 });
+    }
     await enter('alpha text');
     await enter('beta line one\n\nbeta-second line  ');
     await enter('gamma text');
+    if (checkReturn) {
+      await page.waitForFunction(() => {
+        const box = document.querySelector('#messages');
+        return box.scrollHeight - box.scrollTop - box.clientHeight <= 1;
+      }, null, { timeout: 2000 });
+      assert.ok(await page.locator('#prompt-queue .queue-row').count(), 'returns to the bottom before queued messages are confirmed');
+    }
     await page.waitForFunction(() => document.querySelector('#messages').textContent.includes('gamma text') && !document.querySelector('#prompt-queue .queue-row')?.getClientRects().length, null, { timeout: steerMs * 3 + 8000 });
     await page.waitForTimeout(300);
     const frames = await page.evaluate(() => frames_);

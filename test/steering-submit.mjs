@@ -10,11 +10,15 @@ const input = { value: '' }, notices = [];
 const work = new Map();
 const annotations = createAnnotationDrafts({ get: key => work.get(key) || {}, set: (key, patch) => work.set(key, { ...work.get(key), ...patch }) });
 
+const consumeSource = source.slice(source.indexOf('function consumeMessage('), source.indexOf('function consumeSnapshot('));
+let follows = 0;
+const viewport = { followSend() { follows++; } };
 const queueSource = source.slice(source.indexOf('function shouldResumeQueue('), source.indexOf('async function ensureSession('));
 const activities = new Map(), queues = new Map(), resumed = [];
 let mountWrite = Promise.resolve(), flush = Promise.resolve(true);
 current = { id: 'a', sessionId: 'one' };
 const queueContext = vm.createContext({
+  transcript: viewport,
   selected: () => current, $: () => input, crypto: { randomUUID: () => String(Math.random()) },
   queueKey: () => `${current.id}:${current.sessionId}`, promptQueues: queues,
   activityFor: key => { if (!activities.has(key)) activities.set(key, {}); return activities.get(key); },
@@ -26,7 +30,7 @@ const queueContext = vm.createContext({
   toast: error => { throw error; },
   queueClient: { wake: (item, sid) => resumed.push(`${item.id}:${sid}`) },
 });
-vm.runInContext(queueSource, queueContext);
+vm.runInContext(consumeSource + queueSource, queueContext);
 input.value = '第一条';
 let releaseMountWrite;
 mountWrite = new Promise(resolve => { releaseMountWrite = resolve; });
@@ -56,6 +60,7 @@ input.value = '等待慢速保存';
 const slowEnqueue = vm.runInContext('addPromptToQueue("等待慢速保存", selected(), {sent: annotations.snapshot("b:two", "等待慢速保存")})', queueContext);
 await new Promise(resolve => setImmediate(resolve));
 assert.equal(queues.get('b:two').at(-1).text, '等待慢速保存');
+assert.equal(follows, 1, 'only the local queue submission starts following, before persistence finishes');
 assert.equal(input.value, '', 'a visible queue entry consumes its draft before the write completes');
 activities.set('b:two', { queueMayContinue: false });
 finishFlush(true);
@@ -93,6 +98,7 @@ const delivered = [], queuedCommands = [], clearRequests = [];
 let clearing = false;
 const sendState = { busy: false, messages: [] };
 const sendContext = vm.createContext({
+  transcript: viewport,
   state: sendState, annotations,
   isClearing: () => clearing,
   clearConversation: options => { clearRequests.push(options.slash); },
@@ -114,8 +120,9 @@ const sendContext = vm.createContext({
   stripPendingTokens: text => text.replace(attachment, '').trim(),
   toast: error => notices.push(error),
 });
-vm.runInContext(stagingSource + sendSource, sendContext);
+vm.runInContext(consumeSource + stagingSource + sendSource, sendContext);
 const send = () => vm.runInContext('sendPrompt()', sendContext);
+follows = 0;
 input.value = '/clear';
 sendState.busy = true;
 await send();
@@ -128,6 +135,7 @@ await send();
 assert.equal(input.value, '保留这份草稿');
 assert.equal(delivered.length, 0, 'sending waits while the old session is being replaced');
 clearing = false;
+assert.equal(follows, 0, 'clear and blocked submissions preserve the reading anchor');
 input.value = 'AGY 普通消息';
 await send();
 assert.deepEqual(delivered, ['AGY 普通消息']);
@@ -144,6 +152,7 @@ finishUpload('已上传的附件');
 await new Promise(resolve => setImmediate(resolve));
 assert.deepEqual(delivered, ['AGY 普通消息', '已上传的附件', '后一条']);
 assert.equal(staged.list(key).length, 0);
+assert.equal(follows, 3, 'direct and staged sends each follow once, never on handoff');
 console.log('PASS: Enter sends immediately and stages pending attachments and subsequent messages in order');
 
 input.value = '/mode plan 后续指令';

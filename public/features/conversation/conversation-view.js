@@ -119,7 +119,7 @@ export function createConversationView({ onModelLock, insertBackgroundTask, sync
   function loadEarlier() {
     syncSource();
     const local = Number(box.dataset.historyStart);
-    if (loadingEarlier || box.scrollTop > Math.max(240, box.clientHeight / 2) || (!local && !hasEarlierHistory())) return;
+    if (viewport.returning || loadingEarlier || box.scrollTop > Math.max(240, box.clientHeight / 2) || (!local && !hasEarlierHistory())) return;
     const request = { owner: currentOwner(), messages: state.messages };
     loadingEarlier = request; updateLoading();
     requestAnimationFrame(() => setTimeout(async () => {
@@ -184,11 +184,11 @@ export function createConversationView({ onModelLock, insertBackgroundTask, sync
     if (replayingHistory || messageRenderFrame) return;
     messageRenderFrame = requestAnimationFrame(() => {
       messageRenderFrame = null;
-      renderMessages(true);
+      renderMessages();
     });
   }
 
-  function renderMessages(scroll = false) {
+  function renderMessages() {
     if (replayingHistory) return;
     if (messageRenderFrame) {
       cancelAnimationFrame(messageRenderFrame);
@@ -251,6 +251,7 @@ export function createConversationView({ onModelLock, insertBackgroundTask, sync
     renderMessages,
     changeQuietMode,
     queueTranscript: {
+      followSend: () => viewport.scrollToBottom({ smooth: true }),
       beforeChange: () => viewport.glide(),
       placeLiveRow: () => placeLiveRow(box),
       rendered: () => rendered,
