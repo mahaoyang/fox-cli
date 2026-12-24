@@ -14,8 +14,8 @@ export function createQueueClient({ api, resources, persist, onSnapshot, report 
     const request = control.pending.catch(() => {}).then(async () => {
       if (action === 'resume' || action === 'wake' || action === 'finish-edit') {
         if (action === 'resume' && epoch !== control.epoch) return;
-        persist();
-        if (!await resources.flush()) throw new Error('保存中...');
+        persist(key);
+        if (!await resources.flush(key)) throw new Error('保存中...');
         if (action === 'resume' && epoch !== control.epoch) return;
       }
       const snapshot = await api(`/api/instances/${item.id}/queue`, 'POST', { sessionId, action, ...(reason ? { reason } : {}), ...(commandId ? { commandId } : {}), ...(editToken ? { editToken } : {}) });

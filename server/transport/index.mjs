@@ -35,7 +35,12 @@ return async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     return sendJson(res, 200, deps.componentAvailability?.() ?? {});
   }
-  if (req.method === 'GET' && url.pathname === '/api/state') return sendJson(res, 200, queries.state());
+  if (req.method === 'GET' && url.pathname === '/api/state') {
+    const state = queries.state();
+    try { state.components = deps.componentAvailability?.(); }
+    catch { /* The frontend can retry the independent availability endpoint. */ }
+    return sendJson(res, 200, state);
+  }
   if (req.method === 'GET' && url.pathname === '/api/session-replies/events') {
     eventStreams.attach(req, res, SESSION_REPLY_STREAM, queries.sessionReplies(), { lease: false, initialEvents: [['conversation-write-status', deps.conversationWriteStatus?.() ?? null], ['background', deps.backgroundActivity?.() ?? []]] }); return;
   }

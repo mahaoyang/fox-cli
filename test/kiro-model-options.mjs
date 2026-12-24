@@ -97,7 +97,7 @@ const { createModelUsage } = await import('../public/features/conversation/model
 for (const [value, effort, label, disabled] of [['auto', '', null, null], ['reasoner', 'low', /低/, false]]) {
   const nodes = new Map();
   const $ = id => {
-    if (!nodes.has(id)) nodes.set(id, { classList: { toggle(name, on) { this[name] = on; } }, style: { setProperty() {} }, querySelector: () => ({}) });
+    if (!nodes.has(id)) nodes.set(id, { classList: { toggle(name, on) { this[name] = on; } }, style: { setProperty() {} }, querySelector: () => ({ firstElementChild: {}, lastElementChild: {} }) });
     return nodes.get(id);
   };
   const configOptions = select(value, effort).configOptions;

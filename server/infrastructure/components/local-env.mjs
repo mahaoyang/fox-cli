@@ -6,6 +6,7 @@ export function createLocalEnvComponent({ ROOT }) {
   const directory = path.join(ROOT, 'vendor', 'local-env');
   const skillPath = path.join(directory, 'SKILL.md');
   return {
+    extendEnvironment: sharedToolchainEnv,
     id,
     describe() {
       const exists = fs.existsSync(skillPath);

@@ -388,8 +388,10 @@ console.log('PASS: continuous run across empty queues and terminal results; expl
   const restored = { workState: { queueRunning: interrupted, queueSteering, queue: [interrupted, { id: 'b', text: 'b' }], queueEnabled: false } };
   const service = createQueueService({
     runner, instances: new Map([['p', item]]), conversations: new Map([['p', new Map([['s', restored]])]]),
-    lifecycle: { isLocked: () => false },
+    lifecycle: { isLocked: () => false }, saveConversations() {},
   });
+  assert.equal(service.getTask('p', 's', interrupted.id).status, 'running');
+  await service.start();
   assert.equal(service.getTask('p', 's', interrupted.id).status, 'unconfirmed');
   assert.equal(service.getTask('p', 'another', interrupted.id), null);
   assert.deepEqual(restored.workState.queue, []);

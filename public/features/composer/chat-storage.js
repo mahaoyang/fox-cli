@@ -5,12 +5,13 @@ export function createChatStorage({ selected, getQueueEditor, clearQueueEditor, 
   const drafts = new Map();
   const promptQueues = new Map();
   const snapshots = new Map();
-  const snapshot = (draft, queue) => JSON.stringify({ draft: draft || '', queue: queue || [] });
+  const snapshot = (draft, queue) => ({ draft: draft || '', queue: JSON.stringify(queue || []) });
   function hydrate() {
     const changed = new Set();
     for (const [key, value] of resources.records) {
       const next = snapshot(value.draft, value.queue);
-      if (snapshots.get(key) === next) continue;
+      const old = snapshots.get(key);
+      if (old?.draft === next.draft && old.queue === next.queue) continue;
       if (value.draft) drafts.set(key, value.draft); else drafts.delete(key);
       const existing = new Map((promptQueues.get(key) || []).map(entry => [entry.id, entry]));
       promptQueues.set(key, (value.queue || []).map(entry => { const previous = existing.get(entry.id); if (!previous) return { ...entry, editing: false }; if (!previous.editing) Object.assign(previous, entry); return previous; }));
@@ -26,25 +27,20 @@ export function createChatStorage({ selected, getQueueEditor, clearQueueEditor, 
     const group = draftGroupFor(key);
     return group && group === draftGroupFor(draftKey) ? draftKey : key;
   }
-  function persistChatWork() {
-    try {
-      const queues = Object.fromEntries([...promptQueues].filter(([, entries]) => entries.length).map(([key, entries]) =>
-        [key, entries.map(({ editing, ...entry }) => entry)]));
-      // Only keys this module already knows are written. A record accepted from the server but not hydrated yet
-      // has no local snapshot, and writing its empty local draft would overwrite the server copy (e.g. a transferred draft).
-      for (const key of new Set([...snapshots.keys(), ...drafts.keys(), ...promptQueues.keys()])) {
-        const draft = drafts.get(key) || '', queue = queues[key] || [];
-        const next = snapshot(draft, queue);
-        const previous = snapshots.get(key);
-        if (previous === next) continue;
-        const old = previous ? JSON.parse(previous) : { draft: '', queue: [] };
-        const patch = {};
-        if (old.draft !== draft) patch.draft = draft;
-        if (JSON.stringify(old.queue) !== JSON.stringify(queue)) patch.queue = queue;
-        if (Object.keys(patch).length) resources.set(key, patch);
-        snapshots.set(key, next);
-      }
-    } catch {}
+  function persistChatWork(key = draftKey, draftOnly = false) {
+    if (!key || (!snapshots.has(key) && !drafts.has(key) && !promptQueues.has(key))) return;
+    const old = snapshots.get(key) || { draft: '', queue: '[]' };
+    const draft = drafts.get(key) || '';
+    const patch = {};
+    if (old.draft !== draft) patch.draft = draft;
+    let queue = old.queue;
+    if (!draftOnly) {
+      const entries = (promptQueues.get(key) || []).map(({ editing, ...entry }) => entry);
+      queue = JSON.stringify(entries);
+      if (old.queue !== queue) patch.queue = entries;
+    }
+    if (Object.keys(patch).length) resources.set(key, patch);
+    snapshots.set(key, { draft, queue });
   }
   function saveDraft() {
     if ($('#prompt-input').composing) return;
@@ -54,7 +50,7 @@ export function createChatStorage({ selected, getQueueEditor, clearQueueEditor, 
       if (value !== input.value) input.value = value;
       if (value) drafts.set(draftKey, value); else drafts.delete(draftKey);
     }
-    persistChatWork();
+    persistChatWork(draftKey, true);
     document.dispatchEvent(new CustomEvent('composer-draft-change', { detail: { key: draftKey, value: $('#prompt-input').value } }));
   }
   function consumeDraft(key, body) {
@@ -65,17 +61,19 @@ export function createChatStorage({ selected, getQueueEditor, clearQueueEditor, 
     if (current !== body) return;
     drafts.delete(key);
     if (visible) input.value = '';
-    persistChatWork();
+    persistChatWork(key, true);
   }
-  function restoreDraft(key, body) {
+  function restoreDraft(key, body, keepBoth = false) {
     if (!resources.records.has(key)) return;
     key = visibleDraftKey(key);
     const input = $('#prompt-input');
     const visible = draftKey === key;
-    if ((visible ? input.value : drafts.get(key) || '') || !resources.records.has(key)) return;
+    const existing = visible ? input.value : drafts.get(key) || '';
+    if (!resources.records.has(key) || (existing && !keepBoth)) return;
+    if (existing && existing !== body) body = [body, existing].filter(Boolean).join('\n\n');
     if (body) drafts.set(key, body);
     if (visible) input.value = body;
-    persistChatWork();
+    persistChatWork(key, true);
   }
   // Async attachment results belong to their captured draft, even after navigation.
   function insertAttachment({ profileId, sessionId, before, start, stop }, text) {
@@ -99,7 +97,7 @@ export function createChatStorage({ selected, getQueueEditor, clearQueueEditor, 
         input.setRangeText(unchanged ? text : next.slice(value.length), unchanged ? start : value.length, unchanged ? stop : value.length, 'end');
       } else input.value = next;
       input.dispatchEvent(new Event('input', { bubbles: true }));
-    } else persistChatWork();
+    } else persistChatWork(key, true);
   }
   function replaceAttachment(placeholder, replacement) {
     if (!placeholder) return false;
@@ -136,7 +134,6 @@ export function createChatStorage({ selected, getQueueEditor, clearQueueEditor, 
     const seenGroups = new Set();
     const activeGroup = draftKey && draftGroupFor(draftKey);
     if (replaced && activeGroup) seenGroups.add(activeGroup);
-    let draftsChanged = false;
     for (const [key, value] of drafts.entries()) {
       const group = draftGroupFor(key);
       if (group && seenGroups.has(group)) continue;
@@ -145,11 +142,10 @@ export function createChatStorage({ selected, getQueueEditor, clearQueueEditor, 
         const next = value.replaceAll(placeholder, () => replacement);
         if (next) drafts.set(key, next);
         else drafts.delete(key);
-        draftsChanged = true;
+        persistChatWork(key, true);
         replaced = true;
       }
     }
-    if (draftsChanged) persistChatWork();
     return replaced || !!settled;
   }
   function syncDraft() {
@@ -188,7 +184,6 @@ export function createChatStorage({ selected, getQueueEditor, clearQueueEditor, 
     if (draftKey && matches(draftKey)) { draftKey = null; $('#prompt-input').value = ''; saveDraft(); }
     for (const key of snapshots.keys()) if (matches(key)) snapshots.delete(key);
     resources.remove(profileId, sessionId);
-    persistChatWork();
   }
   window.addEventListener('pagehide', () => { saveDraft(); void resources.flush(); });
 
@@ -200,7 +195,8 @@ export function createChatStorage({ selected, getQueueEditor, clearQueueEditor, 
       draftKey = `${item.id}:${sessionId}`;
       if (value) drafts.set(draftKey, value);
       if (annotations) { annotations.set(draftKey, annotations.get(`${item.id}:@new`)); annotations.set(`${item.id}:@new`, []); }
-      persistChatWork();
+      persistChatWork(`${item.id}:@new`, true);
+      persistChatWork(draftKey, true);
     }
   }
 
@@ -221,7 +217,8 @@ export function createChatStorage({ selected, getQueueEditor, clearQueueEditor, 
       annotations.set(from, []);
     }
     draftKey = null;
-    persistChatWork();
+    persistChatWork(from, true);
+    persistChatWork(to, true);
   }
 
   return { consumeDraft, restoreDraft, promptQueues, saveDraft, syncDraft, persistChatWork, clearChatWork, migrateNewDraft, carryNewDraft, insertAttachment, replaceAttachment };

@@ -1,8 +1,7 @@
 import { api } from '../../core/api.js';
 
 // Read-only account status; Featurize itself is installed and signed in from WSL.
-export function bindFeaturizeSettings($) {
-  const provider = document.createElement('div');
+export function mount({ $, section: provider }) {
   provider.className = 'cloud-provider-item';
   provider.innerHTML = `
     <div class="cloud-provider-head">
@@ -11,7 +10,6 @@ export function bindFeaturizeSettings($) {
     </div>
     <a id="featurize-install" class="settings-note hidden" href="https://docs.featurize.cn/docs/manual/ai-assistant" target="_blank" rel="noopener noreferrer">在 WSL 安装并连接 Featurize</a>
     <div id="featurize-details" class="settings-note"></div>`;
-  $('#cloud-providers-section .cloud-provider-list').append(provider);
   const status = $('#featurize-status');
   const button = $('#featurize-refresh');
   const install = $('#featurize-install');

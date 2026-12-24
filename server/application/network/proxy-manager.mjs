@@ -16,6 +16,18 @@ export function createProxyManager({ createProxyDiagnostics, parseProxy, waitFor
       });
     });
   }
+  async function validateProxyUpgrade(profiles, binaryPath, version) {
+    const checked = new Set();
+    for (const item of profiles) {
+      if (!item.proxyUri || checked.has(item.proxyUri)) continue;
+      checked.add(item.proxyUri);
+      try {
+        await checkProxyConfig(item, parseProxy(item.proxyUri), binaryPath);
+      } catch (error) {
+        throw new Error(`新版 sing-box (${version}) 与现有代理配置不兼容，已保留旧版以防断网：${error.message}`);
+      }
+    }
+  }
   const starts = new Map();
   const diagnostics = createProxyDiagnostics();
   async function startProxy(item, { signal } = {}) {
@@ -94,5 +106,5 @@ export function createProxyManager({ createProxyDiagnostics, parseProxy, waitFor
       assertProxy(item, env);
     }
   }
-  return { checkProxyConfig, startProxy, applyProxy, assertProxy, proxyDiagnostics: diagnostics.get, forgetProxyDiagnostics: diagnostics.forget };
+  return { validateProxyUpgrade, checkProxyConfig, startProxy, applyProxy, assertProxy, proxyDiagnostics: diagnostics.get, forgetProxyDiagnostics: diagnostics.forget };
 }

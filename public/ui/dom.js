@@ -1,4 +1,4 @@
-import { captureNotificationScope, notificationIsCurrent, scopedNotificationError } from '../core/notifications.js';
+import { configureNotifications, syncNotificationScope, captureNotificationScope, notificationIsCurrent, scopedNotificationError } from '../core/notifications.js';
 export const icon = name => `<svg class="lucide" aria-hidden="true"><use href="/icons.svg#${name}"></use></svg>`;
 export const $ = s => document.querySelector(s);
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -88,4 +88,23 @@ export function confirmAction({ title, body, confirmLabel = '确定', cancelLabe
   const result = confirmationChain.then(show);
   confirmationChain = result.catch(() => false);
   return result;
+}
+
+// Modals mounted after startup participate in the same scope as the core dialogs.
+export function observeNotificationScope(selection) {
+  configureNotifications(() => JSON.stringify([
+    ...selection(),
+    [...document.querySelectorAll('.modal[id]:not(.hidden)')].map(el => el.id),
+  ]), dismissToast);
+  const observer = new MutationObserver(syncNotificationScope);
+  const observeModal = modal => observer.observe(modal, { attributes: true, attributeFilter: ['class'] });
+  for (const modal of document.querySelectorAll('.modal')) observeModal(modal);
+  new MutationObserver(records => {
+    for (const record of records) for (const node of record.addedNodes) {
+      if (node.matches?.('.modal')) observeModal(node);
+      node.querySelectorAll?.('.modal').forEach(observeModal);
+    }
+    syncNotificationScope();
+  }).observe(document.body, { childList: true });
+  document.addEventListener('visibilitychange', dismissToast);
 }

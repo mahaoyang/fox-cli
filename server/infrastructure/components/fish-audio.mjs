@@ -207,6 +207,7 @@ const describe = paths => describeBundledTool({
 export function createFishAudioComponent(paths) {
   publishBundledFiles({ ...paths, name: 'fish-audio' });
   return {
+    extendEnvironment: fishAudioAgentEnv,
     id: BUILTIN_FISH_AUDIO_ID,
     route: createFishAudioRoutes(),
     describe: () => describe(paths),

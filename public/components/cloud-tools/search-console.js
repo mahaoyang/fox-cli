@@ -1,7 +1,6 @@
 import { api } from '../../core/api.js';
 
-export function bindSearchConsole($) {
-  const provider = document.createElement('div');
+export function mount({ $, section: provider }) {
   provider.className = 'cloud-provider-item gsc-provider';
   provider.dataset.videoTool = '';
   provider.innerHTML = `
@@ -30,7 +29,6 @@ export function bindSearchConsole($) {
     </details>
     <p id="gsc-error" class="gsc-error" role="alert"></p>
     <p class="settings-note gsc-hint hidden">只读访问。授权前请先<a href="https://console.cloud.google.com/apis/library/searchconsole.googleapis.com" target="_blank" rel="noopener noreferrer">启用 Search Console API</a>。</p>`;
-  $('#cloud-providers-section .cloud-provider-list').append(provider);
   const status = $('#gsc-status'), file = $('#gsc-file'), error = $('#gsc-error');
   const open = $('#gsc-open'), details = $('#gsc-sites');
   let timer, revision = 0;

@@ -1,10 +1,10 @@
-import { insertComponent, loadComponentStyle } from '../../core/component-slots.js';
+import { insertComponent, loadComponentStyle } from '../../ui/component-slots.js';
 
 const stylesheet = new URL('./channel.css', import.meta.url);
 
 export function mountChannelControls() {
   loadComponentStyle(stylesheet);
-  insertComponent('composer-controls', `<span class="model-controls session-channel-controls hidden" data-video-tool><button id="session-channel-btn" type="button" class="text-button composer-action" title="关联频道" aria-label="关联频道"><svg class="lucide yt-icon" aria-hidden="true"><use href="/icons.svg#youtube"></use></svg></button><button id="session-playlist-btn" type="button" class="text-button composer-action" title="播放列表&#10;先关联频道" aria-label="默认播放列表" disabled><svg class="lucide" aria-hidden="true"><use href="/icons.svg#list-video"></use></svg><span class="session-playlist-label"></span></button><span id="session-channel-menu" class="effort-menu hidden"></span></span>`, 'channel-mount');
+  insertComponent('composer-controls', `<span class="model-controls session-channel-controls hidden" data-composer-icon-group data-video-tool><button id="session-channel-btn" type="button" class="text-button composer-action" title="关联频道" aria-label="关联频道"><svg class="lucide yt-icon" aria-hidden="true"><use href="/icons.svg#youtube"></use></svg></button><button id="session-playlist-btn" type="button" class="text-button composer-action" title="播放列表&#10;先关联频道" aria-label="默认播放列表" disabled><svg class="lucide" aria-hidden="true"><use href="/icons.svg#list-video"></use></svg><span class="session-playlist-label"></span></button><span id="session-channel-menu" class="effort-menu hidden"></span></span>`, 'channel-mount');
 }
 
 export function mountChannelDialogs() {

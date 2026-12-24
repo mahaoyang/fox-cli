@@ -1,3 +1,4 @@
+import { QUEUE_LIMIT, WORK_TEXT_LIMIT } from '../../../shared/contracts/work-state.js';
 import { backgroundInsertion } from './prompt-edits.js';
 import { backgroundError } from '../../../shared/policies/background-request.js';
 import { QUEUE_BUSY, RESULT_UNCONFIRMED } from '../../../shared/contracts/errors.js';
@@ -35,7 +36,7 @@ export function insertBackgroundTask() {
 }
 
 // Sending prompts: compaction requests, the per-session queue, session creation on first send, and draft/work persistence.
-export function createPrompting({ transcript, clearConversation, isClearing, annotations, state, selected, activityFor, resources, composerDefaults, acceptInit, acceptSession, cancelReply, changeModel, openModels, refreshCredits, replaceHistory, currentHistoryVersion, sessionLoads, renderMessages, renderUsage, renderSaveStatus, renderCancelReply, applyPendingModelOptions, ensureConnected, focusPromptInput, applyCreatedSession, renderSessions, conversationScope, sessionTools }) {
+export function createPrompting({ transcript, clearConversation, isClearing, annotations, state, selected, activityFor, resources, composerDefaults, acceptInit, acceptSession, cancelReply, changeModel, openModels, refreshCredits, history, replaceHistory, currentHistoryVersion, sessionLoads, renderMessages, renderUsage, renderSaveStatus, renderCancelReply, applyPendingModelOptions, ensureConnected, focusPromptInput, applyCreatedSession, renderSessions, conversationScope, sessionTools }) {
   async function compactSession(clearInput = false) {
     if (state.busy) return toast('请等待当前回复完成');
     const item = selected();
@@ -68,11 +69,12 @@ export function createPrompting({ transcript, clearConversation, isClearing, ann
     if (!current()) return;
     const entries = activeQueue();
     if (state.busy || state.queueDraining || entries.length) {
+      if (entries.length >= QUEUE_LIMIT) return toast('队列已满，请先移除部分消息');
       if (!promptQueues.has(key)) promptQueues.set(key, entries);
       entries.push({ id: crypto.randomUUID(), kind: 'compact', text: '压缩' });
-      persistChatWork();
+      persistChatWork(key);
       renderQueue();
-      if (!await resources.flush()) {
+      if (!await resources.flush(key)) {
         reportQueueAttention(key, '队列尚未保存，请等待保存完成');
         return;
       }
@@ -109,7 +111,7 @@ export function createPrompting({ transcript, clearConversation, isClearing, ann
         if (resolvedText !== undefined) body = await resolvePendingAttachments(sent.body).catch(() => body);
         if (isCanceled() || !resources.records.has(sent.key)) return;
         annotations.restoreSubmission(sent);
-        restoreDraft(sent.key, body);
+        restoreDraft(sent.key, body, error.status === 413);
         if (current()) toast(error);
       },
       onFinally: () => annotations.end(sent),
@@ -191,7 +193,7 @@ export function createPrompting({ transcript, clearConversation, isClearing, ann
     if (sent && !queued && unconfirmed) consumeSnapshot(sent);
     if (sent && !queued && !unconfirmed) {
       annotations.restoreSubmission(sent);
-      restoreDraft(sent.key, sent.body);
+      restoreDraft(sent.key, sent.body, e.status === 413);
     }
     if ((unconfirmed || !activity.cancelRequested) && current()) {
       state.messages.push({ role: 'assistant', text: unconfirmed ? e.message : `请求失败：${e.message}`, error: !unconfirmed });
@@ -225,7 +227,7 @@ export function createPrompting({ transcript, clearConversation, isClearing, ann
     const error = backgroundError(sent.text);
     if (error) { toast(error); return null; }
     if (captureUserInput(sent.text).status === 'failed') { toast('请移除上传失败的附件，再重新粘贴或发送'); return null; }
-    if (sent.text.length > 200000) { toast('正文与批注合计过长，请分批发送；草稿已保留'); return null; }
+    if (sent.text.length > WORK_TEXT_LIMIT) { toast('正文与批注合计过长，请分批发送；草稿已保留'); return null; }
     return sent;
   }
   function consumeSnapshot(sent) {
@@ -284,11 +286,22 @@ export function createPrompting({ transcript, clearConversation, isClearing, ann
       if (!queue.some(entry => entry.id === requestId)) queue.push({ id: requestId, text });
       promptQueues.set(key, queue);
       if (sent) consumeSnapshot(sent);
-      persistChatWork();
+      persistChatWork(key);
       if (onQueued) onQueued();
       else if (queueKey() === key) renderQueue();
-      if (!await resources.flush()) {
-        reportQueueAttention(key, '队列尚未保存，请等待保存完成');
+      if (!await resources.flush(key)) {
+        const error = resources.failure(key);
+        if (error?.status === 413) {
+          // A definite rejection can be undone. An unknown outcome must retain the same ID.
+          const entries = promptQueues.get(key) || [];
+          const index = entries.findIndex(entry => entry.id === requestId);
+          if (index !== -1) entries.splice(index, 1);
+          persistChatWork(key);
+          if (!sent) throw error;
+          annotations.restoreSubmission(sent);
+          restoreDraft(key, sent.body, true);
+        }
+        reportQueueAttention(key, error?.message || '队列尚未保存，请等待保存完成');
         return;
       }
       if (shouldResumeQueue(key)) void queueClient.wake(target, sessionId);
@@ -312,7 +325,7 @@ export function createPrompting({ transcript, clearConversation, isClearing, ann
       if (item.status === 'running' && ((optimistic && !needsReplay) || (!optimistic && state.busy))) return true;
       const sessionId = item.sessionId;
       try {
-        const entry = await api(`/api/instances/${item.id}/select-session`, 'POST', { sessionId, connect: true, historyPage: true, historyVersion: currentHistoryVersion() });
+        const entry = await history.read(sessionId, () => api(`/api/instances/${item.id}/select-session`, 'POST', { sessionId, connect: true, historyPage: true, historyVersion: currentHistoryVersion() }));
         if (!isCurrent()) return false;
         if (entry.init) acceptInit(entry.init);
         acceptSession(entry.session);
@@ -404,6 +417,7 @@ export function createPrompting({ transcript, clearConversation, isClearing, ann
     if (submitting.has(initial.key) || isClearing(initial.key) || !initial.text) return;
     if (initial.body.trim() === '/clear') return clearConversation({ slash: true });
     if (!prepareSnapshot(initial)) return;
+    if (activeQueue().length + pendingQueue().length >= QUEUE_LIMIT) return toast('队列已满，请先移除部分消息');
     submitting.add(initial.key);
     try {
       const item = selected();

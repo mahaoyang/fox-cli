@@ -9,7 +9,10 @@
 - `features/conversation/background-tasks.js` 管理后台任务列表和按钮的单击、双击及取消。入口通过 `app.js` 接收 `prompting.js` 的插入回调。
 - `features/conversation/transcript-copy.js` 根据选区和安静模式提取正文。`features/composer/prompt-clipboard.js` 处理附件标记和剪贴板格式。
 
-- `public/app.js`：当前配置与会话的界面编排、状态投影和事件订阅。
+- `public/app.js` 组装控制器、注入跨功能回调并启动界面。
+- `features/session/view.js` 同步当前会话与输入区展示，`capabilities.js` 根据初始化信息和当前原生会话更新命令及模型选项。会话切换和重试共用 `loading.js` 的加载流程。
+- `features/profiles/focus-events.js` 独立管理账号面板焦点、登录提示与事件订阅。目录展示和打开操作都读取面板聚焦的账号。
+- `features/composer/work-status.js` 按工作状态键更新保存反馈，后台会话的迟到结果不会覆盖当前输入区。
 - `features/profiles/`、`features/history/`、`features/models/`：账户配置、历史生命周期和模型选择控制器。
 - `features/composer/prompting.js`：提交消息、手动压缩和排队意图。自动压缩由服务端 `application/queues/controller.mjs` 在回复结束后判定，缺少用量时等待更新。
 - `features/composer/compaction-gauge.js`：上下文圆环的压缩中与完成状态，由 `renderUsage` 同步；动画在 `ui/composer.css`。
@@ -28,12 +31,14 @@
 - `core/profile-state.js`：合并配置快照，保留事件订阅持有的对象和本地选中的会话。
 - `features/conversation/conversation-view.js`：会话消息渲染、历史回放和滚动加载；消息数据与 CLI 操作仍由主入口管理。
 - `features/conversation/transcript.js`、`shared/policies/history-preview.js`：共用消息显示与历史预览转换。
-- `core/resource-state.js`、`chat-storage.js`：会话草稿与队列状态，避免视图自行创建另一份持久化来源。
+- `core/resource-state.js`、`chat-storage.js`：按会话保存草稿与队列，关联分支共享保存顺序。
+- `features/history/snapshot.js` 协调选择会话和重连期间的快照、服务端换代及增量消息。
 
 ### 可选组件
 
 - `public/components/index.js` 加载可选组件，向应用提供回调和视图接口。核心功能通过组装时注入的接口接入。
-- `public/core/component-slots.js` 提供通用 DOM 插槽及样式加载。频道管理和频道会话挂载共用一个组件入口。
+- `public/components/cloud-tools/cloud-tool-settings.js` 依注册次序挂载第三方设置。通用凭据表单由 `credential-settings.js` 的字段声明生成，独立面板实现 `mount({ id, $, section, transfers })`。配置包只处理成功登记的服务。
+- `public/ui/component-slots.js` 提供通用 DOM 插槽及样式加载。频道管理和频道会话挂载共用一个组件入口。
 - `public/components/channels/channels.js` 管理频道窗口、状态刷新和授权轮询。`channel-card.js` 根据快照生成卡片，`channel-proxy.js` 处理代理表单、节点导入和保存，`channel-voice.js` 管理音色表单、模型选项和试听资源。归档或清理时同步释放该频道的面板状态。
 - [频道同步与写入边界](channel-sync.md) 记录触发时机、缓存范围、编辑冲突和上传结果处理。
 - `public/components/session-panels/` 负责故事板、框图和 Fox Live 的前端实现。面板使用 `workspace-panels` 插槽，队列由核心布局和队列控制器管理。
@@ -44,6 +49,8 @@
 - `server/application/sessions/handoff.mjs` 负责交接去重和首次交接的摘要范围。`transfer-summary.mjs` 识别压缩边界并按完整段落截取摘要。`transfer-context.mjs` 分配上下文预算，交接时优先保留近期对话。
 
 - `server.mjs` 启动后端，`server/bootstrap/` 组装端口、用例、传输与组件。
+- `server/bootstrap/components.mjs` 一次注册工具并组装可用状态、路由、设置和环境扩展。视频工程的相对路径由 `server/infrastructure/tools/episode-path.mjs` 解析，文件管理器只调用注入的解析函数。
+- `server/application/tasks/session-execution.mjs` 组装会话执行器和原生续跑跟踪器，发布任务状态、唤醒队列并处理会话替换前的定向停止。
 - `server/transport/`：账户、会话、任务和应用四组路由，保持原 HTTP 接口兼容。
 - `server/application/sessions/create.mjs`：创建及 /clear 用例，捕获明确目标会话。
 - `server/domain/queue.mjs` 管理队列编辑、合批、消费记录、重启恢复和任务查询。跨端合并规则沿用 `shared/policies/queue.js`。
@@ -77,7 +84,7 @@
 
 Kiro 的 ACP 子进程按会话独立，查询账户信息另用延迟启动的控制进程；Codex 的 app-server 原生按线程并发，由适配器复用。回复锁和取消标记以“配置 ID + 会话 ID”为键：一个会话同时只运行一个回复，不同会话可并行。新建不等待其他会话；选择和模型操作按目标会话串行，配置级破坏操作仍等待相关任务。
 
-服务端 SessionRunner 是活动任务的唯一来源；活动回复列表、取消和插话校验均从注册表派生，不再维护第二份活动回复 Map。在任何连接等待前按会话保留任务占用，回复、模型与压缩共用执行边界。服务端队列是唯一消费者，前端只编辑持久队列并发出继续/暂停意图，关闭页面后仍继续；重启仅恢复数据，不自动运行旧队列。切换只改变视图，任务完成只更新自己的状态。运行状态通过 activity 事件同步，页面刷新和事件重连读取活动会话列表。历史读取、CLI 连接和本地滚动分页分别管理，空会话清零分页，历史提示只在自己的请求期间显示。
+服务端 SessionRunner 是活动任务的唯一来源；活动回复列表、取消和插话校验均从注册表派生，不再维护第二份活动回复 Map。在任何连接等待前按会话保留任务占用，回复、模型与压缩共用执行边界。服务端队列是唯一消费者，前端只编辑持久队列并发出继续/暂停意图，关闭页面后仍继续；后端启动时恢复启停意图，自动调度未暂停的待发队列，不重放已预留但结果不明的任务。切换只改变视图，任务完成只更新自己的状态。运行状态通过 activity 事件同步，页面刷新和事件重连读取活动会话列表。历史读取、CLI 连接和本地滚动分页分别管理，空会话清零分页，历史提示只在自己的请求期间显示。
 
 异步界面操作在发起前通过 view-scope 捕获视图，导航时使旧捕获失效，包括 A→B→A 返回同一会话。上下文和历史列表使用独立 latest 通道防止乱序结果覆盖；持续任务使用固定的配置、会话和 activity，不因视图失效而取消。归档恢复保持离线；读取完成前切走，只更新记录，不抢回选择。SSE 回调必须属于当前 EventSource，已经关闭的旧订阅不能更新新界面。服务端快照只合并元数据，不能覆盖本地选中的会话；创建请求在等待连接前捕获表单内容。
 打开页面的配置保持连接；没有页面订阅时，只要还有任一回复、压缩或生命周期操作，就续租保活。全部任务结束后，按 FOX_IDLE_MS（默认 60 秒）或断开页面的 FOX_GRACE_MS（默认 30 秒）回收 CLI、代理和登录进程；会话记录保留，再次选择时恢复。进程管理器沿用进程组与退出监护，后端异常退出时回收工具子进程。Kiro 会话子进程无待处理请求且空闲 10 分钟后回收，需要时重载；无需额外 Node 工作线程。
@@ -92,7 +99,7 @@ Kiro 的 ACP 子进程按会话独立，查询账户信息另用延迟启动的�
 
 `server/infrastructure/files/file-manager.mjs` 直接打开绝对路径。相对路径依次检查会话工作目录、本轮工具路径、挂载的视频项目。工具路径按完整路径段匹配，视频项目只检查固定层级的项目根目录。同级多个匹配时，先取工具实际读写过的文件，再取会话最近操作的项目，仍无法区分才由用户选择。点击对话中的文件用系统默认程序打开，右键菜单打开所在目录；其他入口只打开目录。WSL 路径转换为 Windows 驱动器或当前发行版 UNC 路径。
 
-压缩由后台任务执行，界面提交时携带固定会话 ID 和任务编号，再通过短请求查询结果。提交响应丢失时查询同一编号，短暂网络故障只重试查询，不重复发起压缩；持续断线会提示结果未确认并停止后续队列。任务结果在完成后保留 10 分钟。
+压缩由后台任务执行，界面提交时携带固定会话 ID 和任务编号，再通过短请求查询结果。提交响应丢失时查询同一编号，短暂网络故障只重试查询，不重复发起压缩；持续断线会提示结果未确认。压缩结果和其他任务共用注册表，默认保留 10 分钟，总计最多 1000 条。
 
 `public/core/api.js` 统一负责本地服务请求，`ui/dom.js` 只保留 DOM、提示和确认框等界面工具。调用方直接导入请求模块，不通过 UI 模块转发。公共 API 层合并相同的在途只读请求，对网络断线或超时最多重试 2 次（GET，以及明确只读的 context、usage、检查更新接口）。写入和任务提交不自动重发，连接中断时提示先确认结果；HTTP 业务错误不重试。压缩状态查询由专用轮询器控制重试上限。
 

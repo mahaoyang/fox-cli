@@ -30,6 +30,7 @@ export function createQueueView({ state, selected, activeQueue, shownQueue = act
       } finally {
         openingEditor = false;
       }
+      const owner = `${selected().id}:${selected().sessionId}`;
       const placeholder = document.createElement('div');
       entry.editing = true;
       row.classList.add('is-editing');
@@ -69,7 +70,7 @@ export function createQueueView({ state, selected, activeQueue, shownQueue = act
             row.classList.remove('is-editing');
             if (cancel) cancel.disabled = false;
             if (activeQueueEditor?.editor === editor) activeQueueEditor = null;
-            persistChatWork();
+            persistChatWork(owner);
             await finishEdit(failure);
             renderQueue();
           }
@@ -104,6 +105,7 @@ export function createQueueView({ state, selected, activeQueue, shownQueue = act
     const item = selected(), key = `${item?.id}:${item?.sessionId || '@new'}`;
     const { queueAttention, queuePauseReason, queueResultAttention } = activityFor(key);
     const pauseNotice = entries.length && {
+      preflight: '队列已暂停，请检查连接和模型设置后继续',
       attachment: '队列首项的附件尚未就绪，请编辑后重新上传',
     }[queuePauseReason];
     const message = queueAttention || pauseNotice || (!state.queueDraining && queueResultAttention) || '';

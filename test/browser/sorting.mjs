@@ -50,6 +50,13 @@ try {
   await strip.evaluate(box => box.style.removeProperty('max-height'));
   await openAccounts();
   await page.waitForFunction(() => document.querySelector('#status-chip').textContent.includes('已连接'));
+  const directory = page.locator('#open-session-directory');
+  const focus = index => page.locator(`#instance-list .profile-select[data-id="${profiles[index].id}"]`).click();
+  await focus(2);
+  assert.ok(await directory.isDisabled(), 'account without sessions cannot open the active chat directory');
+  assert.equal(await page.locator('#session-tabs > .active').getAttribute('data-key'), created);
+  await focus(0);
+  assert.ok(await directory.isEnabled());
   async function reorder(selector, attribute, saveRoute) {
     const rows = page.locator(`${selector} > .instance-item`);
     const before = await rows.evaluateAll((items, attr) => items.map(item => item.getAttribute(attr)), attribute);

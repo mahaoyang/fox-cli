@@ -1,6 +1,6 @@
 import { api } from '../core/api.js';
 import { registerMarkdownExtension } from '../ui/markdown.js';
-import { insertComponent } from '../core/component-slots.js';
+import { insertComponent } from '../ui/component-slots.js';
 
 function reportComponentError(id, error) {
   console.error(`组件 ${id} 初始化失败：`, error);
@@ -14,18 +14,37 @@ async function load(id, initialize) {
   }
 }
 
-export async function loadComponents() {
-  const availability = await api('/api/components', 'GET', undefined, { timeout: 1500, retry: false }).catch(() => ({}));
-  const enabled = id => ['featurize', 'search-console'].includes(id) ? availability?.[id] === true : availability?.[id] !== false;
+const credentials = () => import('./cloud-tools/credential-settings.js');
+const cloudViews = {
+  compshare: credentials,
+  xiangongyun: credentials,
+  'fish-audio': credentials,
+  elevenlabs: () => import('./cloud-tools/elevenlabs-settings.js'),
+  'github-radar': credentials,
+  featurize: () => import('./cloud-tools/featurize-settings.js'),
+  'search-console': () => import('./cloud-tools/search-console.js'),
+};
+
+// Current servers send availability with the first state, so partial outages
+// cannot turn a disabled extension back on. Only a legacy 404 implies defaults.
+async function legacyAvailability() {
+  try { return await api('/api/components', 'GET', undefined, { timeout: 1500, retry: false }) ?? {}; }
+  catch (error) { return error.status === 404 ? null : {}; }
+}
+export async function loadComponents(snapshot) {
+  const availability = snapshot === undefined ? await legacyAvailability() : snapshot ?? {};
+  const enabled = id => availability === null ? !['featurize', 'search-console'].includes(id) : availability?.[id] === true;
   const views = {
     storybook: availability?.storybook === true,
     flow: availability?.flow === true,
     realtime: availability?.['fox-live'] === true,
   };
   const optional = (id, initialize) => enabled(id) ? load(id, initialize) : undefined;
-  const [channels, cloudSettings, panels, rates, credits] = await Promise.all([
+  const providers = Object.entries(cloudViews).filter(([id]) => enabled(id));
+  const [channels, cloudSettings, providerViews, panels, rates, credits] = await Promise.all([
     optional('channel-bridge', () => import('./channels/channels.js')),
-    (enabled('compshare') || enabled('xiangongyun') || enabled('fish-audio') || enabled('elevenlabs') || enabled('featurize') || enabled('github-radar') || enabled('search-console')) && load('cloud-tool-settings', () => import('./cloud-tools/cloud-tool-settings.js')),
+    providers.length && load('cloud-tool-settings', () => import('./cloud-tools/cloud-tool-settings.js')),
+    Promise.all(providers.map(([id, view]) => load(id, async () => ({ id, mount: (await view()).mount })))),
     Object.values(views).some(Boolean) && load('session-panels', () => import('./session-panels/session-panels.js')),
     optional('model-pricing', () => import('./model-pricing/model-pricing.js')),
     optional('account-usage', () => import('./account-usage/credits.js')),
@@ -64,7 +83,7 @@ export async function loadComponents() {
     },
     mountUsage(options) {
       if (!credits) return;
-      return initialize('account-usage', () => {
+      return initialize(['account-usage', 'session-credits'], () => {
         insertComponent('composer-usage', '<button id="credit-usage" class="text-button" title="额度&#10;选择配置后显示">—</button>', 'account-usage');
         insertComponent('session-usage', '<span id="session-credits" class="session-credits hidden"></span>', 'session-credits');
         return credits.createCredits(options);
@@ -72,7 +91,7 @@ export async function loadComponents() {
     },
     initialize({ $, toast }) {
       if (channels) initialize(['channel-actions', 'channel-dialogs'], () => channels.setupChannels({ $, toast, fishAudio: enabled('fish-audio'), elevenLabs: enabled('elevenlabs') }));
-      if (cloudSettings) initialize('cloud-tool-settings', () => cloudSettings.bindCloudToolSettings($, enabled));
+      if (cloudSettings) initialize('cloud-tool-settings', () => cloudSettings.bindCloudToolSettings($, providerViews.filter(Boolean)));
     },
   };
 }

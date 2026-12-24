@@ -12,6 +12,15 @@ export function createModelsController({ state, selected, conversationScope, res
   const closePickers = () => $('#model-menu').classList.add('hidden');
   const modelRate = model => pricing?.modelRate(selected(), model, modelChoices()) || '';
 
+  function hideModelSurfaces() {
+    document.querySelectorAll('.model-surface').forEach(el => el.classList.add('hidden'));
+  }
+  function onModelLock(scope) {
+    if ((state.modelLock ?? null) === scope) return;
+    state.modelLock = scope;
+    if (selected()?.provider === 'ccr') hideModelSurfaces();
+    renderUsage();
+  }
   function blocked(model) {
     const item = selected(), lock = state.modelLock;
     if (!lock || lock.profileId !== item?.id || lock.sessionId !== item.sessionId) return false;
@@ -36,7 +45,7 @@ export function createModelsController({ state, selected, conversationScope, res
     activity.applyingModelOptions = true; activity.busy = true; renderUsage();
     try {
       // Save the requested choice before attempting it, so refresh or disconnect can retry.
-      if (!await resources.flush()) throw new Error('无法保存待切换的设置');
+      if (!await resources.flush(key)) throw new Error('无法保存待切换的设置');
       for (const [requestedId, value] of [['model', pending.model], [pending.effortId, pending.effort], ['speed', pending.speed]]) {
         const configId = ['model', 'speed'].includes(requestedId) ? requestedId : effortOption(options)?.id || requestedId;
         if (!configId || !value) continue;
@@ -50,7 +59,7 @@ export function createModelsController({ state, selected, conversationScope, res
         if (entry) entry.session = data.session;
       }
       resources.set(key, { pendingModelOptions: null });
-      if (!await resources.flush()) { resources.set(key, { pendingModelOptions: pending }); throw new Error('无法保存切换结果'); }
+      if (!await resources.flush(key)) { resources.set(key, { pendingModelOptions: pending }); throw new Error('无法保存切换结果'); }
       if (current()) rebuildCommands();
       // Missing context after a model change is filled by future CLI updates. Limit display work to cached state.
       return true;
@@ -58,7 +67,7 @@ export function createModelsController({ state, selected, conversationScope, res
       if (blocked(pending.model)) return true;
       if (error.code === 'model_option_rejected' || error.code === 'invalid_input') {
         resources.set(key, { pendingModelOptions: null });
-        await resources.flush();
+        await resources.flush(key);
       }
       activity.queueMayContinue = false;
       if (current()) state.queueMayContinue = false;
@@ -232,5 +241,5 @@ export function createModelsController({ state, selected, conversationScope, res
     if (!insideControls) { $('#effort-menu').classList.add('hidden'); $('#speed-menu').classList.add('hidden'); $('#model-menu').classList.add('hidden'); }
   });
 
-  return { modelRate, blocked, pendingModelOptions, applyPendingModelOptions, openModels, changeModel };
+  return { hideModelSurfaces, onModelLock, modelRate, blocked, pendingModelOptions, applyPendingModelOptions, openModels, changeModel };
 }

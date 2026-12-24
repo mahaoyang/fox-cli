@@ -1,11 +1,16 @@
 import { RESULT_UNCONFIRMED } from '../../../shared/contracts/errors.js';
 import { watchCompactionDeadline } from './compaction-deadline.mjs';
 
-// Completed jobs remain queryable when a submission response is lost.
+// Keep the polling contract, with the same identity and retention as all other tasks.
+export function compactJob(task) {
+  if (task?.kind !== 'compact') return null;
+  return { jobId: task.taskId, status: task.status === 'succeeded' ? 'completed' : task.status,
+    ...(task.error ? { error: task.error } : {}), ...task.result };
+}
+
 export function createCompactionManager({ waiters, rpc, operation, notify, settleCancelledPrompt, activity, logRuntime = () => {}, timeoutMs = 110_000, graceMs = 5000 }) {
-  const jobs = new Map(), cancelling = new Set();
+  const cancelling = new Set();
   const keyFor = (id, sessionId) => `${id}:${sessionId}`;
-  function get(id, sessionId) { return jobs.get(keyFor(id, sessionId)); }
   function isCancelling(id, sessionId) { return cancelling.has(keyFor(id, sessionId)); }
   function requestCancel(id, sessionId) { cancelling.add(keyFor(id, sessionId)); }
   function forceCancel(id, sessionId) {
@@ -85,14 +90,5 @@ export function createCompactionManager({ waiters, rpc, operation, notify, settl
       }
     };
   }
-  function start(id, sessionId, jobId, run) {
-    const key = keyFor(id, sessionId);
-    const job = { jobId, status: 'running' };
-    jobs.set(key, job);
-    void run().then(outcome => Object.assign(job, outcome), error => Object.assign(job, { status: 'failed', error: error.message })).finally(() => {
-      setTimeout(() => { if (jobs.get(key) === job) jobs.delete(key); }, 600000).unref();
-    });
-    return job;
-  }
-  return { get, isCancelling, prepare, requestCancel, forceCancel, clearCancel, start };
+  return { isCancelling, prepare, requestCancel, forceCancel, clearCancel };
 }

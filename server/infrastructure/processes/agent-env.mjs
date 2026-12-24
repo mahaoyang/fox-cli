@@ -16,9 +16,23 @@ export function usesRealHome() {
 }
 export const agentDirectories = env => [env.APPDATA, env.LOCALAPPDATA, env.KIRO_HOME, env.CODEX_HOME, env.XDG_CONFIG_HOME, env.XDG_DATA_HOME, env.XDG_STATE_HOME];
 
-export function createAgentEnvironment(extend = () => ({})) {
+export function createAgentEnvironment(extensions = []) {
   function systemAgentEnv(base = process.env) {
-    return { ...base, ...extend(base, { home: realUserHome() }) };
+    const env = { ...base };
+    const home = realUserHome();
+    for (const component of extensions) {
+      try {
+        const additions = component.extendEnvironment({ ...base }, { home });
+        for (const [key, value] of Object.entries(additions)) {
+          // Account paths and proxy policy belong to the host, including when unset.
+          if (/^(?:HOME|USERPROFILE|APPDATA|LOCALAPPDATA|KIRO_HOME|CODEX_HOME|XDG_.*_HOME|(?:HTTP|HTTPS|ALL|NO|FTP)_PROXY)$/i.test(key)) continue;
+          env[key] = value;
+        }
+      } catch (error) {
+        console.error('组件环境扩展失败', component.id, error?.code || error?.name);
+      }
+    }
+    return env;
   }
 
   function agentEnv(home, base = process.env) {

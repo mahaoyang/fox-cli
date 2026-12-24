@@ -1,20 +1,6 @@
 import { api } from '../../core/api.js';
 import { downloadJson } from '../../ui/dom.js';
 
-export function mcpAccountConfig(config, id) {
-  const account = config.accounts.find(item => item.id === id);
-  if (!account?.oauth?.refresh_token && !account?.oauth?.access_token) {
-    throw new Error('账户授权已变更，请重新授权后导出');
-  }
-  const { label, oauth, proxy, enabled, expires_at } = account;
-  return {
-    mode: 'mcp',
-    mcp_url: config.mcp_url,
-    mcp_client_id: config.mcp_client_id || '',
-    accounts: [{ id, label, oauth, proxy, enabled, expires_at }],
-  };
-}
-
 export function readCloudBundle(text) {
   const data = JSON.parse(text);
   if (data?.format !== 'fox-cloud-v1' || !data.providers || Array.isArray(data.providers)
@@ -47,8 +33,8 @@ export function bindCloudTransfer($, transfers) {
   }
   save.addEventListener('click', () => run(async () => {
     const ids = [];
-    for (const id of transfers.keys()) {
-      const config = await api(id === 'elevenlabs' ? '/api/elevenlabs/accounts' : `/api/tools/${id}-config`);
+    for (const [id, provider] of transfers) {
+      const config = await api(provider.status);
       if (config.configured || config.totalCount) ids.push(id);
     }
     if (!ids.length) return '没有可导出的第三方服务配置';
@@ -67,7 +53,8 @@ export function bindCloudTransfer($, transfers) {
       const providers = readCloudBundle(await selected.text());
       const ids = Object.keys(providers).filter(id => transfers.has(id));
       if (!ids.length) return '请先启用配置包对应的组件';
-      if (!window.confirm(`导入 ${ids.join('、')}？ElevenLabs 合并账户并更新模式，其他服务的现有配置将被覆盖。仅导入可信来源的文件。`)) return '已取消';
+      const notices = ids.map(id => transfers.get(id).importNotice || `${id} 的现有配置将被覆盖`);
+      if (!window.confirm(`导入 ${ids.join('、')}？${notices.join('，')}。仅导入可信来源的文件。`)) return '已取消';
       const results = [];
       for (const [id, payload] of Object.entries(providers)) {
         if (!transfers.has(id)) {
@@ -76,7 +63,7 @@ export function bindCloudTransfer($, transfers) {
         }
         try {
           const config = await api(`/api/tools/${id}-config/import`, 'POST', { text: JSON.stringify(payload) });
-          transfers.get(id)(config);
+          transfers.get(id).accept(config);
           results.push(`${id} 已导入`);
         } catch (error) {
           results.push(`${id} 导入失败：${error.message}`);

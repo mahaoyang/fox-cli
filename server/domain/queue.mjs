@@ -1,13 +1,29 @@
 import { canJoinPrompt, mergeQueue, queueCommandIds, reservedQueueIds } from '../../shared/policies/queue.js';
 import { hasPendingAttachments } from '../../shared/contracts/pending-attachment.js';
+import { ApplicationError } from '../../shared/contracts/errors.js';
+import { WORK_TEXT_LIMIT } from '../../shared/contracts/work-state.js';
 
 const HISTORY_LIMIT = 1000;
-const QUEUE_LIMIT = 500;
 
 function normalize(entries) {
-  return entries.slice(0, QUEUE_LIMIT)
-    .filter(entry => entry && typeof entry.id === 'string' && typeof entry.text === 'string')
-    .map(({ editing, batchIds, ...entry }) => ({ ...entry, text: entry.text.slice(0, 200000) }));
+  if (!Array.isArray(entries) || entries.some(entry => !entry || typeof entry.id !== 'string' || typeof entry.text !== 'string')) invalidQueue();
+  return entries.map(({ editing, batchIds, ...entry }) => entry);
+}
+
+function invalidQueue() {
+  throw new ApplicationError('队列格式错误', { status: 400, code: 'invalid_input' });
+}
+
+export function applyQueueDelta(work, delta) {
+  const { base, order, changes } = delta || {};
+  for (const ids of [base, order]) {
+    if (!Array.isArray(ids) || ids.some(id => typeof id !== 'string') || new Set(ids).size !== ids.length) invalidQueue();
+  }
+  const rows = new Map(base.map(id => [id, { id }]));
+  const before = [...rows.values()];
+  for (const entry of normalize(changes)) rows.set(entry.id, entry);
+  const desired = order.map(id => rows.get(id) || invalidQueue());
+  return mergeQueue(before, desired, work?.queue, [...(work?.queueConsumed || []), ...reservedQueueIds(work)]);
 }
 
 // An edit never owns a reservation, even when an older client sends a full snapshot.
@@ -17,7 +33,7 @@ export function editedQueue(work, entries, base) {
     ? mergeQueue(normalize(base), desired, work?.queue, work?.queueConsumed)
     : desired.filter(entry => !work?.queueConsumed?.includes(entry.id));
   const reserved = new Set(reservedQueueIds(work));
-  return pending.filter(entry => !reserved.has(entry.id)).slice(0, QUEUE_LIMIT);
+  return pending.filter(entry => !reserved.has(entry.id));
 }
 
 export function isCompaction(command) {
@@ -34,10 +50,15 @@ export const joinable = canJoinPrompt;
 
 export function nextBatch(queue, editingId) {
   const first = queue[0], entries = [first], seen = new Set([first.id]);
+  let length = first.text.length;
   if (joinable(first)) {
     for (const next of queue.slice(1)) {
       if (!joinable(next) || next.id === editingId || hasPendingAttachments(next.text)) break;
-      if (!seen.has(next.id)) entries.push(next);
+      if (!seen.has(next.id)) {
+        length += 1 + next.text.length;
+        if (length > WORK_TEXT_LIMIT) break;
+        entries.push(next);
+      }
       seen.add(next.id);
     }
   }

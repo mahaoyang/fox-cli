@@ -27,12 +27,18 @@ export function createAccountPanel({ accountUsage, state, focused, focusAccount,
       finally { if (button.isConnected) button.disabled = item?.status !== 'running'; }
     });
   }
+  function renderAccountDirectory() {
+    const item = focused();
+    const entry = item?.conversations?.find(row => row.sessionId === item.sessionId);
+    $('#cwd-label').textContent = entry?.cwd || item?.cwd || '—';
+    $('#open-session-directory').disabled = !item?.sessionId;
+  }
   function renderAccount() {
     const item = focused();
     $('#account-main').classList.toggle('hidden', !item); $('#account-empty').classList.toggle('hidden', !!item);
     if (!item) return renderAccountStatus();
     if (!$('#instance-title').querySelector('input')) $('#instance-title').textContent = item.name;
-    $('#cwd-label').textContent = item.conversations?.find(c => c.sessionId === item.sessionId)?.cwd || item.cwd;
+    renderAccountDirectory();
     $('#proxy-summary').textContent = item.proxyConfigured ? `${item.proxyType} · ${item.proxyEnabled ? '自动连接' : '已暂停 · 禁止直连'}` : '直连';
     refreshProxyExit(item); renderAccountStatus(); renderAccountStats(item);
   }
@@ -80,5 +86,5 @@ export function createAccountPanel({ accountUsage, state, focused, focusAccount,
   }
   $('#instance-title').title = '双击改名';
   $('#instance-title').addEventListener('dblclick', beginInstanceRename);
-  return { renderList, renderAccount, renderAccountStats };
+  return { renderList, renderAccount, renderAccountDirectory, renderAccountStats };
 }

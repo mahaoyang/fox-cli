@@ -1,3 +1,4 @@
+import { WORK_TEXT_LIMIT } from '../../../shared/contracts/work-state.js';
 import { agentExecution, currentAgentSession } from '../../../shared/policies/agent-features.js';
 import { hasPendingAttachments, hasFailedAttachments, registerPendingUpload, resolvePendingAttachments } from './pending-attachments.js';
 import { toast } from '../../ui/dom.js';
@@ -51,7 +52,7 @@ export function captureUserInput(value) {
     status: userInputStatus(text),
     async resolve() {
       const resolved = await resolvePendingAttachments(text);
-      if (resolved.length > 200000) throw new Error('内容过长，请分批提交');
+      if (resolved.length > WORK_TEXT_LIMIT) throw new Error('内容过长，请分批提交');
       return resolved;
     },
   };

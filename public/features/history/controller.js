@@ -35,7 +35,7 @@ export function createHistoryController({ tabLayout, openSessionTab, state, conv
       if (state.busy) return toast('请先停止当前任务');
       const current = conversationScope.capture();
       saveDraft(); persistChatWork();
-      if (!await resources.flush()) return toast('保存中...');
+      if (!await resources.flush(`${profileId}:${sessionId}`)) return toast('保存中...');
       if (!current()) return;
       state.queueMayContinue = false;
     } else if (activityFor(`${profileId}:${sessionId}`).busy || profile.activeSessionIds?.includes(sessionId)) {

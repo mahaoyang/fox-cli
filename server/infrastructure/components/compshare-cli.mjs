@@ -168,6 +168,7 @@ const describe = paths => describeBundledTool({
 export function createCompshareComponent(paths) {
   publishBundledFiles({ ...paths, name: 'compshare-cli' });
   return {
+    extendEnvironment: compshareAgentEnv,
     id: BUILTIN_COMPSHARE_CLI_ID,
     describe: () => describe(paths),
     settings: {

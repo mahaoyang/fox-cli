@@ -46,3 +46,14 @@ export function reservedQueueIds(work) {
 export function canJoinPrompt(command) {
   return command.kind !== 'compact' && !command.text.trimStart().startsWith('/');
 }
+
+// Unchanged rows travel by ID. Comparing placeholders in mergeQueue keeps
+// a concurrent edit or removal on the server, including during a reorder.
+export function queueDelta(base, desired) {
+  const previous = new Map(base.map(entry => [entry.id, entry]));
+  return {
+    base: [...previous.keys()],
+    order: desired.map(entry => entry.id),
+    changes: desired.filter(entry => JSON.stringify(entry) !== JSON.stringify(previous.get(entry.id))),
+  };
+}

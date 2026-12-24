@@ -1,8 +1,8 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
-import { normalizeDirectory } from './paths.mjs';
-import { resolveHint } from './turn-path.mjs';
+import { normalizeDirectory } from '../files/paths.mjs';
+import { resolveHint } from '../files/turn-path.mjs';
 
 function episodesRoot(env) {
   const root = env.VIDEO_STUDIO_EPISODES_ROOT?.trim() || env.EPISODES_ROOT?.trim();

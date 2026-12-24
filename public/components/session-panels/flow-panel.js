@@ -1,4 +1,4 @@
-import { loadComponentStyle } from '../../core/component-slots.js';
+import { loadComponentStyle } from '../../ui/component-slots.js';
 import { initPromptEditor } from '../../features/composer/prompt-editor.js';
 import { bindUserInputFiles } from '../../features/composer/user-input.js';
 import { createStorybookViewport } from './storybook-viewport.js';

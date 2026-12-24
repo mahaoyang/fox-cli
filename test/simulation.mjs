@@ -16,6 +16,7 @@ try {
   const route = `instances/${instance.id}`;
   assert.equal(instance.simulation, true);
   const { init } = await call(route + '/start'); assert.equal(init.agentInfo.name, '模拟测试');
+  assert.match((await call(route + '/usage')).usage.planName, /模拟测试/);
   const { sessionId } = await call(route + '/sessions');
   const cwd = JSON.parse(await fs.readFile(path.join(data, "session-workspaces.json"), "utf8"))[sessionId];
   assert.equal(path.dirname(cwd), path.join(data, "workspace", "projects"));

@@ -1,6 +1,7 @@
 import { appendStoredAcpEvent } from '../server/domain/tool-history.mjs';
 import { previewMessages } from '../shared/policies/history-preview.js';
 import { precedingPaths } from '../shared/policies/tool-paths.js';
+import { findEpisodePath } from '../server/infrastructure/tools/episode-path.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -101,7 +102,8 @@ try {
     selectedTools: ['studio'], channelId: 'one', env: { VIDEO_STUDIO_EPISODES_ROOT: dir },
     listTools: async () => [{ id: 'studio', name: 'video-studio', exists: true }],
   };
-  const reveal = options => openInFileManager(relative, { cwd: dir, launch, platform: 'linux', distro: '', episode: { ...episode, ...options } });
+  const resolveMountedPath = options => (source, location) => findEpisodePath(source, { ...episode, ...options }, location);
+  const reveal = options => openInFileManager(relative, { cwd: dir, launch, platform: 'linux', distro: '', resolveMountedPath: resolveMountedPath(options) });
   async function createVideo(folder) {
     const root = path.join(dir, folder);
     const target = path.join(root, relative);
@@ -117,7 +119,7 @@ try {
   assert.equal(await reveal(), active);
   const projectFolder = path.resolve(active, '../..', 'custom-reports');
   await fs.mkdir(projectFolder);
-  assert.equal(await openInFileManager('custom-reports/', { cwd: dir, launch, platform: 'linux', distro: '', episode }), projectFolder);
+  assert.equal(await openInFileManager('custom-reports/', { cwd: dir, launch, platform: 'linux', distro: '', resolveMountedPath: resolveMountedPath() }), projectFolder);
   await assert.rejects(reveal({ selectedTools: ['other'] }), /不存在/);
   await assert.rejects(reveal({ channelId: undefined }), /多个视频项目/);
   const duplicate = await createVideo('active/one/duplicate');
@@ -125,7 +127,7 @@ try {
     assert.deepEqual(error.candidates, [active, duplicate].map(folder => path.join(folder, path.basename(relative))).sort());
     return true;
   });
-  assert.equal(await openInFileManager(relative, { cwd: dir, launch, platform: 'linux', distro: '', episode, sessionHints: [{ cwd: path.join(dir, 'active/one/duplicate') }] }), duplicate, 'the project last worked in wins');
+  assert.equal(await openInFileManager(relative, { cwd: dir, launch, platform: 'linux', distro: '', resolveMountedPath: resolveMountedPath(), sessionHints: [{ cwd: path.join(dir, 'active/one/duplicate') }] }), duplicate, 'the project last worked in wins');
   const local = await createVideo('.');
   assert.equal(await reveal(), local);
 } finally { await fs.rm(dir, { recursive: true, force: true }); }

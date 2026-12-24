@@ -1,3 +1,4 @@
+import { QUEUE_LIMIT } from '../shared/contracts/work-state.js';
 import { createAnnotationDrafts } from '../public/features/composer/annotation-drafts.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -97,7 +98,7 @@ const sendContext = vm.createContext({
   clearConversation: options => { clearRequests.push(options.slash); },
   selected: () => ({ id: 'a', sessionId: 'one', provider: 'antigravity' }),
   conversationScope: { capture: () => () => true },
-  queueKey: () => key, activityFor: () => sendState, activeQueue: () => [], stagingQueue: staged,
+  queueKey: () => key, activityFor: () => sendState, activeQueue: () => [], pendingQueue: () => staged.list(key), QUEUE_LIMIT, stagingQueue: staged,
   captureSnapshot: () => annotations.snapshot(key, input.value),
   prepareSnapshot: snapshot => snapshot,
   consumeSnapshot: () => { input.value = ''; },
@@ -290,3 +291,17 @@ finishMounts();
 await stagedHandoff.wait('b:two');
 assert.equal(queues.get('b:two').length, queueLength, 'clear during handoff cannot resurrect the submission');
 console.log('PASS: waiting submissions release on cancel and are discarded during mount persistence');
+
+sendContext.activeQueue = () => Array.from({ length: QUEUE_LIMIT });
+input.value = '保留超限输入';
+await send();
+assert.equal(input.value, '保留超限输入');
+assert.match(notices.at(-1), /队列已满/);
+queueContext.resources.failure = () => ({ status: 413, message: '保存超限' });
+queueContext.reportQueueAttention = (_, message) => notices.push(message);
+queueContext.restoreDraft = (_, body) => { input.value = body; };
+flush = Promise.resolve(false);
+await vm.runInContext('addPromptToQueue("保留超限输入", selected(), {sent: annotations.snapshot("b:two", "保留超限输入")})', queueContext);
+assert.equal(input.value, '保留超限输入');
+assert.equal(queues.get('b:two').length, queueLength);
+assert.equal(notices.at(-1), '保存超限');

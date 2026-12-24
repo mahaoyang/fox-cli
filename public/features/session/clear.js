@@ -20,7 +20,7 @@ export function createClearConversation({ selected, conversationScope, resources
     tab?.setAttribute('aria-busy', 'true');
     try {
       if (reset) await waitForStaged(key);
-      if (!await resources.flush()) return;
+      if (!await resources.flush(key)) return;
       let scopeChanged = false;
       while (current()) {
         const preview = await api(`${base}/clear?${query}`, 'GET', undefined, { signal });
@@ -42,7 +42,7 @@ export function createClearConversation({ selected, conversationScope, resources
           input.value = '';
           consumedSlash = true;
           saveDraft();
-          if (!await resources.flush() || !current()) return;
+          if (!await resources.flush(key) || !current()) return;
         }
         tab?.classList.add('is-working');
         try {

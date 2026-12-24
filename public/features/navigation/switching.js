@@ -38,7 +38,7 @@ export function createAccountSwitching({ renderAccountUsage, readAccountUsage = 
     state.queueMayContinue = false;
     try {
       await composerDefaults.flush(item);
-      if (!await resources.flush()) throw new Error('草稿或队列尚未保存，请重试');
+      if (!await resources.flush(`${item.id}:${sessionId}`)) throw new Error('草稿或队列尚未保存，请重试');
       if (!isCurrent()) return false;
       const result = await api(`/api/instances/${item.id}/transfer`, 'POST', { sessionId, targetId, mode: 'handoff' });
       const entry = result.profiles.find(p => p.id === result.targetId)?.conversations?.find(row => row.sessionId === result.sessionId);

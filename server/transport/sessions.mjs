@@ -1,3 +1,4 @@
+import { WORK_BODY_BYTES } from '../../shared/contracts/work-state.js';
 import { sendMedia } from './media.mjs';
 import { body, sendJson } from './http.mjs';
 
@@ -12,6 +13,7 @@ export function createSessionsRoutes({ execute }) {
     if (req.method === 'GET' && action === 'history-search') operation = 'history-search';
     if (req.method === 'GET' && action === 'history') operation = 'history';
     if (req.method === 'PATCH' && action === 'session-title') operation = 'session-title';
+    if (req.method === 'GET' && action === 'work-state') operation = 'read-work-state';
     if (req.method === 'PATCH' && action === 'work-state') operation = 'work-state';
     if (req.method === 'PATCH' && action === 'history') operation = 'keep-history';
     if (req.method === 'GET' && action === 'clear') operation = 'clear-preview';
@@ -23,7 +25,9 @@ export function createSessionsRoutes({ execute }) {
     if (req.method === 'POST' && action === 'delete-session') operation = 'delete-session';
     if (req.method === 'POST' && action === 'open-directory') operation = 'open-directory';
     if (!operation) return;
-    const input = ['POST', 'PATCH', 'PUT'].includes(req.method) ? await body(req, operation === 'add-file' ? 15_000_000 : 1_000_000) : {};
+    const limit = operation === 'add-file' ? 15_000_000 : operation === 'work-state' ? WORK_BODY_BYTES : 1_000_000;
+    const input = operation === 'read-work-state' ? { sessionId: url.searchParams.get('sessionId') }
+      : ['POST', 'PATCH', 'PUT'].includes(req.method) ? await body(req, limit) : {};
     const result = await execute({ operation, input, query: url.searchParams, id, variant: action, item });
     if (!result) throw new Error(`Unhandled operation: ${operation}`);
     if (operation === 'preview-file' && url.searchParams.get('media') === '1') return sendMedia(req, res, result);

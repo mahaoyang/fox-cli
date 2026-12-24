@@ -32,6 +32,8 @@ for (const file of files) {
   const frontend = name.startsWith('public/');
   const desktop = name.startsWith('electron/');
 
+  if (name.startsWith('public/core/')) assert.doesNotMatch(source, /\bdocument\s*\./, `${name} must not access the page`);
+  if (application) assert.doesNotMatch(source, /['"]channel-bridge['"]/, `${name} must receive channel capabilities from bootstrap`);
   if (shared || domain) {
     assert.doesNotMatch(source, /\b(?:Buffer|process|document|window|localStorage)\s*\./, `${name} contains platform dependencies`);
   }
@@ -91,6 +93,8 @@ for (const start of features.keys()) {
   for (const next of queue) if (!reach.has(next)) { reach.add(next); queue.push(...(features.get(next) || [])); }
   assert.ok(!reach.has(start), `feature ${start} depends on itself through ${[...reach].join(', ')}`);
 }
+const featureFolders = new Set(['composer', 'conversation', 'history', 'models', 'navigation', 'profiles', 'session', 'settings']);
+for (const feature of features.keys()) assert.ok(featureFolders.has(feature), `unknown feature ${feature}`);
 const frontendFolders = new Set(['core', 'features', 'ui', 'components']);
 for (const file of files) {
   const [top, folder, rest] = relative(file).split('/');
@@ -105,11 +109,12 @@ const forbidden = {
   foundation: ['domain', 'infrastructure', 'application', 'transport', 'bootstrap'],
   domain: ['infrastructure', 'application', 'transport', 'bootstrap'],
   infrastructure: ['application', 'transport', 'bootstrap'],
-  application: ['transport', 'bootstrap'],
-  transport: ['application', 'bootstrap'],
+  application: ['infrastructure', 'transport', 'bootstrap'],
+  transport: ['infrastructure', 'application', 'bootstrap'],
 };
 for (const [file, imports] of graph) {
   const ownLayer = layer(file);
+  if (ownLayer) assert.ok(ownLayer === 'bootstrap' || Object.hasOwn(forbidden, ownLayer), `unknown backend layer: ${ownLayer}`);
   for (const target of imports) assert.ok(!forbidden[ownLayer]?.includes(layer(target)), `${path.relative(root, file)} must not depend on ${path.relative(root, target)}`);
   const source = sources.get(file);
   if (ownLayer === 'application') {

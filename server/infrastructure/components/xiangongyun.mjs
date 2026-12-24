@@ -112,6 +112,7 @@ const describe = paths => describeBundledTool({
 export function createXiangongyunComponent(paths) {
   publishBundledFiles({ ...paths, name: 'xiangongyun' });
   return {
+    extendEnvironment: xiangongyunAgentEnv,
     id: BUILTIN_XIANGONGYUN_ID,
     describe: () => describe(paths),
     settings: {

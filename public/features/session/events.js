@@ -2,49 +2,33 @@ import { acceptPromptResult } from '../composer/prompt-request.js';
 import { connectProfileEvents } from '../../core/profile-events.js';
 import { acceptTaskActivity } from '../../core/session-activity.js';
 import { clearConnection } from '../../core/connection-state.js';
-import { api } from '../../core/api.js';
 
 // The per-account server-sent event stream: tasks, activity, queue, status and ACP updates for the selected account.
-export function createSessionEvents({ bindProfileExtensions, acceptInit, acceptQueueSnapshot, acceptSession, activityFor, applyCreatedSession, composerDefaults, conversationScope, focused, handleUpdate, hasSessionLoad, loginInfo, openModels, queueKey, rebuildCommands, refreshProfileModels, reportQueueAttention, renderCancelReply, renderCreditPlaceholder, renderList, renderMessages, renderQueue, renderSessions, replaceHistory, resetLogin, resources, sessionActivity, setConfigOptions, setContextUsage, setStatus, showExternalUrl, showLogin, showPermission, dismissPermission, state }) {
+export function createSessionEvents({ bindProfileExtensions, acceptInit, acceptQueueSnapshot, acceptSession, activityFor, applyCreatedSession, composerDefaults, history, recoverTranscript, focused, handleUpdate, hasSessionLoad, loginInfo, openModels, queueKey, rebuildCommands, refreshProfileModels, reportQueueAttention, renderCancelReply, renderCreditPlaceholder, renderList, renderMessages, renderQueue, renderSessions, resetLogin, resources, sessionActivity, setConfigOptions, setContextUsage, setStatus, showExternalUrl, showLogin, showPermission, dismissPermission, state }) {
   function connectEvents(item) {
     const { source, on: onEvent } = connectProfileEvents(item.id, source => state.source === source && state.selected === item.id);
     state.source = source;
-    let connected = false, recovery;
-    const entryFor = sessionId => item.conversations?.find(row => row.sessionId === sessionId);
-    function applyUpdate(packet) {
-      const entry = entryFor(packet.sessionId);
-      if (entry && packet.historyVersion) entry.historyVersion = packet.historyVersion;
-      handleUpdate(packet);
-    }
-    function recoverTranscript() {
-      const sessionId = item.sessionId;
-      if (!sessionId) return;
-      const current = conversationScope.capture();
-      const request = { sessionId, packets: [], current };
-      recovery = request;
-      const query = new URLSearchParams({ sessionId, page: '1' });
-      const version = entryFor(sessionId)?.historyVersion;
-      if (version) query.set('historyVersion', version);
-      void api(`/api/instances/${item.id}/session-transcript?${query}`).then(snapshot => {
-        if (!current() || recovery !== request) return;
-        if (Array.isArray(snapshot.events)) {
-          replaceHistory(snapshot);
-          const entry = entryFor(sessionId);
-          if (entry) entry.historyVersion = snapshot.historyVersion;
-          renderMessages();
+    let connected = false;
+    function recoverWork(queue) {
+      const key = `${item.id}:${queue.sessionId}`;
+      if (!(queue.workRevision > (resources.get(key).revision || 0))) return;
+      void resources.read(key).then(workState => {
+        if (state.source !== source || (resources.get(key).revision || 0) > (workState.revision || 0)) return;
+        if (queue.sessionId === '@new') {
+          item.workState = workState;
+          resources.accept(key, workState);
+          if (!item.sessionId) renderSessions();
+          return;
         }
-        const [epoch, revision] = snapshot.historyVersion?.split(':') || [];
-        for (const packet of request.packets) {
-          const [packetEpoch, packetRevision] = packet.historyVersion?.split(':') || [];
-          if (packetEpoch !== epoch || Number(packetRevision) > Number(revision)) applyUpdate(packet);
-        }
-      }).catch(() => {
-        if (current() && recovery === request) request.packets.forEach(applyUpdate);
-      }).finally(() => { if (recovery === request) recovery = null; });
+        if (!item.conversations?.some(row => row.sessionId === queue.sessionId) || activityFor(key).queueGeneration !== queue.generation) return;
+        acceptQueueSnapshot(item, { ...queue, workState });
+      }).catch(error => {
+        if (state.source === source) reportQueueAttention(key, error.message);
+      });
     }
     onEvent('ready', data => {
       if (Number.isInteger(data.cliThreshold)) composerDefaults.applyThreshold(item.provider, data.cliThreshold, data.thresholdRevision);
-      if (connected) recoverTranscript();
+      if (connected) void recoverTranscript().catch(() => {});
       connected = true;
     });
     onEvent('cli-threshold', data => composerDefaults.applyThreshold(item.provider, data.cliThreshold, data.thresholdRevision));
@@ -72,7 +56,11 @@ export function createSessionEvents({ bindProfileExtensions, acceptInit, acceptQ
         if (!activity.localRequest) { activity.busy = true; activity.replyPending = true; }
       }
       for (const task of data.tasks || []) acceptTaskSnapshot(item, task);
-      for (const queue of data.queues || []) acceptQueueSnapshot(item, queue);
+      recoverWork({ sessionId: '@new', workRevision: data.newWorkRevision });
+      for (const queue of data.queues || []) {
+        acceptQueueSnapshot(item, queue);
+        recoverWork(queue);
+      }
       setStatus(); renderSessions(); renderMessages(); if (data.status === 'running') void refreshProfileModels(item);  });
     // Status broadcasts describe runtime state; navigation belongs to explicit
     // selection/creation acknowledgements, which also migrate drafts atomically.
@@ -102,7 +90,7 @@ export function createSessionEvents({ bindProfileExtensions, acceptInit, acceptQ
     onEvent('conversations', data => {
       // Hydrate work before publishing selection: rendering an empty queue/draft can
       // otherwise enqueue an empty save that overwrites the restored session.
-      for (const entry of data.conversations || []) resources.accept(`${item.id}:${entry.sessionId}`, entry.workState || {});
+      for (const entry of data.conversations || []) resources.accept(`${item.id}:${entry.sessionId}`, entry.workState || {}, entry.handoffGroup);
       // The selected tab belongs to the UI, never to a delayed server snapshot.
       delete data.sessionId;
       Object.assign(item, data);
@@ -113,16 +101,10 @@ export function createSessionEvents({ bindProfileExtensions, acceptInit, acceptQ
     onEvent('login-exit', e => { const d = e; item.loginPending = false; loginInfo.delete(item.id); if (focused()?.id !== item.id) return; resetLogin(d.cancelled ? '已取消' : d.code === 0 ? '登录完成' : (d.text || '登录已结束，保留旧登录')); });
     onEvent('model-options', e => { if (state.selected === item.id && !item.sessionId) { setConfigOptions(e.configOptions || []); rebuildCommands(); if (document.querySelector('.model-surface:not(.hidden)')) openModels(); } });
     onEvent('acp-update', packet => {
-      if (recovery?.sessionId === packet.sessionId && recovery.current()) {
-        if (recovery.packets.length < 4096) {
-          recovery.packets.push(packet);
-          return;
-        }
-        const previous = recovery;
-        recovery = null;
-        previous.packets.forEach(applyUpdate);
-      }
-      applyUpdate(packet);
+      if (!history.record(packet)) return;
+      const entry = item.conversations?.find(row => row.sessionId === packet.sessionId);
+      if (entry && packet.historyVersion) entry.historyVersion = packet.historyVersion;
+      handleUpdate(packet);
     });
     onEvent('permission', e => showPermission(e, item.id));
     onEvent('permission-dismissed', e => dismissPermission?.(e, item.id));

@@ -1,7 +1,7 @@
 import { createTurnTiming } from '../application/tasks/turn-timing.mjs';
 import { createTaskMcpEndpoint } from '../infrastructure/durable-tasks/mcp.mjs';
 import { createKiroUpdateNormalizer } from '../infrastructure/providers/kiro-update.mjs';
-import { createProviderTurnTracker } from '../application/tasks/provider-turns.mjs';
+import { createSessionExecution } from '../application/tasks/session-execution.mjs';
 import { createTransferReferenceResolver } from '../application/sessions/transfer-references.mjs';
 import { createTransferContextPlanner } from '../application/sessions/transfer-files.mjs';
 import { readCompactedRollout } from '../infrastructure/providers/codex-rollout-transfer.mjs';
@@ -39,7 +39,7 @@ import { createPromptHistoryActions } from '../application/sessions/prompt-histo
 import { createProcessControl } from '../infrastructure/processes/control.mjs';
 import { createModelCatalog } from '../application/system/model-catalog.mjs';
 import { createSessionDiscovery } from '../application/connections/discovery.mjs';
-import { createBackendQueries, sessionReplyStatus, showsSessionActivity } from '../application/state/queries.mjs';
+import { createBackendQueries } from '../application/state/queries.mjs';
 import { createEventStreams, SESSION_REPLY_STREAM } from '../transport/events.mjs';
 import { machineSeed } from '../infrastructure/system/identity.mjs';
 import { createMaintenance } from '../application/system/maintenance.mjs';
@@ -59,10 +59,9 @@ import { createSessionService } from '../application/sessions/create.mjs';
 import { createModeService } from '../application/tasks/mode.mjs';
 import { createModelService } from '../application/tasks/model.mjs';
 import { createCompactService } from '../application/tasks/compact.mjs';
-import { createSessionRunner } from '../foundation/task-runner.mjs';
 import { createPromptService } from '../application/tasks/prompt.mjs';
 import { createHttpHandler } from '../transport/index.mjs';
-import { createComponentAgentEnvironment, registerComponents } from './components.mjs';
+import { registerComponents } from './components.mjs';
 import { registerSessionComponents } from './session-components.mjs';
 import { createCompactionManager } from '../application/tasks/compaction-jobs.mjs';
 import { createCodexLogin } from '../application/profiles/codex-login.mjs';
@@ -93,7 +92,6 @@ export async function startBackend({ ROOT, packedAssets }) {
 // The desktop app keeps the established store path so upgrades retain user data.
 // Running the backend directly (tests, tooling) requires an explicit data directory.
 if (process.env.FOX_DESKTOP !== '1' && !process.env.FOX_DATA_DIR) { console.error('FOX_DATA_DIR is required outside the desktop app'); process.exit(1); }
-const { agentEnv, systemAgentEnv, initializeAgentDirectories, local } = await createComponentAgentEnvironment();
 const DATA = process.env.FOX_DATA_DIR || path.join(os.homedir(), '.fox-cli-manager');
 lockStore(DATA);
 const processes = createProcessManager(DATA);
@@ -101,6 +99,10 @@ const spawn = processes.spawn;
 const logRuntime = createRuntimeLog(DATA);
 logRuntime({ source: 'backend', event: 'started', pid: process.pid });
 const runtimes = new RuntimeManager(DATA);
+const {
+  agentEnv, systemAgentEnv, initializeAgentDirectories,
+  toolsService, mountedPathResolver, toolSettings, toolCatalogFields, mountContexts, componentRoutes, availability,
+} = await registerComponents({ ROOT, DATA, runtimes });
 const STORE = path.join(DATA, 'instances.json');
 const PORT = Number(process.env.PORT ?? 4177);
 const profileState = createProfileState(readJson(STORE, []));
@@ -116,31 +118,20 @@ runtimes.inUse = (name, systemBinary) => [acpProcesses, loginProcesses, proxyPro
     binary.startsWith(path.join(runtimes.root, name) + path.sep) || (Boolean(sys) && binary === sys)
   );
 }));
-const promptKey = (id, sid) => `${id}:${sid}`;
-const activeSessionIds = id => runner.list(id).filter(task => task.kind === 'prompt').map(task => task.sessionId);
-const hasActivePrompt = (id, sid) => activeSessionIds(id).some(sessionId => sid === undefined || sessionId === sid);
 let queueService;
-const providerTurns = createProviderTurnTracker({
-  keyFor: promptKey,
-  currentRunner: () => runner,
-  onSettled(key) {
-    cancellingPrompts.delete(key);
-    checkpointConversations();
-  },
+const {
+  runner, promptKey, cancellingPrompts, activeSessionIds, hasActivePrompt, trackProviderTurn, stopReply,
+} = createSessionExecution({
+  acquire: id => runtimeResources.acquire(id),
+  publish,
+  publishReply: reply => publishEvent(SESSION_REPLY_STREAM, 'reply', reply),
+  checkpoint: () => checkpointConversations(),
+  taskChanged: task => queueService?.taskChanged(task),
+  cancel: (id, sessionId, taskId) => actions.tasks({ operation: 'cancel', id, input: { sessionId, taskId } }),
 });
-const runner = createSessionRunner({ acquire: id => runtimeResources.acquire(id), onChange(task) {
-  if (task.kind === 'prompt') {
-    publish(task.profileId, 'activity', { sessionId: task.sessionId, running: task.status === 'running' });
-  }
-  if (showsSessionActivity(task)) publishEvent(SESSION_REPLY_STREAM, 'reply', sessionReplyStatus(task));
-  publish(task.profileId, 'task', task);
-  if (task.status !== 'running') providerTurns.resume(task.profileId, task.sessionId);
-  queueService?.taskChanged(task);
-} });
 
 const compactWaiters = new Map();
 const permissionRequests = new Map();
-const cancellingPrompts = new Set();
 const conversationState = createConversationState();
 const { sessions, conversations } = conversationState; // Durable conversations; runtime connection and archive state are independent.
 const diagnostics = new Map();
@@ -165,7 +156,7 @@ const compaction = createCompactionManager({
   activity: (id, sid) => acpProcesses.get(id)?.compactionActivity?.(sid),
 });
 
-const { checkProxyConfig, startProxy, applyProxy, assertProxy, proxyDiagnostics, forgetProxyDiagnostics } = createProxyManager({ createProxyDiagnostics, parseProxy, waitForPort, findLoopbackPort, configStorage: createProxyConfigStorage(DATA), runtimes, spawn, ensureProfile, proxyProcesses, proxyDefaults, publish, logRuntime,
+const { validateProxyUpgrade, checkProxyConfig, startProxy, applyProxy, assertProxy, proxyDiagnostics, forgetProxyDiagnostics } = createProxyManager({ createProxyDiagnostics, parseProxy, waitForPort, findLoopbackPort, configStorage: createProxyConfigStorage(DATA), runtimes, spawn, ensureProfile, proxyProcesses, proxyDefaults, publish, logRuntime,
   onFailure: (id, error) => {
     stopChild(acpProcesses, id, 'SIGKILL'); stopChild(loginProcesses, id, 'SIGKILL');
     markDisconnected(id);
@@ -173,18 +164,8 @@ const { checkProxyConfig, startProxy, applyProxy, assertProxy, proxyDiagnostics,
     publish(id, 'status', { status: 'stopped', loginPending: false, error: error.message });
   },
 });
-runtimes.beforeActivate = async (name, binaryPath, version) => {
-  if (name !== 'sing-box') return;
-  const checked = new Set();
-  for (const item of instances.values()) {
-    if (!item.proxyUri || checked.has(item.proxyUri)) continue;
-    checked.add(item.proxyUri);
-    try {
-      await checkProxyConfig(item, parseProxy(item.proxyUri), binaryPath);
-    } catch (error) {
-      throw new Error(`新版 sing-box (${version}) 与现有代理配置不兼容，已保留旧版以防断网：${error.message}`);
-    }
-  }
+runtimes.beforeActivate = (name, binary, version) => {
+  if (name === 'sing-box') return validateProxyUpgrade(instances.values(), binary, version);
 };
 
 const { prepareKiro, startAcp, abortStart, refreshKiroModels, queryAntigravityUsage, deleteAntigravitySession, reconnectSession, starts } = createProviderRuntime({ checkWorkspace, createCcrClientAdapter, createCcrLaunchConfig, getCcrUsage, cachedCcrModels, claudeEnv, claudeSystemEnv, resolveClaude, createClaudeAdapter, createDeepseekAdapter, ccrOrigin, deepseekCredentials, discoverKiroModelTemplate, createSessionProcesses, readCliLogs, createCcrModelDiscovery, createCodexAdapter, createSimulation, restorePendingKiroCredentials, initializeAgentDirectories, executableSearchPath, realUserHome, systemAgentEnv, resolveSystemBinary, antigravityAcpArgs, antigravityEnv, configureAntigravitySessions, backgroundGuidance, deleteAntigravityConversation, readAntigravityUsage, resolveAntigravity,  ensureProfile, runtimes, spawn, importingProfiles, acpProcesses, proxyProcesses, loginProcesses, sessions, conversations, initializations, diagnostics, kiroModels, kiroModelRefreshes, applyProxy, assertProxy, stopChild, markDisconnected, handleAcpLine, permissionRequests, compactWaiters, rpc, providerSessions, publish, rejectPending, rememberModelCatalog: (provider, data) => rememberModelCatalog(provider, data), requireSessionCapability,
@@ -192,7 +173,7 @@ const { prepareKiro, startAcp, abortStart, refreshKiroModels, queryAntigravityUs
   checkpointProviderEvents: () => checkpointConversations(),
   openProviderMcp: durableTasks && ((id, sessionId) => durableLaunch.forMcp(id, sessionId)),
   startProviderTask: durableTasks && ((id, sid, declaration, signal) => durableLaunch.startForProvider(id, sid, declaration, signal)),
-  trackProviderTurn: providerTurns.track,
+  trackProviderTurn,
   logRuntime,
 });
 
@@ -246,20 +227,10 @@ const lifecycle = createSessionLifecycle({ durableTasks, projectStorage: createP
   onArchived: (id, sid) => queueService?.pause(id, sid),
   onRemoved: (id, sid) => { queueService?.forget(id, sid); promptHistoryStore.remove(id, undefined, sid); sessionComponents?.onRemoved?.(id, sid); },
 });
-const { toolsService, toolSettings, toolCatalogFields, mountContexts, componentRoutes, availability } = await registerComponents({ ROOT, DATA, runtimes, local });
 const sessionService = createSessionService({ newWorkspace, normalizeDirectory, ensureWorkspace, discardEmptyWorkspace, lifecycle, startAcp, providerSessions, conversations, sessions, sessionRegistry, saveSessionRegistry, rememberSession, saveConversations, publish, saveProfile: save, getDefaultTools: toolsService.getDefaultTools,
   hasRetainedBackground: (id, sid) => Boolean(durableTasks?.list(id, sid).length ||
     acpProcesses.get(id)?.listBackgroundTasks?.(sid)?.length),
-  async stopReply(id, sessionId) {
-    const task = runner.list(id).find(task => task.sessionId === sessionId);
-    if (task && ['prompt', 'compact'].includes(task.kind)) {
-      const stopped = await actions.tasks({ operation: 'cancel', id, input: { sessionId, taskId: task.taskId } });
-      if (stopped.status >= 400 && runner.busy(id, sessionId) && stopped.value.code !== 'task_changed') {
-        throw new Error(stopped.value.error);
-      }
-    }
-    await runner.wait(id, sessionId);
-  },
+  stopReply,
 });
 const modeService = createModeService({ runner, conversations, lifecycle, reconnectSession, rpc });
 const modelService = createModelService({ runner, conversations, providerSessions, save, publish, lifecycle, reconnectSession, saveConversations });
@@ -315,7 +286,7 @@ const backendDependencies = {
   ROOT, DATA, profileFiles, transferReferences, transferContextPlan, sharedWorkspace, newWorkspace, instances, streams, loginProcesses, proxyProcesses, acpProcesses, activeSessionIds, formDefaults, importingProfiles, instanceHome, ensureProfile, save, appSettings, SETTINGS_STORE, lifecycle, runtimeResources, runtimes, prepareKiro, applyProxy, cleanupAttachments, importProfile, conversations, sessions, saveConversations, sanitize, startAcp, abortStart, kiroModelRefreshes, kiroModels, rpc, rejectPending, hasActivePrompt, markDisconnected, publish, rememberSession, sessionRegistry, saveSessionRegistry, stopAcpAndWait, compactWaiters, starts, codexLogin, checkProxyConfig, startLogin, stopChild, initializations, reconnectSession, operation, promptKey, cancellingPrompts, notify, settleCancelledPrompt, permissionRequests, answerPermission, compaction, diagnostics, proxyDefaults, startProxy, managedWorkspace, cleanupWorkspace, runner, promptBlocks, promptService, modelService, modeService, compactService, sessionService, providerSessions, queueService, proxyDiagnostics, forgetProxyDiagnostics
 };
 const eventStreams = createEventStreams({ streams, runtimeResources, eventPackets, exists: id => instances.has(id) });
-const actions = createBackendActions({ ...backendDependencies, listTools: toolsService.listForPrompt, readAttachmentReferences: conversationPersistence.readAttachmentReferences, toolSettings, mountContexts, agentEnv, closeStreams: eventStreams.close });
+const actions = createBackendActions({ ...backendDependencies, mountedPathResolver, readAttachmentReferences: conversationPersistence.readAttachmentReferences, toolSettings, mountContexts, agentEnv, closeStreams: eventStreams.close });
 const queries = createBackendQueries({ thresholdRevision, cliThreshold, ...backendDependencies, defaultImportPath: os.homedir(), machineId: machineSeed() });
 const promptHistory = createPromptHistoryActions({ store: promptHistoryStore, instances });
 const httpDrain = createHttpDrain(createHttpHandler({
@@ -329,6 +300,7 @@ const httpDrain = createHttpDrain(createHttpHandler({
 }));
 const server = http.createServer(httpDrain.handle);
 const HOST = process.env.HOST || '127.0.0.1';
+await queueService.start();
 server.listen(PORT, HOST, () => {
   console.log(`FOX_READY:${server.address().port}${accessToken ? `:${accessToken}` : ''}`);
   checkpointConversations();

@@ -176,6 +176,22 @@ try {
   lost = true;
   await transferPage.getByText('授权任务已失效，请重新发起授权').waitFor({ state: 'attached' });
   assert.equal(await oauthBox.count(), 0);
+  // A provider import and a different provider's setup can fail independently.
+  await transferPage.route('**/cloud-tools/elevenlabs-settings.js', route => route.abort());
+  await transferPage.route('**/cloud-tools/featurize-settings.js', route => route.fulfill({
+    contentType: 'text/javascript',
+    body: 'export function mount({ section }) { section.innerHTML = "<button>partial</button>"; throw Error("fixture"); }',
+  }));
+  await transferPage.reload();
+  await transferPage.locator('#messages .message.user').filter({ hasText: '组件开关前的历史' }).waitFor();
+  assert.equal(await transferPage.locator('#elevenlabs-config-section, #featurize-config-section').count(), 0);
+  assert.equal(await transferPage.locator('#compshare-save-btn, #gsc-status').count(), 2);
+  const save = transferPage.waitForRequest(req => req.url().endsWith('/api/tools/compshare-config') && req.method() === 'PUT');
+  await transferPage.locator('#compshare-public-key').evaluate(input => input.value = 'id');
+  await transferPage.locator('#compshare-private-key').evaluate(input => input.value = 'secret');
+  await transferPage.locator('#compshare-save-btn').dispatchEvent('click');
+  assert.deepEqual((await save).postDataJSON(), { publicKey: 'id', privateKey: 'secret' });
+  assert.deepEqual(startupErrors, []);
   await transferPage.close();
   await mountPage.addInitScript(() => localStorage.setItem('fox:ui:video-tools', '1'));
   const other = await request(`${profile}/sessions`, 'POST', {});

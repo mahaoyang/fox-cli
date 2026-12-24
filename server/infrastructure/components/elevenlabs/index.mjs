@@ -5,6 +5,7 @@ import {
   resolveSingboxBinary,
 } from '../../../../vendor/elevenlabs/core.mjs';
 import {
+  elevenlabsAgentEnv,
   getElevenLabsConfig,
   exportElevenLabsConfig,
   saveElevenLabsConfig,
@@ -14,7 +15,7 @@ import {
 import { describeBundledTool, publishBundledFiles } from '../shared/bundled-skill.mjs';
 import { createElevenLabsRoutes } from './routes.mjs';
 
-export { elevenlabsAgentEnv } from './accounts.mjs';
+export { elevenlabsAgentEnv };
 
 const BUILTIN_ELEVENLABS_ID = 'builtin:elevenlabs';
 
@@ -37,6 +38,7 @@ export function createElevenLabsComponent({ ROOT = '', DATA, runtimes = null } =
     return checkHy2ProxyConfig(outbound, { singboxPath: bin, tempDir: proxyTempDir });
   };
   return {
+    extendEnvironment: elevenlabsAgentEnv,
     id: BUILTIN_ELEVENLABS_ID,
     route: createElevenLabsRoutes({ proxyPool, checkProxy, tempDir: proxyTempDir }),
     describe: () => describeBundledTool({

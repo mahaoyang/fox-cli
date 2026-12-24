@@ -75,6 +75,8 @@ try {
   }, {profile:instance.id, background});
   await waitForAsync(page, async () => (await (await fetch('/api/state')).json()).instances[0].activeSessionIds.length === 4, null, {timeout:3000});
   assert.deepEqual(accepted, [202,202,202,202]);
+  // Chromium's Resource Timing buffer can already be full after the module graph loads.
+  const bufferFilled = page.waitForResponse(response => prefetches.length === 2 && response === prefetches[1]);
   const switchStarted = performance.now();
   const first = page.waitForResponse(response => response.url().endsWith('/select-session') &&
     response.request().postDataJSON()?.sessionId === long.sessionId && response.request().postDataJSON().connect === false);
@@ -86,7 +88,7 @@ try {
   const firstVisibleMs = performance.now() - switchStarted;
   const initialBytes = Buffer.byteLength(JSON.stringify(initial));
   assert.ok(initialBytes < 32 * 1024, 'page transfer stays bounded');
-  await page.waitForFunction(() => performance.getEntriesByType('resource').filter(e => e.name.includes('session-transcript') && e.name.includes('before=')).length === 2);
+  assert.equal(await (await bufferFilled).finished(), null);
   assert.equal(prefetches.length, 2, 'the buffer fills two pages before scrolling');
   assert.equal(await page.getByText(/^message 29872:/).count(), 0, 'prefetch leaves the older page offscreen');
   const box = page.locator('#messages');

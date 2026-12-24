@@ -129,3 +129,11 @@ assert.equal(input.value, 'current new draft\n\nolder new draft');
 assert.equal(options.resources.get('first:@new').draft, '');
 await options.resources.flush();
 console.log('PASS: drafts, queue edits, reload, new-session migration, deletion and profile isolation');
+
+let scanned = 0;
+for (let i = 0; i < 1000; i++) store.promptQueues.set('other:' + i, [{ id: 'test', get text() { scanned++; return 'unused'; } }]);
+input.value = 'one draft changed';
+store.saveDraft();
+assert.equal(scanned, 0, 'typing must not read unrelated queues');
+assert.equal(options.resources.get('second:@new').draft, input.value);
+await options.resources.flush();

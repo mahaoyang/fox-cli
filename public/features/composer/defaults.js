@@ -1,3 +1,4 @@
+import { toast } from '../../ui/dom.js';
 import { api } from '../../core/api.js';
 import { sessionCreationSettings, liveSettingPatch } from '../../../shared/policies/settings.js';
 import { effortOption } from '../../../shared/policies/reasoning.js';
@@ -59,4 +60,13 @@ export function createComposerDefaults({ state, selected, resources, render }) {
     applyThreshold(provider, settings.tools[provider].threshold, settings.tools[provider].thresholdRevision);
   }
   return { applyThreshold, saveThreshold, remember, reset, flush, refresh, accept };
+}
+
+export function bindDefaultsReset(button, defaults, renderUsage) {
+  button.onclick = async () => {
+    button.disabled = true;
+    try { await defaults.reset(); }
+    catch (error) { toast(error, { prefix: '重置失败：', suffix: '' }); }
+    finally { renderUsage(); }
+  };
 }

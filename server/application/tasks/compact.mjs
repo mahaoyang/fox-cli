@@ -1,3 +1,4 @@
+import { compactJob } from './compaction-jobs.mjs';
 import { appendHistory } from '../../domain/history.mjs';
 import { ApplicationError } from '../../../shared/contracts/errors.js';
 import { buildTransferContext } from '../sessions/transfer-context.mjs';
@@ -8,8 +9,8 @@ export function createCompactService({ transferReferences, runner, conversations
     const id = item.id, entry = conversations.get(id)?.get(sessionId);
     if (!entry || entry.archivedAt) throw new ApplicationError('请先选择可用会话');
     if (data.async && (typeof data.jobId !== 'string' || !/^[a-zA-Z0-9-]{1,80}$/.test(data.jobId))) throw new ApplicationError('无效压缩任务编号', { status: 400, code: 'invalid_input' });
-    const existing = compaction.get(id, sessionId);
-    if (data.async && existing?.jobId === data.jobId) return existing;
+    const existing = data.async && compactJob(runner.get(id, sessionId, data.jobId));
+    if (existing) return existing;
     if (lifecycle.isLocked(id, sessionId)) throw new ApplicationError('请等待当前任务完成');
     const task = runner.start(id, sessionId, 'compact', async () => {
       try {
@@ -39,7 +40,7 @@ export function createCompactService({ transferReferences, runner, conversations
         return outcome;
       } finally { compaction.clearCancel?.(id, sessionId); }
     }, { taskId: data.async ? data.jobId : data.requestId });
-    if (data.async) return compaction.start(id, sessionId, data.jobId, () => task.promise);
+    if (data.async) return compactJob(task);
     return task.promise;
   }
   return { run };

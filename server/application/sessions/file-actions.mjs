@@ -1,7 +1,7 @@
 import { actionResult } from '../result.mjs';
 import { readMounts } from '../../domain/session-mounts.mjs';
 
-export function createSessionFileActions({ listTools, openInFileManager, addFile, searchFiles, previewFile, DATA, lifecycle, conversations, saveConversations }) {
+export function createSessionFileActions({ mountedPathResolver, openInFileManager, addFile, searchFiles, previewFile, DATA, lifecycle, conversations, saveConversations }) {
   return async ({ operation: command, input = {}, query = new URLSearchParams(), id, item }) => {
       if (['search-files', 'preview-file', 'add-file'].includes(command)) {
         const entry = conversations.get(id)?.get(query.get('sessionId'));
@@ -24,11 +24,11 @@ export function createSessionFileActions({ listTools, openInFileManager, addFile
         const entry = conversations.get(id)?.get(data.sessionId);
         if (data.target === 'path') {
           if (!entry) return actionResult(400, { error: '会话不存在' });
-          const { selectedTools, contexts } = readMounts(entry.workState?.mounts);
+          const mounts = readMounts(entry.workState?.mounts);
           try {
             await openInFileManager(data.path, {
               cwd: entry.cwd, hints: data.hints, sessionHints: data.sessionHints, openFile: data.open === 'file',
-              episode: { selectedTools, listTools, channelId: contexts['channel-bridge']?.channelId },
+              resolveMountedPath: mountedPathResolver?.(mounts),
             });
           } catch (error) {
             if (!error.candidates) throw error;

@@ -1,6 +1,7 @@
 import { beginConnection } from '../../core/connection-state.js';
 import { $, toast } from '../../ui/dom.js';
 import { api } from '../../core/api.js';
+import { createHistorySnapshot } from '../history/snapshot.js';
 import { createHistoryPageBuffer } from '../history/page-buffer.js';
 import { createHistoryRestoreQueue } from '../history/restore-queue.js';
 import { createSessionMessageCache } from '../conversation/session-message-cache.js';
@@ -11,6 +12,22 @@ export function createSessionLoading({ acceptInit, acceptSession, applyPendingMo
   const historyQueue = createHistoryRestoreQueue({ showHistoryLoading });
   const messageCache = createSessionMessageCache({ maxEntries: 8, maxBytes: 12 * 1024 * 1024 });
   let transcript, buffer;
+  function readPage(sessionId, historyVersion) {
+    const query = new URLSearchParams({ sessionId, page: '1' });
+    if (historyVersion) query.set('historyVersion', historyVersion);
+    return api(`/api/instances/${selected().id}/session-transcript?${query}`, 'GET', undefined, { signal: conversationScope.signal() });
+  }
+  const history = createHistorySnapshot({ currentView: conversationScope.capture, readPage });
+  async function recoverTranscript() {
+    const sessionId = selected()?.sessionId;
+    if (!sessionId) return;
+    const current = conversationScope.capture();
+    const snapshot = await history.read(sessionId, () => readPage(sessionId, transcript?.historyVersion));
+    if (current() && Array.isArray(snapshot.events)) {
+      replaceHistory(snapshot);
+      renderMessages();
+    }
+  }
   function closeBuffer() { buffer?.close(); buffer = undefined; }
   function hasEarlierHistory() { return transcript?.source === state.messages && !!buffer?.more; }
   function setupBuffer(item, sessionId) {
@@ -49,6 +66,7 @@ export function createSessionLoading({ acceptInit, acceptSession, applyPendingMo
     }
   }
   function restoreTranscript(entry, item, sessionId) {
+    if (entry.superseded) return;
     const previousContext = Array.isArray(entry.events) ? null : transcript?.contextUsage;
     transcript = { ...transcript, key: cacheKey(item.id, sessionId), historyVersion: entry.historyVersion,
       contextUsage: entry.contextUsage === undefined ? previousContext : entry.contextUsage };
@@ -66,6 +84,10 @@ export function createSessionLoading({ acceptInit, acceptSession, applyPendingMo
       setupBuffer(item, sessionId);
     }
     if (transcript.contextUsage !== undefined) { setContextUsage(transcript.contextUsage, { invalidate: true }); renderUsage(); }
+    if (entry.tail?.length) {
+      replayHistory(entry.tail);
+      if (saved) saved.historyVersion = entry.tail.at(-1).historyVersion || entry.historyVersion;
+    }
   }
   function invalidateSession(profileId, sessionId) { messageCache.delete(cacheKey(profileId, sessionId)); }
   function hasSessionLoad(profileId) { return [...sessionLoads.keys()].some(key => key.startsWith(`${profileId}:`)); }
@@ -126,7 +148,7 @@ export function createSessionLoading({ acceptInit, acceptSession, applyPendingMo
         setContextUsage(null);
         renderSessions(); renderMessages(); rememberActiveTab();
       },
-      read: signal => api(`/api/instances/${profileId}/select-session`, 'POST', { sessionId, connect: false, historyPage: true, historyVersion: cached?.historyVersion }, { signal, timeout: 15000 }),
+      read: signal => history.read(sessionId, () => api(`/api/instances/${profileId}/select-session`, 'POST', { sessionId, connect: false, historyPage: true, historyVersion: cached?.historyVersion }, { signal, timeout: 15000 })),
       commit(entry) {
         initialization = entry.init;
         resources.accept(key, entry.workState || {});
@@ -152,9 +174,9 @@ export function createSessionLoading({ acceptInit, acceptSession, applyPendingMo
     // A slow native restore may continue on the server. Release this window's
     // connection when navigation supersedes it, just as for the history read.
     const signal = conversationScope.signal();
-    const connected = await api(`/api/instances/${profileId}/select-session`, 'POST', {
+    const connected = await history.read(sessionId, () => api(`/api/instances/${profileId}/select-session`, 'POST', {
       sessionId, connect: true, historyPage: true, deferRestore, historyVersion: currentVersion,
-    }, { signal }).catch(error => { if (!signal.aborted) throw error; });
+    }, { signal })).catch(error => { if (!signal.aborted) throw error; });
     if (!isCurrent()) return;
     if (connected.init) acceptInit(connected.init);
     acceptSession(connected.session);
@@ -185,14 +207,20 @@ export function createSessionLoading({ acceptInit, acceptSession, applyPendingMo
     if (!state.focus) { resetLogin(); restoreLogin(); }
     if (state.focus === id) state.focus = null;
     syncFocusEvents();
-    const item = selected();
-    if (item) {
-      const loading = loadSession(item.sessionId);
-      const current = conversationScope.capture();
-      void loading.then(() => { if (current()) void refreshCredits(); })
-        .catch(error => { if (current()) toast(error); });
-    }
+    void connectSelected();
     render();
   }
-  return { hasEarlierHistory, loadEarlierHistory, replaceHistory, currentHistoryVersion: () => transcript?.historyVersion, sessionLoads, hasSessionLoad, loadSession, selectInstance, invalidateSession, messageCache };
+  async function connectSelected() {
+    const item = selected();
+    if (!item) return;
+    const loading = loadSession(item.sessionId);
+    const current = conversationScope.capture();
+    try {
+      await loading;
+      if (current()) void refreshCredits();
+    } catch (error) {
+      if (current()) toast(error);
+    }
+  }
+  return { history, recoverTranscript, connectSelected, hasEarlierHistory, loadEarlierHistory, replaceHistory, currentHistoryVersion: () => transcript?.historyVersion, sessionLoads, hasSessionLoad, loadSession, selectInstance, invalidateSession, messageCache };
 }

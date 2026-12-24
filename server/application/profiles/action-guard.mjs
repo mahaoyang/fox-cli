@@ -1,6 +1,6 @@
 import { ApplicationError } from '../../../shared/contracts/errors.js';
 
-const readOnly = new Set(['clear-preview', 'get-task', 'model-options', 'get-defaults', 'proxy-diagnostics', 'proxy-exit', 'search-files', 'preview-file', 'session-preview', 'session-transcript', 'export-sessions', 'history-search', 'history']);
+const readOnly = new Set(['clear-preview', 'read-work-state', 'get-task', 'model-options', 'get-defaults', 'proxy-diagnostics', 'proxy-exit', 'search-files', 'preview-file', 'session-preview', 'session-transcript', 'export-sessions', 'history-search', 'history']);
 
 export function guardProfileActions({ instances, lifecycle, importingProfiles, interruptConnection }, execute, group) {
   return async request => {

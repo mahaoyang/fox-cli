@@ -24,18 +24,48 @@ export function createQueueService({
   });
   const keyFor = (id, sid) => `${id}:${sid}`;
   const get = (id, sid) => conversations.get(id)?.get(sid);
-  function state(id, sid) {
+  function requireSession(id, sid, allowArchived = false) {
+    const entry = get(id, sid);
+    if (!entry || (!allowArchived && entry.archivedAt)) throw new ApplicationError('会话已关闭或不存在，请重新选择会话', { status: 404, code: 'session_unavailable' });
+    return entry;
+  }
+  function owns(id, sid, control) {
+    return control && controllers.get(keyFor(id, sid)) === control && get(id, sid) === control.entry && !control.entry.archivedAt;
+  }
+  function state(id, sid, allowArchived = false) {
     const key = keyFor(id, sid);
+    const entry = requireSession(id, sid, allowArchived);
+    const previous = controllers.get(key);
+    if (previous && previous.entry !== entry) drop(id, sid);
     if (!controllers.has(key)) {
-      const entry = get(id, sid);
-      recoverReservations(entry?.workState);
-      const control = { enabled: entry?.workState?.queueEnabled !== false, draining: false, pauseReason: entry?.workState?.queueEnabled === false ? 'user' : null, editing: false, editingId: null, editToken: null, wake: null, pendingAutoCompact: null };
+      const control = { entry, enabled: entry.workState?.queueEnabled !== false, draining: false, pauseReason: pausedReason(entry.workState), editing: false, editingId: null, editToken: null, wake: null, pendingAutoCompact: null };
       controllers.set(key, control);
       if (!profiles.has(id)) profiles.set(id, new Map());
       profiles.get(id).set(sid, control);
-      if (control.enabled && entry && !entry.archivedAt && entry.workState?.queue?.length) waitForLifecycle(id, sid, control);
     }
     return controllers.get(key);
+  }
+  // Recover ambiguous reservations durably before allowing any new dispatch.
+  async function start() {
+    const ready = [];
+    let changed = false;
+    for (const [id, sessions] of conversations) {
+      if (!instances.has(id) || instances.get(id).archived) continue;
+      for (const [sid, entry] of sessions) {
+        const work = entry.workState;
+        if (work?.queueRunning || work?.queueSteering) {
+          recoverReservations(work);
+          work.revision = (work.revision || 0) + 1;
+          changed = true;
+        }
+        if (!entry.archivedAt && work?.queueEnabled !== false && work?.queue?.length) ready.push([id, sid]);
+      }
+    }
+    if (changed) await saveConversations();
+    for (const [id, sid] of ready) waitForLifecycle(id, sid, state(id, sid));
+  }
+  function pausedReason(work) {
+    return work?.queueEnabled === false ? work.queuePauseReason || 'user' : null;
   }
   function drop(id, sid) {
     const control = controllers.get(keyFor(id, sid));
@@ -46,8 +76,12 @@ export function createQueueService({
     if (!profile?.size) profiles.delete(id);
   }
   function snapshot(id, sid) {
-    const control = state(id, sid);
-    return { generation, revision: versions.get(id)?.get(sid) || 0, sessionId: sid, enabled: control?.enabled === true, draining: Boolean(control?.draining || control?.steering), pauseReason: control?.pauseReason || null, workState: get(id, sid)?.workState || {} };
+    const entry = get(id, sid), active = controllers.get(keyFor(id, sid));
+    const control = active?.entry === entry ? active : null;
+    const workState = entry?.workState || {};
+    return { generation, revision: versions.get(id)?.get(sid) || 0, sessionId: sid,
+      enabled: control?.enabled ?? workState.queueEnabled !== false, draining: Boolean(control?.draining || control?.steering),
+      pauseReason: control?.pauseReason || pausedReason(workState), workState };
   }
   function emit(id, sid) {
     if (!versions.has(id)) versions.set(id, new Map());
@@ -59,8 +93,9 @@ export function createQueueService({
     if (!entry) return;
     entry.workState ||= {};
     entry.workState.revision = (entry.workState.revision || 0) + 1;
+    const control = controllers.get(keyFor(id, sid));
     await saveConversations();
-    if (get(id, sid) === entry) emit(id, sid);
+    if (get(id, sid) === entry && controllers.get(keyFor(id, sid)) === control) emit(id, sid);
   }
   function editingNext(control, entry) {
     return control.editing && (!control.editingId || entry?.workState?.queue?.[0]?.id === control.editingId);
@@ -70,14 +105,14 @@ export function createQueueService({
     if (control.wake) return;
     control.wake = setTimeout(() => {
       control.wake = null;
-      if (controllers.get(keyFor(id, sid)) === control) void drain(id, sid);
+      if (owns(id, sid, control)) void drain(id, sid, control);
     }, 250).unref();
   }
   // An open editor renews its lock. A page that was reloaded or crashed cannot, so its lock lapses.
   function leaseEdit(id, sid, control) {
     clearTimeout(control.editLease);
     control.editLease = setTimeout(() => {
-      if (controllers.get(keyFor(id, sid)) === control && control.editing) finishEditing(id, sid, control.editToken);
+      if (owns(id, sid, control) && control.editing) finishEditing(id, sid, control.editToken);
     }, editLeaseMs).unref();
   }
   function renewEditing(id, sid, commandId = null, editToken = null) {
@@ -87,16 +122,19 @@ export function createQueueService({
     else if (control.editToken === editToken) leaseEdit(id, sid, control);
   }
   function pause(id, sid, reason = 'user', commandId = null, editToken = null) {
-    const control = state(id, sid);
-    const entry = get(id, sid);
-    if (entry?.workState) delete entry.workState.queueRetryAt;
+    const control = state(id, sid, reason === 'user');
+    const entry = control.entry;
+    if (entry.workState) delete entry.workState.queueRetryAt;
     if (reason === 'editing') {
       control.editingId = commandId; control.editToken = editToken;
       control.editing = true;
       leaseEdit(id, sid, control);
-      if (control.pauseReason !== 'user') control.pauseReason = editingNext(control, entry) ? 'editing' : null;
-    } else { control.enabled = false; control.pauseReason = 'user';
-      if (entry) { entry.workState ||= {}; entry.workState.queueEnabled = false; }
+      if (control.enabled) control.pauseReason = editingNext(control, entry) ? 'editing' : null;
+    } else {
+      control.enabled = false; control.pauseReason = 'user';
+      entry.workState ||= {};
+      entry.workState.queueEnabled = false;
+      delete entry.workState.queuePauseReason;
     }
     emit(id, sid);
   }
@@ -104,18 +142,17 @@ export function createQueueService({
     for (const [sid, entry] of conversations.get(id) || []) {
       if (entry.archivedAt) continue;
       const control = profiles.get(id)?.get(sid);
-      if (control?.enabled || control?.draining || control?.steering) pause(id, sid);
+      if (control?.enabled || control?.draining || control?.steering || (!control && entry.workState?.queue?.length && entry.workState.queueEnabled !== false)) pause(id, sid);
     }
   }
   function resume(id, sid) {
-    const entry = get(id, sid);
-    if (!entry || entry.archivedAt) throw new ApplicationError('会话已关闭或不存在，请重新选择会话', { code: 'session_unavailable' });
+    const entry = requireSession(id, sid);
     const control = state(id, sid);
     if (entry.workState) delete entry.workState.queueRetryAt;
     control.enabled = true; control.pauseReason = null;
-    entry.workState ||= {}; entry.workState.queueEnabled = true;
+    entry.workState ||= {}; entry.workState.queueEnabled = true; delete entry.workState.queuePauseReason;
     emit(id, sid);
-    void drain(id, sid);
+    void drain(id, sid, control);
     return snapshot(id, sid);
   }
   function finishEditing(id, sid, editToken = null) {
@@ -125,7 +162,7 @@ export function createQueueService({
     control.editing = false; control.editingId = null; control.editToken = null;
     if (control.pauseReason === 'editing') control.pauseReason = null;
     emit(id, sid);
-    if (control.enabled) void drain(id, sid);
+    if (control.enabled) void drain(id, sid, control);
     return snapshot(id, sid);
   }
   function evaluateAutoCompaction(task, control) {
@@ -162,7 +199,7 @@ export function createQueueService({
     const inserted = evaluateAutoCompaction(task, control);
     if (!inserted || control.draining) return false;
     const { profileId: id, sessionId: sid } = task;
-    void persist(id, sid).then(() => drain(id, sid)).catch(error => {
+    void persist(id, sid).then(() => drain(id, sid, control)).catch(error => {
       publish(id, 'queue-attention', { sessionId: sid, message: `队列保存失败：${error.message}` });
     });
     return true;
@@ -173,7 +210,9 @@ export function createQueueService({
   }
   function taskChanged(task) {
     if (task.status === 'running') return;
-    const control = get(task.profileId, task.sessionId) ? state(task.profileId, task.sessionId) : null;
+    const entry = get(task.profileId, task.sessionId);
+    if (!entry || entry.archivedAt) return;
+    const control = state(task.profileId, task.sessionId);
     if (task.kind === 'compact' && control?.pendingAutoCompact) {
       // Whether it succeeded or failed, the latest action was a compression
       // attempt. That is the other explicit rejection condition.
@@ -184,7 +223,7 @@ export function createQueueService({
     // A CLI terminal result is not a user stop. Only the explicit stop action
     // records that intent; all other results hand off to the next pending item.
     if (!control.enabled || control.draining || !get(task.profileId, task.sessionId)?.workState?.queue?.length) return;
-    queueMicrotask(() => { void drain(task.profileId, task.sessionId); });
+    queueMicrotask(() => { void drain(task.profileId, task.sessionId, control); });
   }
   async function steerPending(item, sid, entry, control) {
     const id = item.id, first = entry.workState.queue[0];
@@ -198,7 +237,7 @@ export function createQueueService({
     if (control.steerRetry?.until > Date.now()) return;
     if (!turn || (control.rejectedTurn === turn.taskId && control.rejectedHead === first.id)) return;
     const { command, entries, ids, pending } = nextBatch(entry.workState.queue, control.editingId);
-    const canSend = () => control.enabled && get(id, sid) === entry && !entry.archivedAt &&
+    const canSend = () => control.enabled && owns(id, sid, control) &&
       !lifecycle.isLocked(id, sid) && active()?.taskId === turn.taskId;
     const pendingHeadId = pending[0]?.id;
     control.steering = true;
@@ -223,7 +262,7 @@ export function createQueueService({
           setTimeout(() => {
             // The timer can fire just before the wall clock reaches the deadline, so it lifts the wait itself.
             retry.until = 0;
-            if (controllers.get(keyFor(id, sid)) === control) void drain(id, sid);
+            if (owns(id, sid, control)) void drain(id, sid, control);
           }, STEER_RETRY_MS).unref();
           return;
         }
@@ -254,20 +293,20 @@ export function createQueueService({
         queue.splice(priority ? 1 : 0, 0, ...entries);
       }
       try {
-        if (get(id, sid) === entry) await persist(id, sid);
+        if (owns(id, sid, control)) await persist(id, sid);
       } catch (error) {
         publish(id, 'queue-attention', { sessionId: sid, message: error.message });
       }
       control.steering = false;
-      if (get(id, sid) === entry) {
+      if (owns(id, sid, control)) {
         emit(id, sid);
-        if (control.enabled && entry.workState.queue?.length) void drain(id, sid);
+        if (control.enabled && entry.workState.queue?.length) void drain(id, sid, control);
       }
     }
   }
-  async function drain(id, sid) {
-    const control = state(id, sid), item = instances.get(id), entry = get(id, sid);
-    if (!control.enabled || control.steering) return;
+  async function drain(id, sid, control) {
+    if (!owns(id, sid, control) || !control.enabled || control.steering) return;
+    const item = instances.get(id), entry = control.entry;
     // A queued prompt can itself be the active turn. Its drain owns queueRunning
     // until completion, so steering uses an independent, durable reservation.
     if (runner.busy(id, sid)) {
@@ -280,7 +319,7 @@ export function createQueueService({
     control.draining = true;
     let unavailable = false;
     try {
-      while (control.enabled && !control.steering && item && entry && !entry.archivedAt && !runner.busy(id, sid)) {
+      while (owns(id, sid, control) && control.enabled && !control.steering && item && !runner.busy(id, sid)) {
         if (lifecycle.isLocked(id, sid)) {
           waitForLifecycle(id, sid, control);
           break;
@@ -303,7 +342,7 @@ export function createQueueService({
         const { command, entries, ids, pending } = nextBatch(entry.workState.queue, control.editingId);
         entry.workState.queue = pending;
         entry.workState.queueRunning = command;
-        let consumed = false;
+        let consumed = false, dispatching = false;
         const accepted = () => {
           if (consumed) return;
           consumed = true;
@@ -316,17 +355,31 @@ export function createQueueService({
             publish(id, 'queue-attention', { sessionId: sid, message: `队列保存失败，等待重试：${error.message}` });
             break; // No dispatch: finally restores this item without consuming it.
           }
-          if (!control.enabled || lifecycle.isLocked(id, sid)) break;
-          if (entry.disconnected) { await startAcp(item); await reconnectSession(id, entry); }
+          if (!owns(id, sid, control) || !control.enabled || lifecycle.isLocked(id, sid)) break;
+          if (entry.disconnected) {
+            await startAcp(item);
+            if (!owns(id, sid, control) || !control.enabled) break;
+            await reconnectSession(id, entry);
+            if (!owns(id, sid, control) || !control.enabled) break;
+          }
           await applyPending(item, sid, entry);
-          if (!control.enabled || lifecycle.isLocked(id, sid)) break;
+          if (!owns(id, sid, control) || !control.enabled || lifecycle.isLocked(id, sid)) break;
+          dispatching = true;
           const completed = await execute(item, sid, entry, command, accepted, control);
           accepted();
           const task = runner.get?.(id, sid, command.id);
           const status = task?.status || (typeof completed === 'string' ? completed : completed ? 'succeeded' : 'stopped');
           recordResult(entry.workState, command, status, task?.error, task);
         } catch (error) {
-          if (get(id, sid) !== entry || (!consumed && lifecycle.isLocked(id, sid))) break;
+          if (!owns(id, sid, control) || (!consumed && lifecycle.isLocked(id, sid))) break;
+          if (!dispatching) {
+            if (control.enabled) {
+              control.enabled = entry.workState.queueEnabled = false;
+              control.pauseReason = entry.workState.queuePauseReason = 'preflight';
+              publish(id, 'queue-attention', { sessionId: sid, message: `队列已暂停，待发内容已保留：${error.message}` });
+            }
+            break;
+          }
           // This item gets one attempt. Keep its failure visible, consume it,
           // and advance without resubmitting the failed request.
           accepted();
@@ -344,29 +397,30 @@ export function createQueueService({
       unavailable = true;
       publish(id, 'queue-attention', { sessionId: sid, message: `队列暂不可执行：${error.message}` });
     } finally {
-      if (get(id, sid) === entry) {
+      if (owns(id, sid, control)) {
         try { await persist(id, sid); } catch (error) {
-          if (get(id, sid) === entry) publish(id, 'queue-attention', { sessionId: sid, message: `队列保存失败：${error.message}` });
+          if (owns(id, sid, control)) publish(id, 'queue-attention', { sessionId: sid, message: `队列保存失败：${error.message}` });
         }
       }
       control.draining = false;
-      if (get(id, sid) === entry) {
+      if (owns(id, sid, control)) {
         emit(id, sid);
         // Keep the controller through persistence so a concurrent resume can reuse it.
         const next = entry.workState?.queue?.[0];
         const waitingForAttachment = control.pauseReason === 'attachment' && hasPendingAttachments(next?.text);
         if (item && control.enabled && next && !entry.archivedAt && !editingNext(control, entry) && !waitingForAttachment && !runner.busy(id, sid)) {
           if (unavailable || lifecycle.isLocked(id, sid)) waitForLifecycle(id, sid, control);
-          else queueMicrotask(() => { void drain(id, sid); });
+          else queueMicrotask(() => { void drain(id, sid, control); });
         }
       }
     }
   }
   function workChanged(id, sid) {
-    if (!get(id, sid)) return;
+    const entry = get(id, sid);
+    if (!entry || entry.archivedAt) return;
     const control = state(id, sid);
     emit(id, sid);
-    if (control.enabled) void drain(id, sid);
+    if (control.enabled) void drain(id, sid, control);
   }
   function busy(id, sid) {
     const profile = profiles.get(id);
@@ -381,12 +435,16 @@ export function createQueueService({
   }
   function getTask(profileId, sessionId, taskId) {
     if (!taskId || !sessionId || !get(profileId, sessionId)) return null;
-    state(profileId, sessionId);
     return queueTask(get(profileId, sessionId).workState || {}, profileId, sessionId, taskId);
   }
   function list(id) {
-    for (const [sid, entry] of conversations.get(id) || []) if (!entry.archivedAt) state(id, sid);
-    return [...(profiles.get(id)?.keys() || [])].map(sid => { const { workState, ...runtime } = snapshot(id, sid); return { ...runtime, result: workState.lastQueueResult }; });
+    const queues = [];
+    for (const [sid, entry] of conversations.get(id) || []) {
+      if (entry.archivedAt) continue;
+      const { workState, ...runtime } = snapshot(id, sid);
+      queues.push({ ...runtime, workRevision: workState.revision || 0, result: workState.lastQueueResult });
+    }
+    return queues;
   }
-  return { workChanged, saveControl: persist, resume, pause, pauseProfile, finishEditing, renewEditing, snapshot, taskChanged, contextChanged, busy, forget, list, getTask };
+  return { start, requireSession, workChanged, saveControl: persist, resume, pause, pauseProfile, finishEditing, renewEditing, snapshot, taskChanged, contextChanged, busy, forget, list, getTask };
 }

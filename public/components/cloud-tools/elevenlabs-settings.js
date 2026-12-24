@@ -1,7 +1,20 @@
 import { api } from '../../core/api.js';
 import { downloadJson } from '../../ui/dom.js';
 import { extractHy2ProxyNodes } from '../../../shared/policies/proxy-config.js';
-import { mcpAccountConfig } from './cloud-transfer.js';
+
+export function mcpAccountConfig(config, id) {
+  const account = config.accounts.find(item => item.id === id);
+  if (!account?.oauth?.refresh_token && !account?.oauth?.access_token) {
+    throw new Error('账户授权已变更，请重新授权后导出');
+  }
+  const { label, oauth, proxy, enabled, expires_at } = account;
+  return {
+    mode: 'mcp',
+    mcp_url: config.mcp_url,
+    mcp_client_id: config.mcp_client_id || '',
+    accounts: [{ id, label, oauth, proxy, enabled, expires_at }],
+  };
+}
 
 function formatCompactNumber(value) {
   if (!Number.isFinite(value)) return '—';
@@ -24,9 +37,49 @@ function formatTierLabel(tier) {
 }
 
 // Account pool, MCP sign-in and per-account proxies.
-export function bindElevenLabsSettings($, transfers) {
-  const section = $('#elevenlabs-config-section');
-  if (!section) return;
+export function mount({ $, section, transfers }) {
+  section.innerHTML = `
+    <div class="cloud-provider-head">
+      <span>ElevenLabs <span id="elevenlabs-status" class="settings-note">未配置</span>
+      </span>
+      <div class="settings-action">
+        <button id="elevenlabs-refresh-btn" class="secondary-button small hidden" type="button" title="刷新全部账户额度与到期状态">刷新</button>
+        <button id="elevenlabs-import-btn" class="secondary-button small" type="button">导入</button>
+        <button id="elevenlabs-export-btn" class="secondary-button small hidden" type="button">导出</button>
+        <button id="elevenlabs-clear-btn" class="secondary-button small hidden" type="button">清空</button>
+      </div>
+    </div>
+    <div class="elevenlabs-mode-bar">
+      <div class="elevenlabs-mode-switch" role="radiogroup" aria-label="ElevenLabs 调用方式">
+        <button type="button" role="radio" aria-checked="false" data-el-mode="mcp">MCP</button>
+        <button type="button" role="radio" aria-checked="true" class="is-active" data-el-mode="api">API</button>
+      </div>
+      <div id="elevenlabs-mcp-controls" class="elevenlabs-mcp-controls hidden">
+        <button id="elevenlabs-mcp-create-btn" class="primary-button small" type="button">新建账户</button>
+      </div>
+    </div>
+    <div id="elevenlabs-oauth-box" class="elevenlabs-oauth-box hidden">
+      <div id="elevenlabs-oauth-title" class="elevenlabs-oauth-title">请打开链接完成 ElevenLabs MCP OAuth 授权</div>
+      <div class="cloud-provider-bar">
+        <input id="elevenlabs-oauth-url" type="text" readonly aria-label="ElevenLabs OAuth 授权链接" />
+        <a id="elevenlabs-oauth-open" class="primary-button small" href="#" target="_blank" rel="noopener noreferrer">打开授权页</a>
+        <button id="elevenlabs-oauth-copy" class="secondary-button small" type="button">复制</button>
+        <button id="elevenlabs-oauth-cancel" class="secondary-button small" type="button">取消</button>
+      </div>
+    </div>
+    <div id="elevenlabs-add-bar" class="cloud-provider-bar elevenlabs-add-bar">
+      <input id="elevenlabs-label" autocomplete="off" placeholder="备注名（可选）" />
+      <input id="elevenlabs-api-key" type="password" autocomplete="off" placeholder="API Key (sk_...)" />
+      <input id="elevenlabs-expires-at" type="date" autocomplete="off" aria-label="手动到期日（可选）" title="手动到期日（可选，留空自动读取订阅重置/到期时间）" />
+      <button id="elevenlabs-add-btn" class="primary-button small" type="button">添加</button>
+    </div>
+    <div id="elevenlabs-api-proxy-bar" class="elevenlabs-api-proxy-bar">
+    </div>
+    <div id="elevenlabs-account-list" class="elevenlabs-account-list">
+    </div>
+    <input id="elevenlabs-import-file" type="file" accept=".json,.txt,.env" hidden>
+    <p id="elevenlabs-note" class="settings-note" role="status">
+    </p>`;
   const statusEl = $('#elevenlabs-status');
   const noteEl = $('#elevenlabs-note');
   const listEl = $('#elevenlabs-account-list');
@@ -907,9 +960,10 @@ export function bindElevenLabsSettings($, transfers) {
     if (id && file) void handleRowProxyFile(id, file);
   });
 
-  transfers.set('elevenlabs', config => {
-    revision++;
-    render(config);
+  transfers.set('elevenlabs', {
+    status: '/api/elevenlabs/accounts',
+    importNotice: 'ElevenLabs 合并账户并更新模式',
+    accept(config) { revision++; render(config); },
   });
   const initialRevision = revision;
   void api('/api/elevenlabs/accounts').then(config => {
