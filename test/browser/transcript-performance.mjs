@@ -59,6 +59,34 @@ try {
     shown: [['one\ntwo', 'three', 'four'], ['one\ntwo\nthree', 'four'], ['one\ntwo', 'three', 'four'], ['one\ntwo\nthree', 'four\nfive']],
     stored: 7, order: ['message user', 'tool-card output-detail', 'message assistant', 'message user'],
   }, 'back-to-back user messages join the first until something visible separates them');
+  const typing = await page.evaluate(async () => {
+    const { createTranscriptRenderer } = await import('/features/conversation/transcript-renderer.js');
+    const draw = createTranscriptRenderer(), box = document.createElement('div');
+    document.body.append(box);
+    const messages = [{ role: 'user', text: 'one' }, { role: 'tool', toolCallId: 'step', title: 'tool' }, { role: 'user', text: 'two' }];
+    const untyped = () => [...CSS.highlights.get('untyped') ?? []].map(range => {
+      const live = document.createRange(); live.setStart(range.startContainer, range.startOffset); live.setEnd(range.endContainer, range.endOffset);
+      return live.toString();
+    });
+    const step = quiet => { draw(box, messages, 0, { owner: 'typing', quiet }); return untyped(); };
+    const seen = [step(false), step('hide')];
+    messages.push({ role: 'user', text: 'three four' });
+    seen.push(step('hide'));
+    const text = box.querySelector('.message-bubble').textContent;
+    const lengths = [];
+    const until = performance.now() + 2000;
+    while (untyped().length && performance.now() < until) {
+      await new Promise(requestAnimationFrame);
+      lengths.push(untyped()[0]?.length ?? 0);
+    }
+    messages.unshift({ role: 'user', text: 'zero' });
+    seen.push(step('hide'));
+    box.remove();
+    return { seen, text, falling: lengths.every((value, index) => !index || value <= lengths[index - 1]), steps: new Set(lengths).size, left: lengths.at(-1) };
+  });
+  assert.deepEqual(typing.seen, [[], [], ['\nthree four'], []], 'only a newly sent message is typed in, not a display change or loaded history');
+  assert.equal(typing.text, 'one\ntwo\nthree four', 'the full text is in the DOM from the start');
+  assert.ok(typing.falling && typing.steps > 3 && typing.left === 0, `typing reveals the text step by step: ${JSON.stringify(typing)}`);
   const drift = await page.evaluate(async () => {
     const { createTranscriptRenderer } = await import('/features/conversation/transcript-renderer.js');
     const { createTranscriptViewport } = await import('/features/conversation/transcript-viewport.js');

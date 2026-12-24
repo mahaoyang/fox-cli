@@ -47,6 +47,7 @@
 .cancel-reply:hover:not(:disabled) { background: color-mix(in oklch, var(--text) 22%, transparent); }
 .cancel-reply:active:not(:disabled) { transform: scale(0.94); }
 .cancel-reply:disabled { opacity: 0.65; cursor: wait; }
+@starting-style { .cancel-reply { opacity: 0; } }
 .cancel-reply .lucide { width: 10px; height: 10px; fill: currentcolor; stroke-width: 1.5; }
 .composer-bottom { display: grid; grid-template-columns: minmax(0px, 1fr); min-width: 0px; gap: 0px; }
 .usage-status { grid-area: 1 / 1; display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-8) var(--space-10); min-width: 0px; margin: 0px; color: var(--muted); }

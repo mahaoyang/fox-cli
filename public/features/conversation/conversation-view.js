@@ -16,6 +16,7 @@ export function createConversationView({ onModelLock, insertBackgroundTask, sync
   let liveStartedAt = 0, liveTimer = null, liveOwner = null;
   let tokenTimer = null;
   const ticker = createTokenTicker();
+  let lastSent, rendered = { messages: [], length: 0 };
   let panelOwner, lastPanelSyncAt = 0, panelSyncTimer = null;
   const scrollToBottomButton = $('#scroll-to-bottom');
   function syncScrollToBottom(atBottom) {
@@ -218,6 +219,10 @@ export function createConversationView({ onModelLock, insertBackgroundTask, sync
     }
     const position = viewport.begin(currentOwner());
     syncSource();
+    const sent = state.messages.findLast(message => message.role === 'user');
+    if (sent !== lastSent && lastSent && state.messages.includes(lastSent)) viewport.glide();
+    lastSent = sent;
+    rendered = { messages: state.messages, length: state.messages.length };
     renderQueue();
     renderBackgroundTasks(selected(), state.backgroundLifecycleRevision);
     const key = currentOwner();
@@ -294,6 +299,8 @@ export function createConversationView({ onModelLock, insertBackgroundTask, sync
   const updateTranscript = createTranscriptRenderer();
   return {
     renderMessages,
+    glide: () => viewport.glide(),
+    renderedMessages: () => rendered,
     scheduleMessageRender,
     replayHistory,
     showHistoryLoading,

@@ -25,3 +25,14 @@ export function createPromptLayout(input) {
 
   return { revealCaret };
 }
+
+// Sending empties a tall editor at once. The freed space closes smoothly above it, so the transcript glides down
+// with the composer; the editor itself keeps its natural size. Ordinary edits never move the composer this way.
+export function closeSmoothly(input, send) {
+  const box = input.closest('.composer-input');
+  const before = box?.getBoundingClientRect().height;
+  send();
+  const freed = before - box?.getBoundingClientRect().height;
+  if (!(freed >= 1) || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  box.animate({ paddingTop: [`${freed}px`, '0px'] }, { duration: 200, easing: 'cubic-bezier(.2, .8, .2, 1)' });
+}

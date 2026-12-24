@@ -179,6 +179,7 @@
 }
 
 @layer paper {
+::highlight(untyped) { color: transparent; text-decoration-color: transparent; }
 .local-path { display: inline; padding: 0; border: 0; border-radius: 0; background: transparent; color: var(--green); font: inherit; line-height: inherit; text-align: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
 .local-path:hover { color: var(--text); }
 .local-path.prompt-file { display: inline-flex; margin: 0 0.2em; padding: 0.06em 0.38em 0.14em; border-radius: var(--radius-4); background: color-mix(in srgb, var(--attachment-link) 4%, transparent); color: var(--attachment-link); line-height: 1.25; text-decoration: none; user-select: auto; }

@@ -3,6 +3,7 @@ import { createStepGroups, isProcess } from './step-groups.js';
 import { bindMessagePaths } from './local-paths.js';
 import { transcriptKey } from './transcript-key.js';
 import { joinUserRuns } from './user-runs.js';
+import { createTyping } from './typing.js';
 
 // The task queue lives at the end of the transcript. It owns its DOM (open editors included), so clearing or
 // appending messages must never detach it.
@@ -14,8 +15,9 @@ export function clearTranscript(box) {
 
 // Retain unchanged DOM, including disclosure state and text selections, during streaming.
 export function createTranscriptRenderer() {
-  let source, pendingNode;
+  let source, pendingNode, newest;
   const records = new Map();
+  const typing = createTyping(key => records.get(key)?.node);
   const sessions = new Map();
   const transient = new WeakMap();
   const cacheFor = owner => owner && typeof owner === 'object' ? transient : sessions;
@@ -41,9 +43,13 @@ export function createTranscriptRenderer() {
         source = owner;
       }
       records.clear();
+      typing.stop();
       pendingNode = null;
     }
     if (!records.size) clearTranscript(box);
+    // Only messages sent since the last render are typed in, not loaded history or runs joined by a display setting.
+    const known = records.size ? messages.lastIndexOf(newest) : -1;
+    newest = messages.at(-1);
     const visible = new Set();
     const { joined, followers, members } = joinUserRuns(messages, start, message => quiet === 'hide' && isProcess(message));
     for (let index = start; index < messages.length; index++) {
@@ -58,6 +64,8 @@ export function createTranscriptRenderer() {
       if (!record || moved || values.some((value, i) => value !== record.values[i])) {
         if (moved) rememberDetails(key, record.node);
         const openDetails = new Set(details.get(key)?.map(id => id.replace('@', String(index))));
+        const typed = record && !moved && known >= 0 && members.get(index)?.at(-1) > known
+          && record.node.querySelector('.message-bubble').textContent.length;
         const node = updateTranscriptRow(moved ? null : record?.node, message, index, { openDetails, streaming });
         if (node !== record?.node) {
           node.dataset.messageKey = key;
@@ -65,6 +73,7 @@ export function createTranscriptRenderer() {
         }
         record = { index, node, values };
         records.set(key, record);
+        if (typed) typing.start(key, typed);
       }
       // Earlier history can fold the row being read into a longer one; scroll restoration still finds it.
       record.node.joinedKeys = members.get(index)?.map(at => transcriptKey(messages[at], at));

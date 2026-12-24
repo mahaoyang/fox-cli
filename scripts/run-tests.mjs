@@ -35,6 +35,7 @@ const suite = smoke ? [
   ['transcript-performance', 'history-loading', 'session-history'],
   ['session-operations', 'first-message', 'history-prefetch'],
   ['concurrent-sessions', 'context-usage'],
+  ['send-motion'],
   ['navigation-races', 'sorting', 'queue-edit-recovery'],
   ['channel-assets', 'app-update', 'prompt-editor-history'],
   ['prompt-files', 'background-tasks', 'local-paths', 'flow-panel'],

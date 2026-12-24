@@ -3,6 +3,8 @@ import { backgroundError } from '../../../shared/policies/background-request.js'
 import { QUEUE_BUSY, RESULT_UNCONFIRMED } from '../../../shared/contracts/errors.js';
 import { compactionText } from '../../../shared/policies/compaction.js';
 import { createComposerHistory } from './history-controller.js';
+import { closeSmoothly } from './prompt-layout.js';
+import { createQueueHandoff } from './queue-handoff.js';
 import { createQueueView } from './queue-view.js';
 import { createStagingQueue } from './staging-queue.js';
 import { createQueueClient } from '../../core/queue-client.js';
@@ -32,7 +34,7 @@ export function insertBackgroundTask() {
 }
 
 // Sending prompts: compaction requests, the per-session queue, session creation on first send, and draft/work persistence.
-export function createPrompting({ clearConversation, isClearing, annotations, state, selected, activityFor, resources, composerDefaults, acceptInit, acceptSession, cancelReply, changeModel, openModels, refreshCredits, replaceHistory, currentHistoryVersion, sessionLoads, renderMessages, renderUsage, renderSaveStatus, renderCancelReply, applyPendingModelOptions, ensureConnected, focusPromptInput, applyCreatedSession, renderSessions, conversationScope, sessionTools }) {
+export function createPrompting({ glideTranscript = () => {}, renderedMessages, clearConversation, isClearing, annotations, state, selected, activityFor, resources, composerDefaults, acceptInit, acceptSession, cancelReply, changeModel, openModels, refreshCredits, replaceHistory, currentHistoryVersion, sessionLoads, renderMessages, renderUsage, renderSaveStatus, renderCancelReply, applyPendingModelOptions, ensureConnected, focusPromptInput, applyCreatedSession, renderSessions, conversationScope, sessionTools }) {
   async function compactSession(clearInput = false) {
     if (state.busy) return toast('请等待当前回复完成');
     const item = selected();
@@ -226,15 +228,19 @@ export function createPrompting({ clearConversation, isClearing, annotations, st
     return sent;
   }
   function consumeSnapshot(sent) {
-    annotations.consume(sent);
-    consumeDraft(sent.key, sent.body);
+    closeSmoothly($('#prompt-input'), () => {
+      annotations.consume(sent);
+      consumeDraft(sent.key, sent.body);
+    });
   }
   function queueKey() { const item = selected(); return item?.sessionId ? `${item.id}:${item.sessionId}` : null; }
   function activeQueue() { return promptQueues.get(queueKey()) || []; }
   function pendingQueue() { return stagingQueue.list(queueKey()); }
   // Edit locks the server still holds because saving or releasing them failed.
   const heldEdits = new Map();
-  const queueView = createQueueView({ state, selected, activityFor, activeQueue, pendingQueue, cancelPending: entry => stagingQueue.cancel(queueKey(), entry.id), captureView: conversationScope.capture, persistChatWork, ensureSession, beginEdit: async entry => {
+  const visibleQueue = createQueueHandoff({ rendered: renderedMessages, onExpire: () => renderQueue() });
+  const shownQueue = () => visibleQueue(queueKey(), activeQueue(), resources.get(queueKey()));
+  const queueView = createQueueView({ state, selected, activityFor, activeQueue, shownQueue, beforeChange: glideTranscript, pendingQueue, cancelPending: entry => stagingQueue.cancel(queueKey(), entry.id), captureView: conversationScope.capture, persistChatWork, ensureSession, beginEdit: async entry => {
     const item = selected(), sessionId = item.sessionId, editToken = crypto.randomUUID();
     try { await queueClient.pause(item, sessionId, 'editing', entry?.id, editToken); }
     catch (error) { toast(error); return null; }

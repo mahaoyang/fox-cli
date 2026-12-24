@@ -27,6 +27,35 @@ export function createTranscriptViewport(box, { onPositionChange } = {}) {
     if (owner) positions.set(owner, position);
     emit();
   }
+  // A sent message or a queue change moves the rows above it. Show that move as a short glide instead of a jump.
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  const glides = new Set();
+  let gliding, glideFrame;
+  // Call before the change; `end` finishes it, or the next frame when only the queue changed.
+  function glide() {
+    if (gliding || reduced.matches) return;
+    const node = [...box.children].findLast(node => node.dataset.messageKey);
+    if (!node) return;
+    gliding = { key: node.dataset.messageKey, top: top(node) };
+    glideFrame = requestAnimationFrame(finishGlide);
+  }
+  function finishGlide() {
+    if (!gliding) return;
+    const { key, top: before } = gliding;
+    dropGlide();
+    restore();
+    const node = [...box.children].findLast(node => node.dataset.messageKey === key);
+    const moved = node ? before - top(node) : 0;
+    if (Math.abs(moved) < 1 || Math.abs(moved) > box.clientHeight) return;
+    // Additive, so a second change during a glide continues from where the rows are.
+    const animation = box.animate({ translate: [`0 ${moved}px`, '0 0'] }, { duration: 220, easing: 'cubic-bezier(.2, .8, .2, 1)', composite: 'add' });
+    glides.add(animation);
+    animation.onfinish = animation.oncancel = () => glides.delete(animation);
+  }
+  function dropGlide() {
+    cancelAnimationFrame(glideFrame);
+    gliding = null;
+  }
   function restore() {
     if (!position || !box.querySelector('[data-message-key]')) { emit(); return; }
     if (position.bottom) box.scrollTop = box.scrollHeight;
@@ -84,13 +113,16 @@ export function createTranscriptViewport(box, { onPositionChange } = {}) {
   return {
     begin(key) {
       if (owner !== key) {
+        dropGlide(); for (const animation of [...glides]) animation.cancel();
         remember(); reading = null; owner = key;
         position = positions.get(key) || { bottom: true };
       } else if (box.querySelector('[data-message-key]')) remember();
       return position;
     },
+    glide,
     end() {
       restore();
+      finishGlide();
       observeRows();
       remember();
     },

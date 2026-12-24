@@ -5,7 +5,7 @@ import { $, icon } from '../../ui/dom.js';
 import { browserPreference, rememberBrowserPreference } from '../../core/preferences.js';
 import { bindSortable } from '../../ui/sortable.js';
 
-export function createQueueView({ state, selected, activeQueue, pendingQueue = () => [], cancelPending = () => {}, captureView, persistChatWork, beginEdit, activityFor, ensureSession }) {
+export function createQueueView({ state, selected, activeQueue, shownQueue = activeQueue, pendingQueue = () => [], beforeChange = () => {}, cancelPending = () => {}, captureView, persistChatWork, beginEdit, activityFor, ensureSession }) {
   let queueCollapsed = false;
   try { queueCollapsed = browserPreference('queue-collapsed') === 'true'; } catch {}
   let activeQueueEditor = null, openingEditor = false;
@@ -95,7 +95,9 @@ export function createQueueView({ state, selected, activeQueue, pendingQueue = (
   }
   function renderQueue() {
     const panel = $('#prompt-queue');
-    const entries = [...activeQueue(), ...pendingQueue()];
+    const entries = [...shownQueue(), ...pendingQueue()];
+    const shown = [...panel.querySelectorAll('.queue-row')].map(row => row.dataset.queueId);
+    if (shown.join() !== entries.map(entry => entry.id).join()) beforeChange();
     const { queueAttention, queuePauseReason, queueResultAttention } = activityFor(`${selected()?.id}:${selected()?.sessionId || '@new'}`);
     const pauseNotice = entries.length && {
       attachment: '队列首项的附件尚未就绪，请编辑后重新上传',
@@ -139,7 +141,8 @@ export function createQueueView({ state, selected, activeQueue, pendingQueue = (
         };
         bindQueueEditButton(edit, entry, row);
       }
-      row.classList.toggle('is-staging', !!entry.staging);
+      row.classList.toggle('is-staging', !!entry.staging || !!entry.delivering);
+      row.querySelector('.queue-cancel').disabled = !!entry.delivering;
       row.classList.toggle('is-next', entry.id === entries[0]?.id && !entry.editing);
       kept.add(entry.id);
       if (!entry.editing && row.querySelector('.queue-editor')) {
@@ -153,8 +156,8 @@ export function createQueueView({ state, selected, activeQueue, pendingQueue = (
           button.innerHTML = `<span class="queue-text">${renderUserText(entry.text)}</span>`;
           button.dataset.sourceText = entry.text;
         }
-        button.title = entry.staging ? '附件上传中，完成后按序自动入队' : entry.kind === 'compact' ? entry.text : `双击编辑，拖动排序\n${entry.text}`;
-        button.disabled = entry.kind === 'compact' || !!entry.staging;
+        button.title = entry.delivering ? '正在送达' : entry.staging ? '附件上传中，完成后按序自动入队' : entry.kind === 'compact' ? entry.text : `双击编辑，拖动排序\n${entry.text}`;
+        button.disabled = entry.kind === 'compact' || !!entry.staging || !!entry.delivering;
         row.title = button.disabled ? button.title : '';
       }
       if (nextRow !== row) panel.insertBefore(row, nextRow || null);
