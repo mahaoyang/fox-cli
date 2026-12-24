@@ -124,6 +124,25 @@ try {
   assert.equal(revision.finalText, '保留这条\n图片小数点去掉，连成1条好了；右侧和%稍微再留一点点空，即 条缩短来留');
   assert.equal(revision.path, '/b.png');
   assert.equal(revision.stored, 3);
+  const hiddenSteps = await page.evaluate(async () => {
+    const { createTranscriptRenderer } = await import('/features/conversation/transcript-renderer.js');
+    const { attachmentToken } = await import('/shared/contracts/attachment.js');
+    const run = quiet => {
+      const box = document.createElement('div'), draw = createTranscriptRenderer();
+      box.className = 'messages';
+      document.body.append(box);
+      const text = model => attachmentToken('/a.png', 'image.png') + `命令过多过快时，右侧的命令会一闪而过；你可以用本地cli里的${model}模型测`;
+      const messages = [{ role: 'user', text: text('潘毅') }, { role: 'tool', toolCallId: 'x', title: 'ls', status: 'completed' }];
+      draw(box, messages, 0, { quiet });
+      messages.push({ role: 'user', text: text('便宜') });
+      draw(box, messages, 0, { quiet });
+      const result = { fading: !!box.querySelector('.revision-out'), parts: box.querySelectorAll('.message-bubble:not(.revision-out) .user-part').length };
+      box.remove();
+      return result;
+    };
+    return { hide: run('hide'), shown: run(false) };
+  });
+  assert.deepEqual(hiddenSteps, { hide: { fading: true, parts: 1 }, shown: { fading: false, parts: 2 } }, 'an edit is recognized across hidden steps only');
   const drift = await page.evaluate(async () => {
     const { createTranscriptRenderer } = await import('/features/conversation/transcript-renderer.js');
     const { createTranscriptViewport } = await import('/features/conversation/transcript-viewport.js');

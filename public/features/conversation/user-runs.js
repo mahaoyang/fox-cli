@@ -33,8 +33,8 @@ export function joinUserRuns(messages, start = 0, hidden = () => false) {
     if (hidden(message)) continue;
     if (message.role !== 'user') { first = -1; continue; }
     if (first < 0) { first = index; parts = [message.text]; continue; }
-    // Hiding intervening tool calls can join rows, but doesn't make them edits.
-    if (messages[index - 1].role === 'user' && isRevision(parts.at(-1), message.text)) {
+    // Judge edits by what is on screen: steps hidden between two messages don't separate them.
+    if (isRevision(parts.at(-1), message.text)) {
       parts.pop();
       revisions.add(index);
     }
