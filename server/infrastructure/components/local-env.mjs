@@ -36,7 +36,7 @@ function mergePathEntries(currentPath, extraEntries) {
   return additions.length ? [...additions, ...parts].join(sep) : String(currentPath || '');
 }
 
-export function sharedToolchainEnv(base, { home }) {
+function sharedToolchainEnv(base, { home }) {
   const realHome = base.FOX_SHARED_HOME || home;
   const sharedBin = base.FOX_SHARED_BIN || path.join(realHome, '.local', 'bin');
   const sharedOpt = base.FOX_SHARED_OPT || path.join(realHome, '.local', 'opt');

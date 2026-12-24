@@ -29,7 +29,7 @@ function resolveFishAudioCredentials(env = process.env) {
   };
 }
 
-export function fishAudioAgentEnv(base = process.env) {
+function fishAudioAgentEnv(base = process.env) {
   const merged = { ...process.env, ...base };
   const creds = resolveFishAudioCredentials(merged);
   const out = { FISH_AUDIO_CONFIG_FILE: creds.configPath };

@@ -10,7 +10,7 @@ export function downloadJson(filename, data) {
 }
 let toastTimer, lastToast = '', lastToastAt = 0;
 // Every notice shows in one slot (#toast) in the title bar, right of the window title.
-export function dismissToast() {
+function dismissToast() {
   clearTimeout(toastTimer);
   const el = $('#toast');
   if (el) { el.classList.add('hidden'); el.replaceChildren(); }

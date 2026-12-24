@@ -9,9 +9,9 @@ import path from 'node:path';
 import tls from 'node:tls';
 
 export const DEFAULT_BASE_URL = 'https://api.elevenlabs.io';
-export const CREATIVE_MCP_URL = 'https://api.elevenlabs.io/v1/mcp-creative';
+const CREATIVE_MCP_URL = 'https://api.elevenlabs.io/v1/mcp-creative';
 export const DEFAULT_MCP_URL = CREATIVE_MCP_URL;
-export const LEGACY_MCP_URL = 'https://api.elevenlabs.io/v1/mcp';
+const LEGACY_MCP_URL = 'https://api.elevenlabs.io/v1/mcp';
 export const DEFAULT_OAUTH_AUTHORIZE_URL = 'https://elevenlabs.io/app/oauth/authorize';
 export const DEFAULT_OAUTH_TOKEN_URL = 'https://api.us.elevenlabs.io/v1/oauth/token';
 export const DEFAULT_MCP_CLIENT_ID = 'https://cdn.jsdelivr.net/gh/mahaoyang/fox-cli@main/docs/elevenlabs-mcp-client.json';
@@ -23,11 +23,11 @@ export const DEFAULT_OAUTH_SCOPES = [
   'flows',
   'image_video_generation',
 ];
-export const DEFAULT_MODE = 'api';
+const DEFAULT_MODE = 'api';
 export const DEFAULT_MODEL_ID = 'eleven_multilingual_v2';
 export const DEFAULT_VOICE_ID = 'JBFqnCBsd6RMkjVDRZzb'; // George (premade)
 export const DEFAULT_OUTPUT_FORMAT = 'mp3_44100_128';
-export const DEFAULT_STALE_MS = 5 * 60 * 1000;
+const DEFAULT_STALE_MS = 5 * 60 * 1000;
 export const MCP_PROTOCOL_VERSION = '2025-03-26';
 
 const EXPIRED_SUBSCRIPTION_STATUSES = new Set([
@@ -39,7 +39,7 @@ const EXPIRED_SUBSCRIPTION_STATUSES = new Set([
   'invalid',
 ]);
 
-export class ElevenLabsError extends Error {
+class ElevenLabsError extends Error {
   constructor(message, { status = 0, code = '', accountId = '', accountLabel = '', retryable = false, accountFault = false, detail = null } = {}) {
     super(message);
     this.name = 'ElevenLabsError';
@@ -108,7 +108,7 @@ export function parseExpiresAt(value) {
   return new Date(ms).toISOString();
 }
 
-export function parseExpiresAtMs(value) {
+function parseExpiresAtMs(value) {
   if (value === undefined || value === null || value === '') return null;
   if (typeof value === 'number') {
     if (!Number.isFinite(value) || value <= 0) return null;
@@ -207,7 +207,7 @@ export function isDefaultAccountLabel(value) {
   return /^(待授权账户|未命名账户|ElevenLabs 账户|MCP 账户|默认账户|账户)(\s*\d+)?$/i.test(s);
 }
 
-export function validateHy2Outbound(n) {
+function validateHy2Outbound(n) {
   if (!n || typeof n !== 'object' || n.type !== 'hysteria2') {
     throw new Error('仅支持 HY2（hysteria2）节点');
   }
@@ -362,7 +362,7 @@ export function normalizeAccountProxy(raw, { strict = true } = {}) {
   }
 }
 
-export function sanitizeProxyView(proxy) {
+function sanitizeProxyView(proxy) {
   if (!proxy?.outbound) {
     return {
       configured: false,
@@ -531,7 +531,7 @@ export function resolveAccountStore({ env = process.env, configPath } = {}) {
   };
 }
 
-export function evaluateAccount(account, { mode = DEFAULT_MODE, now = Date.now(), requiredChars = 1 } = {}) {
+function evaluateAccount(account, { mode = DEFAULT_MODE, now = Date.now(), requiredChars = 1 } = {}) {
   const effectiveMode = normalizeMode(mode);
   const quota = account?.quota || null;
   const oauth = account?.oauth || null;
@@ -726,7 +726,7 @@ export function rankAccounts(accounts, { mode = DEFAULT_MODE, now = Date.now(), 
   }));
 }
 
-export function needsQuotaRefresh(account, { now = Date.now(), staleMs = DEFAULT_STALE_MS } = {}) {
+function needsQuotaRefresh(account, { now = Date.now(), staleMs = DEFAULT_STALE_MS } = {}) {
   if (!account || account.enabled === false) return false;
   if (!account.api_key && !(account.oauth?.access_token || account.oauth?.refresh_token)) return false;
   const quota = account.quota;
@@ -757,7 +757,7 @@ export async function parseElevenLabsErrorBody(resp) {
   return { code, message: message.slice(0, 240), raw: raw.slice(0, 240), detail };
 }
 
-export function classifyApiError(status, parsed) {
+function classifyApiError(status, parsed) {
   const code = String(parsed?.code || '').toLowerCase();
   const msg = String(parsed?.message || '').toLowerCase();
 
@@ -811,7 +811,7 @@ export function classifyApiError(status, parsed) {
   return { kind: 'request_error', accountFault: false, retryable: false };
 }
 
-export async function refreshAccountOAuthToken(account, {
+async function refreshAccountOAuthToken(account, {
   tokenUrl = DEFAULT_OAUTH_TOKEN_URL,
   defaultClientId = DEFAULT_MCP_CLIENT_ID,
   fetchImpl = fetch,
@@ -910,7 +910,7 @@ export async function refreshAccountOAuthToken(account, {
   return account.oauth;
 }
 
-export async function ensureFreshOAuthToken(account, {
+async function ensureFreshOAuthToken(account, {
   tokenUrl = DEFAULT_OAUTH_TOKEN_URL,
   defaultClientId = DEFAULT_MCP_CLIENT_ID,
   fetchImpl = fetch,
@@ -978,7 +978,7 @@ async function parseMcpHttpResponse(resp, expectedId) {
   }
 }
 
-export async function mcpSessionRequest({
+async function mcpSessionRequest({
   mcpUrl = DEFAULT_MCP_URL,
   accessToken,
   sessionId = '',
@@ -1040,7 +1040,7 @@ export async function mcpSessionRequest({
   return { sessionId: nextSessionId, result: msg?.result ?? msg };
 }
 
-export async function openMcpSession({ mcpUrl = DEFAULT_MCP_URL, accessToken, fetchImpl = fetch, timeoutMs = 20000 }) {
+async function openMcpSession({ mcpUrl = DEFAULT_MCP_URL, accessToken, fetchImpl = fetch, timeoutMs = 20000 }) {
   const init = await mcpSessionRequest({
     mcpUrl,
     accessToken,
@@ -1532,7 +1532,7 @@ export function createSingboxProxyPool({ singboxPath = '', env = process.env, te
 let defaultProxyPool = null;
 let defaultProxyExitHookInstalled = false;
 
-export function getDefaultProxyPool() {
+function getDefaultProxyPool() {
   if (!defaultProxyPool) {
     defaultProxyPool = createSingboxProxyPool();
     if (!defaultProxyExitHookInstalled) {
@@ -1957,7 +1957,7 @@ async function readMcpBalance(account, baseUrl, accountFetch, now) {
   return normalizeQuota({ ...account.quota, checked_at: null, character_count: null, remaining: null });
 }
 
-export async function callWithFailover({
+async function callWithFailover({
   mode = null,
   requiredChars = 1,
   accountId = null,
@@ -2136,7 +2136,7 @@ export async function callWithFailover({
   });
 }
 
-export async function callMcpWithFailover({
+async function callMcpWithFailover({
   requiredChars = 0,
   deductChars = false,
   accountId = null,
@@ -2431,7 +2431,7 @@ function mcpToolPriority(tool) {
   return 200;
 }
 
-export function prioritizeMcpTools(tools, { includeAgents = false } = {}) {
+function prioritizeMcpTools(tools, { includeAgents = false } = {}) {
   const list = Array.isArray(tools) ? tools : [];
   const filtered = includeAgents
     ? list.slice()
