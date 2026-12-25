@@ -25,7 +25,7 @@ function renderNodes(nodes = [], depth = 0) {
       const count = Array.isArray(node.children) ? node.children.length : 0;
       return `
         <details class="asset-tree-dir"${depth === 0 ? ' open' : ''}>
-          <summary class="asset-tree-dir-head" data-asset-rel="${rel}" title="单击展开，双击在文件管理器中打开">
+          <summary class="asset-tree-dir-head">
             <span class="asset-tree-name">📁 ${esc(node.name)}</span>
             <span class="asset-tree-meta">${count} 项</span>
             <button type="button" class="asset-tree-open-btn" data-open-rel="${rel}" title="在文件管理器中打开">打开</button>
@@ -36,7 +36,7 @@ function renderNodes(nodes = [], depth = 0) {
     }
     const icon = /^(text\/|application\/json)/.test(node.mime) ? '📄' : ICONS[assetKind(node.name)] || '📎';
     return `
-      <div class="asset-tree-file" role="button" tabindex="0" data-asset-rel="${rel}" title="${rel}（双击打开）">
+      <div class="asset-tree-file" role="button" tabindex="0" data-asset-rel="${rel}" title="${rel}（单击打开）">
         <span class="asset-tree-name">${icon} ${esc(node.name)}</span>
         <span class="asset-tree-meta">${formatBytes(node.size)}</span>
       </div>
@@ -44,7 +44,7 @@ function renderNodes(nodes = [], depth = 0) {
   }).join('');
 }
 
-// The directories as they are on disk. One click folds, a double click or Enter on a file opens; open() decides with what.
+// The directories as they are on disk. A click folds a directory and opens a file; open() decides with what.
 export function createAssetTree({ root, count, getStatus, open }) {
   function titleOf({ label, relPath, channelId }) {
     const name = channelId && (getStatus()?.channels || []).find(channel => channel.channel_id === channelId)?.name;
@@ -82,13 +82,10 @@ export function createAssetTree({ root, count, getStatus, open }) {
 
   root?.addEventListener('click', event => {
     const button = event.target.closest('[data-open-rel]');
-    // The second click of a double click opens the directory and must not fold it again.
-    if (button || event.detail > 1) event.preventDefault();
-    if (button && event.detail < 2) void open(button.dataset.openRel);
-  });
-  root?.addEventListener('dblclick', event => {
-    const row = event.target.closest('[data-asset-rel]');
-    if (row && !event.target.closest('[data-open-rel]')) void open(row.dataset.assetRel);
+    if (button) event.preventDefault(); // The button must not fold its directory.
+    const rel = button?.dataset.openRel ?? event.target.closest('.asset-tree-file')?.dataset.assetRel;
+    // The second click of a double click must not open the same thing again.
+    if (rel !== undefined && event.detail < 2) void open(rel);
   });
   root?.addEventListener('keydown', event => {
     if (event.key !== 'Enter' || !event.target.matches('.asset-tree-file')) return;

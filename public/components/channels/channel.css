@@ -607,6 +607,7 @@
   justify-content: center;
   overflow: hidden;
   border-bottom: 0;
+  cursor: pointer;
 }
 
 .asset-card-preview img,
@@ -838,6 +839,7 @@
 }
 
 .asset-tree {
+  --asset-tree-action: 34px; /* width of the 打开 button */
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -860,6 +862,7 @@
   justify-content: space-between;
   gap: 8px;
   margin-bottom: 6px;
+  padding: 0 6px;
   font-size: 13px;
 }
 
@@ -880,6 +883,16 @@
   color: inherit;
   cursor: pointer;
   user-select: none;
+}
+
+/* A file has no button; keep its size in the same column as the item counts. */
+.asset-tree-file {
+  padding-right: calc(6px + var(--asset-tree-action) + 8px);
+}
+
+.asset-tree-dir-head .asset-tree-open-btn {
+  width: var(--asset-tree-action);
+  text-align: right;
 }
 
 .asset-tree-dir-head:hover,

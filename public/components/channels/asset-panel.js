@@ -280,7 +280,7 @@ export function createAssetPanel({ panel: panelAssets, toast, getStatus }) {
       const tip = [a.name, a.role_key ? `槽位: ${a.role_key}` : '', a.notes || ''].filter(Boolean).join(' · ');
       return `
         <div class="asset-card" data-asset-id="${esc(a.id)}">
-          <div class="asset-card-preview"${a.exists ? ' title="双击打开"' : ''}>
+          <div class="asset-card-preview"${a.exists ? ' title="单击打开"' : ''}>
             ${renderAssetCardPreview(a)}
             ${!a.exists ? '<span class="asset-thumb-badge is-missing">缺失</span>' : ''}
             <div class="asset-card-actions">
@@ -621,8 +621,8 @@ export function createAssetPanel({ panel: panelAssets, toast, getStatus }) {
 
   assetsReviewEl?.addEventListener('click', (e) => void handleAssetClick(e));
   assetsListEl?.addEventListener('click', (e) => void handleAssetClick(e));
-  assetsListEl?.addEventListener('dblclick', (e) => {
-    if (!e.target.closest('.asset-card-preview') || e.target.closest('button')) return;
+  assetsListEl?.addEventListener('click', (e) => {
+    if (e.detail > 1 || !e.target.closest('.asset-card-preview') || e.target.closest('button')) return;
     void openAsset({ id: e.target.closest('[data-asset-id]').dataset.assetId });
   });
   assetsListEl?.addEventListener('change', (e) => void handleAssetCatChange(e));

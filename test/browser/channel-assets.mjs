@@ -172,26 +172,29 @@ try {
   await assets.getByText('visible', { exact: true }).waitFor();
   oldFilter();
   await late;
-  // One click folds a directory; a double click opens it, and files, on the system instead of in the browser.
+  // A click folds a directory and opens a file, on the system instead of in the browser.
   const directory = page.locator('.asset-tree-dir'), directoryHead = directory.locator('.asset-tree-dir-head'), treeFile = page.locator('.asset-tree-file');
   await treeFile.waitFor();
+  const rightEdge = (locator, text) => locator.evaluate((node, text) => node.getBoundingClientRect().right - (text ? parseFloat(getComputedStyle(node).paddingRight) : 0), text);
+  const near = (a, b) => Math.abs(a - b) < 1;
+  assert.ok(near(await rightEdge(treeFile.locator('.asset-tree-meta')), await rightEdge(directoryHead.locator('.asset-tree-meta'))), 'sizes line up with item counts');
+  assert.ok(near(await rightEdge(directoryHead.locator('button'), true), await rightEdge(page.locator('.asset-tree-root-head button'), true)), 'the open buttons line up');
   await treeFile.click();
-  assert.deepEqual(openedAssets, []);
+  await page.waitForTimeout(600); // Longer than a double click.
   await treeFile.dblclick();
   await treeFile.press('Enter');
   await directoryHead.locator('.asset-tree-name').click();
   assert.equal(await directory.getAttribute('open'), null);
-  await page.waitForTimeout(600); // Longer than a double click.
-  await directoryHead.locator('.asset-tree-name').dblclick();
-  assert.notEqual(await directory.getAttribute('open'), null, 'a double click unfolds once');
+  await directoryHead.locator('.asset-tree-name').click();
+  assert.notEqual(await directory.getAttribute('open'), null);
   await directoryHead.getByRole('button', { name: '打开' }).click();
   assert.notEqual(await directory.getAttribute('open'), null, 'the button does not fold');
   await page.locator('.asset-tree-root-head button').click();
-  await assets.locator('.asset-card-preview').dblclick();
+  await assets.locator('.asset-card-preview').click();
   await page.locator('#asset-open-dir-btn').click();
   await page.waitForFunction(() => !document.querySelector('#asset-open-dir-btn').disabled);
   const image = { relPath: 'shared/立绘/a.png' }, folder = { relPath: 'shared/立绘' };
-  assert.deepEqual(openedAssets, [image, image, folder, folder, { relPath: 'shared' }, { id: 'visible' }, {}]);
+  assert.deepEqual(openedAssets, [image, image, image, folder, { relPath: 'shared' }, { id: 'visible' }, {}]);
   assert.equal(page.context().pages().length, 1);
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   assert.equal(await assets.getByText('outdated').count(), 0);
