@@ -29,22 +29,28 @@ export function inspectStandaloneSystemTarget(name, binary) {
   return standalone;
 }
 
-export function uninstallSystemRuntime(name, binary) {
-  const standalone = ownedStandaloneTarget(binary);
-  if (standalone) {
-    fs.unlinkSync(standalone.path);
-    return Promise.resolve();
-  }
+// Finds the global npm package a CLI was installed from, if any.
+function npmInstall(name, binary) {
   const real = fs.realpathSync(binary);
   const packageName = name === 'codex' ? '@openai/codex' : name === 'claude' ? '@anthropic-ai/claude-code' : '';
   const packagePath = real.split(path.sep).join('/');
   const packageRoot = packageName && packagePath.split('/node_modules/' + packageName + '/')[0];
   const npmPackage = packageRoot && packageRoot !== packagePath;
   const npm = npmPackage ? installedBinary('npm') : undefined;
+  const prefix = process.platform === 'win32' ? packageRoot : path.dirname(packageRoot || '.');
+  return { packageName, npmPackage, npm, prefix };
+}
+
+export function uninstallSystemRuntime(name, binary) {
+  const standalone = ownedStandaloneTarget(binary);
+  if (standalone) {
+    fs.unlinkSync(standalone.path);
+    return Promise.resolve();
+  }
+  const { packageName, npmPackage, npm, prefix } = npmInstall(name, binary);
   if (!npmPackage || !npm) {
     throw new Error('该版本由系统包管理器或外部路径安装，请使用原安装方式卸载');
   }
-  const prefix = process.platform === 'win32' ? packageRoot : path.dirname(packageRoot || '.');
   return new Promise((resolve, reject) => {
     const child = execFile(npm, ['uninstall', '--global', '--prefix', prefix, packageName], {
       cwd: realUserHome(), env: systemRuntimeEnvironment(), timeout: 180000, windowsHide: true, maxBuffer: 1024 * 1024,
@@ -90,15 +96,9 @@ export async function replaceStandaloneSystemBinary(sourceBinary, { path: target
 }
 
 export function updateSystemRuntime(name, binary, progress) {
-  const real = fs.realpathSync(binary);
-  const packageName = name === 'codex' ? '@openai/codex' : name === 'claude' ? '@anthropic-ai/claude-code' : '';
-  const packagePath = real.split(path.sep).join('/');
-  const packageRoot = packageName && packagePath.split('/node_modules/' + packageName + '/')[0];
-  const npmPackage = packageRoot && packageRoot !== packagePath;
-  const npm = npmPackage ? installedBinary('npm') : undefined;
+  const { packageName, npmPackage, npm, prefix } = npmInstall(name, binary);
   if (npmPackage && !npm) throw new Error('找不到 npm，请用原包管理器更新');
   const file = npm || binary;
-  const prefix = process.platform === 'win32' ? packageRoot : path.dirname(packageRoot || '.');
   const args = npm ? ['install', '--global', '--prefix', prefix, packageName + '@latest', '--progress'] : ['update'];
   if (process.platform === 'win32' && !/\.exe$/i.test(file)) {
     throw new Error('该版本由系统包管理器安装，请使用原包管理器更新');

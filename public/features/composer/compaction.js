@@ -1,7 +1,7 @@
 import { api } from '../../core/api.js';
 
 // Retry only status reads. A lost submission response must never start a second compaction.
-export async function runCompaction(profileId, sessionId, { request = api, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), jobId = crypto.randomUUID(), now = Date.now } = {}) {
+export async function runCompaction(profileId, sessionId, { request = api, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), jobId = crypto.randomUUID() } = {}) {
   const endpoint = `/api/instances/${encodeURIComponent(profileId)}/compact`;
   const statusUrl = `${endpoint}?${new URLSearchParams({ sessionId, jobId })}`;
   let job;

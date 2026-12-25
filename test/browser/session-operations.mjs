@@ -116,11 +116,11 @@ try {
   await page.locator('#session-modal').waitFor({ state: 'hidden', timeout: 3000 });
   await page.locator(`[data-tab-session="${first.sessionId}"]`).click();
   releaseModel();
-  await waitForAsync(page, async ({ route, sid }) => {
+  await waitForAsync(page, async ({ sid }) => {
     const state = await (await fetch('/api/state')).json();
     const snapshot = state.instances[0].conversations.find(s => s.sessionId === sid);
     return snapshot.session?.configOptions?.some(o => o.id === 'reasoning_effort' && o.currentValue === 'high');
-  }, { route, sid: second });
+  }, { sid: second });
   assert.deepEqual(errors, []);
   console.log('PASS browser: background queue continues, creation/navigation during compression, isolated transcript and selection');
 } finally {

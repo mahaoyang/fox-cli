@@ -23,26 +23,31 @@ function validateOutbound(n) {
   }
   return { ...n, tag: 'proxy-out' };
 }
+const isGroup = n => n && ['selector', 'urltest'].includes(n.type) && Array.isArray(n.outbounds);
+// Lists the accepted nodes behind a tag, following nested groups in their configured order. A group that contains itself is skipped.
+function groupExpander(nodes, accepts) {
+  const byTag = new Map(nodes.filter(n => typeof n?.tag === 'string').map(n => [n.tag, n]));
+  return function expand(tag, seen = new Set()) {
+    if (seen.has(tag)) return [];
+    const node = byTag.get(tag);
+    if (!node) return [];
+    if (accepts(node)) return [{ node, path: [node.tag || tag] }];
+    if (!isGroup(node)) return [];
+    const nextSeen = new Set(seen).add(tag);
+    return node.outbounds.flatMap(child => expand(child, nextSeen).map(entry => ({ ...entry, path: [node.tag || tag, ...entry.path] })));
+  };
+}
 export function proxyNodes(input) {
   let data; try { data = JSON.parse(normalizeProxyInput(input)); } catch (e) { fail(e instanceof SyntaxError ? 'JSON 格式不完整或有语法错误' : e.message); }
   const nodes = Array.isArray(data) ? data : data?.outbounds || [data];
   if (!Array.isArray(nodes)) fail('outbounds 必须是数组');
-  const byTag = new Map(nodes.filter(n => typeof n?.tag === 'string').map(n => [n.tag, n]));
   const isProxy = n => n && ['hysteria2','shadowsocks'].includes(n.type);
-  const selectors = nodes.filter(n => n && ['selector', 'urltest'].includes(n.type) && Array.isArray(n.outbounds));
+  const selectors = nodes.filter(isGroup);
 
   // Full sing-box configs often put usable nodes behind selector/urltest groups.
   // Resolve those groups by tag, preserving their configured order and preferring
   // the group's declared default. Utility outbounds such as direct/block are ignored.
-  const expand = (tag, seen = new Set()) => {
-    if (seen.has(tag)) return [];
-    const node = byTag.get(tag);
-    if (!node) return [];
-    if (isProxy(node)) return [{ node, path: [node.tag || tag] }];
-    if (!['selector', 'urltest'].includes(node.type) || !Array.isArray(node.outbounds)) return [];
-    const nextSeen = new Set(seen); nextSeen.add(tag);
-    return node.outbounds.flatMap(child => expand(child, nextSeen).map(entry => ({ ...entry, path: [node.tag || tag, ...entry.path] })));
-  };
+  const expand = groupExpander(nodes, isProxy);
   let candidates;
   if (selectors.length) {
     candidates = selectors.flatMap(group => {
@@ -120,19 +125,10 @@ export function extractChannelProxyNodes(input) {
   try { data = JSON.parse(normalizeProxyInput(input)); } catch (e) { fail(e instanceof SyntaxError ? 'JSON 格式不完整或有语法错误' : e.message); }
   const nodes = Array.isArray(data) ? data : data?.outbounds || [data];
   if (!Array.isArray(nodes)) fail('outbounds 必须是数组');
-  const byTag = new Map(nodes.filter(n => typeof n?.tag === 'string').map(n => [n.tag, n]));
   const isCandidate = n => n && typeof n.type === 'string' && !CHANNEL_UTILITY_TYPES.has(n.type);
-  const selectors = nodes.filter(n => n && ['selector', 'urltest'].includes(n.type) && Array.isArray(n.outbounds));
+  const selectors = nodes.filter(isGroup);
 
-  const expand = (tag, seen = new Set()) => {
-    if (seen.has(tag)) return [];
-    const node = byTag.get(tag);
-    if (!node) return [];
-    if (isCandidate(node)) return [{ node, path: [node.tag || tag] }];
-    if (!['selector', 'urltest'].includes(node.type) || !Array.isArray(node.outbounds)) return [];
-    const nextSeen = new Set(seen); nextSeen.add(tag);
-    return node.outbounds.flatMap(child => expand(child, nextSeen).map(entry => ({ ...entry, path: [node.tag || tag, ...entry.path] })));
-  };
+  const expand = groupExpander(nodes, isCandidate);
 
   let candidates;
   if (selectors.length) {
@@ -209,20 +205,10 @@ export function extractHy2ProxyNodes(input) {
     fail(e instanceof SyntaxError ? 'JSON 格式不完整或有语法错误' : e.message);
   }
   const nodes = Array.isArray(data) ? data : (Array.isArray(data?.outbounds) ? data.outbounds : [data]);
-  const byTag = new Map(nodes.filter(n => typeof n?.tag === 'string').map(n => [n.tag, n]));
   const isHy2 = n => n && n.type === 'hysteria2';
-  const selectors = nodes.filter(n => n && ['selector', 'urltest'].includes(n.type) && Array.isArray(n.outbounds));
+  const selectors = nodes.filter(isGroup);
 
-  const expand = (tag, seen = new Set()) => {
-    if (seen.has(tag)) return [];
-    const node = byTag.get(tag);
-    if (!node) return [];
-    if (isHy2(node)) return [{ node, path: [node.tag || tag] }];
-    if (!['selector', 'urltest'].includes(node.type) || !Array.isArray(node.outbounds)) return [];
-    const nextSeen = new Set(seen);
-    nextSeen.add(tag);
-    return node.outbounds.flatMap(child => expand(child, nextSeen).map(entry => ({ ...entry, path: [node.tag || tag, ...entry.path] })));
-  };
+  const expand = groupExpander(nodes, isHy2);
 
   let candidates;
   if (selectors.length) {

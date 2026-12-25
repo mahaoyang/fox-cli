@@ -1,6 +1,6 @@
 import { acceptPromptResult } from '../composer/prompt-request.js';
 import { connectProfileEvents } from '../../core/profile-events.js';
-import { acceptTaskActivity } from '../../core/session-activity.js';
+import { acceptTaskActivity, stopProfileActivity } from '../../core/session-activity.js';
 import { clearConnection } from '../../core/connection-state.js';
 
 // The per-account server-sent event stream: tasks, activity, queue, status and ACP updates for the selected account.
@@ -70,18 +70,7 @@ export function createSessionEvents({ bindProfileExtensions, acceptInit, acceptQ
       if (data.status === 'stopped') {
         clearConnection(item.id);
         item.activeSessionIds = [];
-        for (const [key, activity] of sessionActivity) {
-          if (!key.startsWith(`${item.id}:`)) continue;
-          clearTimeout(activity.cancelForceTimer);
-          activity.cancelForceTimer = null;
-          activity.serverTask = null;
-          activity.busy = false;
-          activity.replyPending = false;
-          activity.compacting = false;
-          activity.cancelRequested = false;
-          activity.cancelForceReady = false;
-          activity.queueDraining = false;
-        }
+        stopProfileActivity(sessionActivity, item.id);
         renderCreditPlaceholder(); setContextUsage(null); renderCancelReply();
       }
       renderSessions();

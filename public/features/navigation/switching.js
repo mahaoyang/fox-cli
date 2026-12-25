@@ -7,7 +7,7 @@ import { reconcileProfiles } from '../../core/profile-state.js';
 import { browserPreference, rememberBrowserPreference } from '../../core/preferences.js';
 
 // Account pool order and cross-agent handoff from the composer and session tabs.
-export function createAccountSwitching({ renderAccountUsage, readAccountUsage = () => undefined, state, selected, activityFor, composerDefaults, conversationScope, resources, focusPromptInput, renderList, renderSessions, selectInstance, tabLayout, carryNewDraft, resetContext, isClearing }) {
+export function createAccountSwitching({ readAccountUsage = () => undefined, state, selected, activityFor, composerDefaults, conversationScope, resources, focusPromptInput, renderList, renderSessions, selectInstance, tabLayout, carryNewDraft, resetContext, isClearing }) {
   // Pool order is the account list order; promoting persists it like a manual drag.
   let orderSeq = 0, orderInflight = 0, orderConfirmed = [];
   function applyAccountOrder(ids) {

@@ -6,7 +6,6 @@ import path from 'node:path';
 import os from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
-import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { createDurableTaskStore } from '../server/infrastructure/durable-tasks/store.mjs';
 import { createTaskLaunchEndpoint } from '../server/infrastructure/durable-tasks/endpoint.mjs';
@@ -14,7 +13,6 @@ import { createDurableTaskLaunch } from '../server/application/tasks/durable-lau
 
 if (process.platform !== 'linux') process.exit(0);
 const file = fileURLToPath(import.meta.url);
-const exec = promisify(execFile);
 const profile = 'media-account', sessionId = 'media-session', toolId = 'video-studio';
 const simulate = process.argv[2];
 if (simulate === 'launcher') {

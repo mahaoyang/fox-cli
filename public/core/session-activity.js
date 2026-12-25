@@ -26,6 +26,22 @@ export function createSessionActivity(state, currentKey, { maxIdleEntries = 64 }
   return { entries, activityFor, release };
 }
 
+// A stopped CLI ends everything its conversations were doing.
+export function stopProfileActivity(entries, profileId) {
+  for (const [key, activity] of entries) {
+    if (!key.startsWith(`${profileId}:`)) continue;
+      clearTimeout(activity.cancelForceTimer);
+      activity.cancelForceTimer = null;
+      activity.serverTask = null;
+      activity.busy = false;
+      activity.replyPending = false;
+      activity.compacting = false;
+      activity.cancelRequested = false;
+      activity.cancelForceReady = false;
+      activity.queueDraining = false;
+  }
+}
+
 // A delayed local HTTP completion must not clear a newer server-owned task.
 export function restoreRunningTask(activity) {
   if (!activity.serverTask) return;

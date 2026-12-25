@@ -71,7 +71,7 @@ try {
   assert.equal(await lifecycle.sync('p'), 0, 'persisted tombstone prevents resurrection');
   const external = add('external', { cwd: '/external/project' }); await lifecycle.archive('p', external.sessionId);
   await assert.rejects(lifecycle.remove('p', external.sessionId, { cleanWorkspace: true }), /外部目录/);
-  const shared = add('shared'), borrower = add('borrower', { cwd: shared.cwd });
+  const shared = add('shared'); add('borrower', { cwd: shared.cwd });
   await lifecycle.archive('p', 'shared'); await lifecycle.archive('p', 'borrower');
   const sharedDelete = await lifecycle.remove('p', 'shared', { cleanWorkspace: true });
   assert.match(sharedDelete.warning, /其他会话/); assert.equal(removed.length, 0);

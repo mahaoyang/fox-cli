@@ -11,6 +11,15 @@ for (let i = 0; i < 256; i++) {
   CRC_TABLE[i] = c >>> 0;
 }
 
+// Every reader applies the same rule: no duplicates and nothing that could escape the target folder.
+function claimName(names, name) {
+  if (names.has(name)) throw new Error(`ZIP 包含重复文件: ${name}`);
+  names.add(name);
+  if (name.startsWith('/') || /^[a-z]:/i.test(name) || name.includes('\0') || name.split('/').includes('..')) {
+    throw new Error(`ZIP 包含非法路径: ${name}`);
+  }
+}
+
 function crc32(buf) {
   let crc = 0xffffffff;
   for (let i = 0; i < buf.length; i++) {
@@ -176,11 +185,7 @@ export function readZip(buffer, { maxBytes = 512 * 1024 * 1024 } = {}) {
 
     if (ptr > centralEnd) throw new Error('ZIP 目录损坏');
     if (!name || name.endsWith('/')) continue;
-    if (names.has(name)) throw new Error(`ZIP 包含重复文件: ${name}`);
-    names.add(name);
-    if (name.startsWith('/') || /^[a-z]:/i.test(name) || name.includes('\0') || name.split('/').includes('..')) {
-      throw new Error(`ZIP 包含非法路径: ${name}`);
-    }
+    claimName(names, name);
     if (localOffset + 30 > centralStart || buf.readUInt32LE(localOffset) !== 0x04034b50) {
       throw new Error('ZIP 文件头损坏');
     }
@@ -265,11 +270,7 @@ export async function openZipFile(filePath) {
 
       if (ptr > centralSize) throw new Error('ZIP 目录损坏');
       if (!name || name.endsWith('/')) continue;
-      if (names.has(name)) throw new Error(`ZIP 包含重复文件: ${name}`);
-      names.add(name);
-      if (name.startsWith('/') || /^[a-z]:/i.test(name) || name.includes('\0') || name.split('/').includes('..')) {
-        throw new Error(`ZIP 包含非法路径: ${name}`);
-      }
+      claimName(names, name);
       if (localOffset + 30 > centralStart) throw new Error('ZIP 文件头损坏');
       entries.push({ name, method, expectedCrc, compressedSize, uncompressedSize, localOffset });
     }

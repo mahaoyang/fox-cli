@@ -221,7 +221,7 @@ const { refresh } = createStartup({
 const copyCliCommand = createCliCommandCopy({ focused, accountScope });
 const { openCreate, closeCreate } = createProfilesController({ state, selected: focused, focusAccount, resources, selectInstance, render, clearChatWork: (...args) => clearChatWork(...args), refresh, copyCliCommand });
 const { renderChatTarget, maybeAutoSwitch, switchLinkedTab } = createAccountSwitching({
-  renderAccountUsage: components.accountUsage?.row, readAccountUsage: components.accountUsage?.read, state,
+  readAccountUsage: components.accountUsage?.read, state,
   selected, activityFor, composerDefaults, conversationScope, resources, focusPromptInput, renderList,
   renderSessions, selectInstance, tabLayout, carryNewDraft: (...args) => carryNewDraft(...args),
   resetContext: () => clearConversation({ reset: true }),

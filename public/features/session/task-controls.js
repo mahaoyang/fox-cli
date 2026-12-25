@@ -1,23 +1,10 @@
 import { api } from '../../core/api.js';
+import { stopProfileActivity } from '../../core/session-activity.js';
 import { $, toast } from '../../ui/dom.js';
 
 export function createTaskControls({ state, selected, focused, sessionActivity, activityFor, queueKey, connectionStatus, clearConnection, render, renderMessages, renderAccountStatus, renderList, conversationScope }) {
   const stopGenerations = new Map();
   const stoppingProfiles = new Set();
-  function clearProfileActivity(id) {
-    for (const [key, activity] of sessionActivity) {
-      if (!key.startsWith(`${id}:`)) continue;
-      clearTimeout(activity.cancelForceTimer);
-      activity.cancelForceTimer = null;
-      activity.serverTask = null;
-      activity.busy = false;
-      activity.replyPending = false;
-      activity.compacting = false;
-      activity.cancelRequested = false;
-      activity.cancelForceReady = false;
-      activity.queueDraining = false;
-    }
-  }
   async function disconnectProfile(item, { notify = true } = {}) {
     if (!item || stoppingProfiles.has(item.id)) return;
     stoppingProfiles.add(item.id);
@@ -26,7 +13,7 @@ export function createTaskControls({ state, selected, focused, sessionActivity, 
     try {
       await api(`/api/instances/${item.id}/stop`, 'POST', {});
       clearConnection(item.id);
-      clearProfileActivity(item.id);
+      stopProfileActivity(sessionActivity, item.id);
       item.activeSessionIds = [];
       item.status = 'stopped';
       item.loginPending = false;

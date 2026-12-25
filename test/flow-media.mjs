@@ -1,4 +1,4 @@
-import { addFile, searchFiles } from '../server/infrastructure/files/attachments.mjs';
+import { addFile, previewFile, searchFiles } from '../server/infrastructure/files/attachments.mjs';
 import { openInFileManager } from '../server/infrastructure/files/file-manager.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -6,7 +6,6 @@ import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import { once } from 'node:events';
-import { previewFile } from '../server/infrastructure/files/attachments.mjs';
 import { createSessionsRoutes } from '../server/transport/sessions.mjs';
 import { createSessionFileActions } from '../server/application/sessions/file-actions.mjs';
 

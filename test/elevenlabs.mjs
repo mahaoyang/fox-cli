@@ -737,7 +737,7 @@ try {
     directLeakCalls.push(String(url));
     throw new Error(`Direct connection leaked to ${url}`);
   };
-  const proxiedOAuthFetch = async (url, init = {}) => {
+  const proxiedOAuthFetch = async url => {
     const u = String(url);
     proxiedCalls.push(u);
     if (u.includes('/oauth/token')) {

@@ -1,6 +1,5 @@
 import { readPublicAsset } from './fixture-files.mjs';
 import assert from 'node:assert/strict';
-import fs from 'node:fs/promises';
 const {chromium}=await import(process.env.FOX_PLAYWRIGHT_PATH || 'playwright');
 const browser=await chromium.launch({headless:true,executablePath:process.env.FOX_CHROMIUM_PATH,args:['--no-sandbox']});
 try {

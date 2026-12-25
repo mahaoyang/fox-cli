@@ -33,7 +33,7 @@ try {
   assert.equal(visible.workState.draft, older.workState.draft);
   assert.deepEqual(older.workState.queue, ['local']);
   assert.equal(migrateLinkedSessions(legacy), false);
-  const home = path.join(root, 'source'), target = path.join(root, 'target');
+  const home = path.join(root, 'source');
   const cwd = path.join(home, 'cwd'); await fs.mkdir(cwd, { recursive: true });
   await fs.writeFile(path.join(cwd, 'hello.txt'), 'hello');
   await fs.symlink(root, path.join(cwd, 'escape'));

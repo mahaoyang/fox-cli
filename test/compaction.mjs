@@ -24,7 +24,7 @@ await assert.rejects(runCompaction('p', 's', { ...options, request: async (_, me
 assert.equal(reads, 5);
 await assert.rejects(runCompaction('p', 's', { ...options, request: async () => { throw new Error('请等待当前任务完成'); } }), /请等待当前任务完成/);
 let longReads = 0;
-assert.equal((await runCompaction('p', 's', { ...options, now: () => Number.MAX_SAFE_INTEGER, request: async (_, method) => method === 'POST' ? {status:'running'} : {status: ++longReads < 185 ? 'running' : 'completed'} })).status, 'completed');
+assert.equal((await runCompaction('p', 's', { ...options, request: async (_, method) => method === 'POST' ? {status:'running'} : {status: ++longReads < 185 ? 'running' : 'completed'} })).status, 'completed');
 assert.equal(longReads, 185, 'healthy running job must not become a false failure after three minutes');
 console.log('PASS: compaction submission recovery, transient polling failures, bounded retries, session identity and no duplicate POST');
 

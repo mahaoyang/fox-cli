@@ -1,6 +1,5 @@
 import { readPublicAsset } from './fixture-files.mjs';
 import assert from 'node:assert/strict';
-import fs from 'node:fs/promises';
 import { acquireBrowser } from './fox-fixture.mjs';
 const { browser, releaseBrowser } = await acquireBrowser();
 try {
