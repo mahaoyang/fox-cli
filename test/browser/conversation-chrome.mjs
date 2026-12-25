@@ -245,7 +245,11 @@ try {
   await checkTopFade('.settings-panels');
   await select.hover();
   const looks = [];
-  const look = async () => { await page.waitForTimeout(200); looks.push(await select.evaluate(node => { const { borderColor, backgroundColor, boxShadow, outlineStyle } = getComputedStyle(node); return [borderColor, backgroundColor, boxShadow, outlineStyle].join(' | '); })); };
+  // Sample settled styles only; a fixed delay catches the colour transition midway on a loaded machine.
+  const look = async () => { looks.push(await select.evaluate(async node => {
+    const frames = () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+    for (await frames(); node.getAnimations().length; await frames()) await Promise.allSettled(node.getAnimations().map(animation => animation.finished));
+    const { borderColor, backgroundColor, boxShadow, outlineStyle } = getComputedStyle(node); return [borderColor, backgroundColor, boxShadow, outlineStyle].join(' | '); })); };
   await look();
   await page.mouse.down(); await look();
   await page.mouse.up(); await look();
