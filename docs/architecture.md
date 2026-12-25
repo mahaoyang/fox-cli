@@ -317,6 +317,8 @@ Fox 能安全恢复的情况由应用自行处理，界面展示排队或等待�
 
 通用动效偏好和共用时长由 `ui/motion.js` 提供，会话正文与页签底色使用同一淡出时长。设置和频道管理复用 `ui/selection-slide.js` 同步页签、面板与无障碍状态，会话列表只复用其中的选中底色动画：相距三行以内滑动，更远则在新旧位置原地淡入淡出。弹窗关闭时立即释放交互，动态创建的窗口由 `ui/dom.js` 在退出过渡结束后移除。输入框底部菜单和右键菜单遵循同一规则：`.hidden` 是唯一开关，淡出只由 `ui/popovers.css` 描述，时长与弹窗共用 `--motion-normal`，业务代码不等待动画。玻璃窗口下的底层模糊随弹窗一起过渡，正在淡出的浮层由 `ui/glass.js` 保留底色。
 
+后台任务在草稿中的首尾标记只由 `shared/policies/background-request.js` 定义和解析，界面按 `closedBackgrounds` 判断完整任务。去除标记统一走 `composer/prompt-edits.js` 的 `withoutShells`，复制到外部的文字不含标记，私有剪贴板格式保留标记供粘贴还原。
+
 主会话和历史预览复用 `conversation/disclosure-motion.js` 展示折叠变化。展开状态仍归各自的渲染器，主会话滚动定位归 `transcript-viewport.js`。动画期间不把临时位移写入滚动锚点，切换会话、关闭预览时取消旧动画。
 
 切换会话的过渡归 `conversation/session-motion.js`。旧会话的可见行移入不可交互的临时层淡出，新内容就绪后整体浮现，不改写滚动锚点。透明度匀速变化，不套用位移的减速曲线，入场延迟按旧内容已播放的淡出进度计算。方向由 `tab-layout.js` 按页签顺序给出，`transcript-viewport.js` 只负责在换会话和渲染完成时通知。首次载入、草稿转为正式会话和减少动态效果时直接切换。

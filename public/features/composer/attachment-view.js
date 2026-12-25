@@ -1,4 +1,4 @@
-import { parseBackgrounds } from '../../../shared/policies/background-request.js';
+import { closedBackgrounds } from '../../../shared/policies/background-request.js';
 import { readAttachmentToken, inlineTokenPattern } from '../../../shared/contracts/attachment.js';
 import { readFlowInstruction, flowInstructionLabel } from '../../../shared/contracts/flow-instruction.js';
 import { parsePendingToken } from './pending-attachments.js';
@@ -35,7 +35,7 @@ export function renderAttachment(token) {
 }
 export function renderUserText(text) {
   text = String(text ?? '');
-  const tasks = parseBackgrounds(text).filter(task => task.closed && !task.error);
+  const tasks = closedBackgrounds(text).filter(task => !task.error);
   if (!tasks.length) return renderInline(text);
   let out = '', cursor = 0;
   for (const task of tasks) {

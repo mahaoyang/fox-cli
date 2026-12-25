@@ -1,8 +1,6 @@
 import { inlineTokenPattern } from '../../../shared/contracts/attachment.js';
-import { backgroundPrefix, parseBackgrounds } from '../../../shared/policies/background-request.js';
+import { backgroundPrefix, backgroundSuffix, closedBackgrounds } from '../../../shared/policies/background-request.js';
 import { renderAttachment } from './attachment-view.js';
-
-const closedTasks = text => parseBackgrounds(text).filter(task => task.closed);
 
 export function attachmentNode(token) {
   const template = document.createElement('template');
@@ -19,11 +17,11 @@ function* attachments(text, start, end) {
 // Rendering and validation must agree on which characters are atomic.
 function* inlineTokens(text) {
   let cursor = 0;
-  for (const task of closedTasks(text)) {
+  for (const task of closedBackgrounds(text)) {
     yield* attachments(text, cursor, task.start);
     yield { start: task.start, token: backgroundPrefix };
     yield* attachments(text, task.from, task.to);
-    yield { start: task.to, token: '】' };
+    yield { start: task.to, token: backgroundSuffix };
     cursor = task.end;
   }
   yield* attachments(text, cursor, text.length);
@@ -71,7 +69,7 @@ export function promptNodes(text) {
       nodes.push(slot);
     }
     const node = token === backgroundPrefix ? makeBackgroundOpen()
-      : token === '】' ? makeBackgroundClose() : attachmentNode(token);
+      : token === backgroundSuffix ? makeBackgroundClose() : attachmentNode(token);
     node.dataset.token = token;
     nodes.push(node);
     cursor = start + token.length;

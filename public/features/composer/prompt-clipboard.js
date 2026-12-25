@@ -1,7 +1,8 @@
 import { attachmentToken, readAttachmentToken, inlineTokenPattern } from '../../../shared/contracts/attachment.js';
-import { parseBackgrounds } from '../../../shared/policies/background-request.js';
+import { closedBackgrounds } from '../../../shared/policies/background-request.js';
 import { tokenizePaths } from '../../../shared/policies/local-paths.js';
 import { readFlowInstruction, flowInstructionLabel } from '../../../shared/contracts/flow-instruction.js';
+import { withoutShells } from './prompt-edits.js';
 // Copy keeps attachment/directory tokens in a private clipboard format so pasting into the composer restores chips.
 // text/plain stays readable for other apps: chips become their real paths (or file names), background tasks their words.
 export const PROMPT_MIME = 'application/x-fox-prompt';
@@ -25,18 +26,9 @@ function restorePaths(text) {
 
 const safeDecode = value => { try { return decodeURIComponent(value); } catch { return value; } };
 
-function withoutTaskShells(text) {
-  let out = '', cursor = 0;
-  for (const task of parseBackgrounds(text)) {
-    if (!task.closed) continue;
-    out += text.slice(cursor, task.start) + task.body;
-    cursor = task.end;
-  }
-  return out + text.slice(cursor);
-}
-
 export function plainText(text) {
-  return withoutTaskShells(String(text ?? '')).replace(inlineTokenPattern, token => {
+  text = String(text ?? '');
+  return withoutShells(text, closedBackgrounds(text)).replace(inlineTokenPattern, token => {
     const attachment = readAttachmentToken(token);
     if (attachment) return attachment.path;
     const raw = token.slice(1, -1);

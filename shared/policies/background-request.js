@@ -1,5 +1,6 @@
 // Editable text survives draft restoration, queue edits and history recall.
 export const backgroundPrefix = '【后台执行：';
+export const backgroundSuffix = '】';
 
 export function parseBackgrounds(text) {
   const source = String(text ?? '');
@@ -13,14 +14,14 @@ export function parseBackgrounds(text) {
     let closedAt = -1;
     for (let i = from; i < source.length; i++) {
       if (source[i] === '【') depth++;
-      if (source[i] === '】' && --depth === 0) {
+      if (source[i] === backgroundSuffix && --depth === 0) {
         closedAt = i;
         break;
       }
     }
     if (closedAt >= 0) {
       const body = source.slice(from, closedAt);
-      const end = closedAt + 1;
+      const end = closedAt + backgroundSuffix.length;
       tasks.push({
         start,
         from,
@@ -46,6 +47,9 @@ export function parseBackgrounds(text) {
   }
   return tasks;
 }
+
+// An unclosed task is still plain text to the editor; only complete ones have a shell.
+export const closedBackgrounds = text => parseBackgrounds(text).filter(task => task.closed);
 
 export function backgroundError(text) {
   return parseBackgrounds(text).find(task => task.error)?.error || '';
