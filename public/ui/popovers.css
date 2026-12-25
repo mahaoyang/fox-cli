@@ -81,16 +81,18 @@
 /* Scrollbars are not clipped by rounded corners, so the track stops where the corner curve begins. */
 :is(.effort-menu, .theme-select-menu, .slash-search, .file-search, .background-task-popover, .session-tools-popover .session-tools-list)::-webkit-scrollbar-track { margin-block: 10px; }
 
-/* Menus fade in and out; those above the composer also rise out of their button. .hidden stays the only switch: a closed
-   menu is merely painted a moment longer and takes no input. Transitions, not keyframes, so reopening half way continues
-   from what is visible. No scaling: positions are measured while the menu opens. */
+/* Menus unroll from where they were opened and roll back up. They never turn translucent: two texts would show through
+   each other. .hidden stays the only switch: a closed menu is merely painted a moment longer and takes no input.
+   Transitions, not keyframes, so reopening half way continues from what is visible. The 40px leave room for the shadow. */
+@property --menu-shut { syntax: "<number>"; inherits: false; initial-value: 0; }
 :is(.effort-menu, .session-tools-popover, .background-task-popover, .tab-menu) {
-  --menu-rise: 6px;
-  transition: opacity var(--motion-normal) ease-in-out, transform var(--motion-normal) cubic-bezier(.22, 1, .36, 1), display var(--motion-normal) allow-discrete;
+  --menu-edge: calc(var(--menu-shut) * (100% + 40px) - 40px);
+  clip-path: inset(var(--menu-edge) -40px -40px);
+  transition: --menu-shut var(--motion-normal) cubic-bezier(.2, .8, .2, 1), display var(--motion-normal) allow-discrete;
 }
-.tab-menu { --menu-rise: 0px; }
-:is(.effort-menu, .session-tools-popover, .background-task-popover, .tab-menu).hidden { opacity: 0; transform: translateY(var(--menu-rise)); interactivity: inert; pointer-events: none; }
+.tab-menu { clip-path: inset(-40px -40px var(--menu-edge)); }
+:is(.effort-menu, .session-tools-popover, .background-task-popover, .tab-menu).hidden { --menu-shut: 1; transition-timing-function: ease-in-out; interactivity: inert; pointer-events: none; }
 @starting-style {
-  :is(.effort-menu, .session-tools-popover, .background-task-popover, .tab-menu):not(.hidden) { opacity: 0; transform: translateY(var(--menu-rise)); }
+  :is(.effort-menu, .session-tools-popover, .background-task-popover, .tab-menu):not(.hidden) { --menu-shut: 1; }
 }
 @media (prefers-reduced-motion: reduce) { :is(.effort-menu, .session-tools-popover, .background-task-popover, .tab-menu) { transition: none; } }

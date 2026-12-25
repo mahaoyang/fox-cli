@@ -52,7 +52,7 @@ const desktopChromeCss = `
     html[data-glass="on"] .app-shell { background: color-mix(in srgb, var(--tier-card) var(--desktop-bg-opacity), transparent) !important; }
     /* A separate layer, so ui/glass.js can cut the menus that open over it out of the fill alone. */
     html[data-glass="on"] .composer { isolation: isolate; background: transparent !important; }
-    html[data-glass="on"] .composer:has(:is(.effort-menu, .slash-search, .file-search):not(.hidden)) { z-index: var(--layer-composer-menu); }
+    html[data-glass="on"] .composer:has(:is(.effort-menu, .slash-search, .file-search):is(:not(.hidden), [data-glass-sheet])) { z-index: var(--layer-composer-menu); }
     html[data-glass="on"] .composer::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: color-mix(in srgb, var(--tier-input) var(--desktop-bg-opacity), transparent); clip-path: var(--glass-cut, none); transition: background .15s; pointer-events: none; }
     html[data-glass="on"] .composer:focus-within::before { background: color-mix(in srgb, color-mix(in oklch, var(--bg) 90%, var(--text) 10%) var(--desktop-bg-opacity), transparent); }
     html[data-glass="on"] #model-modal .modal-card[data-glass-sheet],

@@ -17,7 +17,7 @@ const layersOf = element => element.matches(WRAPPERS) || getComputedStyle(elemen
 export function disjointHoles(holes) {
   const done = [];
   for (const hole of [...holes].sort((a, b) => (b.right - b.left) * (b.bottom - b.top) - (a.right - a.left) * (a.bottom - a.top))) {
-    let parts = [{ ...hole, radii: [hole.radius, hole.radius, hole.radius, hole.radius] }];
+    let parts = [{ ...hole, radii: hole.radii || [hole.radius, hole.radius, hole.radius, hole.radius] }];
     for (const cut of done) parts = parts.flatMap(part => subtract(part, cut));
     done.push(...parts);
   }
@@ -44,26 +44,47 @@ export function holePath(holes, origin) {
   return `path(evenodd, "M${-FAR} ${-FAR}H${FAR}V${FAR}H${-FAR}Z${disjointHoles(holes).map(outline).join('')}")`;
 }
 
+// What an overlay shows right now. A rolling menu covers only its unrolled part (--menu-shut in popovers.css); a closing
+// dialog card gives back what is below as it fades. An opening one cuts at once: masks repaint too much for every frame.
+function shapeOf(overlay, closing) {
+  const { left, top, right, bottom } = overlay.getBoundingClientRect(), style = getComputedStyle(overlay);
+  const radius = parseFloat(style.borderTopLeftRadius) || 0, shut = Number(style.getPropertyValue('--menu-shut')) || 0;
+  const hole = { left, top, right, bottom, radius, strength: closing && overlay.matches('.modal-card') ? Number(style.opacity) : 1 };
+  const rolled = Math.max(0, shut * (bottom - top + 40) - 40);
+  if (!rolled) return hole;
+  return overlay.matches('.tab-menu') ? { ...hole, bottom: bottom - rolled, radii: [radius, radius, 0, 0] }
+    : { ...hole, top: top + rolled, radii: [0, 0, radius, radius] };
+}
+// clip-path can only cut completely, so a partial hole is a mask.
+function fadedMask(holes, origin) {
+  const n = value => Math.round(value * 100) / 100;
+  return [...holes.map(({ left, top, right, bottom, strength }) =>
+    `linear-gradient(rgb(0 0 0 / ${n(strength)}) 0 0) ${n(left - origin.left)}px ${n(top - origin.top)}px / ${n(right - left)}px ${n(bottom - top)}px no-repeat border-box no-clip exclude`),
+  'linear-gradient(#000 0 0) border-box no-clip'].join(', ');
+}
+
 export function initGlassOverlays() {
   const root = document.documentElement;
-  const cuts = new Map();
+  const styled = new Map();
   let sheets = new Set(), under = new Set(), frame = 0;
 
   function collect() {
-    const holes = new Map(), found = new Set(), modals = [];
-    if (root.dataset.glass !== 'on') return { holes, found, modals };
+    const holes = new Map(), tinted = new Set(), modals = [];
+    if (root.dataset.glass !== 'on') return { holes, tinted, modals };
     const add = (layer, box, hole, property = 'clip-path') => {
       if (!holes.has(layer)) holes.set(layer, { box, property, list: [] });
       holes.get(layer).list.push(hole);
     };
-    for (const overlay of document.querySelectorAll(OVERLAYS)) {
-      const rect = overlay.getBoundingClientRect();
-      if (!rect.width || !rect.height) continue;
-      found.add(overlay);
-      const hole = { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom, radius: parseFloat(getComputedStyle(overlay).borderTopLeftRadius) || 0 };
+    // A closing overlay stays until it is no longer painted.
+    const open = new Set(document.querySelectorAll(OVERLAYS));
+    for (const overlay of new Set([...open, ...sheets])) {
+      if (!overlay.getClientRects().length) continue;
+      tinted.add(overlay);
+      const hole = shapeOf(overlay, !open.has(overlay));
+      const visible = hole.strength > 0 && hole.right > hole.left && hole.bottom > hole.top;
       // A dialog in the top layer is above everything.
       let level = overlay.matches('dialog') ? Infinity : 0;
-      for (let node = overlay; node !== document.body && node.parentElement; node = node.parentElement) {
+      for (let node = overlay; visible && node !== document.body && node.parentElement; node = node.parentElement) {
         level = Math.max(level, zIndex(getComputedStyle(node)));
         if (node !== overlay && node.matches(FILLED)) {
           // The pseudo-element starts inside the border.
@@ -81,22 +102,25 @@ export function initGlassOverlays() {
           }
         }
       }
-      if (overlay.matches('.modal-card')) modals.push({ modal: overlay.parentElement, level });
+      if (open.has(overlay) && overlay.matches('.modal-card')) modals.push({ modal: overlay.parentElement, level: zIndex(getComputedStyle(overlay.parentElement)) });
     }
     modals.sort((a, b) => a.level - b.level);
-    return { holes, found, modals };
+    return { holes, tinted, modals };
   }
   function update() {
     frame = 0;
-    const { holes, found, modals } = collect();
-    for (const [layer, cut] of cuts) if (holes.get(layer)?.property !== cut.property) { layer.style.removeProperty(cut.property); cuts.delete(layer); }
+    const { holes, tinted, modals } = collect();
+    const next = new Map();
     for (const [layer, { box, property, list }] of holes) {
-      const path = holePath(list, box);
-      if (cuts.get(layer)?.path !== path) { layer.style.setProperty(property, path); cuts.set(layer, { property, path }); }
+      const cut = list.filter(hole => hole.strength === 1), faded = list.filter(hole => hole.strength < 1);
+      next.set(layer, { ...(cut.length && { [property]: holePath(cut, box) }), ...(faded.length && { mask: fadedMask(faded, box) }) });
     }
-    // A closing overlay keeps its tint until it has faded out, or its opaque fill would flash.
-    const fading = root.dataset.glass === 'on' ? [...sheets].filter(sheet => !found.has(sheet) && sheet.getClientRects().length) : [];
-    const tinted = new Set([...found, ...fading]);
+    for (const layer of new Set([...styled.keys(), ...next.keys()])) {
+      const old = styled.get(layer) || {}, now = next.get(layer) || {};
+      for (const property in old) if (!(property in now)) layer.style.removeProperty(property);
+      for (const property in now) if (old[property] !== now[property]) layer.style.setProperty(property, now[property]);
+      if (next.has(layer)) styled.set(layer, now); else styled.delete(layer);
+    }
     for (const sheet of sheets) if (!tinted.has(sheet)) delete sheet.dataset.glassSheet;
     for (const sheet of tinted) if (!sheets.has(sheet)) sheet.dataset.glassSheet = '';
     sheets = tinted;

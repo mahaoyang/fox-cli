@@ -136,7 +136,7 @@ try {
   assert.ok(left.shift < 1, `the old rows do not jump: ${left.shift}`);
   assert.deepEqual({ ...left, shift: 0 }, { moved: true, inert: true, tail: true, shift: 0, remaining: 0 });
 
-  // Menus above the composer rise; dialogs stay painted while they fade out, and tabs inside them slide.
+  // Menus unroll; dialogs stay painted while they fade out, and tabs inside them slide.
   await page.locator('#cli-select').click();
   await checkMenu('#target-menu', () => page.keyboard.press('Escape'));
   await page.locator('.session-tab.active').click({ button: 'right' });
@@ -168,38 +168,67 @@ try {
     const frame = () => new Promise(requestAnimationFrame);
     await frame(); await frame();
     const fade = panel.getAnimations().find(a => a.transitionProperty === 'filter');
-    fade.pause(); fade.currentTime = 90;
+    fade.pause(); fade.currentTime = 50;
+    // The chat stays fully blurred for as long as the card is readable.
+    const held = getComputedStyle(panel).filter;
+    fade.currentTime = 190;
     const middle = parseFloat(getComputedStyle(panel).filter.slice(5)), tinted = 'glassSheet' in card.dataset;
     fade.play(); await fade.finished;
     while (card.getClientRects().length) await frame();
     await frame(); await frame();
-    return { gradual: middle > 1 && middle < 7, tinted, end: getComputedStyle(panel).filter, left: 'glassSheet' in card.dataset };
+    return { held, gradual: middle > 1 && middle < 7, tinted, end: getComputedStyle(panel).filter, left: 'glassSheet' in card.dataset };
   });
-  assert.deepEqual(blur, { gradual: true, tinted: true, end: 'none', left: false });
+  assert.deepEqual(blur, { held: 'blur(8px)', gradual: true, tinted: true, end: 'none', left: false });
+
+  // A closing menu is see-through over window glass: what it still covers has to stay cut out, or both texts show.
+  await page.locator('.session-tab.active').click({ button: 'right' });
+  await page.waitForFunction(() => { const menu = document.querySelector('#session-tab-menu'); return !menu.getAnimations().length && 'glassSheet' in menu.dataset; });
+  const cut = await page.evaluate(async () => {
+    const menu = document.querySelector('#session-tab-menu'), frame = () => new Promise(requestAnimationFrame);
+    const { left, top, bottom, width } = menu.getBoundingClientRect();
+    const isCut = y => {
+      const layers = [...document.querySelectorAll('[style*="clip-path"]')];
+      return layers.some(layer => {
+        const box = layer.getBoundingClientRect(), path = new Path2D(layer.style.clipPath.match(/"(.+)"/)[1]);
+        return !document.createElement('canvas').getContext('2d').isPointInPath(path, left + width / 2 - box.left, y - box.top, 'evenodd');
+      });
+    };
+    menu.classList.add('hidden');
+    getComputedStyle(menu).display;
+    const running = menu.getAnimations();
+    for (const a of running) { a.pause(); a.currentTime = 90; }
+    await frame(); await frame();
+    const result = { opaque: getComputedStyle(menu).opacity, covered: isCut(top + 10), released: !isCut(bottom - 10) };
+    for (const a of running) a.play();
+    while (menu.getClientRects().length) await frame();
+    await frame(); await frame();
+    return { ...result, left: isCut(top + 10) };
+  });
+  assert.deepEqual(cut, { opaque: '1', covered: true, released: true, left: false });
   await page.evaluate(() => { delete document.documentElement.dataset.glass; });
 
   // Closes an open menu, then opens it again and turns back half way.
   async function checkMenu(selector, close) {
-    await page.waitForFunction(selector => getComputedStyle(document.querySelector(selector)).opacity === '1', selector);
+    await page.waitForFunction(selector => { const menu = document.querySelector(selector); return menu.getClientRects().length && !menu.getAnimations().length; }, selector);
     await page.evaluate(selector => {
       const menu = document.querySelector(selector);
       window.menuFades = [];
       menu.addEventListener('transitionrun', event => { if (event.target === menu) menuFades.push(event.propertyName); });
     }, selector);
     await close();
-    // Stays painted while it fades out.
-    await page.waitForFunction(() => menuFades.includes('opacity') && menuFades.includes('display'), null, { timeout: 5000 });
+    // Stays painted while it rolls up.
+    await page.waitForFunction(() => menuFades.includes('--menu-shut') && menuFades.includes('display'), null, { timeout: 5000 });
     await page.waitForFunction(selector => getComputedStyle(document.querySelector(selector)).display === 'none', selector);
     const entry = await page.locator(selector).evaluate(menu => {
-      menu.classList.remove('hidden'); getComputedStyle(menu).opacity;
-      const fade = menu.getAnimations().find(a => a.transitionProperty === 'opacity');
-      fade.pause(); fade.currentTime = 80;
-      const opacity = Number(getComputedStyle(menu).opacity);
+      const shut = () => Number(getComputedStyle(menu).getPropertyValue('--menu-shut'));
+      menu.classList.remove('hidden'); shut();
+      const fade = menu.getAnimations().find(a => a.transitionProperty === '--menu-shut');
+      fade.pause(); fade.currentTime = 40;
+      const part = shut(), opaque = getComputedStyle(menu).opacity === '1';
       menu.classList.add('hidden');
-      const back = Number(getComputedStyle(menu).opacity);
-      return { gradual: opacity > .2 && opacity < .8, continues: Math.abs(back - opacity) < .1 };
+      return { gradual: part > .1 && part < .9, opaque, continues: Math.abs(shut() - part) < .1 };
     });
-    assert.deepEqual(entry, { gradual: true, continues: true }, selector + ' fades in and turns back from where it is');
+    assert.deepEqual(entry, { gradual: true, opaque: true, continues: true }, selector + ' unrolls and turns back from where it is');
     await page.waitForFunction(selector => getComputedStyle(document.querySelector(selector)).display === 'none', selector);
   }
   async function checkDialog(open, dialog, close, tab) {

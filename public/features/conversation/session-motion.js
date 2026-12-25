@@ -1,7 +1,8 @@
 import { fadeOutTiming, prefersReducedMotion } from '../../ui/motion.js';
 // Hands the transcript over when another session opens: the old rows drift off and fade, then the new ones follow
 // from the opposite side. Only whole boxes move, so row positions inside the live box stay exact for scroll anchors.
-const enterDelayMs = 120, enterMs = 340;
+// The new rows wait until the old ones are gone: two texts over each other read as a double image.
+const enterDelayMs = fadeOutTiming.duration, enterMs = 280;
 
 export function createSessionMotion(box) {
   let ghost, departure, entrance, pending = null;
