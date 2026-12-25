@@ -168,9 +168,14 @@ try {
  await page.locator('#delete-chat').click();
  for (const keep of [true, false]) {
    const saved = page.waitForResponse(res => res.url().endsWith(route + '/history') && res.request().method() === 'PATCH');
+   // The row stays until its switch has slid over, then moves to the other zone.
+   await page.locator('[data-keep]').evaluate(input => { window.keepSwitch = input; });
    await page.locator('[data-keep]').setChecked(keep);
    assert.ok((await saved).ok());
    assert.equal((await api(route+'/history')).sessions[0].keep, keep);
+   await page.waitForFunction(() => !window.keepSwitch.isConnected);
+   assert.equal(await page.locator(`${keep ? '#history-keep-list' : '#history-recent-list'} [data-keep]`).isChecked(), keep);
+   assert.equal(await page.evaluate(() => window.keepSwitch.getAnimations().length), 0);
  }
  await page.locator('[data-delete]').click();await page.locator('#cleanup-workspace').uncheck();await page.locator('#delete-session-confirm').click();
  await page.locator('#delete-session-modal').waitFor({state:'hidden'});assert.equal((await api(route+'/history')).sessions.length,0);

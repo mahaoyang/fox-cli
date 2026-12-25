@@ -1,5 +1,6 @@
 import { esc } from '../../ui/dom.js';
 import { api } from '../../core/api.js';
+import { switchSettled } from '../../ui/motion.js';
 import { captureNotificationScope, scopedNotificationError } from '../../core/notifications.js';
 
 function displayToolName(tool) {
@@ -318,6 +319,8 @@ export function createSessionTools({ $, toast, selected, bindMountContext }) {
       hydrateCurrentSession();
       renderButton();
       renderModalList();
+      input.disabled = false;
+      await switchSettled(input);
       renderGlobalList();
     } catch (err) {
       input.checked = !enabled;

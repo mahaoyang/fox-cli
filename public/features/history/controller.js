@@ -1,6 +1,7 @@
 import { browserPreference, rememberBrowserPreference } from '../../core/preferences.js';
 import { rememberSwitch, switchPreference } from '../settings/form-defaults.js';
 import { bindSortable } from '../../ui/sortable.js';
+import { switchSettled } from '../../ui/motion.js';
 import { reconcileProfiles } from '../../core/profile-state.js';
 import { initHistoryPreview } from './preview.js';
 import { logicalKey } from '../navigation/tab-layout.js';
@@ -224,8 +225,9 @@ export function createHistoryController({ tabLayout, openSessionTab, state, conv
   $('#history-list').addEventListener('change', async event => {
     const input = event.target.closest('input[data-keep]'), entry = input && historyEntry(input.dataset.keep);
     if (!entry) return;
-    // Move the row to its new zone right away; the request only decides whether to roll it back.
-    entry.keep = input.checked; renderHistory();
+    // The row moves to its new zone once the switch has slid over; the request only decides whether to roll it back.
+    entry.keep = input.checked;
+    void switchSettled(input).then(renderHistory);
     try { await api(`/api/instances/${entry.profileId}/history`, 'PATCH', { sessionId: entry.sessionId, keep: entry.keep }); }
     catch (e) { entry.keep = !entry.keep; renderHistory(); toast(e); }
   });

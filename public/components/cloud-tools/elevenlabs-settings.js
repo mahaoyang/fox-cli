@@ -1,6 +1,7 @@
 import { fileDropButton } from '../../ui/settings.js';
 import { api } from '../../core/api.js';
 import { downloadJson } from '../../ui/dom.js';
+import { switchSettled } from '../../ui/motion.js';
 import { loadComponentStyle } from '../../ui/component-slots.js';
 import { bindProviderConfig, configHeader } from './provider-config.js';
 import { extractHy2ProxyNodes } from '../../../shared/policies/proxy-config.js';
@@ -799,6 +800,7 @@ export function mount({ id, $, section }) {
       if (!id) return;
       void run(async () => {
         const config = await api(`/api/elevenlabs/accounts/${encodeURIComponent(id)}/proxy`, 'PUT', { enabled });
+        await switchSettled(enableBox);
         render(config);
         say(enabled ? '已启用账户 HY2 代理' : '已暂停账户 HY2 代理（已阻止直连）');
       }, '切换代理状态失败');

@@ -9,3 +9,7 @@ export function prefersReducedMotion() {
   preference ??= matchMedia('(prefers-reduced-motion: reduce)');
   return preference.matches;
 }
+// A list that redraws the row of a switch waits here first, or the replacement appears at the end position. Never delay the write itself.
+export async function switchSettled(input) {
+  for (let running; (running = input.getAnimations()).length;) await Promise.allSettled(running.map(animation => animation.finished));
+}
