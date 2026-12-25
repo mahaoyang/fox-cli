@@ -10,3 +10,16 @@ const writeMethods = new Set([
 export function pendingResultError(method, cause) {
   return writeMethods.has(method) ? new UnconfirmedResultError(cause) : cause;
 }
+
+// Release callers whose provider never confirmed the stop. The request stays pending, so the session remains occupied.
+export function settleUnconfirmed(requests) {
+  let settled = false;
+  for (const request of requests) {
+    const error = pendingResultError(request.method, new Error('提供商未确认停止'));
+    if (!error.cause || request.unconfirmed) continue;
+    request.unconfirmed = true;
+    request.reject(error);
+    settled = true;
+  }
+  return settled;
+}

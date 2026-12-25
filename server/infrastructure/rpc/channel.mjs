@@ -1,4 +1,4 @@
-import { pendingResultError } from './pending-result.mjs';
+import { pendingResultError, settleUnconfirmed } from './pending-result.mjs';
 
 // JSON-RPC correlation and wire operations; no conversation or permission policy.
 export function createRpcChannel({ acpProcesses, pending = new Map(), logRuntime = () => {} }) {
@@ -53,17 +53,9 @@ export function createRpcChannel({ acpProcesses, pending = new Map(), logRuntime
     for (const [key, request] of pending) if (request.instanceId === id) { pending.delete(key); request.reject(pendingResultError(request.method, error)); }
   }
   function settleCancelledPrompt(id, sessionId) {
-    let settled = acpProcesses.get(id)?.settleCancelledPrompt?.(sessionId) || false;
-    for (const request of pending.values()) {
-      if (request.instanceId !== id || request.sessionId !== sessionId) continue;
-      const error = pendingResultError(request.method, new Error('提供商未确认停止'));
-      if (error.cause && !request.unconfirmed) {
-        request.unconfirmed = true;
-        request.reject(error);
-        settled = true;
-      }
-    }
-    return settled;
+    const settled = acpProcesses.get(id)?.settleCancelledPrompt?.(sessionId) || false;
+    const own = [...pending.values()].filter(request => request.instanceId === id && request.sessionId === sessionId);
+    return settleUnconfirmed(own) || settled;
   }
   return { rpc, notify, respond, receive, rejectPending, settleCancelledPrompt };
 }

@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events';
 import { readLines } from '../rpc/read-lines.mjs';
 import { createV2Lifecycle, normalizeV2Initialize, normalizeV2Options } from '../rpc/acp-v2.mjs';
-import { pendingResultError } from '../rpc/pending-result.mjs';
+import { pendingResultError, settleUnconfirmed } from '../rpc/pending-result.mjs';
 
 // Kiro v1 shares a worker. ACP v2 and process-per-session agy can retire
 // a failed session without interrupting sibling conversations.
@@ -229,15 +229,7 @@ export function createSessionProcesses({ spawn, initialize, dispatch, retired, l
     const candidates = new Set([workers.get(sessionId), ...all].filter(Boolean));
     for (const w of candidates) {
       if (w.v2?.settleCancelledPrompt(sessionId)) settled = true;
-      for (const request of w.pending.values()) {
-        if (request.sessionId !== sessionId) continue;
-        const error = pendingResultError(request.method, new Error('提供商未确认停止'));
-        if (error.cause && !request.unconfirmed) {
-          request.unconfirmed = true;
-          request.reject(error);
-          settled = true;
-        }
-      }
+      if (settleUnconfirmed([...w.pending.values()].filter(request => request.sessionId === sessionId))) settled = true;
     }
     return settled;
   };

@@ -50,6 +50,36 @@ export function elevenlabsAgentEnv(base = process.env) {
   return out;
 }
 
+const newAccountId = () => `el_${crypto.randomBytes(4).toString('hex')}`;
+
+function applyConnection(current, { mode, baseUrl, mcpUrl, mcpClientId }) {
+  if (mode !== undefined) current.mode = normalizeMode(mode);
+  if (baseUrl !== undefined) current.base_url = normalizeBaseUrl(baseUrl);
+  if (mcpUrl !== undefined) current.mcp_url = normalizeMcpUrl(mcpUrl);
+  if (mcpClientId !== undefined) current.mcp_client_id = String(mcpClientId || '').trim();
+}
+
+function openAccount(id, { env, configPath }) {
+  const targetId = String(id || '').trim();
+  if (!targetId) throw new Error('缺少账户 ID');
+  const filePath = configPath || getElevenLabsConfigPath(env);
+  const current = readRawConfig(filePath);
+  const target = current.accounts.find(acc => acc.id === targetId);
+  if (!target) throw new Error('未找到指定的 ElevenLabs 账户');
+  return { targetId, filePath, current, target };
+}
+
+function readQuota(target, current, { env, ...options }) {
+  return introspectAccount(target, {
+    baseUrl: current.base_url,
+    mcpUrl: current.mcp_url,
+    oauthTokenUrl: String(env.ELEVENLABS_OAUTH_TOKEN_URL || DEFAULT_OAUTH_TOKEN_URL).trim(),
+    defaultClientId: current.mcp_client_id || DEFAULT_MCP_CLIENT_ID,
+    env,
+    ...options,
+  });
+}
+
 function nextShellLabel(accounts) {
   const existing = new Set((accounts || []).map(a => String(a?.label || '').trim()));
   if (!existing.has('待授权账户')) return '待授权账户';
@@ -117,10 +147,7 @@ export function updateElevenLabsSettings(
 ) {
   const filePath = configPath || getElevenLabsConfigPath(env);
   const current = readRawConfig(filePath);
-  if (mode !== undefined) current.mode = normalizeMode(mode);
-  if (baseUrl !== undefined) current.base_url = normalizeBaseUrl(baseUrl);
-  if (mcpUrl !== undefined) current.mcp_url = normalizeMcpUrl(mcpUrl);
-  if (mcpClientId !== undefined) current.mcp_client_id = String(mcpClientId || '').trim();
+  applyConnection(current, { mode, baseUrl, mcpUrl, mcpClientId });
   writeRawConfig(filePath, current);
   return getElevenLabsConfig({ env, configPath: filePath, now });
 }
@@ -131,10 +158,7 @@ export async function saveElevenLabsConfig(
 ) {
   const filePath = configPath || getElevenLabsConfigPath(env);
   const current = readRawConfig(filePath);
-  if (mode !== undefined) current.mode = normalizeMode(mode);
-  if (baseUrl !== undefined) current.base_url = normalizeBaseUrl(baseUrl);
-  if (mcpUrl !== undefined) current.mcp_url = normalizeMcpUrl(mcpUrl);
-  if (mcpClientId !== undefined) current.mcp_client_id = String(mcpClientId || '').trim();
+  applyConnection(current, { mode, baseUrl, mcpUrl, mcpClientId });
 
   if (Array.isArray(bulkAccounts)) {
     const merged = [];
@@ -149,7 +173,7 @@ export async function saveElevenLabsConfig(
       if (key) seen.add(key);
       const existing = current.accounts.find(a => (key && a.api_key === key) || (item.id && a.id === item.id));
       merged.push({
-        id: String(item?.id || existing?.id || `el_${crypto.randomBytes(4).toString('hex')}`),
+        id: String(item?.id || existing?.id || newAccountId()),
         label: String(item?.label ?? item?.name ?? existing?.label ?? '').trim() || `账户 ${merged.length + 1}`,
         api_key: key,
         oauth: normOAuth || existing?.oauth || null,
@@ -175,7 +199,7 @@ export async function saveElevenLabsConfig(
 
   if (shell && !key && !normOAuth) {
     const target = {
-      id: String(id || '').trim() || `el_${crypto.randomBytes(4).toString('hex')}`,
+      id: String(id || '').trim() || newAccountId(),
       label: String(label || '').trim() || nextShellLabel(current.accounts),
       api_key: '',
       oauth: null,
@@ -212,7 +236,7 @@ export async function saveElevenLabsConfig(
     target = existing;
   } else {
     target = {
-      id: String(id || '').trim() || `el_${crypto.randomBytes(4).toString('hex')}`,
+      id: String(id || '').trim() || newAccountId(),
       label: String(label || '').trim() || `账户 ${current.accounts.length + 1}`,
       api_key: key,
       oauth: normOAuth,
@@ -227,18 +251,7 @@ export async function saveElevenLabsConfig(
   writeRawConfig(filePath, current);
 
   if (introspect) {
-    target.quota = await introspectAccount(target, {
-      baseUrl: current.base_url,
-      mcpUrl: current.mcp_url,
-      oauthTokenUrl: String(env.ELEVENLABS_OAUTH_TOKEN_URL || DEFAULT_OAUTH_TOKEN_URL).trim(),
-      defaultClientId: current.mcp_client_id || DEFAULT_MCP_CLIENT_ID,
-      fetchImpl,
-      proxyPool,
-      proxyResolver,
-      env,
-      singboxPath,
-      now,
-    });
+    target.quota = await readQuota(target, current, { fetchImpl, proxyPool, proxyResolver, env, singboxPath, now });
     writeRawConfig(filePath, current);
   }
 
@@ -251,12 +264,7 @@ export async function updateElevenLabsAccountProxy(
   { proxy, json, outbound, label, enabled, clear = false } = {},
   { env = process.env, configPath, proxyPool = null, checkProxy = null, singboxPath = '', tempDir = '', now = Date.now() } = {},
 ) {
-  const targetId = String(id || '').trim();
-  if (!targetId) throw new Error('缺少账户 ID');
-  const filePath = configPath || getElevenLabsConfigPath(env);
-  const current = readRawConfig(filePath);
-  const target = current.accounts.find(acc => acc.id === targetId);
-  if (!target) throw new Error('未找到指定的 ElevenLabs 账户');
+  const { targetId, filePath, current, target } = openAccount(id, { env, configPath });
 
   if (clear) {
     proxyPool?.stopAccount(targetId);
@@ -298,12 +306,7 @@ export async function updateElevenLabsAccount(
   { label, apiKey, oauth, clearOAuth = false, enabled, expiresAt, introspect = true } = {},
   { env = process.env, configPath, fetchImpl = fetch, proxyPool = null, proxyResolver = null, singboxPath = '', now = Date.now() } = {},
 ) {
-  const targetId = String(id || '').trim();
-  if (!targetId) throw new Error('缺少账户 ID');
-  const filePath = configPath || getElevenLabsConfigPath(env);
-  const current = readRawConfig(filePath);
-  const target = current.accounts.find(acc => acc.id === targetId);
-  if (!target) throw new Error('未找到指定的 ElevenLabs 账户');
+  const { targetId, filePath, current, target } = openAccount(id, { env, configPath });
 
   if (label !== undefined) {
     const clean = String(label).trim();
@@ -335,18 +338,7 @@ export async function updateElevenLabsAccount(
   writeRawConfig(filePath, current);
 
   if ((keyChanged || oauth) && introspect) {
-    target.quota = await introspectAccount(target, {
-      baseUrl: current.base_url,
-      mcpUrl: current.mcp_url,
-      oauthTokenUrl: String(env.ELEVENLABS_OAUTH_TOKEN_URL || DEFAULT_OAUTH_TOKEN_URL).trim(),
-      defaultClientId: current.mcp_client_id || DEFAULT_MCP_CLIENT_ID,
-      fetchImpl,
-      proxyPool,
-      proxyResolver,
-      env,
-      singboxPath,
-      now,
-    });
+    target.quota = await readQuota(target, current, { fetchImpl, proxyPool, proxyResolver, env, singboxPath, now });
     writeRawConfig(filePath, current);
   }
 
@@ -354,14 +346,8 @@ export async function updateElevenLabsAccount(
 }
 
 export function deleteElevenLabsAccount(id, { env = process.env, configPath, proxyPool = null, now = Date.now() } = {}) {
-  const targetId = String(id || '').trim();
-  if (!targetId) throw new Error('缺少账户 ID');
-  const filePath = configPath || getElevenLabsConfigPath(env);
-  const current = readRawConfig(filePath);
+  const { targetId, filePath, current } = openAccount(id, { env, configPath });
   const next = current.accounts.filter(acc => acc.id !== targetId);
-  if (next.length === current.accounts.length) {
-    throw new Error('未找到指定的 ElevenLabs 账户');
-  }
   proxyPool?.stopAccount(targetId);
   writeRawConfig(filePath, { ...current, accounts: next });
   return getElevenLabsConfig({ env, configPath: filePath, now });
@@ -371,10 +357,13 @@ export function importElevenLabsConfig({ text } = {}, { env = process.env, confi
   const parsed = parseImportText(text);
   const filePath = configPath || getElevenLabsConfigPath(env);
   const current = readRawConfig(filePath);
-  if (parsed.mode) current.mode = normalizeMode(parsed.mode);
-  if (parsed.baseUrl) current.base_url = normalizeBaseUrl(parsed.baseUrl);
-  if (parsed.mcpUrl) current.mcp_url = normalizeMcpUrl(parsed.mcpUrl);
-  if (parsed.mcpClientId !== undefined) current.mcp_client_id = String(parsed.mcpClientId || '').trim();
+  // An import that leaves an address blank keeps the saved one.
+  applyConnection(current, {
+    mode: parsed.mode || undefined,
+    baseUrl: parsed.baseUrl || undefined,
+    mcpUrl: parsed.mcpUrl || undefined,
+    mcpClientId: parsed.mcpClientId,
+  });
 
   let added = 0;
   let updated = 0;
@@ -399,7 +388,7 @@ export function importElevenLabsConfig({ text } = {}, { env = process.env, confi
       updated++;
     } else {
       current.accounts.push({
-        id: String(item.id || '').trim() || `el_${crypto.randomBytes(4).toString('hex')}`,
+        id: String(item.id || '').trim() || newAccountId(),
         label: String(item.label || '').trim() || `账户 ${current.accounts.length + 1}`,
         api_key: key,
         oauth: normOAuth,
