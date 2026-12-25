@@ -173,6 +173,7 @@
 .thought-card > .markdown-output { margin: 4px 0px 10px 7px; padding-left: 15px; border-left: 2px solid color-mix(in srgb, var(--line) 75%, transparent); }
 .tool-status[data-status="completed"] { color: var(--green); }
 .tool-status[data-status="in_progress"] { color: var(--green); animation: 1s ease-in-out 0s infinite normal none running cli-pulse; }
+@media (prefers-reduced-motion: reduce) { .tool-status[data-status="in_progress"] { animation: none; } }
 .output-fold { margin: 0.65em 0px; }
 .output-fold > summary { user-select: text; cursor: pointer; list-style: none; font-weight: 600; color: var(--text); }
 .output-fold > summary::-webkit-details-marker { display: none; }

@@ -67,6 +67,10 @@ try {
   assert.ok(Math.abs(block.height - block.font * .875) < .5);
   assert.equal(block.radius, 2);
   assert.match(block.stripes, /repeating-linear-gradient/);
+  // Where the shade changes it ramps: a hard edge flips whole pixels between frames, which reads as flicker.
+  const stops = [...block.stripes.matchAll(/([a-z]+\([^()]*\))((?:\s+[\d.]+px)+)/g)].flatMap(([, color, at]) => at.trim().split(/\s+/).map(px => ({ color, px: parseFloat(px) })));
+  assert.ok(stops.length >= 4, block.stripes);
+  for (const [index, stop] of stops.slice(1).entries()) if (stop.color !== stops[index].color) assert.ok(stop.px - stops[index].px > .9, block.stripes);
   await page.waitForFunction(first => getComputedStyle(document.querySelector('.context-value'), '::before').backgroundImage !== first,
     block.stripes, { timeout: 900 }); // The placeholder stripes flow while compacting.
   assert.equal(await gaugeWidth(), restingWidth, 'compacting keeps the button width');

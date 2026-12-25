@@ -1,4 +1,5 @@
 import { uploadWithProgress } from '../../core/upload.js';
+import { createTransferProgress } from '../../ui/transfer-progress.js';
 
 export function bindChannelBundleUi({ $, toast, getStatus, getStatusNote, getDialogRevision, refreshStatus }) {
   const bundleExportBtn = $('#channel-bundle-export');
@@ -19,12 +20,10 @@ export function bindChannelBundleUi({ $, toast, getStatus, getStatusNote, getDia
   const exportSelectAllWrap = $('#channel-export-select-all-wrap');
   const exportSelectAllInput = $('#channel-export-select-all');
   const exportListEl = $('#channel-export-list');
-  const exportProgressEl = $('#channel-export-progress');
-  const exportProgressBarEl = $('#channel-export-progress-bar');
+  const exportProgress = createTransferProgress($('#channel-export-progress'));
   const bundleImportLabel = $('#channel-bundle-import-label');
   const bundleImportText = $('#channel-bundle-import-text');
-  const importProgressEl = $('#channel-import-progress');
-  const importProgressBarEl = $('#channel-import-progress-bar');
+  const importProgress = createTransferProgress($('#channel-import-progress'));
 
   function resolveConflictsInteractive(conflicts) {
     return new Promise((resolve) => {
@@ -142,9 +141,7 @@ export function bindChannelBundleUi({ $, toast, getStatus, getStatusNote, getDia
   });
 
   const resetExportProgress = () => {
-    exportProgressEl?.classList.add('hidden');
-    exportProgressEl?.classList.remove('is-indeterminate');
-    if (exportProgressBarEl) exportProgressBarEl.style.width = '0%';
+    exportProgress.reset();
     if (exportConfirmBtn) exportConfirmBtn.textContent = '导出';
   };
 
@@ -158,8 +155,7 @@ export function bindChannelBundleUi({ $, toast, getStatus, getStatusNote, getDia
     bundleExportBtn.disabled = true;
     bundleFileInput.disabled = true;
     exportConfirmBtn.textContent = '准备导出…';
-    exportProgressEl?.classList.remove('hidden');
-    exportProgressEl?.classList.add('is-indeterminate');
+    exportProgress.set();
     try {
       const query = `?channelIds=${encodeURIComponent(selectedIds.join(','))}`;
       const url = `/api/channels/bundle/export${query}`;
@@ -210,8 +206,7 @@ export function bindChannelBundleUi({ $, toast, getStatus, getStatusNote, getDia
             else if (progress.total > 0) {
               const pct = Math.min(100, Math.floor(100 * progress.received / progress.total));
               exportConfirmBtn.textContent = `导出中 ${pct}%`;
-              exportProgressEl?.classList.remove('is-indeterminate');
-              if (exportProgressBarEl) exportProgressBarEl.style.width = `${pct}%`;
+              exportProgress.set(pct);
             }
           });
           const startTimeout = setTimeout(() => {
@@ -241,19 +236,11 @@ export function bindChannelBundleUi({ $, toast, getStatus, getStatusNote, getDia
 
   const setImportProgress = (label, pct = null) => {
     if (bundleImportText) bundleImportText.textContent = label;
-    importProgressEl?.classList.remove('hidden');
-    if (pct == null) {
-      importProgressEl?.classList.add('is-indeterminate');
-    } else {
-      importProgressEl?.classList.remove('is-indeterminate');
-      if (importProgressBarEl) importProgressBarEl.style.width = `${pct}%`;
-    }
+    importProgress.set(pct);
   };
 
   const resetImportProgress = () => {
-    importProgressEl?.classList.add('hidden');
-    importProgressEl?.classList.remove('is-indeterminate');
-    if (importProgressBarEl) importProgressBarEl.style.width = '0%';
+    importProgress.reset();
     if (bundleImportText) bundleImportText.textContent = '导入全量';
     bundleImportLabel?.classList.remove('is-busy');
     if (bundleFileInput) bundleFileInput.disabled = false;
@@ -283,7 +270,7 @@ export function bindChannelBundleUi({ $, toast, getStatus, getStatusNote, getDia
       if (revision !== getDialogRevision()) return;
       let decisions = { keys: {}, channels: {}, assets: {} };
       if (check.conflicts?.length) {
-        importProgressEl?.classList.add('hidden');
+        importProgress.reset();
         if (bundleImportText) bundleImportText.textContent = '等待确认…';
         decisions = await resolveConflictsInteractive(check.conflicts);
         if (!decisions) return;

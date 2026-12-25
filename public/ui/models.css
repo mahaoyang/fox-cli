@@ -5,6 +5,7 @@
 @layer semantics {
 .model-default-badge { display: inline-block; margin-inline-start: 6px; color: var(--muted); font-size: var(--font-size-12); font-weight: 400; line-height: 1; vertical-align: middle; }
 .model-controls .setting-pending { animation: 1.6s ease-in-out 0s infinite normal none running history-breathe; }
+@media (prefers-reduced-motion: reduce) { .model-controls .setting-pending { animation: none; opacity: .7; } }
 }
 @layer structure {
 .effort-menu { position: absolute; bottom: calc(100% + 8px); left: var(--menu-shift, 0px); z-index: var(--layer-composer-menu); min-width: 120px; max-height: 240px; overflow: auto; padding: 5px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-5); box-shadow: var(--palette-neutral-67) 0px 6px 20px; }

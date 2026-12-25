@@ -272,7 +272,7 @@ html[data-glass="on"] .scroll-to-bottom {
   to { transform: scale(1.9); opacity: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .is-compacting :is(.squeeze-arcs, .squeeze-core), #context-usage:is(.is-compacting, .is-compacted) .context-value::before { animation: none; }
+  .is-compacting .squeeze-arcs, .is-compacting .squeeze-core, #context-usage:is(.is-compacting, .is-compacted) .context-value::before { animation: none; }
   #context-usage.is-compacted .context-ring, .context-value, .context-value::before { transition: none; }
   .is-compacted .context-gauge::after { content: none; }
 }

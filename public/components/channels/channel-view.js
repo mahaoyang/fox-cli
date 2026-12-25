@@ -35,7 +35,7 @@ export function mountChannelDialogs() {
               <button id="channel-connect-btn" class="primary-button small" type="button">+ 新建频道</button>
             </div>
           </div>
-          <div id="channel-import-progress" class="channel-export-progress channel-import-progress hidden"><div id="channel-import-progress-bar" class="channel-export-progress-bar"></div></div>
+          <div id="channel-import-progress" class="transfer-progress channel-import-progress hidden"><div class="transfer-progress-bar"></div></div>
           <div id="channels-list" class="channels-list"></div>
         </div>
 
@@ -247,7 +247,7 @@ export function mountChannelDialogs() {
         </div>
         <div id="channel-export-list" style="display:flex;flex-direction:column;gap:8px;max-height:280px;overflow-y:auto"></div>
       </div>
-      <div id="channel-export-progress" class="channel-export-progress hidden" aria-hidden="true"><div id="channel-export-progress-bar" class="channel-export-progress-bar"></div></div>
+      <div id="channel-export-progress" class="transfer-progress channel-export-progress hidden" aria-hidden="true"><div class="transfer-progress-bar"></div></div>
       <div class="modal-footer" style="display:flex;align-items:center;justify-content:flex-end;gap:8px">
         <button id="channel-export-cancel" class="secondary-button small" type="button">取消</button>
         <button id="channel-export-confirm" class="primary-button small" type="button">导出</button>

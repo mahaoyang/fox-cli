@@ -6,6 +6,7 @@ import { templateModels } from './template-models.js';
 import { providerFor } from '../../../shared/policies/providers.js';
 import { loadingRegion, reconcileRows } from '../../ui/loading.js';
 import { createTabSwitcher } from '../../ui/selection-slide.js';
+import { createTransferProgress } from '../../ui/transfer-progress.js';
 import { $, esc, confirmAction, toast } from '../../ui/dom.js';
 import { api } from '../../core/api.js';
 import { cleanupItems, runCleanup } from './cleanup.js';
@@ -18,30 +19,15 @@ export function initSettings({ onProfilesImported = () => {} } = {}) {
     toast(value, options);
   }
   const transferButtons = ['#profiles-import', '#profiles-export'];
-  const transferProgressEl = $('#profiles-transfer-progress');
-  const transferProgressBarEl = $('#profiles-transfer-progress-bar');
+  const transferProgress = createTransferProgress($('#profiles-transfer-progress'));
   let transferInProgress = false;
   const transferBusy = busy => { transferInProgress = busy; transferButtons.forEach(id => $(id).disabled = busy); };
-  const setTransferProgress = (pct = null) => {
-    transferProgressEl?.classList.remove('hidden');
-    if (pct == null) {
-      transferProgressEl?.classList.add('is-indeterminate');
-    } else {
-      transferProgressEl?.classList.remove('is-indeterminate');
-      if (transferProgressBarEl) transferProgressBarEl.style.width = `${pct}%`;
-    }
-  };
-  const resetTransferProgress = () => {
-    transferProgressEl?.classList.add('hidden');
-    transferProgressEl?.classList.remove('is-indeterminate');
-    if (transferProgressBarEl) transferProgressBarEl.style.width = '0%';
-  };
   $('#profiles-export').onclick = async () => {
     const btn = $('#profiles-export');
     const idleLabel = btn.textContent;
     transferBusy(true);
     btn.textContent = '打包中…';
-    setTransferProgress(null);
+    transferProgress.set();
     try {
       const res = await fetch('/api/profile-transfer?format=zip');
       if (!res.ok) {
@@ -64,13 +50,13 @@ export function initSettings({ onProfilesImported = () => {} } = {}) {
           if (pct !== lastPct) {
             lastPct = pct;
             btn.textContent = `导出中 ${pct}%`;
-            setTransferProgress(pct);
+            transferProgress.set(pct);
           }
         }
         blob = new Blob(chunks, { type: 'application/zip' });
       } else {
         blob = await res.blob();
-        setTransferProgress(100);
+        transferProgress.set(100);
       }
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
@@ -78,7 +64,7 @@ export function initSettings({ onProfilesImported = () => {} } = {}) {
       document.body.append(link); link.click(); link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 60000);
     } catch (error) { settingsNotice(error); }
-    finally { btn.textContent = idleLabel; resetTransferProgress(); transferBusy(false); }
+    finally { btn.textContent = idleLabel; transferProgress.reset(); transferBusy(false); }
   };
   $('#profiles-import').onclick = () => $('#profiles-import-file').click();
   async function importProfilesFile(file) {
@@ -88,15 +74,15 @@ export function initSettings({ onProfilesImported = () => {} } = {}) {
     const idleLabel = btn.textContent;
     transferBusy(true);
     btn.textContent = '导入中…';
-    setTransferProgress(null);
+    transferProgress.set();
     try {
       if (file.size > 20000000) throw new Error('配置文件不能超过 20 MB');
       const isZip = /\.zip$/i.test(file.name) || file.type === 'application/zip';
       const res = await uploadWithProgress('/api/profile-transfer', {
         headers: { 'Content-Type': isZip ? 'application/zip' : 'application/json' },
         body: file,
-        onProgress: pct => { btn.textContent = `导入中 ${pct}%`; setTransferProgress(pct); },
-        onProcessing: () => { btn.textContent = '导入中…'; setTransferProgress(null); },
+        onProgress: pct => { btn.textContent = `导入中 ${pct}%`; transferProgress.set(pct); },
+        onProcessing: () => { btn.textContent = '导入中…'; transferProgress.set(); },
       });
       if (!res.ok) throw new Error(res.data?.error || `导入失败 (${res.status})`);
       const result = res.data;
@@ -107,7 +93,7 @@ export function initSettings({ onProfilesImported = () => {} } = {}) {
       const cloudPart = result.cloudImported ? `，${result.cloudImported} 项第三方服务密钥` : '';
       settingsNotice(failed.length ? `已导入 ${result.imported} 个配置${cloudPart}，${failed.length} 个失败${details ? `：${details}` : ''}${more}` : `已导入 ${result.imported} 个配置${cloudPart}`, undefined, feedbackScope);
     } catch (error) { settingsNotice(error); }
-    finally { btn.textContent = idleLabel; resetTransferProgress(); transferBusy(false); }
+    finally { btn.textContent = idleLabel; transferProgress.reset(); transferBusy(false); }
   }
   $('#profiles-import-file').onchange = event => {
     const file = event.target.files[0]; event.target.value = '';

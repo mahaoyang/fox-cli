@@ -319,6 +319,8 @@ Fox 能安全恢复的情况由应用自行处理，界面展示排队或等待�
 
 开关的滑动只由 `ui/controls.css` 描述。切换后要重绘所在行的列表先等 `ui/motion.js` 的 `switchSettled`，状态和保存请求不等待。
 
+压缩占位斜纹由 `ui/composer.css` 移动渐变色标，明暗交界保留过渡边缘，避免像素逐帧翻转成闪烁。导入导出的细进度条统一用 `ui/transfer-progress.js`。循环动画须在同一样式文件里为同一选择器提供减少动态效果的静止样式，由 `test/ui-system.mjs` 检查。
+
 后台任务在草稿中的首尾标记只由 `shared/policies/background-request.js` 定义和解析，界面按 `closedBackgrounds` 判断完整任务。去除标记统一走 `composer/prompt-edits.js` 的 `withoutShells`，复制到外部的文字不含标记，私有剪贴板格式保留标记供粘贴还原。
 
 主会话和历史预览复用 `conversation/disclosure-motion.js` 展示折叠变化。展开状态仍归各自的渲染器，主会话滚动定位归 `transcript-viewport.js`。动画期间不把临时位移写入滚动锚点，切换会话、关闭预览时取消旧动画。
