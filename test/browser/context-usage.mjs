@@ -67,6 +67,8 @@ try {
   assert.ok(Math.abs(block.height - block.font * .875) < .5);
   assert.equal(block.radius, 2);
   assert.match(block.stripes, /repeating-linear-gradient/);
+  await page.waitForFunction(first => getComputedStyle(document.querySelector('.context-value'), '::before').backgroundImage !== first,
+    block.stripes, { timeout: 900 }); // The placeholder stripes flow while compacting.
   assert.equal(await gaugeWidth(), restingWidth, 'compacting keeps the button width');
   await page.locator('#context-usage:not(.is-compacting)').waitFor();
   assert.equal(await gaugeWidth(), restingWidth, 'finishing keeps the button width');

@@ -230,6 +230,9 @@ html[data-glass="on"] .scroll-to-bottom {
 .context-value { display: flex; position: relative; transition: -webkit-text-fill-color 200ms ease; }
 .context-digits::after { content: '0' / ''; display: block; height: 0; overflow: hidden; visibility: hidden; }
 .context-digits:first-child::after { content: '00' / ''; }
+/* The stops move, not the box: whole-pixel snapping would make a slow drift stutter. One stripe period is 4px. */
+@property --stripe-shift { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@keyframes context-stripes { to { --stripe-shift: 4px; } }
 .context-value::before {
   content: '';
   position: absolute;
@@ -237,7 +240,7 @@ html[data-glass="on"] .scroll-to-bottom {
   transform: translateY(-50%);
   height: .875em;
   border-radius: 2px;
-  background: repeating-linear-gradient(135deg, color-mix(in oklch, var(--text) 32%, transparent) 0 2px, color-mix(in oklch, var(--text) 16%, transparent) 2px 4px);
+  background: repeating-linear-gradient(135deg, color-mix(in oklch, var(--text) 32%, transparent) var(--stripe-shift) calc(var(--stripe-shift) + 2px), color-mix(in oklch, var(--text) 16%, transparent) calc(var(--stripe-shift) + 2px) calc(var(--stripe-shift) + 4px));
   opacity: 0;
   transition: opacity 200ms ease;
 }
@@ -245,6 +248,8 @@ html[data-glass="on"] .scroll-to-bottom {
 #context-usage:is(.is-unknown, .is-compacting) .context-value::before { opacity: 1; }
 #context-usage.is-compacting .context-ring { --used: 0%; background: var(--ring-track); opacity: .55; }
 #context-usage.is-compacting .context-squeeze { opacity: 1; }
+/* Still flowing while the block fades out over the new number. */
+#context-usage:is(.is-compacting, .is-compacted) .context-value::before { animation: context-stripes 600ms linear infinite; }
 .is-compacting .squeeze-arcs { animation: context-squeeze-arcs 1.9s infinite; }
 .is-compacting .squeeze-core { animation: context-squeeze-core 1.9s ease-in-out infinite; }
 /* Release: the core lets go of one ripple while the ring refills to the new share. */
@@ -264,7 +269,7 @@ html[data-glass="on"] .scroll-to-bottom {
   to { transform: scale(1.9); opacity: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .is-compacting :is(.squeeze-arcs, .squeeze-core) { animation: none; }
+  .is-compacting :is(.squeeze-arcs, .squeeze-core), #context-usage:is(.is-compacting, .is-compacted) .context-value::before { animation: none; }
   #context-usage.is-compacted .context-ring, .context-value, .context-value::before { transition: none; }
   .is-compacted .context-gauge::after { content: none; }
 }
