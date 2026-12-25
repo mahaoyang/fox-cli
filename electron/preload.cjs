@@ -67,7 +67,9 @@ const desktopChromeCss = `
     #chat-fullscreen { display: none !important; }
 
     /* Dialogs: title bar icons must not float over an open modal. */
-    body:has(.modal:not(.hidden)) .topbar .top-actions { visibility: hidden; }
+    .topbar .top-actions { transition: opacity var(--motion-normal) linear var(--motion-card-out), visibility var(--motion-normal) linear var(--motion-card-out); }
+    body:has(.modal:not(.hidden)) .topbar .top-actions { visibility: hidden; opacity: 0; transition-duration: var(--motion-card-out); transition-delay: 0s; }
+    @media (prefers-reduced-motion: reduce) { .topbar .top-actions { transition: none !important; } }
 
     /* Model dialog: one quiet scale (title 15, body 13, meta 12), text > muted hierarchy, green only for selection. */
     #model-modal .modal-card { display: flex !important; flex-direction: column; width: min(620px, calc(100vw - 48px)) !important; max-height: calc(100dvh - 40px) !important; overflow: hidden !important; border: 0 !important; border-radius: 14px !important; background: var(--bg) !important; box-shadow: 0 12px 40px color-mix(in oklch, var(--text) 16%, transparent) !important; }

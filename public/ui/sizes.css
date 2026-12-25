@@ -68,6 +68,7 @@
   --tooltip-max-width: 320px;
   --motion-fast: .15s;
   --motion-normal: .18s; /* Same length as fadeOutTiming in motion.js. */
+  --motion-card-out: .1s; /* A closing dialog card; its blur and tint leave after it. */
 }
 
 :root[data-font-size="medium"] { --font-scale: 1.125; }

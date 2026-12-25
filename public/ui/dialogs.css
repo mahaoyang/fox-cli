@@ -104,35 +104,49 @@
 /* Internal popups / modals: tonal elevation instead of hard lines, acrylic glass support, smooth motion. */
 /* Text never fades over sharp text: the blur leads on the way in and leaves only after the card on the way out.
    The blur radius itself changes; fading a blurred layer would lay the sharp and the blurred picture over each other. */
-.modal { --card-out: .1s; }
-@keyframes modal-backdrop-in {
-  from { background-color: transparent; backdrop-filter: blur(0); }
-}
+/* Nearly all of a blur's visible change happens below 2px, so the radius lingers there: at an even pace the text would snap
+   sharp at the end while the tint is still fading. The tint is a layer of its own: opacity runs on the compositor like the
+   blur, a background colour does not and falls behind whenever the page is busy. */
+.modal, .chat-panel { --blur-in: cubic-bezier(.6, 0, .9, .6); --blur-out: cubic-bezier(.1, .4, .4, 1); }
+@keyframes modal-blur-in { from { backdrop-filter: blur(0); } }
+@keyframes modal-tint-in { from { opacity: 0; } }
 @keyframes modal-card-in {
   from { opacity: 0; }
 }
 /* Closing: .hidden stays the only switch; the dialog is merely painted a moment longer and no longer takes clicks. */
-.modal { padding: 20px; transition: display calc(var(--card-out) + var(--motion-normal)) allow-discrete; }
+.modal { padding: 20px; transition: display calc(var(--motion-card-out) + var(--motion-normal)) allow-discrete; }
 .modal.hidden { interactivity: inert; pointer-events: none; }
-.modal.hidden > .modal-backdrop { animation: modal-backdrop-out var(--motion-normal) ease-in-out var(--card-out) forwards; }
-.modal.hidden > .modal-card { animation: modal-card-out var(--card-out) linear forwards; }
-@keyframes modal-backdrop-out { to { background-color: transparent; backdrop-filter: blur(0); } }
+.modal.hidden > .modal-backdrop { animation: modal-blur-out var(--motion-normal) var(--blur-out) var(--motion-card-out) forwards; }
+.modal.hidden > .modal-backdrop::before { animation: modal-tint-out var(--motion-normal) linear var(--motion-card-out) forwards; }
+.modal.hidden > .modal-card { animation: modal-card-out var(--motion-card-out) linear forwards; }
+@keyframes modal-blur-out { to { backdrop-filter: blur(0); } }
+@keyframes modal-tint-out { to { opacity: 0; } }
 @keyframes modal-card-out { to { opacity: 0; } }
 .modal-backdrop {
-  background: color-mix(in srgb, var(--mask-opaque) 28%, transparent);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
-  animation: modal-backdrop-in var(--motion-normal) ease-out;
+  animation: modal-blur-in var(--motion-normal) var(--blur-in);
 }
-[data-tone="dark"] .modal-backdrop {
+.modal-backdrop::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--mask-opaque) 28%, transparent);
+  animation: modal-tint-in var(--motion-normal) linear;
+}
+[data-tone="dark"] .modal-backdrop::before {
   background: color-mix(in srgb, var(--mask-opaque) 46%, transparent);
 }
-html[data-glass="on"] .modal-backdrop {
-  background: color-mix(in srgb, var(--mask-opaque) 18%, transparent);
+/* The chat blurs itself here (data-glass-under); an animated backdrop-filter would only add and drop a layer. */
+html[data-glass="on"] .modal > .modal-backdrop {
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
+  animation: none;
 }
-html[data-glass="on"][data-tone="dark"] .modal-backdrop {
+html[data-glass="on"] .modal-backdrop::before {
+  background: color-mix(in srgb, var(--mask-opaque) 18%, transparent);
+}
+html[data-glass="on"][data-tone="dark"] .modal-backdrop::before {
   background: color-mix(in srgb, var(--mask-opaque) 34%, transparent);
 }
 .modal-card {
@@ -148,7 +162,7 @@ html[data-glass="on"][data-tone="dark"] .modal-backdrop {
     0 6px 18px color-mix(in srgb, var(--mask-opaque) 8%, transparent),
     0 0 0 1px color-mix(in oklch, var(--text) 7%, transparent),
     inset 0 1px 0 color-mix(in srgb, var(--overlay-white) 16%, transparent);
-  animation: modal-card-in 140ms ease-out 60ms backwards;
+  animation: modal-card-in 120ms ease-out 100ms backwards;
 }
 [data-tone="dark"] .modal-card {
   box-shadow:
@@ -171,9 +185,9 @@ html[data-glass="on"] [data-glass-sheet] {
   background: var(--glass-sheet) !important;
 }
 .chat-panel,
-.modal > .modal-card > * { transition: filter var(--motion-normal) ease-in-out .1s; } /* Waits for --card-out. */
+.modal > .modal-card > * { transition: filter var(--motion-normal) var(--blur-out) var(--motion-card-out); }
 html[data-glass-under] .chat-panel,
-.modal[data-glass-under] > .modal-card > * { filter: blur(8px); transition: filter var(--motion-normal) ease-out; }
+.modal[data-glass-under] > .modal-card > * { filter: blur(8px); transition: filter var(--motion-normal) var(--blur-in); }
 .modal-head {
   flex: 0 0 auto;
   display: flex;
@@ -335,6 +349,8 @@ html[data-glass-under] .chat-panel,
   .chat-panel,
   .modal > .modal-card > * { transition: none; }
   .modal.hidden > :is(.modal-backdrop, .modal-card),
+  .modal.hidden > .modal-backdrop::before,
   .modal-backdrop,
+  .modal-backdrop::before,
   .modal-card { animation: none; }
 }

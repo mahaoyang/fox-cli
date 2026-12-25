@@ -69,8 +69,8 @@ export function initGlassOverlays() {
   let sheets = new Set(), under = new Set(), frame = 0;
 
   function collect() {
-    const holes = new Map(), tinted = new Set(), modals = [];
-    if (root.dataset.glass !== 'on') return { holes, tinted, modals };
+    const holes = new Map(), tinted = new Set();
+    if (root.dataset.glass !== 'on') return { holes, tinted };
     const add = (layer, box, hole, property = 'clip-path') => {
       if (!holes.has(layer)) holes.set(layer, { box, property, list: [] });
       holes.get(layer).list.push(hole);
@@ -102,14 +102,26 @@ export function initGlassOverlays() {
           }
         }
       }
-      if (open.has(overlay) && overlay.matches('.modal-card')) modals.push({ modal: overlay.parentElement, level: zIndex(getComputedStyle(overlay.parentElement)) });
     }
-    modals.sort((a, b) => a.level - b.level);
-    return { holes, tinted, modals };
+    return { holes, tinted };
+  }
+  // Everything below the top modal is really blurred, not just covered by a blurred copy. Marked before the frame in which
+  // the dialog itself starts to move is drawn, so that the blur and the tint begin and end together.
+  function blurUnder() {
+    const modals = root.dataset.glass === 'on' ? [...document.querySelectorAll('.modal:not(.hidden)')] : [];
+    if (modals.length > 1) {
+      const levels = new Map(modals.map(modal => [modal, zIndex(getComputedStyle(modal))]));
+      modals.sort((a, b) => levels.get(a) - levels.get(b));
+    }
+    const covered = new Set(modals.slice(0, -1));
+    if (modals.length) covered.add(root);
+    for (const element of under) if (!covered.has(element)) delete element.dataset.glassUnder;
+    for (const element of covered) if (!under.has(element)) element.dataset.glassUnder = '';
+    under = covered;
   }
   function update() {
     frame = 0;
-    const { holes, tinted, modals } = collect();
+    const { holes, tinted } = collect();
     const next = new Map();
     for (const [layer, { box, property, list }] of holes) {
       const cut = list.filter(hole => hole.strength === 1), faded = list.filter(hole => hole.strength < 1);
@@ -124,16 +136,11 @@ export function initGlassOverlays() {
     for (const sheet of sheets) if (!tinted.has(sheet)) delete sheet.dataset.glassSheet;
     for (const sheet of tinted) if (!sheets.has(sheet)) sheet.dataset.glassSheet = '';
     sheets = tinted;
-    // Everything below the top modal is really blurred, not just covered by a blurred copy.
-    const covered = new Set(modals.slice(0, -1).map(({ modal }) => modal));
-    if (modals.length) covered.add(root);
-    for (const element of under) if (!covered.has(element)) delete element.dataset.glassUnder;
-    for (const element of covered) if (!under.has(element)) element.dataset.glassUnder = '';
-    under = covered;
     // Follow entry animations, resizing and streamed content for as long as something is open.
     if (tinted.size) schedule();
   }
   function schedule() { frame ||= requestAnimationFrame(update); }
-  new MutationObserver(schedule).observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'open', 'data-glass'] });
+  new MutationObserver(() => { blurUnder(); schedule(); }).observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'open', 'data-glass'] });
+  blurUnder();
   schedule();
 }

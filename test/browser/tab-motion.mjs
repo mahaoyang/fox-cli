@@ -167,18 +167,21 @@ try {
     modal.classList.add('hidden');
     const frame = () => new Promise(requestAnimationFrame);
     await frame(); await frame();
+    const tint = modal.querySelector('.modal-backdrop').getAnimations({ subtree: true }).find(a => a.animationName === 'modal-tint-out');
+    const together = tint.startTime === panel.getAnimations().find(a => a.transitionProperty === 'filter').startTime;
     const fade = panel.getAnimations().find(a => a.transitionProperty === 'filter');
     fade.pause(); fade.currentTime = 50;
     // The chat stays fully blurred for as long as the card is readable.
     const held = getComputedStyle(panel).filter;
+    // Below 2px every step shows, so the radius is already there halfway and the text does not snap sharp at the end.
     fade.currentTime = 190;
     const middle = parseFloat(getComputedStyle(panel).filter.slice(5)), tinted = 'glassSheet' in card.dataset;
     fade.play(); await fade.finished;
     while (card.getClientRects().length) await frame();
     await frame(); await frame();
-    return { held, gradual: middle > 1 && middle < 7, tinted, end: getComputedStyle(panel).filter, left: 'glassSheet' in card.dataset };
+    return { held, gradual: middle > .5 && middle < 2, together, tinted, end: getComputedStyle(panel).filter, left: 'glassSheet' in card.dataset };
   });
-  assert.deepEqual(blur, { held: 'blur(8px)', gradual: true, tinted: true, end: 'none', left: false });
+  assert.deepEqual(blur, { held: 'blur(8px)', gradual: true, together: true, tinted: true, end: 'none', left: false });
 
   // A closing menu is see-through over window glass: what it still covers has to stay cut out, or both texts show.
   await page.locator('.session-tab.active').click({ button: 'right' });
