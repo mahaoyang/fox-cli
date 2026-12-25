@@ -14,4 +14,7 @@ const d = store(); writePromptClipboard(d, 'plain only');
 assert.equal(d.m.has(PROMPT_MIME), false, 'text without tokens adds no private format');
 const e = store(); writePromptClipboard(e, 'plain only'); e.setData('text/plain', plainText(text));
 assert.equal(readPromptClipboard(e), plainText(text), 'cleared fallback after plain copy');
+const f = store(), task = '先【后台执行：渲染【第一集】】再看 ⟦note.md⟧'; writePromptClipboard(f, task);
+assert.equal(f.getData('text/plain'), '先渲染【第一集】再看 note.md', 'other apps get the words without the task shell');
+assert.equal(readPromptClipboard(f), task, 'pasting back restores the task');
 console.log('PASS: clipboard keeps readable paths, restores attachment tokens, ignores foreign text');

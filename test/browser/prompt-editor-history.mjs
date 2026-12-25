@@ -210,6 +210,12 @@ try {
  await page.keyboard.press('Control+y');
  assert.equal((await state())[0],ready+'宇');
  // Main and queue editors share the CSS registry, never each other's ranges.
+ // Selecting across the task icon copies the words, never the brackets behind it.
+ const copied=()=>page.evaluate(()=>{const data=new DataTransfer();document.querySelector('#prompt-input').dispatchEvent(new ClipboardEvent('copy',{bubbles:true,cancelable:true,clipboardData:data}));return [data.getData('text/plain'),data.getData('application/x-fox-prompt')];});
+ await select('【后台执行：a】',6,8);
+ assert.deepEqual(await copied(),['a','']);
+ await select('【后台执行：a】',0,8);
+ assert.deepEqual(await copied(),['a','【后台执行：a】']);
  await select('【后台执行：主任务】',6);
  assert.deepEqual(await page.evaluate(async()=>{
    const {initPromptEditor}=await import('/features/composer/prompt-editor.js');

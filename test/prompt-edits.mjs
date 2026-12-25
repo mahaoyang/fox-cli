@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { backgroundInsertion, cutRange, deletionRange, splitsTask } from '../public/features/composer/prompt-edits.js';
+import { backgroundInsertion, copiedText, cutRange, deletionRange, splitsTask } from '../public/features/composer/prompt-edits.js';
 
 const draft = '前【后台执行：中文】后';
 const start = draft.indexOf('【'), from = draft.indexOf('中文'), to = draft.indexOf('】'), end = to + 1;
@@ -19,6 +19,12 @@ for (const [direction, inside, outside] of [['Backward', from, end], ['Forward',
     assert.deepEqual(deletionRange(draft, outside, outside, type), [start, end]);
   }
 }
+// Copying never leaks half a shell, whichever edge the selection crosses.
+for (const [a, b, copied] of [[from, to, '中文'], [from, end, '中文'], [start, to, '中文'], [from + 1, draft.length, '文后'], [0, from + 1, '前中'],
+  [start + 2, from + 1, '中'], [to, end, ''], [start, end, draft.slice(start, end)], [0, draft.length, draft], [0, 1, '前']]) {
+  assert.equal(copiedText(draft, a, b), copied, `${a}-${b}`);
+}
+assert.equal(copiedText('【后台执行：甲】和【后台执行：乙丙】', 6, 16), '甲和乙');
 const files = '\n⟦a⟧⟦b⟧';
 assert.deepEqual(deletionRange(files, 1, 1, 'deleteContentBackward'), [0, 1]);
 assert.deepEqual(deletionRange(files, 1, 1, 'deleteContentForward'), [1, 4]);

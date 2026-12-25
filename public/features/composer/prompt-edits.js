@@ -24,6 +24,19 @@ export function cutRange(text, start, end) {
   return task ? [Math.max(start, task.from), Math.min(end, task.to)] : [start, end];
 }
 
+// Copying part of a task takes only its words; a task selected as a whole keeps its shell so pasting restores it.
+export function copiedText(text, start, end) {
+  let out = '', cursor = start;
+  for (const task of parseBackgrounds(text)) {
+    if (!task.closed || task.end <= start || task.start >= end || (start <= task.start && end >= task.end)) continue;
+    for (const [from, to] of [[task.start, task.from], [task.to, task.end]]) {
+      if (from > cursor) out += text.slice(cursor, Math.min(from, end));
+      cursor = Math.max(cursor, to);
+    }
+  }
+  return out + text.slice(cursor, Math.max(cursor, end));
+}
+
 // null protects the shell, a collapsed range leaves deletion to the browser.
 export function deletionRange(text, start, end, type) {
   if (start === end) {

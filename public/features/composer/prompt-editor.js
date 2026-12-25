@@ -1,4 +1,4 @@
-import { cutRange, deletionRange, splitsTask } from './prompt-edits.js';
+import { copiedText, cutRange, deletionRange, splitsTask } from './prompt-edits.js';
 import { userInputStatus } from './user-input.js';
 import { createPromptUndo } from './prompt-undo.js';
 import { createPromptDocument } from './prompt-document.js';
@@ -256,7 +256,7 @@ export function initPromptEditor(old = document.querySelector('#prompt-input')) 
     const [a, b] = selection();
     if (a !== b) {
       e.preventDefault();
-      writePromptClipboard(e.clipboardData, value().slice(a, b));
+      writePromptClipboard(e.clipboardData, copiedText(value(), a, b));
     }
   });
   input.addEventListener('cut', e => {
