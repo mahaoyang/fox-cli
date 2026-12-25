@@ -146,17 +146,32 @@ try {
   await page.evaluate(() => document.querySelector('#effort-menu').classList.remove('hidden'));
   await checkMenu('#effort-menu', () => page.keyboard.press('Escape'));
 
-  // The placeholder dims gradually when the composer takes focus.
-  assert.ok(await page.evaluate(async () => {
-    document.activeElement.blur();
-    const hint = document.querySelector('.prompt-placeholder');
-    await Promise.all(hint.getAnimations().map(a => a.finished));
-    document.querySelector('.prompt-editor').focus();
-    getComputedStyle(hint).opacity;
+  // The placeholder dims gradually when the composer takes focus: by colour, since fading opacity makes the text flicker.
+  const hint = await page.evaluate(async () => {
+    const hint = document.querySelector('.prompt-placeholder'), input = document.querySelector('.prompt-editor');
+    const settled = () => Promise.all(hint.getAnimations().map(a => a.finished));
+    const alpha = () => { const [, value] = getComputedStyle(hint).color.match(/\/ ([\d.]+)\)$/) || []; return Number(value ?? 1); };
+    document.activeElement.blur(); await settled();
+    const rest = alpha();
+    input.focus(); alpha();
     const [dim] = hint.getAnimations(); dim.pause(); dim.currentTime = 100;
-    const middle = Number(getComputedStyle(hint).opacity); dim.play();
-    return middle > .65 && middle < .95;
-  }), 'the placeholder dims gradually');
+    const middle = alpha(), opacity = getComputedStyle(hint).opacity; dim.play(); await settled();
+    const focused = alpha();
+    // A toolbar click takes focus and hands it back within a few frames.
+    input.blur(); alpha();
+    const [leave] = hint.getAnimations(); leave.pause(); leave.currentTime = 100;
+    const bounced = alpha();
+    leave.currentTime = 220;
+    const leaving = alpha();
+    input.focus(); await settled();
+    return { rest, middle, opacity, focused, bounced, leaving };
+  });
+  assert.equal(hint.rest, 1);
+  assert.ok(hint.middle > .65 && hint.middle < .95, `the placeholder dims gradually: ${hint.middle}`);
+  assert.equal(hint.opacity, '1');
+  assert.equal(hint.focused, .6);
+  assert.equal(hint.bounced, .6, 'focus handed straight back does not flash the placeholder');
+  assert.ok(hint.leaving > .65 && hint.leaving < .98, `the placeholder returns gradually too: ${hint.leaving}`);
 
   // Over window glass the chat itself is blurred; the blur leaves together with the dialog.
   await page.evaluate(() => { document.documentElement.dataset.glass = 'on'; });
