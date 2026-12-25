@@ -230,9 +230,10 @@ html[data-glass="on"] .scroll-to-bottom {
 .context-value { display: flex; position: relative; transition: -webkit-text-fill-color 200ms ease; }
 .context-digits::after { content: '0' / ''; display: block; height: 0; overflow: hidden; visibility: hidden; }
 .context-digits:first-child::after { content: '00' / ''; }
-/* The stops move, not the box: whole-pixel snapping would make a slow drift stutter. One stripe period is 4px. */
+/* The stops move, not the box: whole-pixel snapping would make a slow drift stutter.
+   Each edge ramps over 1px: a hard edge flips whole pixels at once, which reads as flicker. One stripe period is 6px. */
 @property --stripe-shift { syntax: "<length>"; inherits: false; initial-value: 0px; }
-@keyframes context-stripes { to { --stripe-shift: 4px; } }
+@keyframes context-stripes { to { --stripe-shift: 6px; } }
 .context-value::before {
   content: '';
   position: absolute;
@@ -240,7 +241,9 @@ html[data-glass="on"] .scroll-to-bottom {
   transform: translateY(-50%);
   height: .875em;
   border-radius: 2px;
-  background: repeating-linear-gradient(135deg, color-mix(in oklch, var(--text) 32%, transparent) var(--stripe-shift) calc(var(--stripe-shift) + 2px), color-mix(in oklch, var(--text) 16%, transparent) calc(var(--stripe-shift) + 2px) calc(var(--stripe-shift) + 4px));
+  --stripe-dim: color-mix(in oklch, var(--text) 16%, transparent);
+  --stripe-lit: color-mix(in oklch, var(--text) 32%, transparent);
+  background: repeating-linear-gradient(135deg, var(--stripe-dim) var(--stripe-shift), var(--stripe-lit) calc(var(--stripe-shift) + 1px) calc(var(--stripe-shift) + 3px), var(--stripe-dim) calc(var(--stripe-shift) + 4px) calc(var(--stripe-shift) + 6px));
   opacity: 0;
   transition: opacity 200ms ease;
 }
@@ -249,7 +252,7 @@ html[data-glass="on"] .scroll-to-bottom {
 #context-usage.is-compacting .context-ring { --used: 0%; background: var(--ring-track); opacity: .55; }
 #context-usage.is-compacting .context-squeeze { opacity: 1; }
 /* Still flowing while the block fades out over the new number. */
-#context-usage:is(.is-compacting, .is-compacted) .context-value::before { animation: context-stripes 600ms linear infinite; }
+#context-usage:is(.is-compacting, .is-compacted) .context-value::before { animation: context-stripes 1s linear infinite; }
 .is-compacting .squeeze-arcs { animation: context-squeeze-arcs 1.9s infinite; }
 .is-compacting .squeeze-core { animation: context-squeeze-core 1.9s ease-in-out infinite; }
 /* Release: the core lets go of one ripple while the ring refills to the new share. */
