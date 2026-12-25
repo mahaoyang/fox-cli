@@ -8,7 +8,6 @@ export function createSessionEvents({ bindProfileExtensions, acceptInit, acceptQ
   function connectEvents(item) {
     const { source, on: onEvent } = connectProfileEvents(item.id, source => state.source === source && state.selected === item.id);
     state.source = source;
-    let connected = false;
     function recoverWork(queue) {
       const key = `${item.id}:${queue.sessionId}`;
       if (!(queue.workRevision > (resources.get(key).revision || 0))) return;
@@ -28,8 +27,8 @@ export function createSessionEvents({ bindProfileExtensions, acceptInit, acceptQ
     }
     onEvent('ready', data => {
       if (Number.isInteger(data.cliThreshold)) composerDefaults.applyThreshold(item.provider, data.cliThreshold, data.thresholdRevision);
-      if (connected) void recoverTranscript().catch(() => {});
-      connected = true;
+      // Packets sent before this connection opened are never delivered, on the first connection as on later ones.
+      void recoverTranscript().catch(() => {});
     });
     onEvent('cli-threshold', data => composerDefaults.applyThreshold(item.provider, data.cliThreshold, data.thresholdRevision));
     onEvent('session-defaults', data => composerDefaults.accept(item, data));

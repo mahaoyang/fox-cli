@@ -18,7 +18,9 @@
 .chat-target #cli-select { display: inline-flex; align-items: center; }
 .chat-target .provider-icon { width: 14px; height: 14px; }
 }
-#cli-select.is-switching, #account-select.is-switching, .session-tab.is-working { pointer-events: none; cursor: progress; filter: grayscale(1); animation: switch-breathe 1.2s ease-in-out infinite; }
+/* The pickers stay clickable while a switch waits: reopening one is how the user cancels it. */
+.session-tab.is-working { pointer-events: none; cursor: progress; }
+#cli-select.is-switching, #account-select.is-switching, .session-tab.is-working { filter: grayscale(1); animation: switch-breathe 1.2s ease-in-out infinite; }
 @keyframes switch-breathe { 0%, 100% { opacity: .75; } 50% { opacity: .3; } }
 @media (prefers-reduced-motion: reduce) { #cli-select.is-switching, #account-select.is-switching, .session-tab.is-working { animation: none; opacity: .5; } }
 .chat-target .switch-icon { width: 12px; height: 12px; margin-inline-start: var(--space-4); vertical-align: -2px; color: var(--muted); }

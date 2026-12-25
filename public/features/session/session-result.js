@@ -4,6 +4,7 @@ export function createSessionResultHandler({
   $, state, resources, tabLayout, renderSessions,
   conversationScope, migrateNewDraft, sessionTools, persistChatWork, rememberActiveTab,
   acceptSession, renderMessages, loadSession, invalidateSession, forgetTabReply, clearChatWork, releaseActivity,
+  keepPendingForCreated,
 }) {
   const replacements = new Set();
   return function applyCreatedSession(item, data, activate = true) {
@@ -48,6 +49,7 @@ export function createSessionResultHandler({
     }
     tabLayout.open(logicalKey(item.id, entry));
     if (!activate) { renderSessions(); return; }
+    const followCreated = keepPendingForCreated(item);
     conversationScope.invalidate();
     if (state.selected === item.id) {
       migrateNewDraft(item, data.sessionId);
@@ -55,6 +57,7 @@ export function createSessionResultHandler({
     }
     if (state.selected === item.id) { persistChatWork();  }
     item.sessionId = data.sessionId;
+    followCreated(data.sessionId);
     if (state.selected === item.id) rememberActiveTab();
     if (state.selected !== item.id) return;
     state.messages = []; acceptSession(data.session); renderSessions(); renderMessages();

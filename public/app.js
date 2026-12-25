@@ -220,11 +220,12 @@ const { refresh } = createStartup({
 });
 const copyCliCommand = createCliCommandCopy({ focused, accountScope });
 const { openCreate, closeCreate } = createProfilesController({ state, selected: focused, focusAccount, resources, selectInstance, render, clearChatWork: (...args) => clearChatWork(...args), refresh, copyCliCommand });
-const { renderChatTarget, maybeAutoSwitch, switchLinkedTab } = createAccountSwitching({
+const { renderChatTarget, maybeAutoSwitch, switchLinkedTab, keepPendingForCreated } = createAccountSwitching({
   readAccountUsage: components.accountUsage?.read, state,
   selected, activityFor, composerDefaults, conversationScope, resources, focusPromptInput, renderList,
   renderSessions, selectInstance, tabLayout, carryNewDraft: (...args) => carryNewDraft(...args),
   resetContext: () => clearConversation({ reset: true }),
+  isSubmitting: item => isSubmitting(item),
   isClearing: item => Boolean(item?.sessionId && isClearing(tabKey(item.id, item.sessionId))),
 });
 const { clearConversation, isClearing } = createClearConversation({
@@ -243,7 +244,7 @@ const sessionTools = createSessionTools({
   })),
 });
 const {
-  stagedCount, waitForStaged, saveDraft, syncDraft, persistChatWork, clearChatWork, migrateNewDraft,
+  isSubmitting, stagedCount, waitForStaged, saveDraft, syncDraft, persistChatWork, clearChatWork, migrateNewDraft,
   carryNewDraft, insertAttachment, replaceAttachment, queueKey, hasQueued, renderQueue, ensureSession,
   acceptQueueSnapshot, reportQueueAttention, drainQueue,
 } = createPrompting({
@@ -259,6 +260,7 @@ const applyCreatedSession = createSessionResultHandler({
   $, state, resources, tabLayout, renderSessions,
   conversationScope, migrateNewDraft, sessionTools, persistChatWork, rememberActiveTab,
   acceptSession, renderMessages, loadSession, invalidateSession, forgetTabReply, clearChatWork, releaseActivity,
+  keepPendingForCreated,
 });
 function bindProfileExtensions(item, onEvent) {
   components.bindConversationEvents?.(item, onEvent);

@@ -1,38 +1,18 @@
 import { logicalKey, tabKey } from './tab-layout.js';
-import { hashOrder, exhausted, nextAccount, promote, family } from './account-pool.js';
+import { hashOrder, exhausted, nextAccount, family } from './account-pool.js';
+import { createAccountOrder } from './account-order.js';
+import { createPendingSwitch } from './pending-switch.js';
 import { providerFor, providers } from '../../../shared/policies/providers.js';
 import { $, esc, toast } from '../../ui/dom.js';
 import { api } from '../../core/api.js';
 import { reconcileProfiles } from '../../core/profile-state.js';
 import { browserPreference, rememberBrowserPreference } from '../../core/preferences.js';
 
-// Account pool order and cross-agent handoff from the composer and session tabs.
-export function createAccountSwitching({ readAccountUsage = () => undefined, state, selected, activityFor, composerDefaults, conversationScope, resources, focusPromptInput, renderList, renderSessions, selectInstance, tabLayout, carryNewDraft, resetContext, isClearing }) {
-  // Pool order is the account list order; promoting persists it like a manual drag.
-  let orderSeq = 0, orderInflight = 0, orderConfirmed = [];
-  function applyAccountOrder(ids) {
-    const byId = new Map(state.instances.map(item => [item.id, item]));
-    const ordered = ids.map(id => byId.get(id)).filter(Boolean);
-    state.instances = [...ordered, ...state.instances.filter(item => !ordered.includes(item))];
-  }
-  async function saveAccountOrder(ids) {
-    const seq = ++orderSeq;
-    if (!orderInflight) orderConfirmed = state.instances.map(item => item.id); // last order known to be saved
-    orderInflight++;
-    applyAccountOrder(ids); renderList();
-    try { await api('/api/order/instances', 'PUT', { ids }); orderConfirmed = ids; }
-    catch (error) {
-      // Only the newest request may roll back, and to the confirmed order, so overlapping saves cannot restore a stale list.
-      if (seq === orderSeq) { applyAccountOrder(orderConfirmed); renderList(); }
-      toast(error, { prefix: '账号顺序保存失败：', suffix: '' });
-    }
-    finally { orderInflight--; }
-  }
+// Cross-agent handoff from the composer and session tabs.
+export function createAccountSwitching({ readAccountUsage = () => undefined, state, selected, activityFor, composerDefaults, conversationScope, resources, focusPromptInput, renderList, renderSessions, selectInstance, tabLayout, carryNewDraft, resetContext, isClearing, isSubmitting }) {
+  const accountOrder = createAccountOrder({ state, renderList });
   const poolAuto = () => browserPreference('pool-auto', '1') !== '0';
-  let transferring = false;
   async function transferSession(item, sessionId, targetId, isCurrent, onActivate) {
-    if (transferring || isClearing(item)) return false;
-    transferring = true;
     const activity = activityFor(`${item.id}:${sessionId}`);
     activity.busy = true;
     state.queueMayContinue = false;
@@ -52,54 +32,59 @@ export function createAccountSwitching({ readAccountUsage = () => undefined, sta
         if (target) target.sessionId = result.sessionId;
         selectInstance(result.targetId);
         focusPromptInput();
-        onActivate?.();
+        onActivate();
       }
       return true;
     } catch (error) { if (isCurrent()) toast(error, { prefix: '切换账号失败：', suffix: '' }); return false; }
-    finally { transferring = false; activity.busy = false; renderSessions(); }
+    finally { activity.busy = false; renderSessions(); }
   }
   // Composer CLI / account pickers reuse a linked native conversation when one exists.
   // The pickers never block: while the session is busy a pick is remembered and applied as soon as it goes idle.
-  let pending = null, pendingTimer = null; // { itemId, sessionId, targetId, kind }
   let switching = null;
-  const idle = () => !state.busy && !state.queueDraining && !state.replyPending && !state.compacting && !transferring && !isClearing(selected());
+  const idle = () => !state.busy && !state.queueDraining && !state.replyPending && !state.compacting && !moving && !isClearing(selected()) && !isSubmitting(selected());
   const unavailable = profile => profile.proxyConfigured && profile.proxyEnabled === false ? '代理已暂停' : '';
   // Reported quota can lag behind the real one, so it ranks and labels accounts but never blocks a pick.
   const spent = profile => exhausted(profile, readAccountUsage(profile.id));
   const pickedSpent = new Set(); // accounts the user chose although they read as spent; automatic switching leaves them alone
-  function clearPending() { pending = null; clearInterval(pendingTimer); pendingTimer = null; renderChatTarget(); }
-  function settlePending() {
-    if (!pending) return;
-    const item = selected(), target = state.instances.find(profile => profile.id === pending.targetId);
-    // Dropped silently when the user moved on to another session or the target stopped being usable.
-    if (!pending.current() || !item || item.id !== pending.itemId || item.sessionId !== pending.sessionId || !target || (pending.kind !== 'tab' && unavailable(target))) return clearPending();
-    if (!idle()) return;
-    const sessionId = pending.sessionId;
-    clearPending();
-    void transferSession(item, sessionId, target.id, conversationScope.capture()).then(ok => { if (ok) void saveAccountOrder(promote(state.instances.map(x => x.id), target.id)); });
+  const pending = createPendingSwitch({
+    selected, captureView: conversationScope.capture, isIdle: idle, onChange: () => renderChatTarget(),
+    findTarget: (id, kind) => state.instances.find(profile => profile.id === id && (kind === 'tab' || !unavailable(profile))),
+    // Without a session the first message was never sent, so its restored draft follows the pick.
+    onApply: (item, sessionId, target) => sessionId ? void moveSession(item, sessionId, target) : moveNewDraft(target),
+  });
+  // A started transfer cannot be recalled. A pick made meanwhile, including the source account, is applied when it lands.
+  let moving = null; // { target, current, next }
+  async function moveSession(item, sessionId, target, { automatic = false } = {}) {
+    if (moving || isClearing(item)) return false;
+    const move = moving = { target, current: conversationScope.capture(), next: null };
+    let landed = false;
+    const ok = await transferSession(item, sessionId, target.id, move.current, () => {
+      landed = true;
+      if (automatic) toast(`${item.name} 额度已用尽，已切换到 ${target.name}`);
+    });
+    const stayed = landed || move.current();
+    moving = null;
+    if (ok && !automatic) void accountOrder.moveToFront(target.id);
+    if (stayed && move.next) await switchChatAccount(state.instances.find(profile => profile.id === move.next.id), move.next.kind);
+    return ok;
+  }
+  function moveNewDraft(target) {
+    carryNewDraft(target.id);
+    target.sessionId = null;
+    selectInstance(target.id);
+    void accountOrder.moveToFront(target.id);
   }
   async function switchChatAccount(target, kind = 'account') {
     const item = selected();
     if (!item || !target) return;
-    if (target.id === item.id) { if (pending) clearPending(); return; }
-    if (spent(target)) pickedSpent.add(target.id);
+    if (spent(target) && target.id !== item.id) pickedSpent.add(target.id);
+    if (moving?.current()) { moving.next = { id: target.id, kind }; return renderChatTarget(); }
+    if (target.id === item.id) return pending.clear();
     const sessionId = item.sessionId;
-    if (!sessionId) {
-      carryNewDraft(target.id);
-      target.sessionId = null;
-      selectInstance(target.id);
-      void saveAccountOrder(promote(state.instances.map(x => x.id), target.id));
-      return;
-    }
-    if (!idle()) {
-      pending = { itemId: item.id, sessionId, targetId: target.id, kind, current: conversationScope.capture() };
-      clearInterval(pendingTimer); pendingTimer = setInterval(settlePending, 400);
-      renderChatTarget();
-      return;
-    }
-    if (pending) clearPending();
-    if (!await transferSession(item, sessionId, target.id, conversationScope.capture())) return;
-    void saveAccountOrder(promote(state.instances.map(x => x.id), target.id));
+    if (!sessionId && !isSubmitting(item)) return moveNewDraft(target);
+    if (!idle()) return pending.remember(item, target, kind);
+    pending.clear();
+    await moveSession(item, sessionId, target);
   }
   function switchLinkedTab(profileId, sessionId) {
     const item = selected(), target = state.instances.find(profile => profile.id === profileId);
@@ -113,8 +98,9 @@ export function createAccountSwitching({ readAccountUsage = () => undefined, sta
     const activeSwitch = switching?.current() ? switching : null;
     const shown = activeSwitch?.target;
     const cli = providerFor(shown || item || {});
-    const target = pending?.current() && item && pending.itemId === item.id ? state.instances.find(profile => profile.id === pending.targetId) : null;
-    const busyKind = kind => activeSwitch?.kind === kind || (target && pending.kind === kind);
+    const pick = pending.current();
+    const target = pick && item && pick.itemId === item.id ? state.instances.find(profile => profile.id === pick.targetId) : null;
+    const busyKind = kind => activeSwitch?.kind === kind || (target && pick.kind === kind);
     const swap = '<svg class="lucide switch-icon" aria-hidden="true"><use href="/icons.svg#arrow-right-left"></use></svg>';
     $('#cli-select').innerHTML = item ? `<img class="provider-icon ${esc(cli.id)}-icon" src="${esc(cli.icon)}" alt="${esc(cli.name)}">${busyKind('cli') ? swap : ''}` : '—';
     $('#cli-select').classList.toggle('is-switching', !!item && busyKind('cli'));
@@ -132,25 +118,27 @@ export function createAccountSwitching({ readAccountUsage = () => undefined, sta
     const all = state.instances.filter(profile => !profile.archived);
     const group = item.conversations?.find(row => row.sessionId === item.sessionId)?.handoffGroup;
     const linked = profile => group && profile.conversations?.some(row => row.handoffGroup === group);
-    const pick = list => {
+    const best = list => {
       const open = list.filter(p => !unavailable(p)), funded = open.filter(p => !spent(p));
       return funded.find(linked) || funded[0] || open.find(linked) || open[0];
     };
     const hintFor = profile => [spent(profile) && '额度可能已用完', linked(profile) && '继续已有会话'].filter(Boolean).join(' · ');
+    const pick = pending.current(), waiting = pick && state.instances.find(profile => profile.id === pick.targetId);
+    const mineHint = waiting ? '取消切换' : moving?.current() ? '切换后返回' : '';
     let rows;
     if (kind === 'cli') {
       const families = [...new Set(all.map(family))];
       rows = families.map(id => {
-        const members = all.filter(p => family(p) === id), mine = id === family(item), best = pick(members);
-        return { label: providers[id]?.name || id, icon: providers[id]?.icon, active: mine, hint: mine ? '' : !best ? '无可用账号' : hintFor(best), disabled: !mine && !best, target: mine ? null : best, pick: () => mine ? undefined : switchChatAccount(best, 'cli') };
+        const members = all.filter(p => family(p) === id), mine = id === family(item), choice = best(members);
+        return { label: providers[id]?.name || id, icon: providers[id]?.icon, active: mine, hint: mine ? mineHint : waiting && id === family(waiting) ? '完成后切换' : !choice ? '无可用账号' : hintFor(choice), disabled: !mine && !choice, target: mine ? null : choice, pick: () => switchChatAccount(mine ? item : choice, 'cli') };
       });
     } else {
       rows = all.filter(p => family(p) === family(item)).map(p => {
-        const mine = p.id === item.id, reason = mine ? '' : unavailable(p), queued = pending?.current() && pending.targetId === p.id;
-        return { label: p.name, target: p, active: mine, hint: queued ? '完成后切换' : reason || (mine ? '' : hintFor(p)), disabled: !!reason, pick: () => switchChatAccount(p) };
+        const mine = p.id === item.id, reason = mine ? '' : unavailable(p), queued = waiting === p;
+        return { label: p.name, target: p, active: mine, hint: queued ? '完成后切换' : reason || (mine ? mineHint : hintFor(p)), disabled: !!reason, pick: () => switchChatAccount(p) };
       });
     }
-    const note = !idle() && item.sessionId ? '<div class="target-note">当前任务完成后切换</div>' : '';
+    const note = !idle() && (item.sessionId || isSubmitting(item)) ? '<div class="target-note">当前任务完成后切换</div>' : '';
     menu.dataset.kind = kind;
     menu.innerHTML = rows.map((row, i) => `<button type="button" class="command-option" data-row="${i}" aria-pressed="${row.active}" ${row.disabled ? 'disabled' : ''}>${row.icon ? `<img class="provider-icon" src="${esc(row.icon)}" alt=""> ` : ''}<span>${esc(row.label)}</span>${row.hint ? `<small class="target-hint">${esc(row.hint)}</small>` : ''}${row.active ? '<svg class="lucide row-check" aria-hidden="true"><use href="/icons.svg#check"></use></svg>' : ''}</button>`).join('') + note || '<span class="muted">无可选项</span>';
     if (item.sessionId) {
@@ -186,16 +174,15 @@ export function createAccountSwitching({ readAccountUsage = () => undefined, sta
     autoSwitching = true;
     try {
       const isCurrent = conversationScope.capture();
-      const transferred = await transferSession(item, item.sessionId, target.id, isCurrent,
-        () => toast(`${item.name} 额度已用尽，已切换到 ${target.name}`));
+      const transferred = await moveSession(item, item.sessionId, target, { automatic: true });
       if (!transferred && isCurrent()) failedSwitch.add(`${key}>${target.id}`);
     } finally { autoSwitching = false; }
   }
   $('#pool-sort').onclick = () => {
     const ordered = hashOrder(state.machineId || '', state.instances).map(item => item.id);
-    void saveAccountOrder(ordered);
+    void accountOrder.save(ordered);
   };
   $('#pool-auto').checked = poolAuto();
   $('#pool-auto').onchange = () => rememberBrowserPreference('pool-auto', $('#pool-auto').checked ? '1' : '0');
-  return { renderChatTarget, maybeAutoSwitch, switchLinkedTab };
+  return { renderChatTarget, maybeAutoSwitch, switchLinkedTab, keepPendingForCreated: pending.keepForCreated };
 }

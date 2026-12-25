@@ -524,5 +524,7 @@ export function createPrompting({ transcript, clearConversation, isClearing, ann
     stagingQueue.discard(profileId, sessionId);
     edits.discard(profileId, sessionId);
   }
-  return { stagedCount: key => stagingQueue.list(key).length, waitForStaged: stagingQueue.wait, saveDraft, syncDraft, persistChatWork, clearChatWork, migrateNewDraft, carryNewDraft, insertAttachment, replaceAttachment, queueKey, hasQueued: () => activeQueue().length + pendingQueue().length > 0, renderQueue, ensureSession, acceptQueueSnapshot, reportQueueAttention, drainQueue };
+  // A first message keeps its @new key until it is handed to the session created for it.
+  const isSubmitting = item => Boolean(item) && [item.sessionId, '@new'].some(session => submitting.has(`${item.id}:${session}`));
+  return { isSubmitting, stagedCount: key => stagingQueue.list(key).length, waitForStaged: stagingQueue.wait, saveDraft, syncDraft, persistChatWork, clearChatWork, migrateNewDraft, carryNewDraft, insertAttachment, replaceAttachment, queueKey, hasQueued: () => activeQueue().length + pendingQueue().length > 0, renderQueue, ensureSession, acceptQueueSnapshot, reportQueueAttention, drainQueue };
 }
