@@ -64,7 +64,7 @@ try {
   await page.getByText('previous peer dialogue', { exact: true }).first().waitFor();
   await page.locator('#account-select').click();
   await page.getByRole('button', { name: '重置上下文', exact: true }).click();
-  await page.getByRole('button', { name: '重置上下文', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '重置上下文', exact: true }).click();
   await page.waitForFunction(id => document.querySelector('#session-tabs [role=tab].active')?.dataset.tabSession !== id, peerSession);
   await page.getByText('previous peer dialogue', { exact: true }).first().waitFor();
   assert.equal(await active(peer).getAttribute('data-key'), group);

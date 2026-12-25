@@ -7,7 +7,7 @@
   --row-current-hover: color-mix(in oklch, var(--green) 21%, transparent);
 }
 :root :is(.effort-menu, .theme-select-menu, .slash-search, .file-search) { padding: 6px; border-radius: 11px; }
-:root :is(.effort-menu, .theme-select-menu, .slash-search, .file-search):not(.hidden) { display: flex; flex-direction: column; gap: 3px; }
+:root :is(.effort-menu, .theme-select-menu, .slash-search, .file-search) { display: flex; flex-direction: column; gap: 3px; }
 :root :is(.effort-menu, .theme-select-menu, .slash-search, .file-search) > * { flex: 0 0 auto; }
 :root :is(.theme-select-menu, .slash-search, .session-tools-popover, .background-task-popover) {
   border: 0;
@@ -81,8 +81,16 @@
 /* Scrollbars are not clipped by rounded corners, so the track stops where the corner curve begins. */
 :is(.effort-menu, .theme-select-menu, .slash-search, .file-search, .background-task-popover, .session-tools-popover .session-tools-list)::-webkit-scrollbar-track { margin-block: 10px; }
 
-/* Menus above the composer rise out of their button. Closing stays instant, so nothing lingers over the text.
-   No scaling: positions are measured while the menu opens. */
-:is(.effort-menu, .session-tools-popover, .background-task-popover):not(.hidden) { animation: popover-rise 160ms cubic-bezier(.22, 1, .36, 1); }
-@keyframes popover-rise { from { opacity: 0; transform: translateY(6px); } }
-@media (prefers-reduced-motion: reduce) { :is(.effort-menu, .session-tools-popover, .background-task-popover):not(.hidden) { animation: none; } }
+/* Menus fade in and out; those above the composer also rise out of their button. .hidden stays the only switch: a closed
+   menu is merely painted a moment longer and takes no input. Transitions, not keyframes, so reopening half way continues
+   from what is visible. No scaling: positions are measured while the menu opens. */
+:is(.effort-menu, .session-tools-popover, .background-task-popover, .tab-menu) {
+  --menu-rise: 6px;
+  transition: opacity var(--motion-normal) ease-in-out, transform var(--motion-normal) cubic-bezier(.22, 1, .36, 1), display var(--motion-normal) allow-discrete;
+}
+.tab-menu { --menu-rise: 0px; }
+:is(.effort-menu, .session-tools-popover, .background-task-popover, .tab-menu).hidden { opacity: 0; transform: translateY(var(--menu-rise)); interactivity: inert; pointer-events: none; }
+@starting-style {
+  :is(.effort-menu, .session-tools-popover, .background-task-popover, .tab-menu):not(.hidden) { opacity: 0; transform: translateY(var(--menu-rise)); }
+}
+@media (prefers-reduced-motion: reduce) { :is(.effort-menu, .session-tools-popover, .background-task-popover, .tab-menu) { transition: none; } }

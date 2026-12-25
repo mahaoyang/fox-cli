@@ -168,7 +168,7 @@
 }
 
 /* Sizes are multiples of 4px so every row lands on whole pixels at 125% and 150% scaling; otherwise icon and text round apart. */
-.tab-menu { position: fixed; z-index: var(--layer-select); min-width: 160px; padding: 4px; display: grid; background: var(--panel); animation: tab-menu-in 110ms ease-out; }
+.tab-menu { position: fixed; z-index: var(--layer-select); min-width: 160px; padding: 4px; display: grid; background: var(--panel); }
 /* A hairline inset equally on both sides, from the icon edge to its mirror. The 12px box keeps a slip off Clear from landing on Close. */
 .tab-menu > hr { position: relative; height: 12px; margin: 0 12px; border: 0; }
 .tab-menu > hr::before { content: ""; position: absolute; inset: 6px 0 auto; border-top: 1px solid color-mix(in oklch, var(--text) 9%, transparent); }
@@ -184,5 +184,3 @@
 .tab-menu > button:is([data-action="clear"], [data-action="close"]):is(:hover, :focus-visible) { background: color-mix(in oklch, var(--danger-text) 8%, transparent); }
 .tab-menu > button:is([data-action="clear"], [data-action="close"]):is(:hover, :focus-visible, :active), .tab-menu > button:is([data-action="clear"], [data-action="close"]):is(:hover, :focus-visible) .lucide { color: var(--danger-text); }
 .tab-menu > button:is([data-action="clear"], [data-action="close"]):active { background: color-mix(in oklch, var(--danger-text) 14%, transparent); }
-@keyframes tab-menu-in { from { opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .tab-menu { animation: none; } }

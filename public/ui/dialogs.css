@@ -92,7 +92,6 @@
 @layer structure {
 }
 
-.modal-content label.hidden { display: none !important; }
 
 .path-choices { width: min(520px, 90vw); margin: auto; padding: 8px; }
 .path-choices::backdrop { background: color-mix(in srgb, var(--mask-opaque) 28%, transparent); }
@@ -112,17 +111,17 @@
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
 /* Closing: .hidden stays the only switch; the dialog is merely painted a moment longer and no longer takes clicks. */
-.modal { padding: 20px; --modal-exit: 140ms; transition: display var(--modal-exit) allow-discrete; }
+.modal { padding: 20px; transition: display var(--motion-normal) allow-discrete; }
 .modal.hidden { interactivity: inert; pointer-events: none; }
-.modal.hidden > .modal-backdrop { animation: modal-backdrop-out var(--modal-exit) ease-out forwards; }
-.modal.hidden > .modal-card { animation: modal-card-out var(--modal-exit) ease-in forwards; }
+.modal.hidden > .modal-backdrop { animation: modal-backdrop-out var(--motion-normal) ease-in-out forwards; }
+.modal.hidden > .modal-card { animation: modal-card-out var(--motion-normal) ease-in forwards; }
 @keyframes modal-backdrop-out { to { opacity: 0; } }
 @keyframes modal-card-out { to { opacity: 0; transform: translateY(6px) scale(.985); } }
 .modal-backdrop {
   background: color-mix(in srgb, var(--mask-opaque) 28%, transparent);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
-  animation: modal-backdrop-in 150ms ease-out;
+  animation: modal-backdrop-in var(--motion-normal) ease-in-out;
 }
 [data-tone="dark"] .modal-backdrop {
   background: color-mix(in srgb, var(--mask-opaque) 46%, transparent);
@@ -168,6 +167,8 @@ html[data-glass="on"] [data-glass-sheet] {
   --panel2: color-mix(in oklch, var(--text) 9%, transparent);
   background: var(--glass-sheet) !important;
 }
+.chat-panel,
+.modal > .modal-card > * { transition: filter var(--motion-normal) ease-in-out; }
 html[data-glass-under] .chat-panel,
 .modal[data-glass-under] > .modal-card > * { filter: blur(8px); }
 .modal-head {
@@ -327,7 +328,9 @@ html[data-glass-under] .chat-panel,
   .modal-footer { padding: 10px 16px 14px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .modal { transition: none; }
+  .modal,
+  .chat-panel,
+  .modal > .modal-card > * { transition: none; }
   .modal.hidden > :is(.modal-backdrop, .modal-card),
   .modal-backdrop,
   .modal-card { animation: none; }

@@ -1,4 +1,5 @@
 import { api } from '../../core/api.js';
+import { dismissModal } from '../../ui/dom.js';
 
 // A bare command is reduced to what it runs: "cd /a/web && PORT=1 npm run dev -- --host" reads "npm run dev · web".
 const PORT = /(?:\bPORT=|--port[= ]|(?:^|\s)-p |(?:localhost|127\.0\.0\.1|0\.0\.0\.0):|\bhttp\.server )(\d{2,5})(?![\d.])/;
@@ -184,7 +185,7 @@ export function createBackgroundTasksView(onModelLock = () => {}, insertBackgrou
         document.removeEventListener('pointerdown', dismissOutside, true);
         document.removeEventListener('keydown', dismissKey, true);
         window.removeEventListener('resize', view.close);
-        modal.remove();
+        dismissModal(modal);
         scheduleRefresh(trigger);
       },
       sync(next, message) {

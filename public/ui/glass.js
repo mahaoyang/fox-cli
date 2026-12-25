@@ -94,9 +94,12 @@ export function initGlassOverlays() {
       const path = holePath(list, box);
       if (cuts.get(layer)?.path !== path) { layer.style.setProperty(property, path); cuts.set(layer, { property, path }); }
     }
-    for (const sheet of sheets) if (!found.has(sheet)) delete sheet.dataset.glassSheet;
-    for (const sheet of found) if (!sheets.has(sheet)) sheet.dataset.glassSheet = '';
-    sheets = found;
+    // A closing overlay keeps its tint until it has faded out, or its opaque fill would flash.
+    const fading = root.dataset.glass === 'on' ? [...sheets].filter(sheet => !found.has(sheet) && sheet.getClientRects().length) : [];
+    const tinted = new Set([...found, ...fading]);
+    for (const sheet of sheets) if (!tinted.has(sheet)) delete sheet.dataset.glassSheet;
+    for (const sheet of tinted) if (!sheets.has(sheet)) sheet.dataset.glassSheet = '';
+    sheets = tinted;
     // Everything below the top modal is really blurred, not just covered by a blurred copy.
     const covered = new Set(modals.slice(0, -1).map(({ modal }) => modal));
     if (modals.length) covered.add(root);
@@ -104,7 +107,7 @@ export function initGlassOverlays() {
     for (const element of covered) if (!under.has(element)) element.dataset.glassUnder = '';
     under = covered;
     // Follow entry animations, resizing and streamed content for as long as something is open.
-    if (found.size) schedule();
+    if (tinted.size) schedule();
   }
   function schedule() { frame ||= requestAnimationFrame(update); }
   new MutationObserver(schedule).observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'open', 'data-glass'] });

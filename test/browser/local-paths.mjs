@@ -58,7 +58,7 @@ try {
      await reference.click({ button: 'right' });
      await page.locator('#local-path-menu').getByRole('menuitem', { name: '打开目录' }).click();
    }), [folder], 'the context menu opens its directory');
-   assert.equal(await page.locator('#local-path-menu').isVisible(), false);
+   await page.locator('#local-path-menu').waitFor({ state: 'hidden' });
  }
  // The tool may be outside the rendered window. Later turns must not retarget an older link.
  const analysis = path.join(dir, 'project', 'analysis');

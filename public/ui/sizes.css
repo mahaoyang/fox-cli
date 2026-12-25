@@ -68,7 +68,7 @@
   --preview-image-height: 130px;
   --tooltip-max-width: 320px;
   --motion-fast: .15s;
-  --motion-normal: .18s;
+  --motion-normal: .18s; /* Same length as fadeOutTiming in motion.js. */
 }
 
 :root[data-font-size="medium"] { --font-scale: 1.125; }

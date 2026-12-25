@@ -290,8 +290,9 @@ html[data-glass="on"] .scroll-to-bottom {
 .background-tag > .lucide { margin-inline-end: 6px; }
 
 /* Placeholder gets breathing room from the caret. */
-.composer-input .prompt-placeholder { padding-left: 2px; }
+.composer-input .prompt-placeholder { padding-left: 2px; transition: opacity var(--motion-normal) ease-in-out; }
 .composer-input:focus-within .prompt-placeholder { opacity: .6; }
+@media (prefers-reduced-motion: reduce) { .composer-input .prompt-placeholder { transition: none; } }
 
 /* Status bar: neutral colors, accent only for warnings. Values are bright, their units and qualifiers dim,
    so spacing alone separates them and no dots are needed. */
