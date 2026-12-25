@@ -10,6 +10,10 @@ import { featuredModels, sortByRelease, recentModels, rememberRecentModel } from
 export function createModelsController({ state, selected, conversationScope, resources, queueKey, activityFor, renderUsage, setConfigOptions, rebuildCommands, modelChoices, refreshProfileModels, refreshCredits, pricing, ensureSession, rememberDefaults }) {
   bindModelKeyboard($('#model-menu'));
   const closePickers = () => $('#model-menu').classList.add('hidden');
+  // The three menus share one place, so opening one closes the others.
+  function closeMenus(keep) {
+    for (const id of ['#model-menu', '#effort-menu', '#speed-menu']) if (id !== keep) $(id)?.classList.add('hidden');
+  }
   const modelRate = model => pricing?.modelRate(selected(), model, modelChoices()) || '';
 
   function hideModelSurfaces() {
@@ -147,8 +151,7 @@ export function createModelsController({ state, selected, conversationScope, res
         if (menuCurrent()) openModels();
       });
     }
-    $('#effort-menu').classList.add('hidden');
-    $('#speed-menu')?.classList.add('hidden');
+    closeMenus('#model-menu');
     renderModelMenu();
     menu.classList.remove('hidden');
     if (opening && pricing?.hasPrices(item)) void pricing.refresh(item, modelChoices()).then(updated => {
@@ -218,8 +221,7 @@ export function createModelsController({ state, selected, conversationScope, res
     if (state.busy && !state.replyPending && !state.compacting) return;
     const option = effortOption(state.configOptions);
     if (!effortChoices(option).length) return;
-    $('#model-menu').classList.add('hidden');
-    $('#speed-menu').classList.add('hidden');
+    closeMenus('#effort-menu');
     $('#effort-menu').innerHTML = effortButtons(option, 'data-depth');
     $('#effort-menu').classList.toggle('hidden');
     $('#effort-menu').querySelectorAll('[data-depth]').forEach(b => b.onclick = () => { $('#effort-menu').classList.add('hidden'); void changeModel(b.dataset.depth, option.id); });
@@ -228,17 +230,16 @@ export function createModelsController({ state, selected, conversationScope, res
     if (state.busy && !state.replyPending && !state.compacting) return;
     const option = speedOption(state.configOptions), menu = $('#speed-menu');
     if (!option) return;
-    $('#model-menu').classList.add('hidden');
-    $('#effort-menu').classList.add('hidden');
+    closeMenus('#speed-menu');
     menu.innerHTML = speedButtons(option);
     menu.classList.toggle('hidden');
     menu.querySelectorAll('[data-speed]').forEach(b => b.onclick = () => { menu.classList.add('hidden'); void changeModel(b.dataset.speed, 'speed'); });
   };
-  document.addEventListener('keydown', event => { if (event.key === 'Escape' && !$('#model-menu').classList.contains('hidden')) closePickers(); }, true);
+  document.addEventListener('keydown', event => { if (event.key === 'Escape') closeMenus(); }, true);
   document.addEventListener('click', event => {
     const insideControls = event.target.closest?.('.model-controls')
       || event.composedPath?.().some(node => node.classList?.contains?.('model-controls'));
-    if (!insideControls) { $('#effort-menu').classList.add('hidden'); $('#speed-menu').classList.add('hidden'); $('#model-menu').classList.add('hidden'); }
+    if (!insideControls) closeMenus();
   });
 
   return { hideModelSurfaces, onModelLock, modelRate, blocked, pendingModelOptions, applyPendingModelOptions, openModels, changeModel };

@@ -1,7 +1,6 @@
 /* Settings: shared structure, paper skin, then semantic states. */
 @layer structure {
 .login-card { border-radius: 11px; display: flex; align-items: center; }
-.login-card.hidden { display: none !important; }
 .login-icon { border: 1px solid var(--palette-olive-106); width: 32px; height: 32px; border-radius: 9px; color: var(--green); place-items: center; font-size: var(--font-size-17); }
 .login-copy { display: grid; gap: 5px; flex: 1 1 0%; }
 .login-link-wrap { display: flex; align-items: center; gap: var(--space-8); }
@@ -117,7 +116,6 @@
 .settings-nav-btn.is-active::before { background: color-mix(in srgb, var(--text) 10%, transparent); }
 .settings-panels { min-width: 0px; min-height: 0px; overflow-y: auto; padding-right: 4px; }
 .settings-pane { display: flex; flex-direction: column; gap: 12px; padding-bottom: var(--space-8); }
-.settings-pane.hidden { display: none; }
 @media (max-width: 640px) {
   #runtime-modal .modal-card { height: calc(-24px + 100dvh); }
   .settings-layout { grid-template-columns: minmax(0px, 1fr); grid-template-rows: auto minmax(0px, 1fr); gap: var(--space-12); }
@@ -215,7 +213,6 @@
 .account-panel > .sidebar .instance-list > .instance-item { flex: none; width: auto; min-width: 0px; max-width: none; margin: 0px; padding-block: var(--space-10); }
 .account-detail { min-width: 0px; min-height: 0px; overflow: auto; }
 .account-main { display: flex; flex-direction: column; gap: var(--space-12); }
-.account-main.hidden { display: none; }
 .account-main .workspace-head { margin: 0px; flex-wrap: wrap; justify-content: flex-start; gap: var(--space-8); }
 .account-main .workspace-head h1 { margin: 0px; font-size: var(--font-size-21, 21px); }
 .account-main .head-actions { margin-left: auto; }

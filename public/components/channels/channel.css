@@ -118,10 +118,6 @@
   gap: 14px;
 }
 
-.channels-panel.hidden {
-  display: none;
-}
-
 .channel-subbar {
   display: flex;
   align-items: center;
@@ -370,10 +366,6 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
-}
-
-.asset-review-box.hidden {
-  display: none;
 }
 
 .asset-review-head {
