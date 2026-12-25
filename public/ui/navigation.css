@@ -114,7 +114,7 @@
 .session-tab:not(.active):is(:hover, .is-menu-open)::before, .tab-add:hover:not(:disabled) { background: color-mix(in oklch, var(--text) 6%, transparent); }
 /* Translucent lift, not an opaque --bg mix: it must stay visible over acrylic / mica backdrops. */
 .session-tab.active { color: var(--text); font-weight: 500; }
-/* No fade here: the fill slides in at full strength (selection-slide.js). */
+/* No transition here: selection-slide.js moves or fades the fill. */
 .session-tab.active::before { background: color-mix(in oklch, var(--text) 12%, transparent); transition: none; }
 /* Answers the press itself, before the session starts loading. */
 .session-tab:not(.active):active::before { background: color-mix(in oklch, var(--text) 10%, transparent); transition: none; }

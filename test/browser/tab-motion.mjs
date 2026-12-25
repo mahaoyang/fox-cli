@@ -21,7 +21,8 @@ try {
   });
   const first = await page.evaluate(() => {
     const old = document.querySelector('.session-tab.active');
-    const target = rows().findLast(tab => tab.dataset.profile === old.dataset.profile && tab !== old);
+    const own = rows().filter(tab => tab.dataset.profile === old.dataset.profile), at = own.indexOf(old);
+    const target = own[at + 2] || own[at - 2];
     const from = old.getBoundingClientRect().top;
     target.click();
     const [slide] = slides(target);
@@ -45,6 +46,46 @@ try {
   assert.equal(first.left, 0, 'only one fill moves');
   await page.waitForFunction(() => !rows().some(tab => slides(tab).length));
 
+  // Far apart, the fill fades between the two places instead of flying over the rows in between.
+  const far = await page.evaluate(async () => {
+    const own = rows().filter(tab => tab.dataset.profile === document.querySelector('.session-tab.active').dataset.profile);
+    const fill = tab => getComputedStyle(tab, '::before'), a = own[0], b = own.at(-1);
+    a.click();
+    await Promise.all(rows().flatMap(slides).map(s => s.finished.catch(() => {})));
+    const color = fill(a).backgroundColor;
+    // An animated oklch colour reads back as oklab. Lightness and alpha are the same in both.
+    const strength = value => { const parts = value.match(/[\d.]+/g); return `${parts[0]} ${parts.at(-1)}`; };
+    b.click();
+    const running = [...slides(a), ...slides(b)];
+    for (const s of running) { s.pause(); s.currentTime = 110; }
+    const old = Number(fill(a).opacity), next = Number(fill(b).opacity);
+    const result = { rows: own.length, partial: old > .2 && old < .8 && next > .05 && next < .8,
+      held: strength(fill(a).backgroundColor) === strength(color), still: fill(a).transform === 'none' && fill(b).transform === 'none' };
+    // Going back half way resumes both fades from what is visible.
+    a.click();
+    for (const s of [...slides(a), ...slides(b)]) { s.pause(); s.currentTime = 0; }
+    result.resumed = Math.abs(Number(fill(a).opacity) - old) < .02 && Math.abs(Number(fill(b).opacity) - next) < .02;
+    const last = [...slides(a), ...slides(b)];
+    for (const s of last) s.play();
+    await Promise.all(last.map(s => s.finished));
+    // Leaving for a distant tab while the fill is still sliding fades it where it is, without a jump.
+    own.at(-2).click();
+    await Promise.all(rows().flatMap(slides).map(s => s.finished.catch(() => {})));
+    b.click();
+    const [slide] = slides(b);
+    slide.pause(); slide.currentTime = 60;
+    const caught = fillTop(b);
+    a.click();
+    const fades = slides(b);
+    for (const s of fades) { s.pause(); s.currentTime = 0; }
+    result.caught = Math.abs(fillTop(b) - caught) < 1 && Math.abs(caught - b.getBoundingClientRect().top) > 1;
+    for (const s of fades) s.finish();
+    await Promise.all(rows().flatMap(slides).map(s => s.finished.catch(() => {})));
+    return { ...result, end: fill(a).opacity, cleared: fill(b).backgroundColor };
+  });
+  assert.ok(far.rows >= 5, 'enough rows to be far apart');
+  assert.deepEqual({ ...far, rows: 0 }, { rows: 0, partial: true, held: true, still: true, resumed: true, caught: true, end: '1', cleared: 'rgba(0, 0, 0, 0)' });
+
   const crossed = await page.evaluate(id => {
     const target = rows().find(tab => tab.dataset.profile === id);
     target.click();
@@ -59,8 +100,15 @@ try {
     async function open(tab) {
       tab.click();
       for (let i = 0; i < 300 && !entrances().length; i++) await new Promise(requestAnimationFrame);
-      const list = entrances(), [first] = list[0]?.effect.getKeyframes() || [];
-      return { count: list.length, opacity: first?.opacity, drift: Math.sign(parseFloat(first?.translate.split(' ')[1])) };
+      const list = entrances(), [entrance] = list;
+      if (!entrance) return { count: 0 };
+      const { delay, duration } = entrance.effect.getTiming(), style = getComputedStyle(box);
+      // Sample the painted fade: it has to stay visibly partial for a good part of the entrance.
+      const at = part => { entrance.currentTime = delay + duration * part; return Number(style.opacity); };
+      entrance.pause();
+      const half = at(.4), start = at(0), drift = Math.sign(parseFloat(style.translate.split(' ')[1]));
+      entrance.play();
+      return { count: list.length, opacity: start, gradual: half > .3 && half < .7, drift };
     }
     const own = rows().filter(tab => tab.dataset.profile !== id);
     await open(own[0]);
@@ -68,7 +116,7 @@ try {
     await Promise.all(entrances().map(a => a.finished));
     return { down, up, opacity: getComputedStyle(box).opacity, translate: getComputedStyle(box).translate };
   }, other.id);
-  assert.deepEqual(entered, { down: { count: 1, opacity: '0', drift: 1 }, up: { count: 1, opacity: '0', drift: -1 }, opacity: '1', translate: 'none' });
+  assert.deepEqual(entered, { down: { count: 1, opacity: 0, gradual: true, drift: 1 }, up: { count: 1, opacity: 0, gradual: true, drift: -1 }, opacity: '1', translate: 'none' });
 
   // The old rows stay exactly where they were while they fade, cannot be used and are removed afterwards.
   const left = await page.evaluate(async id => {

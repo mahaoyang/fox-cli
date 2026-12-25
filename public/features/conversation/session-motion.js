@@ -1,10 +1,10 @@
-import { prefersReducedMotion, slideTiming } from '../../ui/motion.js';
+import { fadeOutTiming, prefersReducedMotion } from '../../ui/motion.js';
 // Hands the transcript over when another session opens: the old rows drift off and fade, then the new ones follow
 // from the opposite side. Only whole boxes move, so row positions inside the live box stay exact for scroll anchors.
-const leaveMs = 140, enterDelayMs = 70;
+const enterDelayMs = 120, enterMs = 340;
 
 export function createSessionMotion(box) {
-  let ghost, entrance, pending = null;
+  let ghost, departure, entrance, pending = null;
 
   // Call while the old rows are still in the box. `direction` is where the selection moved: 1 down, -1 up,
   // 0 without a direction, null to switch at once.
@@ -15,7 +15,7 @@ export function createSessionMotion(box) {
     entrance = null;
     pending = null;
     if (direction == null || prefersReducedMotion() || document.hidden) { ghost?.remove(); return; }
-    pending = { direction, at: performance.now() };
+    pending = { direction };
     const view = box.getBoundingClientRect();
     const rows = [...box.children].filter(node => !node.hasAttribute('data-transcript-tail'));
     const seen = node => {
@@ -38,8 +38,8 @@ export function createSessionMotion(box) {
     visible[0].style.marginTop = `${top}px`;
     layer.append(...visible);
     box.after(layer);
-    const drift = layer.animate([{ opacity, translate }, { opacity: 0, translate: `0 ${direction * -8}px` }],
-      { duration: leaveMs, easing: 'ease-out', fill: 'forwards' });
+    const drift = departure = layer.animate([{ opacity, translate }, { opacity: 0, translate: `0 ${direction * -8}px` }],
+      { ...fadeOutTiming, fill: 'forwards' });
     drift.onfinish = () => {
       layer.remove();
       if (ghost === layer) ghost = null;
@@ -49,10 +49,17 @@ export function createSessionMotion(box) {
   // Call after every render. History that is still loading leaves the box empty, so this waits for content.
   function enter() {
     if (!pending || !box.querySelector('[data-message-key], .empty-chat')) return;
-    const { direction, at } = pending;
+    const { direction } = pending;
     pending = null;
-    entrance = box.animate([{ opacity: 0, translate: `0 ${direction * 14}px` }, { opacity: 1, offset: .7 }, { translate: '0 0' }],
-      { duration: 300, delay: Math.max(0, enterDelayMs - (performance.now() - at)), easing: slideTiming.easing, fill: 'backwards' });
+    // Count from what the old rows have shown: a slow render delays their first frame too.
+    const delay = ghost ? Math.max(0, enterDelayMs - (departure.currentTime ?? 0)) : 0;
+    // Opacity rises evenly. On an ease-out curve like the drift it would be opaque within a few frames.
+    entrance = box.animate([
+      { offset: 0, translate: `0 ${direction * 14}px`, easing: 'ease-out' },
+      { offset: 0, opacity: 0, easing: 'linear' },
+      { offset: .85, opacity: 1 },
+      { offset: 1, translate: '0 0' },
+    ], { duration: enterMs, delay, fill: 'backwards' });
   }
   return { leave, enter };
 }
