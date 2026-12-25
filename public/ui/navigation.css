@@ -100,7 +100,7 @@
 /* One source for where session names start: the row's padding, its dot, and the gap after it. The head above uses the same value.
    On :root because a dragged copy is attached to the body. */
 :root { --tab-pad: var(--space-8); --tab-dot: var(--space-4); --tab-text: calc(var(--tab-pad) + var(--tab-dot) + var(--space-12)); --tab-radius: var(--space-8); }
-.session-strip { position: absolute; z-index: var(--layer-guide); top: 12px; bottom: 12px; right: calc(100% - var(--chat-indent) + 8px); width: var(--session-tabs-width); display: flex; flex-direction: column; gap: 2px; }
+.session-strip { position: absolute; z-index: var(--layer-guide); top: 12px; bottom: 12px; right: calc(100% - var(--chat-indent) + 8px); width: var(--session-tabs-width); display: flex; flex-direction: column; gap: 2px; user-select: none; }
 .session-tabs { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 2px; overflow: hidden auto; scrollbar-width: none; --fade-start: 0px; --fade-end: 0px; mask-image: linear-gradient(to bottom, transparent, var(--mask-opaque) var(--fade-start), var(--mask-opaque) calc(100% - var(--fade-end)), transparent); }
 .session-tabs[data-overflow-start="true"] { --fade-start: 24px; }
 .session-tabs[data-overflow-end="true"] { --fade-end: 24px; }
