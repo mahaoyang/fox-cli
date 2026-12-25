@@ -1,9 +1,9 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
-import { openInFileManager } from '../../files/file-manager.mjs';
+import { launchPath } from '../../files/file-manager.mjs';
 
-export function createChannelAssets({ dataDir, homeDir, runBridge }) {
+export function createChannelAssets({ dataDir, runBridge }) {
   const assetPathCache = new Map();
 
   const ASSET_MIME_MAP = {
@@ -140,21 +140,6 @@ export function createChannelAssets({ dataDir, homeDir, runBridge }) {
     return { ok: true, assetsDir, roots, ...stats };
   }
 
-  async function getAssetTreeFile(relPath) {
-    let target, stat;
-    try {
-      target = await resolveAssetTreePath(relPath);
-      stat = await fs.lstat(target);
-    } catch (error) {
-      if (error.code !== 'ENOENT') throw error;
-      throw Object.assign(new Error('文件不存在'), { status: 404 });
-    }
-    if (!stat.isFile()) throw Object.assign(new Error('目标不是文件'), { status: 400 });
-    const ext = path.extname(target).toLowerCase();
-    const mime = ASSET_MIME_MAP[ext] || 'application/octet-stream';
-    return { filePath: target, size: stat.size, mime };
-  }
-
   async function listAssets({ channel = '', category = '', scope = '', tag = '', noShared = false, resolveOverrides = false } = {}) {
     const args = ['asset', 'list'];
     if (channel) args.push('--channel', String(channel));
@@ -253,10 +238,20 @@ export function createChannelAssets({ dataDir, homeDir, runBridge }) {
     return await runBridge(args, { timeout: 30000 });
   }
 
-  async function openAssetsDir(relPath = '') {
-    await fs.mkdir(dataDir, { recursive: true });
-    const target = await resolveAssetTreePath(relPath, { create: true });
-    await openInFileManager(target, { cwd: homeDir });
+  // Files open in their default program, directories in the file manager. Only the top directories are created on demand.
+  async function openAsset({ relPath = '', id = '' } = {}) {
+    let target;
+    if (id) target = (await getAssetFile(id)).filePath;
+    else {
+      await fs.mkdir(dataDir, { recursive: true });
+      const top = relPath === '' || relPath === 'shared' || /^channels\/[^/]+$/.test(relPath);
+      try { target = await resolveAssetTreePath(relPath, { create: top }); }
+      catch (error) {
+        if (error.code !== 'ENOENT') throw error;
+        throw Object.assign(new Error('文件或目录不存在，请刷新素材库'), { status: 404 });
+      }
+    }
+    await launchPath(target);
     return { ok: true, path: target };
   }
 
@@ -264,11 +259,10 @@ export function createChannelAssets({ dataDir, homeDir, runBridge }) {
     listAssets,
     getAssetFile,
     listAssetTree,
-    getAssetTreeFile,
     addAsset,
     importUploadedAsset,
     updateAsset,
     deleteAsset,
-    openAssetsDir,
+    openAsset,
   } };
 }

@@ -500,6 +500,7 @@
   line-height: 1.3;
   pointer-events: none;
 }
+.asset-thumb-badge.is-missing { left: 4px; right: auto; background: rgba(210, 153, 34, 0.85); }
 
 /* Compact single-row assets toolbar */
 .asset-toolbar {
@@ -877,8 +878,8 @@
   padding: 3px 6px;
   border-radius: 6px;
   color: inherit;
-  text-decoration: none;
   cursor: pointer;
+  user-select: none;
 }
 
 .asset-tree-dir-head:hover,
@@ -911,7 +912,6 @@
 
 .asset-tree-open-btn:hover {
   color: var(--text);
-  border-color: var(--text);
 }
 
 .asset-tree-empty {

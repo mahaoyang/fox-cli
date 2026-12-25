@@ -1,5 +1,6 @@
 import { api } from '../../core/api.js';
 import { $, confirmAction, esc } from '../../ui/dom.js';
+import { assetKind, createAssetTree } from './asset-tree.js';
 import { cleanupFiles, cleanupSummary, runCleanupAction } from './cleanup.js';
 
 const ASSET_CATEGORY_LABELS = {
@@ -11,7 +12,7 @@ const ASSET_CATEGORY_LABELS = {
   other: '其他',
 };
 
-// Long-lived channel assets: filtering, review, import, editing and the directory tree.
+// Long-lived channel assets: filtering, review, import and editing.
 export function createAssetPanel({ panel: panelAssets, toast, getStatus }) {
   const assetFilterScope = $('#asset-filter-scope');
   const assetFilterCategory = $('#asset-filter-category');
@@ -42,6 +43,12 @@ export function createAssetPanel({ panel: panelAssets, toast, getStatus }) {
   const assetsSummaryEl = $('#channel-assets-summary');
   const assetsReviewEl = $('#channel-assets-review');
   const assetsListEl = $('#channel-assets-list');
+  // Files open in their system program, directories in the file manager; never in the browser.
+  async function openAsset(target) {
+    try { await api('/api/channels/assets/open', 'POST', target); }
+    catch (error) { toast(error); }
+  }
+  const tree = createAssetTree({ root: $('#channel-assets-tree'), count: $('#channel-assets-tree-count'), getStatus, open: relPath => openAsset({ relPath }) });
   let lastAssets = [];
   let assetRefreshRevision = 0;
   let assetModalRevision = 0;
@@ -150,108 +157,11 @@ export function createAssetPanel({ panel: panelAssets, toast, getStatus }) {
       if (catVal) qs.set('category', catVal);
       const res = await api(`/api/channels/assets?${qs.toString()}`);
       if (revision === assetRefreshRevision) renderAssets(res?.assets || []);
-      loadAssetTree(scopeVal, revision);
+      void tree.load(scopeVal, () => revision === assetRefreshRevision);
     } catch (error) {
       if (revision === assetRefreshRevision) assetsListEl.innerHTML = `<p class="settings-note">加载失败：${esc(error.message || error)}</p>`;
     }
   }
-
-  const assetsTreeEl = $('#channel-assets-tree');
-  const assetsTreeCountEl = $('#channel-assets-tree-count');
-
-  function formatAssetBytes(bytes = 0) {
-    const n = Number(bytes) || 0;
-    if (n < 1024) return `${n} B`;
-    if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
-    if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
-    return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`;
-  }
-
-  function renderAssetTreeNodes(nodes = [], depth = 0) {
-    if (!Array.isArray(nodes) || !nodes.length) {
-      return depth === 0 ? '<div class="asset-tree-empty">暂无文件</div>' : '';
-    }
-    return nodes.map((node) => {
-      if (node.type === 'dir') {
-        const count = Array.isArray(node.children) ? node.children.length : 0;
-        return `
-          <details class="asset-tree-dir"${depth === 0 ? ' open' : ''}>
-            <summary class="asset-tree-dir-head">
-              <span class="asset-tree-name">📁 ${esc(node.name)}</span>
-              <span class="asset-tree-meta">${count} 项</span>
-              <button type="button" class="asset-tree-open-btn" data-open-rel="${esc(node.relPath)}" title="在文件管理器中打开">打开</button>
-            </summary>
-            <div class="asset-tree-children">${renderAssetTreeNodes(node.children || [], depth + 1)}</div>
-          </details>
-        `;
-      }
-      const url = `/api/channels/assets/tree-file?path=${encodeURIComponent(node.relPath)}`;
-      const icon = /^(text\/|application\/json)/.test(node.mime) ? '📄' : (ASSET_IMG_EXT_RE.test(node.name) ? '🖼️' : (ASSET_VID_EXT_RE.test(node.name) ? '🎬' : (ASSET_AUD_EXT_RE.test(node.name) ? '🎵' : '📎')));
-      return `
-        <a class="asset-tree-file" href="${url}" target="_blank" rel="noopener" title="${esc(node.relPath)}">
-          <span class="asset-tree-name">${icon} ${esc(node.name)}</span>
-          <span class="asset-tree-meta">${formatAssetBytes(node.size)}</span>
-        </a>
-      `;
-    }).join('');
-  }
-
-  async function loadAssetTree(scopeVal = 'all', revision = assetRefreshRevision) {
-    if (!assetsTreeEl) return;
-    try {
-      const qs = new URLSearchParams();
-      if (scopeVal.startsWith('channel:')) {
-        qs.set('channel', scopeVal.slice('channel:'.length));
-      } else if (scopeVal === 'shared') {
-        qs.set('scope', 'shared');
-      }
-      const data = await api(`/api/channels/assets/tree?${qs.toString()}`);
-      if (revision !== assetRefreshRevision) return;
-      const roots = Array.isArray(data?.roots) ? data.roots : [];
-      if (assetsTreeCountEl) {
-        assetsTreeCountEl.textContent = data?.fileCount || data?.dirCount
-          ? `（${data.dirCount || 0} 目录 · ${data.fileCount || 0} 文件${data.truncated ? '，仅显示部分' : ''}）`
-          : '（空）';
-      }
-      if (!roots.length) {
-        assetsTreeEl.innerHTML = '<div class="asset-tree-empty">暂无目录，Agent 或用户放入文件后将自动发现。</div>';
-        return;
-      }
-      assetsTreeEl.innerHTML = roots.map((root) => {
-        let title = root.label || root.relPath;
-        if (root.channelId) {
-          const ch = (getStatus()?.channels || []).find((c) => c.channel_id === root.channelId);
-          if (ch?.name) title = `${ch.name} (${root.channelId})`;
-        }
-        return `
-          <div class="asset-tree-root">
-            <div class="asset-tree-root-head">
-              <b>${esc(title)}</b>
-              <button type="button" class="asset-tree-open-btn" data-open-rel="${esc(root.relPath)}" title="在文件管理器中打开">打开目录</button>
-            </div>
-            <div class="asset-tree-children">${renderAssetTreeNodes(root.children || [], 0)}</div>
-          </div>
-        `;
-      }).join('');
-    } catch (error) {
-      if (revision === assetRefreshRevision) {
-        assetsTreeEl.innerHTML = `<div class="asset-tree-empty">目录扫描失败：${esc(error.message || error)}</div>`;
-      }
-    }
-  }
-
-  assetsTreeEl?.addEventListener('click', async (e) => {
-    const btn = e.target.closest('[data-open-rel]');
-    if (!btn) return;
-    e.preventDefault();
-    e.stopPropagation();
-    const relPath = btn.getAttribute('data-open-rel') || '';
-    try {
-      await api('/api/channels/assets/open-dir', 'POST', { relPath });
-    } catch (error) {
-      toast(error);
-    }
-  });
 
   const ASSET_QUICK_CATS = [
     ['character', '人物'],
@@ -262,9 +172,6 @@ export function createAssetPanel({ panel: panelAssets, toast, getStatus }) {
     ['other', '其他'],
   ];
 
-  const ASSET_IMG_EXT_RE = /\.(png|jpe?g|webp|gif|svg|bmp)$/i;
-  const ASSET_VID_EXT_RE = /\.(mp4|webm|mov|mkv|avi)$/i;
-  const ASSET_AUD_EXT_RE = /\.(mp3|wav|ogg|flac|m4a|aac)$/i;
   const assetRecentImportedEl = $('#asset-recent-imported');
 
   function renderAssetCatOptions(selectedCat) {
@@ -278,10 +185,10 @@ export function createAssetPanel({ panel: panelAssets, toast, getStatus }) {
     const ref = String(asset.path || asset.name || '');
     const url = `/api/channels/assets/${encodeURIComponent(asset.id)}/file`;
     const cls = compact ? 'asset-thumb is-compact' : 'asset-thumb';
-    if (ASSET_IMG_EXT_RE.test(ref)) {
+    if (assetKind(ref) === 'image') {
       return `<div class="${cls}"><img src="${url}" alt="" loading="lazy" /></div>`;
     }
-    if (ASSET_VID_EXT_RE.test(ref)) {
+    if (assetKind(ref) === 'video') {
       return `<div class="${cls} is-video"><video src="${url}#t=0.1" preload="metadata" muted playsinline></video><span class="asset-thumb-badge">视频</span></div>`;
     }
     return '';
@@ -291,13 +198,13 @@ export function createAssetPanel({ panel: panelAssets, toast, getStatus }) {
     const ref = String(asset.path || asset.name || '');
     const ext = (ref.match(/\.([a-z0-9]+)$/i)?.[1] || '').toUpperCase();
     const url = asset?.id ? `/api/channels/assets/${encodeURIComponent(asset.id)}/file` : '';
-    if (asset?.exists !== false && url && ASSET_IMG_EXT_RE.test(ref)) {
+    if (asset?.exists !== false && url && assetKind(ref) === 'image') {
       return `<img src="${url}" alt="" loading="lazy" />`;
     }
-    if (asset?.exists !== false && url && ASSET_VID_EXT_RE.test(ref)) {
+    if (asset?.exists !== false && url && assetKind(ref) === 'video') {
       return `<video src="${url}#t=0.1" preload="metadata" muted playsinline></video><span class="asset-thumb-badge">视频</span>`;
     }
-    if (ASSET_AUD_EXT_RE.test(ref)) {
+    if (assetKind(ref) === 'audio') {
       return `<div class="asset-card-placeholder"><svg class="lucide" aria-hidden="true"><use href="/icons.svg#play"></use></svg><span>${esc(ext || 'AUDIO')}</span></div>`;
     }
     return `<div class="asset-card-placeholder"><svg class="lucide" aria-hidden="true"><use href="/icons.svg#paperclip"></use></svg><span>${esc(ext || 'FILE')}</span></div>`;
@@ -373,9 +280,9 @@ export function createAssetPanel({ panel: panelAssets, toast, getStatus }) {
       const tip = [a.name, a.role_key ? `槽位: ${a.role_key}` : '', a.notes || ''].filter(Boolean).join(' · ');
       return `
         <div class="asset-card" data-asset-id="${esc(a.id)}">
-          <div class="asset-card-preview">
+          <div class="asset-card-preview"${a.exists ? ' title="双击打开"' : ''}>
             ${renderAssetCardPreview(a)}
-            ${!a.exists ? '<span class="asset-thumb-badge" style="left:4px;right:auto;background:rgba(210,153,34,0.85)">缺失</span>' : ''}
+            ${!a.exists ? '<span class="asset-thumb-badge is-missing">缺失</span>' : ''}
             <div class="asset-card-actions">
               <button type="button" class="asset-card-action-btn" data-asset-edit="${esc(a.id)}" title="编辑素材" aria-label="编辑素材">
                 <svg class="lucide" aria-hidden="true"><use href="/icons.svg#pencil"></use></svg>
@@ -499,13 +406,8 @@ export function createAssetPanel({ panel: panelAssets, toast, getStatus }) {
 
   assetOpenDirBtn?.addEventListener('click', async () => {
     assetOpenDirBtn.disabled = true;
-    try {
-      await api('/api/channels/assets/open-dir', 'POST');
-    } catch (error) {
-      toast(error);
-    } finally {
-      assetOpenDirBtn.disabled = false;
-    }
+    await openAsset({});
+    assetOpenDirBtn.disabled = false;
   });
 
   function openAssetAddModal() {
@@ -719,6 +621,10 @@ export function createAssetPanel({ panel: panelAssets, toast, getStatus }) {
 
   assetsReviewEl?.addEventListener('click', (e) => void handleAssetClick(e));
   assetsListEl?.addEventListener('click', (e) => void handleAssetClick(e));
+  assetsListEl?.addEventListener('dblclick', (e) => {
+    if (!e.target.closest('.asset-card-preview') || e.target.closest('button')) return;
+    void openAsset({ id: e.target.closest('[data-asset-id]').dataset.assetId });
+  });
   assetsListEl?.addEventListener('change', (e) => void handleAssetCatChange(e));
   assetRecentImportedEl?.addEventListener('change', (e) => void handleAssetCatChange(e));
 

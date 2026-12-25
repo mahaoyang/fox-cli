@@ -28,7 +28,7 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null, backgr
   const credentials = createChannelCredentials({ keysDir, tokensDir, ensureDirs });
   const { hasChannelToken } = credentials;
   const auth = createChannelAuth({ onAuthorized: id => channelSync.authorized(id), ensureInstalled, getChannelProxy, ensureChannelProxyUrl, bridgeEnv, hasChannelToken });
-  const assets = createChannelAssets({ dataDir, homeDir, runBridge });
+  const assets = createChannelAssets({ dataDir, runBridge });
 
   async function ensureDirs() {
     await fs.mkdir(keysDir, { recursive: true });

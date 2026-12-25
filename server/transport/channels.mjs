@@ -50,9 +50,9 @@ export function createChannelsRoutes({ channelBridge }) {
       return sendJson(res, 200, await channelBridge.addChannel(payload || {}));
     }
 
-    if (url.pathname === '/api/channels/assets/open-dir' && req.method === 'POST') {
+    if (url.pathname === '/api/channels/assets/open' && req.method === 'POST') {
       const payload = await body(req);
-      return sendJson(res, 200, await channelBridge.openAssetsDir(payload?.relPath ?? ''));
+      return sendJson(res, 200, await channelBridge.openAsset({ relPath: payload?.relPath, id: payload?.id }));
     }
 
     if (url.pathname === '/api/channels/assets/tree' && req.method === 'GET') {
@@ -60,11 +60,6 @@ export function createChannelsRoutes({ channelBridge }) {
         scope: url.searchParams.get('scope') || '',
         channel: url.searchParams.get('channel') || '',
       }));
-    }
-
-    if (url.pathname === '/api/channels/assets/tree-file' && req.method === 'GET') {
-      const relPath = url.searchParams.get('path') || '';
-      return streamAsset(req, res, await channelBridge.getAssetTreeFile(relPath), 60);
     }
 
     const avatar = url.pathname.match(/^\/api\/channels\/([A-Za-z0-9_-]+)\/avatar$/);

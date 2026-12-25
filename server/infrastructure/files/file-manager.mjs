@@ -24,7 +24,11 @@ export async function openInFileManager(value, { cwd, hints, sessionHints, resol
     }
     if (!stat) throw new Error('本地路径不存在');
   }
-  const opened = openFile || stat.isDirectory() ? file : path.dirname(file);
+  return launchPath(openFile || stat.isDirectory() ? file : path.dirname(file), { platform, distro, launch });
+}
+
+// For a path already checked on disk: taken literally, so names with % or # are not decoded as references.
+export async function launchPath(opened, { platform = process.platform, distro = process.env.WSL_DISTRO_NAME, launch = spawn } = {}) {
   let target = opened;
   if (distro) {
     const drive = opened.match(/^\/mnt\/([a-z])(?:\/|$)/i);

@@ -20,7 +20,7 @@ const openerDir = path.join(dir, 'openers'); await fs.mkdir(openerDir);
 for (const name of ['explorer.exe', 'xdg-open', 'open']) await fs.writeFile(path.join(openerDir, name), '#!/usr/bin/env node\nrequire("fs").writeFileSync('+JSON.stringify(path.join(dir, 'opened-directory'))+',process.argv[2]);', {mode:0o700});
 const port=14177, base=`http://127.0.0.1:${port}`;
 let server;
-async function boot(){server=spawn(process.execPath,['server.mjs'],{env:{...process.env,PORT:String(port),HOST:'127.0.0.1',FOX_DATA_DIR:dir,PATH:openerDir+path.delimiter+process.env.PATH},stdio:['ignore','pipe','pipe']});await once(server.stdout,'data');}
+async function boot(){server=spawn(process.execPath,['server.mjs'],{env:{...process.env,FOX_DESKTOP:'0',FOX_HOME_MODE:'isolated',PORT:String(port),HOST:'127.0.0.1',FOX_DATA_DIR:dir,PATH:openerDir+path.delimiter+process.env.PATH},stdio:['ignore','pipe','pipe']});await once(server.stdout,'data');}
 async function call(route='',method='GET',body){const r=await fetch(base+'/api/'+route,{method,headers:{'content-type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});const v=await r.json();if(!r.ok)throw Error(v.error);return v;}
 async function removeSession(route, value) { await call(route+'/archive-session','POST',{sessionId:value.sessionId}); return call(route+'/delete-session','POST',value); }
 async function readLoginEnv(home) {
@@ -38,11 +38,20 @@ async function readLoginEnv(home) {
 let checks=0;function check(v){assert.ok(v);checks++;}
 try{
 await boot();
-const openedAssets = await call('channels/assets/open-dir', 'POST');
+const openedAssets = await call('channels/assets/open', 'POST');
 check(openedAssets.path === path.join(dir, 'channel-bridge', 'data', 'assets'));
 check((await fs.stat(openedAssets.path)).isDirectory());
 await new Promise(r=>setTimeout(r,150));
 check((await fs.readFile(path.join(dir,'opened-directory'),'utf8')).replaceAll('\\', '/').endsWith('/channel-bridge/data/assets'));
+const oddAsset = path.join(openedAssets.path, 'shared', '100% #1.txt');
+await fs.mkdir(path.dirname(oddAsset), { recursive: true }); await fs.writeFile(oddAsset, 'x');
+check((await call('channels/assets/open', 'POST', { relPath: 'shared/100% #1.txt' })).path === oddAsset);
+await new Promise(r=>setTimeout(r,150));
+check((await fs.readFile(path.join(dir,'opened-directory'),'utf8')).replaceAll('\\', '/').endsWith('/assets/shared/100% #1.txt'));
+await assert.rejects(call('channels/assets/open', 'POST', { relPath: 'shared/gone/deep' }), /不存在/);
+await assert.rejects(fs.stat(path.join(openedAssets.path, 'shared', 'gone')), { code: 'ENOENT' });
+await assert.rejects(call('channels/assets/open', 'POST', { relPath: '../..' }), /非法素材路径/);
+checks += 3;
 const lifecycleChannel = 'integration-channel';
 await call('channels', 'POST', { channelId: lifecycleChannel, name: '测试频道' });
 await assert.rejects(call(`channels/${lifecycleChannel}`, 'PATCH', { name: ' ' }), /频道名称不能为空/);
