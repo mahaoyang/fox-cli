@@ -1,3 +1,4 @@
+import { expertTool } from '../../domain/expert-tool.mjs';
 import { speedOptions, speedOption, STANDARD_SPEED } from '../../../shared/policies/speed.js';
 import { createOutputProgress, estimateOutputTokens } from '../../../shared/policies/output-progress.js';
 import appInfo from '../../../shared/app-info.cjs';
@@ -16,7 +17,7 @@ const input = text => codexInput([{type:'text',text}]);
 const textOf = values => (values || []).map(v => v.text || (['image','localImage'].includes(v.type) ? '[图片]' : '')).join('\n');
 
 // Converts Codex items to the application's chat updates, not to the ACP wire protocol.
-export function createCodexAdapter(child, { emit, permission, trustSession = () => false, notification = () => {}, log = () => {}, initialSessions = [], cwd, discoverGatewayModels, startBackgroundTask }) {
+export function createCodexAdapter(child, { emit, permission, trustSession = () => false, notification = () => {}, log = () => {}, initialSessions = [], cwd, discoverGatewayModels, startBackgroundTask, callExpert }) {
   const adapter = new EventEmitter();
   adapter.spawnfile = child.spawnfile;
   const aliases = new Map(), reverseAliases = new Map();
@@ -26,9 +27,12 @@ export function createCodexAdapter(child, { emit, permission, trustSession = () 
   const itemText = new Map(), toolOutput = new Map(), completedItems = new Set();
   let models = [], defaultModel, dead, modelDiscovery, configReady, gatewayCatalog = false, refreshAfter = 0;
   const contextByThread = new Map();
-  const dynamicTools = [{ type: 'namespace', name: backgroundNamespace, description: 'Fox managed background tasks',
+  const dynamicTools = [];
+  if (startBackgroundTask) dynamicTools.push({ type: 'namespace', name: backgroundNamespace, description: 'Fox managed background tasks',
     tools: [{ type: 'function', name: backgroundTaskName, description: backgroundTaskDescription,
-      inputSchema: backgroundTaskSchema, deferLoading: true }] }];
+      inputSchema: backgroundTaskSchema, deferLoading: true }] });
+  if (callExpert) dynamicTools.push({ type: 'namespace', name: 'fox_experts', description: 'Fox session experts',
+    tools: [{ type: 'function', ...expertTool, deferLoading: true }] });
   function publishContext(id) {
     const state = states.get(id), task = turns.get(id);
     const context = codexContext(state?.usage, state?.model, task ? task.usage : state?.turnUsage);
@@ -137,6 +141,12 @@ export function createCodexAdapter(child, { emit, permission, trustSession = () 
         approvals.set(String(msg.id), msg.id);
         if (trustSession(id)) { wire.respond(msg.id, { decision: 'accept' }); approvals.delete(String(msg.id)); }
         else permission({ id: msg.id, params: { sessionId: id, toolCall: { title: p.command || p.reason || '文件修改' }, options: [{ optionId: 'accept', name: '允许一次', kind: 'allow_once' }, { optionId: 'decline', name: '拒绝', kind: 'reject_once' }] } });
+      } else if (msg.method === 'item/tool/call' && p.namespace === 'fox_experts' && p.tool === expertTool.name && callExpert) {
+        const task = turns.get(id);
+        const answer = (success, text) => wire.respond(msg.id, { success, contentItems: [{ type: 'inputText', text }] });
+        if (!task?.turnId || task.turnId !== p.turnId || task.cancelled || !trustSession(id)) answer(false, '专家调用未授权');
+        else void Promise.resolve().then(() => callExpert(id, p.arguments, task.abort.signal))
+          .then(result => answer(true, JSON.stringify(result)), error => answer(false, error.message));
       } else if (msg.method === 'item/tool/call' && p.tool === backgroundTaskName && p.namespace === backgroundNamespace && startBackgroundTask) {
         const task = turns.get(id);
         const valid = task?.turnId && task.turnId === p.turnId && !task.cancelled && states.get(id)?.foxBackgroundTool && trustSession(id);
@@ -252,7 +262,7 @@ export function createCodexAdapter(child, { emit, permission, trustSession = () 
     if (dead) throw dead;
     const id = params.sessionId;
     if (method === 'initialize') {
-      await wire.request('initialize', { clientInfo: { name: 'fox_cli_manager', title: 'Fox CLI', version: appInfo.version }, capabilities: { experimentalApi: Boolean(startBackgroundTask) } });
+      await wire.request('initialize', { clientInfo: { name: 'fox_cli_manager', title: 'Fox CLI', version: appInfo.version }, capabilities: { experimentalApi: Boolean(startBackgroundTask || callExpert) } });
       wire.notify('initialized');
       // Model discovery may involve a network refresh; it must not hold the connection open.
       configReady = wire.request('config/read', { includeLayers: false, ...(cwd ? { cwd } : {}) }, 5000).then(result => {
@@ -276,6 +286,7 @@ export function createCodexAdapter(child, { emit, permission, trustSession = () 
     if (method === 'session/new' || method === 'session/load') {
       const trusted = params._meta?.kiro?.policyPreset?.includes('allow-all') || false;
       let foxBackgroundTool = Boolean(startBackgroundTask && trusted && (method === 'session/new' || params.foxBackgroundTool));
+      let foxExpertTool = Boolean(callExpert && trusted && (method === 'session/new' || params.foxExpertTool));
       params = { ...params, model: modelOptions(params.model || defaultModel)[0].currentValue || undefined };
       const threadOptions = {
         cwd: params.cwd, ...(params.model ? { model: params.model } : {}),
@@ -284,10 +295,11 @@ export function createCodexAdapter(child, { emit, permission, trustSession = () 
         sandbox: trusted ? 'danger-full-access' : 'workspace-write',
       };
       async function startThread() {
-        if (!foxBackgroundTool) return wire.request('thread/start', threadOptions);
+        if (!foxBackgroundTool && !foxExpertTool) return wire.request('thread/start', threadOptions);
         try { return await wire.request('thread/start', { ...threadOptions, dynamicTools }); }
         catch (error) {
           if (!/dynamic.?tools?[^\n]*(?:experimental|unsupported|not supported)|unknown (?:field|variant)[^\n]*(?:dynamicTools|namespace)/i.test(error.message)) throw error;
+          foxExpertTool = false;
           foxBackgroundTool = false;
           return wire.request('thread/start', threadOptions);
         }
@@ -299,6 +311,7 @@ export function createCodexAdapter(child, { emit, permission, trustSession = () 
           r = await wire.request('thread/resume', { ...threadOptions, threadId: params.nativeSessionId || physical(id), excludeTurns: params.skipHistory === true });
         } catch (error) {
           if (!params.allowEmpty || !/no rollout found/i.test(error.message)) throw error;
+          foxExpertTool = Boolean(callExpert && trusted);
           foxBackgroundTool = Boolean(startBackgroundTask && trusted);
           r = await startThread();
         }
@@ -307,7 +320,7 @@ export function createCodexAdapter(child, { emit, permission, trustSession = () 
       if (id) { aliases.set(id, r.thread.id); reverseAliases.set(r.thread.id, id); }
       states.set(sid, { usage: contextByThread.get(r.thread.id), cwd: r.cwd || params.cwd, model: r.model, effort: params.reasoningEffort || r.reasoningEffort, speed: params.speed || STANDARD_SPEED, trusted, foxBackgroundTool });
       if (id && !params.skipHistory) for (const turn of r.thread.turns || []) for (const item of turn.items || []) itemEvent(sid, item, true, true);
-      return { sessionId: sid, nativeSessionId: r.thread.id, cwd: r.cwd || params.cwd, foxBackgroundTool, configOptions: modelOptions(r.model, states.get(sid).effort, states.get(sid).speed) };
+      return { sessionId: sid, nativeSessionId: r.thread.id, cwd: r.cwd || params.cwd, foxBackgroundTool, ...(foxExpertTool && { foxExpertTool }), configOptions: modelOptions(r.model, states.get(sid).effort, states.get(sid).speed) };
     }
     if (method === 'session/list') {
       const r = await wire.request('thread/list', { limit: 100, ...(params.cursor ? { cursor: params.cursor } : {}), sourceKinds: [], modelProviders: [] });
@@ -337,7 +350,7 @@ export function createCodexAdapter(child, { emit, permission, trustSession = () 
     if (method === '_session/steer') {
       const task = turns.get(id); if (!task?.turnId || task.compact || task.cancelled) return { queued: false, retryable: !task?.turnId && !task?.compact && !task?.cancelled, dropped: '当前没有可插话的运行任务' };
       await wire.request('turn/steer', { threadId: physical(id), expectedTurnId: task.turnId, input: params.prompt ? codexInput(params.prompt) : input(params.message) });
-      update(id, { sessionUpdate: 'user_message_chunk', content: textContent(params.message) }); return { queued: true };
+      update(id, { sessionUpdate: 'user_message_chunk', ...(params.foxMainBot ? { _meta: { foxMainBot: true } } : {}), content: textContent(params.message) }); return { queued: true };
     }
     if (method === 'session/cancel') {
       const task = turns.get(id); if (!task) return {};

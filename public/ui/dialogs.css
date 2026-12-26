@@ -354,3 +354,17 @@ html[data-glass-under] .chat-panel,
   .modal-backdrop::before,
   .modal-card { animation: none; }
 }
+
+.expert-dialog .modal-card { width: min(580px, 94vw); }
+.expert-dialog .modal-content { overflow-y: auto; }
+.expert-dialog .field-help { margin: 0; }
+.expert-dialog [data-roles], .expert-role { display: grid; gap: 10px; min-width: 0; }
+.expert-role { padding: 12px 0; border-top: 1px solid var(--line); }
+.expert-role > div { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.expert-role input { min-width: 0; }
+.expert-role button { flex: none; }
+.expert-dialog .expert-role [hidden], .expert-role :is(output, small):empty { display: none; }
+.expert-dialog h2, .expert-role strong { overflow-wrap: anywhere; min-width: 0; }
+.expert-dialog textarea { resize: vertical; min-height: 10em; max-height: 50vh; line-height: 1.6; }
+.expert-role output, .expert-role small, .expert-dialog [role="alert"] { color: var(--muted); font-size: var(--font-size-12); overflow-wrap: anywhere; }
+.expert-role output, .expert-role small { max-height: 8em; overflow: auto; white-space: pre-wrap; user-select: text; }

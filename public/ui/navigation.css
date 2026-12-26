@@ -184,3 +184,5 @@
 .tab-menu > button:is([data-action="clear"], [data-action="close"]):is(:hover, :focus-visible) { background: color-mix(in oklch, var(--danger-text) 8%, transparent); }
 .tab-menu > button:is([data-action="clear"], [data-action="close"]):is(:hover, :focus-visible, :active), .tab-menu > button:is([data-action="clear"], [data-action="close"]):is(:hover, :focus-visible) .lucide { color: var(--danger-text); }
 .tab-menu > button:is([data-action="clear"], [data-action="close"]):active { background: color-mix(in oklch, var(--danger-text) 14%, transparent); }
+
+.session-tab[data-main-bot="true"]::after { content: "主 Bot"; flex: none; color: var(--bot-accent); font-size: var(--font-size-11); margin-left: 4px; }

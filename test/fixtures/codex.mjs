@@ -34,6 +34,23 @@ createInterface({input:process.stdin}).on('line',line=>{
     timer = setTimeout(complete, Number(process.env.FOX_FIXTURE_COMPACT_MS));
     return;
   }
+  const releaseEarly=p.input?.some(part=>part.text==='delegate and finish');
+  if(releaseEarly || p.input?.some(part=>part.text==='delegate test')) {
+    const ns=threads[threadId].dynamicTools?.find(tool=>tool.name==='fox_experts');
+    const done=text=>{event('item/completed',{threadId,item:{id:crypto.randomUUID(),type:'agentMessage',text}});finish();};
+    if(!ns || !p.input.some(part=>part.text?.includes('fox_expert'))) return done('missing expert');
+    function invoke(args) {
+      const id=crypto.randomUUID();
+      toolReply={id,respond:result=>{
+        const text=result.contentItems[0].text;
+        if(!result.success || args.action==='wait') return done(text);
+        if(releaseEarly) return setTimeout(done,150,text);
+        invoke({action:'wait',jobId:JSON.parse(text).jobId});
+      }};
+      send({id,method:'item/tool/call',params:{threadId,turnId:turn.id,namespace:ns.name,tool:ns.tools[0].name,arguments:args}});
+    }
+    return invoke({action:'start',role:'剪辑',text:'复核片段'});
+  }
   if(p.input?.some(part=>part.text==='register test task')) {
     const namespace=threads[threadId].dynamicTools?.[0];
     const tool=namespace?.tools?.[0];

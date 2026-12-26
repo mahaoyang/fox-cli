@@ -1,3 +1,4 @@
+import { createExpertActions } from './expert-sessions.mjs';
 import { dispatchTo } from '../dispatch.mjs';
 import { createSessionTransferActions } from './transfer-actions.mjs';
 import { createSessionFileActions } from './file-actions.mjs';
@@ -10,6 +11,7 @@ export function createSessionActions(deps) {
     createSessionTransferActions(deps),
     createSessionFileActions(deps),
     createHistoryQueryActions(deps),
+    createExpertActions(deps),
     createSessionEditActions(deps),
     createSessionLifecycleActions(deps),
   ]);

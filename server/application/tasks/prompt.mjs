@@ -36,7 +36,7 @@ function formatToolLabel(tool) {
   return display || raw || base || 'tool';
 }
 
-export function createPromptService({ checkWorkspace, turnTiming, transferReferences, runner, promptBlocks, conversations, lifecycle, initializations, reconnectSession, rpc, saveConversations, checkpointConversations = saveConversations, cancellingPrompts, publish, listTools = () => [], mountContexts = new Map(), durableLaunch }) {
+export function createPromptService({ checkWorkspace, turnTiming, transferReferences, runner, promptBlocks, conversations, lifecycle, initializations, reconnectSession, rpc, saveConversations, checkpointConversations = saveConversations, cancellingPrompts, publish, listTools = () => [], mountContexts = new Map(), durableLaunch, expertBridge }) {
   async function resolveMountBlocks(entry, backgroundLaunch) {
     const rawMounts = entry.workState?.mounts;
     if (!rawMounts || typeof rawMounts !== 'object') return { blocks: [], notes: [], commit: () => {} };
@@ -138,7 +138,7 @@ export function createPromptService({ checkWorkspace, turnTiming, transferRefere
     publish(id, 'acp-update', { sessionId, update: { sessionUpdate: 'session_info_update', _meta: { fox: { kind: 'context_note', text: notes.map(note => note.text).join('，') } } } });
   }
 
-  function start(item, sessionId, data) {
+  function start(item, sessionId, data, fromBot) {
     const id = item.id, entry = conversations.get(id)?.get(sessionId), content = String(data.text || '').trim();
     if (!sessionId) throw new ApplicationError('请先创建会话');
     if (hasPendingAttachments(content)) throw new ApplicationError('附件尚未就绪，请重新上传后发送', { code: 'attachment_not_ready', status: 409 });
@@ -148,8 +148,8 @@ export function createPromptService({ checkWorkspace, turnTiming, transferRefere
     if (!content) throw new ApplicationError('请输入内容', { code: 'invalid_input', status: 400 });
     if (!entry || entry.archivedAt) throw new ApplicationError('会话已关闭或不存在，请重新选择会话', { code: 'session_unavailable' });
     if (lifecycle.isLocked(id, sessionId)) throw new ApplicationError('会话正在切换或管理操作中，请稍后重试', { code: 'session_busy' });
-    return runner.start(id, sessionId, 'prompt', async () => {
-      let launch, outcome = 'error';
+    return runner.start(id, sessionId, 'prompt', async task => {
+      let bridge, launch, outcome = 'error';
       const timing = turnTiming?.start(id, sessionId, item.provider);
       try {
         checkWorkspace?.(entry.cwd);
@@ -169,13 +169,17 @@ export function createPromptService({ checkWorkspace, turnTiming, transferRefere
         const capabilities = resolveAgentCapabilities(initializations.get(id), item.provider, entry.session);
         const backgroundLaunch = !item.simulation && sessionTrustAllTools(entry) ? capabilities.backgroundLaunch : undefined;
         const mountResolution = await resolveMountBlocks(entry, backgroundLaunch);
-        const blocks = await promptBlocks(content, entry, capabilities.prompt);
+        const blocks = fromBot ? [{ type: 'text', text: content }] : await promptBlocks(content, entry, capabilities.prompt);
+        if (entry.description || fromBot) {
+          blocks.unshift({ type: 'text', text: `[Fox 会话 · ${entry.title}]\n${entry.description || ''}\n本条任务来自${fromBot ? '主 Bot' : '用户'}。` });
+        }
+        bridge = await expertBridge?.open(item, entry, task.taskId, capabilities);
         if (cancellingPrompts.has(`${id}:${sessionId}`)) return { stopReason: 'cancelled' };
         const queueCommandId = data.queueCommandId;
         const priorPacket = queueCommandId && entry.events?.find(event => !event.historyOnly && event.update?._meta?.foxQueueCommandId === queueCommandId);
         let message = priorPacket;
         if (!message) {
-          const packet = { sessionId, update: { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: content }, ...(queueCommandId ? { _meta: { foxQueueCommandId: queueCommandId } } : {}) } };
+          const packet = { sessionId, update: { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: content }, ...(fromBot ? { _meta: { foxMainBot: true } } : queueCommandId ? { _meta: { foxQueueCommandId: queueCommandId } } : {}) } };
           message = packet;
           appendHistory(entry, packet);
           publish(id, 'acp-update', packet);
@@ -189,6 +193,7 @@ export function createPromptService({ checkWorkspace, turnTiming, transferRefere
         }
         if (cancellingPrompts.has(`${id}:${sessionId}`)) return { stopReason: 'cancelled' };
         const launchBlocks = launch?.text ? [{ type: 'text', text: launch.text }] : [];
+        if (bridge) launchBlocks.push({ type: 'text', text: bridge.text });
         const guidance = item.simulation || !tasks.length ? undefined : backgroundRequestBlock(capabilities.client, backgroundLaunch, launch);
         if (guidance) launchBlocks.push(guidance);
         timing?.sent();
@@ -206,6 +211,7 @@ export function createPromptService({ checkWorkspace, turnTiming, transferRefere
         return result;
       } finally {
         timing?.finish(cancellingPrompts.has(`${id}:${sessionId}`) ? 'cancelled' : outcome);
+        bridge?.dispose();
         launch?.dispose();
         cancellingPrompts.delete(`${id}:${sessionId}`);
         checkpointConversations();

@@ -8,12 +8,18 @@ import { createTabReplies } from './tab-replies.js';
 import { searchTabs } from './tab-search.js';
 // Vertical session list left of the splitter: one ordered list across accounts, kept in a browser preference.
 // Closing lives only in the context menu, so a stray click can never archive a session.
-export function createSessionTabs({ state, tabLayout, selectInstance, loadSession, archiveSessionTab, clearSession, switchLinkedTab }) {
+export function createSessionTabs({ handleExpertAction, state, tabLayout, selectInstance, loadSession, archiveSessionTab, clearSession, switchLinkedTab }) {
   const sortable = bindSortable('#session-tabs', '.session-tab', tabLayout.reorder, { onSettled: renderSessionTabs });
   const replies = createTabReplies({
     tabKey,
     selectedKey: () => tabKey(state.selected, state.instances.find(profile => profile.id === state.selected)?.sessionId),
     onChange: renderReplyDots,
+    onExpertSession(main) {
+      for (const profile of state.instances) for (const row of profile.conversations || []) {
+        row.mainBot = profile.id === main?.profileId && row.sessionId === main?.sessionId;
+      }
+      renderSessionTabs();
+    },
   });
   function renderReplyDots() {
     const profiles = new Map(state.instances.map(profile => [profile.id, profile]));
@@ -89,7 +95,8 @@ export function createSessionTabs({ state, tabLayout, selectInstance, loadSessio
     }
     for (const [index, { key, profile, session, active }] of tabs.entries()) {
       const node = nodes.get(key) || createTab(key);
-      const name = session.title || '会话', title = `${name} · ${profile.name}\n右键可重命名、打开目录、清空、关闭`;
+      node.dataset.mainBot = String(!!session.mainBot);
+      const name = session.title || '会话', title = `${session.mainBot ? '主 Bot · ' : ''}${name} · ${profile.name}\n右键可重命名、打开目录、清空、关闭`;
       if (node.dataset.profile !== profile.id || node.dataset.tabSession !== session.sessionId ||
           node.title !== title || node.classList.contains('active') !== active) {
         node.dataset.profile = profile.id;
@@ -135,9 +142,20 @@ export function createSessionTabs({ state, tabLayout, selectInstance, loadSessio
   }
   const menu = createContextMenu({
     id: 'session-tab-menu',
-    entries: [['rename', 'pencil', '重命名'], ['folder', 'folder', '打开目录'], ['clear', 'eraser', '清空消息'], null, ['close', 'x', '关闭会话']],
+    entries: [['rename', 'pencil', '重命名'], ['description', 'info', '会话说明'], ['main', 'network', '设为主 Bot'], ['experts', 'layers', '专家调度'], ['folder', 'folder', '打开目录'], ['clear', 'eraser', '清空消息'], null, ['close', 'x', '关闭会话']],
+    beforeOpen(menu, tab) {
+      const main = tab.dataset.mainBot === 'true';
+      menu.querySelector('[data-action="main"] span').textContent = main ? '取消主 Bot' : '设为主 Bot';
+      menu.querySelector('[data-action="experts"]').classList.toggle('hidden', !main);
+    },
     onAction(action, tab) {
       if (action === 'rename') tab.dispatchEvent(new Event('session-rename', { bubbles: true }));
+      else if (['description', 'main', 'experts'].includes(action)) {
+        const { profile, tabSession, mainBot } = tab.dataset;
+        handleExpertAction(action, {
+          profile, sessionId: tabSession, mainBot: mainBot === 'true', title: tab.querySelector('.tab-label').textContent,
+        }).catch(toast);
+      }
       else if (action === 'folder') void openDirectory(tab.dataset.profile, tab.dataset.tabSession);
       else if (action === 'clear') void clearSession({ item: state.instances.find(profile => profile.id === tab.dataset.profile), sessionId: tab.dataset.tabSession, confirm: true });
       else if (action === 'close') void archiveSessionTab(tab.dataset.profile, tab.dataset.tabSession);

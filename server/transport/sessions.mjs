@@ -5,6 +5,7 @@ import { body, sendJson } from './http.mjs';
 export function createSessionsRoutes({ execute }) {
   return async ({ req, res, url, id, action, item }) => {
     let operation;
+    if (action === 'experts') operation = ({ GET: 'read-experts', PATCH: 'configure-experts', POST: 'command-expert' })[req.method];
     if (req.method === 'POST' && action === 'transfer') operation = 'transfer';
     if (action === 'files' && ['GET','POST'].includes(req.method)) operation = req.method === 'POST' ? 'add-file' : url.searchParams.has('preview') ? 'preview-file' : 'search-files';
     if (req.method === 'GET' && action === 'session-transcript') operation = 'session-transcript';
@@ -26,7 +27,7 @@ export function createSessionsRoutes({ execute }) {
     if (req.method === 'POST' && action === 'open-directory') operation = 'open-directory';
     if (!operation) return;
     const limit = operation === 'add-file' ? 15_000_000 : operation === 'work-state' ? WORK_BODY_BYTES : 1_000_000;
-    const input = operation === 'read-work-state' ? { sessionId: url.searchParams.get('sessionId') }
+    const input = ['read-work-state', 'read-experts'].includes(operation) ? { sessionId: url.searchParams.get('sessionId') }
       : ['POST', 'PATCH', 'PUT'].includes(req.method) ? await body(req, limit) : {};
     const result = await execute({ operation, input, query: url.searchParams, id, variant: action, item });
     if (!result) throw new Error(`Unhandled operation: ${operation}`);

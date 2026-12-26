@@ -1,6 +1,6 @@
 import { sessionTrustAllTools } from '../../../shared/policies/settings.js';
 
-export function createCodexStarter({ readCliLogs, createCcrModelDiscovery, createCodexAdapter, resolveSystemBinary, runtimes, spawn, acpProcesses, conversations, diagnostics, assertProxy, stopChild, handleAcpLine, publish, rememberModelCatalog, startProviderTask, attach, ready, publishPermission }) {
+export function createCodexStarter({ readCliLogs, createCcrModelDiscovery, createCodexAdapter, resolveSystemBinary, runtimes, spawn, acpProcesses, conversations, diagnostics, assertProxy, stopChild, handleAcpLine, publish, rememberModelCatalog, startProviderTask, callExpert, attach, ready, publishPermission }) {
   async function launchCodex(item, env, { overrides = [], redact = text => text, discoverGatewayModels, publishCatalog = true } = {}) {
     const binary = item.systemMode ? resolveSystemBinary('codex', item.codexPath) : await runtimes.resolve('codex', item.codexPath);
     assertProxy(item, env);
@@ -8,6 +8,7 @@ export function createCodexStarter({ readCliLogs, createCcrModelDiscovery, creat
     readCliLogs(child.stderr, raw => { const text = redact(raw); diagnostics.set(item.id, text.slice(-4000)); publish(item.id, 'log', { text }); });
     return createCodexAdapter(child, {
       cwd: item.cwd,
+      callExpert: callExpert && ((sid, input, signal) => callExpert(item.id, sid, input, signal)),
       startBackgroundTask: startProviderTask && ((sid, args, signal) => startProviderTask(item.id, sid, args, signal)),
       discoverGatewayModels: discoverGatewayModels || createCcrModelDiscovery(env, { getProxy: () => {
         assertProxy(item, env);

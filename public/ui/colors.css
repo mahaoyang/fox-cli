@@ -33,6 +33,7 @@
   --success-text: var(--palette-semantic-11);
   --success-bg: var(--palette-semantic-28);
   --user-accent: var(--palette-semantic-16);
+  --bot-accent: oklch(68% .15 90);
   --hint-text: var(--palette-semantic-15);
   --accent: var(--green);
 }
@@ -66,6 +67,7 @@
   --success-text: var(--palette-semantic-23);
   --success-bg: var(--palette-semantic-07);
   --user-accent: var(--palette-semantic-22);
+  --bot-accent: oklch(88% .17 95);
   --hint-text: var(--palette-semantic-21);
 }
 

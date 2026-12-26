@@ -329,7 +329,7 @@ export function createClaudeAdapter({ spawn, resolve: resolveBinary, directory, 
         connection.error ||= cause;
         return reject(cause);
       }
-      emit({ sessionId: id, update: { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: String(params.message || '') } } });
+      emit({ sessionId: id, update: { sessionUpdate: 'user_message_chunk', ...(params.foxMainBot ? { _meta: { foxMainBot: true } } : {}), content: { type: 'text', text: String(params.message || '') } } });
       resolve({ queued: true });
     }));
   }

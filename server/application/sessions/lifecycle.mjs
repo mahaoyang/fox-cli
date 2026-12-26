@@ -110,6 +110,8 @@ export function createSessionLifecycle(deps) {
       if (!e.archivedAt) {
         requireNoDurableTasks(id, sid);
         await closeRuntime(id, e);
+        const wasMain = e.mainBot;
+        delete e.mainBot;
         e.archivedAt = now(); e.disconnected = true;
         deps.onArchived?.(id, sid);
         if (sessions.get(id) === sid) {
@@ -119,6 +121,7 @@ export function createSessionLifecycle(deps) {
           if (next) conversationState.select(id, next.sessionId); else conversationState.select(id, null);
         }
         await save(id);
+        if (wasMain) deps.onMainChanged?.();
       }
       return { ok: true, sessionId: sessions.get(id) || null, archived: e.sessionId };
     }, { sessionId: sid });
@@ -372,6 +375,7 @@ export function createSessionLifecycle(deps) {
         void closeRuntime(owner, entry).catch(error => console.error('无法关闭已清空的 CLI 会话:', error.message));
       }
     }
+    if (members.some(([, entry]) => entry.mainBot)) deps.onMainChanged?.();
     return () => { for (const owner of affected) publish(owner); };
   }
   function forgetProfile(id) { if (tombstones[id]) { delete tombstones[id]; writeJson(file, tombstones); } }

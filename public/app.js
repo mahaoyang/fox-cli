@@ -38,6 +38,7 @@ import { initSessionRename } from './features/navigation/session-rename.js';
 import { createAccountSwitching } from './features/navigation/switching.js';
 import { tabKey } from './features/navigation/tab-layout.js';
 import { createTabPreferences } from './features/navigation/tab-preferences.js';
+import { createExpertPanels } from './features/session/experts.js';
 import { createSessionTabs } from './features/navigation/tabs.js';
 import { createAccountPanel } from './features/profiles/account-panel.js';
 import { bindAccountDialog, createAccountStatus } from './features/profiles/account-status.js';
@@ -140,6 +141,7 @@ const { renderList, renderAccount, renderAccountDirectory, renderAccountStats } 
 });
 let archiveSessionTab = () => {};
 const { renderSessionTabs, openSessionTab, connectTabReplies, forgetTabReply } = createSessionTabs({
+  handleExpertAction: createExpertPanels({ conversationScope, openSession: (...args) => openSessionTab(...args) }),
   state, tabLayout, selectInstance: (...args) => selectInstance(...args),
   loadSession: (...args) => loadSession(...args), archiveSessionTab: (...args) => archiveSessionTab(...args),
   clearSession: (...args) => clearConversation(...args),

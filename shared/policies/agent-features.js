@@ -42,6 +42,8 @@ export function agentExecution(provider = 'kiro', session) {
     client,
     attachmentProvider: client,
     awaitCancellation: client === 'codex',
+    nativeExpertTool: client === 'codex' && session?.foxExpertTool === true,
+    expertSteer: checkedClients.has(client),
     steerInput: client === 'codex' || client === 'claude' ? 'blocks' : 'text',
     nativeCompaction: nativeCompactionClients.has(client),
     backgroundLaunch: client === 'claude' ? undefined // Claude Code runs its own background tasks.

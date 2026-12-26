@@ -13,7 +13,8 @@ export function previewMessages(events = [], { includeToolDetails = true } = {})
     } else if (kind === 'user_message_chunk') {
       const text = contentText(packet.historyText ?? u.content);
       if (u._meta?.foxContextNotes) messages.push({ role: 'status', ...origin, text: u._meta.foxContextNotes.map(note => note.text).join('，') });
-      if (text && !(messages.at(-1)?.role === 'user' && messages.at(-1).text === text && messages.at(-1).historyOrigin === packet.historyOrigin)) messages.push({ role: 'user', text, ...origin });
+      const mainBot = u._meta?.foxMainBot === true, last = messages.at(-1);
+      if (text && !(last?.role === 'user' && last.text === text && last.historyOrigin === packet.historyOrigin && !!last.mainBot === mainBot)) messages.push({ role: 'user', text, ...(mainBot && { mainBot }), ...origin });
     } else if (kind === 'agent_message_chunk' || kind === 'agent_thought_chunk') {
       const role = kind === 'agent_thought_chunk' ? 'thought' : 'assistant';
       let last = u.messageId ? messages.find(m => m.messageId === u.messageId && m.role === role && m.historyOrigin === packet.historyOrigin) : messages.at(-1);

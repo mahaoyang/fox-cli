@@ -32,7 +32,7 @@ export function joinUserRuns(messages, start = 0, hidden = () => false) {
     const message = messages[index];
     if (hidden(message)) continue;
     if (message.role !== 'user') { first = -1; continue; }
-    if (first < 0) { first = index; parts = [message.text]; continue; }
+    if (first < 0 || !!messages[first].mainBot !== !!message.mainBot) { first = index; parts = [message.text]; continue; }
     // Judge edits by what is on screen: steps hidden between two messages don't separate them.
     if (isRevision(parts.at(-1), message.text)) {
       parts.pop();

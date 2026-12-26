@@ -110,6 +110,8 @@ export function createSessionService({ newWorkspace, normalizeDirectory, ensureW
       }
       if (clear) {
         entry.title = previous.title;
+        if (previous.description) entry.description = previous.description;
+        if (previous.mainBot) entry.mainBot = true;
         entry.handoffGroup = group;
         if (group) entry.handoffBackground = reset && previous.handoffBackground === true;
         entry.workState.draft = previous.workState?.draft || '';

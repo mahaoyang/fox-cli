@@ -49,6 +49,7 @@ export function createProviderSessionProtocol({ rpc, acpProcesses, kiroModels, k
       model: modelOption(session)?.currentValue,
       allowEmpty: allowEmpty || switchedToCodex, mcpServers: [],
       foxBackgroundTool: session?.foxBackgroundTool,
+      ...(session?.foxExpertTool && { foxExpertTool: true }),
       skipHistory: skipHistory === true,
       ...(sessionTrustAllTools(entry) ? { _meta: { kiro: { policyPreset: ['allow-all'] } } } : {}),
     }), sessionId, cwd };

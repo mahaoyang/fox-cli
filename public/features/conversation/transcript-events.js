@@ -68,7 +68,14 @@ export function createTranscriptEventHandler({ state, selected, currentModel, se
       }
     }
     if (kind === 'user_message_chunk' && u._meta?.foxContextNotes) state.messages.push({ role: 'status', text: u._meta.foxContextNotes.map(note => note.text).join('，'), ...(packet.historyOrigin ? { historyOrigin: packet.historyOrigin } : {}) });
-    if (kind === 'user_message_chunk') { const text = contentText(packet.historyText ?? u.content); if (text && !(state.messages.at(-1)?.role === 'user' && state.messages.at(-1)?.text === text && state.messages.at(-1)?.historyOrigin === packet.historyOrigin)) { state.messages.push({ role: 'user', text, ...(packet.historyOrigin ? { historyOrigin: packet.historyOrigin } : {}) }); scheduleMessageRender(); } }
+    if (kind === 'user_message_chunk') {
+      const text = contentText(packet.historyText ?? u.content), last = state.messages.at(-1);
+      const mainBot = u._meta?.foxMainBot === true;
+      if (text && !(last?.role === 'user' && last.text === text && last.historyOrigin === packet.historyOrigin && !!last.mainBot === mainBot)) {
+        state.messages.push({ role: 'user', text, ...(mainBot && { mainBot }), ...(packet.historyOrigin ? { historyOrigin: packet.historyOrigin } : {}) });
+        scheduleMessageRender();
+      }
+    }
     if (u._meta?.fox?.backgroundLifecycle && !packet.historyOnly && !packet.earlierPage && !isReplayingHistory()) {
       state.backgroundLifecycleRevision = (state.backgroundLifecycleRevision || 0) + 1;
       if (kind === 'session_info_update') scheduleMessageRender();

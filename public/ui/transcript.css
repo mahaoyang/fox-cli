@@ -210,6 +210,7 @@
 :root .tool-status[data-status="failed"] { color: var(--danger-text); }
 :root .tool-status[data-status="completed"] { color: var(--success-text); }
 :root .user-marker { color: var(--user-accent); }
+:root .user-marker.main-bot-marker { color: var(--bot-accent); }
 
 }
 

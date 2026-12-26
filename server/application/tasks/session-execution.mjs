@@ -33,19 +33,22 @@ export function createSessionExecution({ acquire, publish, publishReply, checkpo
   function hasActivePrompt(id, sid) {
     return runner.list(id).some(task => task.kind === 'prompt' && (sid === undefined || task.sessionId === sid));
   }
+  async function cancelTask(id, sessionId, taskId) {
+    const stopped = await cancel(id, sessionId, taskId);
+    if (stopped.status >= 400 && runner.busy(id, sessionId) && stopped.value.code !== 'task_changed') {
+      throw new Error(stopped.value.error);
+    }
+  }
   async function stopReply(id, sessionId) {
     const task = runner.list(id).find(task => task.sessionId === sessionId);
     if (task && ['prompt', 'compact'].includes(task.kind)) {
-      const stopped = await cancel(id, sessionId, task.taskId);
-      if (stopped.status >= 400 && runner.busy(id, sessionId) && stopped.value.code !== 'task_changed') {
-        throw new Error(stopped.value.error);
-      }
+      await cancelTask(id, sessionId, task.taskId);
     }
     await runner.wait(id, sessionId);
   }
 
   return {
     runner, promptKey, cancellingPrompts, activeSessionIds, hasActivePrompt,
-    trackProviderTurn: providerTurns.track, stopReply,
+    trackProviderTurn: providerTurns.track, stopReply, cancelTask,
   };
 }

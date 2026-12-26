@@ -57,6 +57,7 @@ export function createBackendActions(deps) {
     publish: deps.publish,
   });
   const sessions = createSessionActions({
+    expertSessions: deps.expertSessions, expertJobs: deps.expertJobs,
     mountContexts: deps.mountContexts,
     transferReferences: deps.transferReferences,
     transferContextPlan: deps.transferContextPlan,

@@ -1,5 +1,5 @@
 // Right-click menu shared by session tabs and file links. `entries` are [action, icon, label] or null for a separator.
-export function createContextMenu({ id, entries, onAction }) {
+export function createContextMenu({ id, entries, onAction, beforeOpen }) {
   let menu, owner;
   function close() {
     if (!owner) return;
@@ -35,6 +35,7 @@ export function createContextMenu({ id, entries, onAction }) {
   function open(target, event) {
     close();
     if (!menu) build();
+    beforeOpen?.(menu, target);
     owner = target;
     target.classList.add('is-menu-open');
     menu.classList.remove('hidden');

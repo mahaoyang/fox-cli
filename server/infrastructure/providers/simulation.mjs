@@ -120,7 +120,7 @@ console.log('模拟完成');
         // as part of this same turn before resuming the existing response.
         const additions = [];
         for (const message of steering.splice(0)) {
-          emit({ sessionId: params.sessionId, update: { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: message.message } } });
+          emit({ sessionId: params.sessionId, update: { sessionUpdate: 'user_message_chunk', ...(message.foxMainBot ? { _meta: { foxMainBot: true } } : {}), content: { type: 'text', text: message.message } } });
           emit({ sessionId: params.sessionId, update: { sessionUpdate: 'session_info_update', _meta: { kiro: { kind: 'steering_injected', messageId: message.messageId } } } });
           additions.push(...(`\n已收到中途插话「${message.message}」，这是模拟测试，将按补充要求继续。\n`.match(/[\s\S]{1,16}/gu) || []));
         }

@@ -23,6 +23,7 @@ export function createSessionTransferActions({ transferReferences, transferConte
         return await first(() => second(async () => {
           const original = conversations.get(id)?.get(data.sessionId);
           if (!original || original.archivedAt) throw new Error('当前会话不可切换');
+          if (original.mainBot) throw new Error('请先取消主 Bot 身份再切换账号');
           if (data.mode === 'handoff') return handoff(item, original, target);
           if (original.handoffGroup) throw new Error('此会话已关联其他账号，请使用跨切');
           lifecycle.requireNoDurableTasks?.(id, data.sessionId);
@@ -47,7 +48,7 @@ export function createSessionTransferActions({ transferReferences, transferConte
             const formatter = referenceFormatter(references);
             const contextPlan = await transferContextPlan(original, instanceHome(id), item.provider, references);
             entry = rememberSession(target.id, created, { notify: false });
-            Object.assign(entry, { source: original.source === 'imported' ? 'imported' : 'project', title: original.title, settings, trustAllTools: settings.trustAllTools, files,
+            Object.assign(entry, { source: original.source === 'imported' ? 'imported' : 'project', title: original.title, description: original.description, settings, trustAllTools: settings.trustAllTools, files,
               backgroundTaskOrigins: original.backgroundTaskOrigins,
               events: structuredClone(original.events).map(event => ({ ...event, ...((event.update || event).sessionUpdate === 'user_message_chunk' ? { historyText: formatter.format(contentText((event.update || event).content)).text } : {}), historyOnly: true, historyOrigin: event.historyOrigin || `${id}:${original.sessionId}`, historyProvider: event.historyProvider || item.provider, sessionId: created.sessionId })),
               workState: transferredWorkState(original.workState, settings, text => formatter.format(text).text),
@@ -104,7 +105,7 @@ export function createSessionTransferActions({ transferReferences, transferConte
         entry.handoffCheckpoint = firstHandoffCheckpoint(original);
         const mounts = resetInjectedMounts(original.workState?.mounts);
         Object.assign(entry, {
-          title: original.title, source: original.source === 'imported' ? 'imported' : 'project',
+          title: original.title, description: original.description, source: original.source === 'imported' ? 'imported' : 'project',
           settings: applied, trustAllTools: applied.trustAllTools,
           workState: { ...sessionWorkSettings(applied), ...(mounts ? { mounts } : {}) },
         });
@@ -114,13 +115,14 @@ export function createSessionTransferActions({ transferReferences, transferConte
         saveSessionRegistry(registry);
       } else {
         const { events, files, workState, handoffPending, archivedAt, lastActivityAt, handoffBackground } = entry;
-        previous = { events, files, workState, handoffPending, archivedAt, lastActivityAt, handoffBackground };
+        previous = { description: entry.description, events, files, workState, handoffPending, archivedAt, lastActivityAt, handoffBackground };
         delete entry.archivedAt;
       }
       const events = original.events;
       const { identified, incoming } = handoffHistory(events, entry, `${source.id}:${original.sessionId}`, source.provider);
       original.handoffGroup = entry.handoffGroup = group;
       applyComposerDraft(entry, composerDraft(original.workState));
+      entry.description = original.description;
       original.handoffBackground = true;
       entry.handoffBackground = false;
       if (identified !== events) {

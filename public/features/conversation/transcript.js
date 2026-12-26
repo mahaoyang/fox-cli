@@ -36,7 +36,7 @@ export function renderTranscriptMessage(m, index, { openDetails = new Set(), str
   }
   if (m.role === 'thought') return `<details class="output-detail thought-card" data-detail="${index}" ${openDetails.has(String(index)) ? 'open' : ''}><summary class="transcript-disclosure">${icon('chevron-right')}<span class="disclosure-label">思考过程</span></summary><div class="markdown-output" data-output-index="${index}">${renderMarkdown(m.text)}</div></details>`;
   const status = m.error ? 'error' : streaming && !m.final ? 'streaming' : 'done';
-  const marker = m.role === 'user' ? `<span class="user-marker" aria-label="用户">${icon('chevron-right')}</span>` : aiMarker(status);
+  const marker = m.role === 'user' ? `<span class="user-marker${m.mainBot ? ' main-bot-marker' : ''}" aria-label="${m.mainBot ? '主 Bot' : '用户'}">${icon('chevron-right')}</span>` : aiMarker(status);
   const credits = m.role === 'assistant' && m.final && Number.isFinite(m.credits) ? `<div class="turn-credits"${m.creditsEstimated ? ' title="CLI 未返回本轮用量，按账户已用积分的变化估算"' : ''}>${creditsLabel(m)}</div>` : '';
   return `<div class="message ${m.role}">${marker}<div data-output-index="${index}" class="message-bubble ${m.role === 'assistant' ? 'markdown-output' : ''}">${m.role === 'assistant' ? renderMarkdown(m.text) : m.role === 'user' ? renderUserParts(m) : esc(m.text)}${credits}</div></div>`;
 }

@@ -229,6 +229,17 @@ test/
 
 统一任务记录至少包含 taskId、profileId、sessionId、kind、status、时间、错误及结果引用。状态转换由任务模块负责：queued → running → succeeded/failed/cancelled；取消请求是请求标记，收到确认后才进入 cancelled。传输中断造成结果不确定时保留待核实状态，不伪装成功或自动重发。
 
+### 6.1 主 Bot 与专家委派
+
+全局最多设置一个主 Bot。其余可见会话沿用自己的名称、说明、账号、工作目录和历史。主 Bot 只拥有发起的委派任务。换主 Bot、结束委派或清理失去归属的任务时，专家的会话和用户独立发起的回复继续保留。操作入口和接口参数见[会话生命周期](session-lifecycle.md)。
+
+| 职责 | 归属 |
+| --- | --- |
+| 身份、说明和目录 | `application/sessions/expert-sessions.mjs` 按固定顺序锁定换任双方，在同一次保存中更新主 Bot 标记。目录从会话记录派生，重名匹配和旧说明迁移规则放在 `domain/expert-directory.mjs` |
+| 委派与回收 | `application/tasks/expert-jobs.mjs` 先保存发起方和任务编号，再由原会话的 `SessionRunner` 执行。委派编号与回复任务编号相同。运行状态取自执行器，每个专家只留最近一次委派摘要。重启时把未完成记录标为待核实，不自动重发 |
+| 单轮授权 | `application/tasks/expert-bridge.mjs` 校验主会话、授权代次和当前轮次。轮次结束会撤销授权并停止本轮的委派。面板派发由主会话持有，关闭面板只结束界面订阅和读取 |
+| 交互与同步 | `features/navigation` 展示菜单和标记，`features/session/experts.js` 管理说明编辑、派发和进度读取。工作区事件流在连接和重连时下发当前主 Bot。前后端共用 `shared/contracts/expert.js` 中的长度限制和活动状态判断 |
+
 ## 7. 提供商与资源管理
 
 ProviderAdapter 统一暴露能力查询、创建、恢复、执行、取消、设置、事件订阅和资源释放。缺失能力明确返回 unsupported，不静默换新会话。ACP v1 同账号复用连接。ACP v2 将账号控制连接和会话进程分开，关闭单个会话时可独立回收进程树。Codex 保留 app-server 原生线程复用，由适配器管理资源。
