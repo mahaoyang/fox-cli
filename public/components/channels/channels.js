@@ -8,6 +8,7 @@ import { createTabSwitcher } from '../../ui/selection-slide.js';
 import { createAssetPanel } from './asset-panel.js';
 import { cleanupFiles, cleanupSummary, runCleanupAction } from './cleanup.js';
 import { createPlatformKeys } from './platform-keys.js';
+import { bindChannelLanguages } from './channel-languages.js';
 import { channelCard } from './channel-card.js';
 import { createChannelProxy } from './channel-proxy.js';
 import { createChannelVoice } from './channel-voice.js';
@@ -21,6 +22,7 @@ export function setupChannels({ $, toast, fishAudio = false, elevenLabs = false 
   if (!modal || !openBtn) return;
   const comments = bindChannelComments($('#channel-comments-modal'), modal);
 
+  const languages = bindChannelLanguages(modal);
   const statusNote = $('#channels-status-note');
   const credsBadges = $('#channels-creds-badges');
   const gotoKeysBtn = $('#channels-goto-keys');
@@ -77,6 +79,7 @@ export function setupChannels({ $, toast, fishAudio = false, elevenLabs = false 
     statusRevision++;
     assets.invalidate();
     bundleUi.closeAll();
+    languages.close();
     comments.close();
     voicePanel.stopPreview();
     assets.closeDialog();
@@ -211,6 +214,12 @@ export function setupChannels({ $, toast, fishAudio = false, elevenLabs = false 
     if (!btn) return;
     const action = btn.dataset.action;
     const id = btn.dataset.id;
+
+    if (action === 'languages') {
+      const channel = currentStatus?.channels?.find(ch => (ch.channel_id || ch.id) === id);
+      const episode = expandedEpisodes.get(id)?.rows.find(ep => String(ep.id) === btn.dataset.episode);
+      return languages.open(btn, episode?.title || channel?.name || id);
+    }
 
     if (action === 'video-comments') {
       const videoId = btn.dataset.videoId;
@@ -410,7 +419,7 @@ export function setupChannels({ $, toast, fishAudio = false, elevenLabs = false 
   modal.querySelector('.modal-backdrop').onclick = closeModal;
   document.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape' || event.defaultPrevented || event.repeat || modal.classList.contains('hidden')) return;
-    if (comments.close() || bundleUi.dismissTopSubDialog()) return;
+    if (languages.dismiss() || comments.close() || bundleUi.dismissTopSubDialog()) return;
     if (!assets.closeDialog()) closeModal();
   });
 }

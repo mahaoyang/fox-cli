@@ -21,7 +21,7 @@ await fs.mkdir(path.join(root, 'vendor', 'channel-bridge'), { recursive: true })
 await fs.mkdir(bin, { recursive: true });
 await fs.writeFile(path.join(root, 'vendor', 'channel-bridge', wheel), 'wheel');
 await fs.writeFile(path.join(home, 'venv', '.installed-wheel'), `${wheel}:sha256:${createHash('sha256').update('wheel').digest('hex')}`);
-await fs.writeFile(path.join(bin, 'channel-bridge'), `#!/bin/sh\necho "$*" >> '${calls}'\ncase "$*" in *--avatar-only*pictured) mkdir -p '${home}/data/avatars'; printf x >> '${home}/data/avatars/pictured'; echo '{"ok":true,"data":{"status":"active"}}';; *--sync-name*lost) echo '{"ok":true,"data":{"status":"disconnected"}}';; *--sync-name*) echo '{"ok":true,"data":{"status":"active","name":"线上名"}}';; *list*) echo '{"ok":true,"data":[]}';; *) echo '{"ok":true,"data":{}}';; esac\n`, { mode: 0o755 });
+await fs.writeFile(path.join(bin, 'channel-bridge'), `#!/bin/sh\necho "$*" >> '${calls}'\ncase "$*" in *languages*stale) echo '{"ok":false,"error":{"code":"EDIT_CONFLICT","message":"stale"}}'; exit 12;; *--avatar-only*pictured) mkdir -p '${home}/data/avatars'; printf x >> '${home}/data/avatars/pictured'; echo '{"ok":true,"data":{"status":"active"}}';; *--sync-name*lost) echo '{"ok":true,"data":{"status":"disconnected"}}';; *--sync-name*) echo '{"ok":true,"data":{"status":"active","name":"线上名"}}';; *list*) echo '{"ok":true,"data":[]}';; *) echo '{"ok":true,"data":{}}';; esac\n`, { mode: 0o755 });
 
 const route = createChannelsRoutes({ channelBridge: createChannelBridgeService({ ROOT: root, DATA: path.join(root, 'data'), background: false }) });
 const server = http.createServer(async (req, res) => {
@@ -41,6 +41,15 @@ try {
   assert.deepEqual(saved.data.voice, { provider: 'fish-audio', referenceId: 'ref', model: 's1' });
   assert.equal((await request('PUT', '/demo/voice', JSON.stringify({ clear: true }))).data.voice, null);
   assert.deepEqual(JSON.parse(await fs.readFile(path.join(home, 'channel-meta.json'), 'utf8')), { demo: {} });
+
+  const revision = 'c'.repeat(24);
+  assert.equal((await request('GET', '/demo/languages')).status, 200);
+  assert.equal((await request('PUT', '/demo/languages?episode=12', JSON.stringify({ revision, policy: 'inherit' }))).status, 200);
+  assert.equal((await request('PUT', '/demo/languages?episode=invalid', JSON.stringify({ revision, policy: {} }))).status, 400);
+  assert.equal((await request('PUT', '/demo/languages', '{}')).status, 400);
+  assert.equal((await request('PUT', '/demo/languages', JSON.stringify({ revision, policy: 'inherit' }))).status, 400);
+  assert.equal((await request('PUT', '/stale/languages', JSON.stringify({ revision, policy: {} }))).status, 409);
+  assert.match(await fs.readFile(calls, 'utf8'), /channel languages --episode-id=12 --revision=c{24} --set=inherit -- demo/);
 
   const zip = createZip([{ name: 'manifest.json', data: Buffer.from(JSON.stringify({
     type: 'fox-channel-bundle', channels: [{ channel_id: 'faceless', name: '无头像' }], tokens: { faceless: { token: 'x' } },

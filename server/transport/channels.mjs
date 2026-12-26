@@ -177,10 +177,15 @@ export function createChannelsRoutes({ channelBridge }) {
       return sendJson(res, 200, await channelBridge.deleteChannel(channelId));
     }
 
-    const match = url.pathname.match(/^\/api\/channels\/([^/]+)\/(sync|episodes|auth|proxy|voice|playlists)$/);
+    const match = url.pathname.match(/^\/api\/channels\/([^/]+)\/(sync|episodes|auth|proxy|voice|languages|playlists)$/);
     if (!match) return;
     const channelId = decodeURIComponent(match[1]);
     const action = match[2];
+
+    if (action === 'languages' && ['GET', 'PUT'].includes(req.method)) {
+      const update = req.method === 'PUT' ? (await body(req) || {}) : undefined;
+      return sendJson(res, 200, await channelBridge.channelLanguages(channelId, url.searchParams.get('episode'), update));
+    }
 
     if (action === 'playlists' && req.method === 'GET') {
       const refresh = url.searchParams.get('refresh') === '1';

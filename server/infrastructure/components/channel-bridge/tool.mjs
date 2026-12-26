@@ -14,6 +14,7 @@ function buildChannelBridgeContract(entry, documentIndex) {
 
 - 查线上视频用 \`video list <channel_id> [--limit 50]\`（0 查全部）。查详情用 \`video get <channel_id> --video-id <id1,id2>\`（最多 50 个，missing_ids 表示未查到）。查字幕轨道用 \`video captions <channel_id> --video-id <id>\`。
 - 用户指定优先，其次用当前挂载。频道不明确时查 \`channel list\`；发布前用 \`playlist list <channel_id>\` 核对列表归属。查实际成员用 \`playlist items <channel_id> <playlist_id>\`，按列表顺序返回全部视频、链接和发布时间。
+- 字幕、标题翻译和简介翻译分别授权。只做用户指定的内容，禁止自行添加语言。先查 \`channel languages <channel_id> [--episode-id <单期 ID>]\`，关闭或越权时请用户在频道管理调整，勿自行修改设置。已有素材不等于同意发布。
 - 修改会自动核对线上状态。基于原文改写时，把查询结果的 edit_revision 传给 \`update --if-revision <值>\`。冲突后按最新内容重新合并，结果待核实时只查询。
 - 立即公开或把已有视频改为私享前，说明频道、视频和目标可见性，明确确认后才传 \`--user-confirmed\`。核实上传状态且用户明确要求重传后才用 \`--reupload\`。视频与播放列表由用户本人删除。
 
@@ -41,6 +42,14 @@ function channelDocuments(homeDir) {
 首次授权前在 Fox 中创建频道并配置代理。
 
 发布把成片放在单期目录，用 \`video publish --manifest <manifest.json>\` 或 \`video upload\`，已有视频 ID 时只补做未完成步骤，上传结果待核实时先查线上。加入列表时，上传用 \`--playlists <id1>,<id2>\`，发布清单用 \`playlists\` 数组。
+
+### 字幕与翻译
+
+- 先核对本期音频原语种和标题原语种。按原样使用语言代码，保留地区、字形差别。权限为 draft 才生成草稿，existing 只使用现成文件，off 不处理。生成草稿不会授予上传权限。
+- 制作中文字幕只运行 \`zh_subs.py <单期目录> --language zh-Hans\`，需要繁体时显式选择 \`--language zh-Hant\`。生成繁体文案另用 \`zh_metadata.py <单期目录> --field title --field description\`，按需选择字段。向脚本传 FOX_CHANNEL 环境变量，值为当前 fox-channel 入口。
+- 发布清单用 language_selection 逐项列出 captions、title、description 的语言数组。只上传字幕可用 \`{"language_selection":{"captions":["zh-Hant"]}}\`，同时明确 default_audio_language。已有视频补字幕只用 \`--caption 语言=文件\`，文案翻译只用 \`--localizations 文件\`。只改定时不提交上述参数。
+- 整期先用 \`video publish --manifest <文件> --dry-run\` 查 payload.language_plan；已有视频用 \`video update ... --preview\` 只读核对 language_plan。向用户说明所选、跳过和冲突项。执行传 \`--if-language-plan <plan_id>\`，更新时另传 \`--if-revision <edit_revision>\`。变化后重新预览，不能擅自扩大范围。
+- 结果不明只查询。用 \`video get <channel_id> --video-id <id> --refresh\` 核对 localizations 和 localization_changes，用 \`video captions <channel_id> --video-id <id> --refresh\` 核对轨道。发现计划外变更注明来源未确认，不自行删除、重传或改定时。
 
 撤下视频可在确认后用 \`video update <channel_id> --video-id <id> --privacy private --user-confirmed\`。
 

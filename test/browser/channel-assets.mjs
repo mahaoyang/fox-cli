@@ -14,6 +14,14 @@ try {
   const sentReplies = [];
   let finishReply;
   const heldReply = new Promise(resolve => { finishReply = resolve; });
+  let rejectSave = true;
+  const delayedRead = Promise.withResolvers();
+  let holdRead = true;
+  let defaults = {
+    original: { mode: 'off', publish: false },
+    subtitles: { mode: 'off', publish: false, languages: [] },
+    metadata: { mode: 'off', publish: false, languages: [], fields: ['title', 'description'] },
+  }, override;
   let channel, authDone = false, categoryFails = true;
   await page.addInitScript(() => {
     window.openedAuthWindows = [];
@@ -40,6 +48,28 @@ try {
       channelRequests.push('create');
       channel = { id: 'draft', name: route.request().postDataJSON().name };
       return route.fulfill({ json: channel });
+    }
+    if (url.pathname === '/api/channels/draft/languages') {
+      const episode = url.searchParams.get('episode');
+      if (holdRead) {
+        holdRead = false;
+        await delayedRead.promise;
+        return route.fulfill({ json: { revision: 'old', policy: defaults } });
+      }
+      if (route.request().method() === 'PUT') {
+        const { policy, revision } = route.request().postDataJSON();
+        assert.equal(revision, 'abc');
+        if (rejectSave) {
+          rejectSave = false;
+          return route.fulfill({ status: 400, json: { error: '目标语言无效' } });
+        }
+        if (episode) override = policy === 'inherit' ? null : policy;
+        else defaults = policy;
+      }
+      return route.fulfill({ json: { revision: 'abc', inherited: !!episode && !override,
+        recent: episode ? { job: 9, revision: 'abc', status: 'pending', blocked: [], skipped: [],
+          actions: [{ kind: 'metadata', field: 'title', language: 'fr', value: '<b>Bonjour</b>' }] } : null,
+        policy: (episode && override) || defaults } });
     }
     if (url.pathname === '/api/channels/draft/proxy') {
       channelRequests.push('proxy');
@@ -71,7 +101,7 @@ try {
     if (url.pathname === '/api/channels/draft/episodes') {
       const older = { title: '更早的视频', youtube_video_id: 'older' };
       const episodes = Array.from({ length: 30 }, (_, index) => ({
-        title: index ? `同期视频 ${index}` : '演示视频', youtube_video_id: `video${index + 1}`,
+        id: index + 1, title: index ? `同期视频 ${index}` : '演示视频', youtube_video_id: `video${index + 1}`,
       }));
       return route.fulfill({ json: url.searchParams.get('offset') === '30' ? [older] : [...episodes, older] });
     }
@@ -258,6 +288,29 @@ try {
   assert.equal(await card.getByLabel('配音模型').inputValue(), 'eleven_multilingual_v2');
   await card.locator('[data-action=voice-toggle]').click();
 
+  const languageButton = card.getByRole('button', { name: '字幕与翻译' });
+  const read = page.waitForRequest(req => req.url().endsWith('/draft/languages'));
+  await languageButton.click();
+  await read;
+  await page.keyboard.press('Escape');
+  await languageButton.waitFor();
+  assert.ok(await languageButton.evaluate(el => el === document.activeElement));
+  await languageButton.click();
+  const languages = page.getByRole('dialog', { name: '字幕与翻译' });
+  assert.equal(await languages.getByLabel('允许上传翻译字幕').isDisabled(), true);
+  assert.equal(await languages.getByText('恢复频道设置').isVisible(), false);
+  await languages.getByLabel('翻译字幕模式').selectOption('draft');
+  delayedRead.resolve();
+  await languages.getByLabel('翻译字幕目标语言').fill('zh-Hant， en');
+  await languages.getByLabel('允许上传翻译字幕').click();
+  await languages.getByText('保存频道设置').click();
+  await languages.getByText('目标语言无效').waitFor();
+  assert.equal(await languages.getByLabel('翻译字幕目标语言').inputValue(), 'zh-Hant， en');
+  await languages.getByText('保存频道设置').click();
+  await languages.waitFor({ state: 'hidden' });
+  assert.deepEqual(defaults.subtitles, { mode: 'draft', publish: true, languages: ['zh-Hant', 'en'] });
+  assert.equal(defaults.metadata.publish, false);
+
   const nodes = [8080, 8081].map(server_port => ({ type: 'http', server: '127.0.0.1', server_port }));
   await card.locator('[data-proxy-file]').setInputFiles({
     name: 'proxy.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(nodes)),
@@ -294,6 +347,25 @@ try {
   const commentsOpener = card.locator('.channel-episode-item').filter({
     has: page.getByText('演示视频', { exact: true }),
   }).getByRole('button', { name: '评论', exact: true });
+  await page.evaluate(async () => (await import('/ui/select.js')).initSelects());
+  const perEpisode = card.locator('[data-action=languages][data-episode="1"]');
+  await perEpisode.click();
+  await languages.getByText(/本期沿用频道设置/).waitFor();
+  await languages.getByText(/最近任务 #9/).click();
+  await languages.getByText('<b>Bonjour</b>', { exact: true }).waitFor();
+  assert.equal(await languages.getByText('恢复频道设置').isVisible(), false);
+  const translationMode = languages.getByRole('button', { name: '翻译字幕模式' });
+  assert.equal(await translationMode.innerText(), '允许生成草稿');
+  await translationMode.click();
+  await page.getByRole('option', { name: '关闭', exact: true }).click();
+  await languages.getByText('仅保存到本期').click();
+  await languages.waitFor({ state: 'hidden' });
+  assert.equal(override.subtitles.publish, false);
+  assert.equal(defaults.subtitles.publish, true);
+  await perEpisode.click();
+  await languages.getByText('恢复频道设置').click();
+  await languages.waitFor({ state: 'hidden' });
+  assert.equal(override, null);
   await commentsOpener.click();
   const commentsDialog = page.getByRole('dialog', { name: '视频评论' });
   await commentsDialog.getByText('<b>评论原文</b>', { exact: true }).waitFor();

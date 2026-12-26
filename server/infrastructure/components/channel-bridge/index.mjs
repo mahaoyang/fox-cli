@@ -93,8 +93,8 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null, backgr
               if (parsed.ok) return resolve(parsed.data);
               const e = new Error(parsed.error?.message || 'channel-bridge 执行失败');
               e.code = parsed.error?.code || 'INTERNAL_ERROR';
-              if (e.code === 'REPLY_UNCONFIRMED') e.status = 409;
-              else e.status = (e.code === 'AUTH_REQUIRED' || e.code === 'CREDENTIALS_MISSING') ? 400 : 500;
+              if (['REPLY_UNCONFIRMED', 'EDIT_CONFLICT', 'EDIT_UNCONFIRMED'].includes(e.code)) e.status = 409;
+              else e.status = ['AUTH_REQUIRED', 'CREDENTIALS_MISSING', 'INVALID_ARGS'].includes(e.code) ? 400 : 500;
               return reject(e);
             }
           } catch {
@@ -293,6 +293,24 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null, backgr
     return runBridge(['comments', 'reply', `--text=${text}`, '--', channelId, parentId], { channelId, replyWrite: true });
   }
 
+  function channelLanguages(id, episode, update) {
+    const args = ['channel', 'languages'];
+    if (episode !== null) {
+      if (!/^[1-9]\d*$/.test(episode) || !Number.isSafeInteger(Number(episode))) throw Object.assign(new Error('单期标识无效'), { status: 400 });
+      args.push(`--episode-id=${episode}`);
+    }
+    if (update !== undefined) {
+      const { revision, policy } = update || {};
+      const validPolicy = policy === 'inherit' ? episode !== null
+        : policy && typeof policy === 'object' && !Array.isArray(policy);
+      if (typeof revision !== 'string' || !/^[a-f0-9]{24}$/.test(revision) || !validPolicy) {
+        throw Object.assign(new Error('缺少设置或设置版本'), { status: 400 });
+      }
+      args.push(`--revision=${revision}`, `--set=${policy === 'inherit' ? 'inherit' : JSON.stringify(policy)}`);
+    }
+    return runBridge([...args, '--', id]);
+  }
+
   async function listEpisodes(channelId, { limit = 30, offset = 0 } = {}) {
     const id = String(channelId || '').trim();
     if (!id) throw Object.assign(new Error('缺少频道标识'), { status: 400 });
@@ -346,6 +364,7 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null, backgr
     deleteChannel,
     syncChannel: channelSync.syncChannel,
     listEpisodes,
+    channelLanguages,
     listVideoComments,
     replyToVideoComment,
     startAuth: auth.startAuth,
