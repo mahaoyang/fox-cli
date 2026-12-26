@@ -32,7 +32,7 @@ const deps = { instances, conversations, initializations, acpProcesses, lifecycl
   cancellingPrompts: new Set(), promptKey: (id, sid) => id + ':' + sid };
 const sessions = createExpertSessions(deps);
 const sent = [];
-const steer = createSteerAction({ ...deps, hasActivePrompt: runner.busy,
+const steer = createSteerAction({ ...deps, hasActivePrompt: runner.busy, promptBlocks: async text => [{ type: 'text', text }],
   providerTasks: createProviderTaskProtocol({ rpc(id, method, params) {
     sent.push({ id, method, params });
     return { queued: true };
@@ -40,8 +40,12 @@ const steer = createSteerAction({ ...deps, hasActivePrompt: runner.busy,
 });
 const started = Promise.withResolvers(), finished = Promise.withResolvers();
 const jobs = createExpertJobs({ ...deps, sessions, steer, startAcp() {}, activePrompt: () => ({ offset: 0 }),
-  prompt(target, sid, { requestId }) {
+  prompt(target, sid, { requestId, onPrompt }) {
     return runner.start(target.id, sid, 'prompt', () => {
+      const answer = text => worker.events.push({ update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } } });
+      answer('恢复时回放的旧消息');
+      onPrompt(worker.events.length);
+      answer('本次处理结果');
       started.resolve();
       return finished.promise;
     }, { taskId: requestId });
@@ -101,7 +105,10 @@ assert.equal(sent.length, 0);
 let negotiated = init('session/compact', '_session/steer');
 acpProcesses.set('video', { sessionInitialization: sid => sid === 'video' ? negotiated : undefined });
 assert.equal((await describe()).steer, true);
-assert.equal((await call('tasks', video))[0].capabilities.steer, true);
+const live = (await call('tasks', video))[0];
+assert.equal(live.capabilities.steer, true);
+assert.equal(live.tasks[0].jobId, job.jobId);
+assert(live.tasks[0].canCancel && live.tasks[0].canSteer);
 assert.equal((await call('status', ref)).canSteer, true);
 await insert();
 assert.equal(sent[0].params.foxMainBot, true);
@@ -111,6 +118,22 @@ assert.equal((await call('status', ref)).canSteer, false);
 await assert.rejects(insert(), /不支持主 Bot 插话/);
 assert.equal(sent.length, 1);
 negotiated = init('_session/steer');
+const model = { id: 'model', currentValue: 'default', options: [{ value: 'default', resolvedModel: 'claude-haiku-5-5' }] };
+worker.session.configOptions = [model, { id: 'effort', type: 'select', currentValue: 'high' }];
+for (const value of ['default', 'haiku', 'gpt-6-Luna', 'gpt-4.1-nano', 'gpt-mini', 'Gemini Flash Lite']) {
+  model.currentValue = value;
+  const state = await call('describe', video);
+  assert(state.canQueue && !state.canDispatch && !state.canSteer && state.capabilities.userSteer);
+  assert.equal(state.capabilities.effort, 'high');
+  assert.equal(state.capabilities.model, value === 'default' ? 'claude-haiku-5-5' : value);
+  await assert.rejects(insert(), /排队/);
+  assert.equal((await call('status', ref)).canSteer, false);
+}
+const user = await steer(instances.get('video'), { sessionId: 'video', text: '用户仍可插话' });
+assert.equal(user.status, 200);
+assert.equal(sent[1].params.foxMainBot, undefined);
+model.currentValue = 'claude-sonnet-4-5';
+assert((await call('describe', video)).canDispatch);
 const controller = new AbortController();
 const expired = bridge.call('main', 'main', { action: 'wait', ...ref }, controller.signal);
 controller.abort();
@@ -121,6 +144,7 @@ const result = await confirmed;
 worker.trustAllTools = false;
 await assert.rejects(call('status', ref), /跳过审核/);
 worker.trustAllTools = true;
+assert.equal(result.output, '本次处理结果');
 assert.equal(result.capabilities.steer, true);
 assert.equal(result.canSteer, false);
 turn.dispose();

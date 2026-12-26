@@ -17,7 +17,7 @@ export function createLazyHistory({ load, normalize = value => value, changed, c
   }
   function attach(id, entry, persisted = false) {
     if (records.has(entry)) return;
-    const record = { id, entry, data: persisted ? undefined : normalize(entry.events || []), dirty: !persisted, revision: 0 };
+    const record = { id, entry, historyEpoch: randomUUID(), data: persisted ? undefined : normalize(entry.events || []), dirty: !persisted, revision: 0 };
     records.set(entry, record);
     if (!persisted) touch(record);
     Object.defineProperty(entry, 'events', {
@@ -31,12 +31,18 @@ export function createLazyHistory({ load, normalize = value => value, changed, c
         return value;
       },
       set(value) {
+        if (record.data !== value) record.historyEpoch = randomUUID();
         record.data = value; record.dirty = true; record.revision++;
         touch(record); changed();
       },
     });
     // Opaque to persisted metadata. Clients can use it to validate in-memory
     // transcript caches without fetching the event array on every selection.
+    // Appending output and folding live deltas preserve older event positions.
+    // Replacing the transcript invalidates every outstanding expert cursor.
+    Object.defineProperty(entry, 'historyEpoch', {
+      configurable: true, enumerable: false, get() { return record.historyEpoch; },
+    });
     Object.defineProperty(entry, 'historyVersion', {
       configurable: true, enumerable: false,
       get() { return `${epoch}:${record.revision}`; },

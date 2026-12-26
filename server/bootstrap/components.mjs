@@ -22,7 +22,7 @@ async function createBridge({ ROOT, DATA, runtimes }) {
   return {
     route: routes.createChannelsRoutes({ channelBridge }),
     describe: () => tools.describeChannelBridge(DATA, documentState),
-    mount: tools.createChannelMountAdapter(DATA, documentState),
+    mount: tools.createChannelMountAdapter(DATA, documentState, channelBridge),
   };
 }
 

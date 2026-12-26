@@ -4,7 +4,7 @@ import { acceptTaskActivity, stopProfileActivity } from '../../core/session-acti
 import { clearConnection } from '../../core/connection-state.js';
 
 // The per-account server-sent event stream: tasks, activity, queue, status and ACP updates for the selected account.
-export function createSessionEvents({ bindProfileExtensions, acceptInit, acceptQueueSnapshot, acceptSession, activityFor, applyCreatedSession, composerDefaults, history, recoverTranscript, focused, handleUpdate, hasSessionLoad, loginInfo, openModels, queueKey, rebuildCommands, refreshProfileModels, reportQueueAttention, renderCancelReply, renderCreditPlaceholder, renderList, renderMessages, renderQueue, renderSessions, resetLogin, resources, sessionActivity, setConfigOptions, setContextUsage, setStatus, showExternalUrl, showLogin, showPermission, dismissPermission, state }) {
+export function createSessionEvents({ bindProfileExtensions, sessionTools, acceptInit, acceptQueueSnapshot, acceptSession, activityFor, applyCreatedSession, composerDefaults, history, recoverTranscript, focused, handleUpdate, hasSessionLoad, loginInfo, openModels, queueKey, rebuildCommands, refreshProfileModels, reportQueueAttention, renderCancelReply, renderCreditPlaceholder, renderList, renderMessages, renderQueue, renderSessions, resetLogin, resources, sessionActivity, setConfigOptions, setContextUsage, setStatus, showExternalUrl, showLogin, showPermission, dismissPermission, state }) {
   function connectEvents(item) {
     const { source, on: onEvent } = connectProfileEvents(item.id, source => state.source === source && state.selected === item.id);
     state.source = source;
@@ -32,6 +32,9 @@ export function createSessionEvents({ bindProfileExtensions, acceptInit, acceptQ
     });
     onEvent('cli-threshold', data => composerDefaults.applyThreshold(item.provider, data.cliThreshold, data.thresholdRevision));
     onEvent('session-defaults', data => composerDefaults.accept(item, data));
+    onEvent('composer-settings', ({ sessionId }) => {
+      if (state.selected === item.id && item.sessionId === sessionId) sessionTools.syncSession();
+    });
     onEvent('queue', data => acceptQueueSnapshot(item, data));
     onEvent('queue-attention', ({ sessionId, message }) => reportQueueAttention(`${item.id}:${sessionId}`, message));
     onEvent('session-created', data => { applyCreatedSession(item, data, item.sessionId === data.previousSessionId); });

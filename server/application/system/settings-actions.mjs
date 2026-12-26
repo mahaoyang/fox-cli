@@ -27,7 +27,8 @@ export function createSettingsActions({ writeJson, instances, formDefaults, save
           tools[provider] = cliSettings(tools[provider], patch);
         }
         const sessionComponents = sessionComponentPreferences(appSettings.sessionComponents, data.sessionComponents);
-        const next = { ...appSettings, tools, cleanup, sessionComponents, ...(historyRetention ? { historyRetention } : {}) };
+        const videoTools = typeof data.videoTools === 'boolean' ? data.videoTools : appSettings.videoTools;
+        const next = { ...appSettings, videoTools, tools, cleanup, sessionComponents, ...(historyRetention ? { historyRetention } : {}) };
         writeJson(SETTINGS_STORE, next);
         Object.assign(appSettings, next);
         if (data.tools) {

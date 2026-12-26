@@ -68,6 +68,13 @@ try {
     await page.locator('#scroll-to-bottom.is-visible').waitFor();
   };
   await readEarlier();
+  const button = page.locator('#scroll-to-bottom');
+  await button.hover();
+  const paint = await button.evaluate(el => {
+    const style = getComputedStyle(el);
+    return [style.backgroundImage, style.backgroundColor, getComputedStyle(document.querySelector('#messages')).getPropertyValue('--bottom-fade')];
+  });
+  assert.deepEqual(paint, ['none', 'rgba(0, 0, 0, 0)', '40px']);
   const travel = await send('follow my new message', 'follow my new message');
   const moving = travel.filter(frame => frame.scroll > 0 && frame.gap > 1);
   assert.ok(new Set(moving.map(frame => frame.scroll)).size >= 3, 'the viewport travels over multiple painted frames');

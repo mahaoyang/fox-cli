@@ -1,5 +1,7 @@
 import { ApplicationError } from '../../shared/contracts/errors.js';
 import { resolveAgentCapabilities } from '../../shared/policies/agent-features.js';
+import { effortOption } from '../../shared/policies/reasoning.js';
+import { modelChoices } from '../../shared/policies/config-options.js';
 import { providers } from '../../shared/policies/providers.js';
 import { sessionTrustAllTools } from '../../shared/policies/settings.js';
 
@@ -7,15 +9,28 @@ export const expertKey = (id, sid) => encodeURIComponent(id) + '/' + encodeURICo
 
 export const expertIdOf = (profile, worker) => worker.mainBot ? 'self' : expertKey(profile.id, worker.sessionId);
 
+// A scheduling policy, separate from protocol support. Reasoning effort
+// describes the current setting and is never used to rank models.
+export function expertModel(worker) {
+  const options = worker.session?.configOptions || [];
+  const selected = options.find(o => o.id === 'model')?.currentValue || worker.settings?.model;
+  const choice = modelChoices(options).find(o => o.value === selected);
+  const model = choice?.resolvedModel || selected;
+  const effort = effortOption(options)?.currentValue || worker.settings?.reasoningEffort;
+  const queueOnly = [model, selected, choice?.name].some(value => typeof value === 'string' &&
+    /(?:^|[^a-z0-9])(?:luna|haiku|mini|nano|flash[-_ ]?lite)(?=$|[^a-z])/i.test(value));
+  return { model, effort, queueOnly };
+}
+
 // Expose only normalized features, never raw initialization or model metadata.
 export function expertCapabilities({ profile, worker }, init) {
   const provider = profile.provider || 'kiro';
   const { client, operations, expertSteer, prompt, backgroundLaunch } = resolveAgentCapabilities(init, provider, worker.session);
   const cli = providers[client]?.binary || client;
   const identity = { provider, client, cli, ...(profile.simulation && { simulation: true }) };
-  if (!init?.agentCapabilities) return { ...identity, connected: false, steer: null };
+  if (!init?.agentCapabilities) return { ...identity, connected: false, steer: null, ...expertModel(worker) };
   return {
-    ...identity, connected: true, steer: expertSteer, userSteer: !!operations.steer,
+    ...identity, connected: true, steer: expertSteer, ...expertModel(worker), userSteer: !!operations.steer,
     compact: !!operations.compact, context: !!operations.context, image: prompt.image, audio: prompt.audio,
     background: profile.simulation ? false : backgroundLaunch ?? 'native',
   };

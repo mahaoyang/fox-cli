@@ -269,7 +269,7 @@ function bindProfileExtensions(item, onEvent) {
   bindAccountEvents?.(item, onEvent);
 }
 const { connectEvents } = createSessionEvents({
-  bindProfileExtensions, acceptInit, acceptQueueSnapshot, acceptSession, activityFor, applyCreatedSession,
+  bindProfileExtensions, sessionTools, acceptInit, acceptQueueSnapshot, acceptSession, activityFor, applyCreatedSession,
   composerDefaults, history: transcriptHistory, recoverTranscript, focused, handleUpdate, hasSessionLoad, loginInfo, openModels,
   queueKey, rebuildCommands, refreshProfileModels, reportQueueAttention, renderCancelReply,
   renderCreditPlaceholder, renderList, renderMessages, renderQueue, renderSessions,

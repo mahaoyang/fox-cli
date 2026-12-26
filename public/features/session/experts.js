@@ -4,7 +4,7 @@ import { captureNotificationScope, notificationIsCurrent } from '../../core/noti
 import { dismissModal } from '../../ui/dom.js';
 import { api } from '../../core/api.js';
 
-const labels = { starting: '启动中', running: '执行中', stopping: '停止中', cancelled: '已停止', failed: '失败', succeeded: '已完成', unconfirmed: '结果待核实' };
+const labels = { queued: '排队中', starting: '启动中', running: '执行中', stopping: '停止中', cancelled: '已停止', failed: '失败', succeeded: '已完成', unconfirmed: '结果待核实' };
 const endpoint = profile => `/api/instances/${profile}/experts`;
 const read = (profile, session, signal) => api(endpoint(profile) + '?sessionId=' + encodeURIComponent(session), 'GET', undefined, { signal });
 
@@ -84,7 +84,7 @@ function editDescription(profile, sessionId, title, description) {
 
 function openExperts(profile, sessionId, title, initial, openSession) {
   const { dialog, close, signal } = panel('专家调度 · ' + title, `
-    <p class="field-help">其他会话会自动列在这里，使用各自的账号和工作目录。主 Bot 可只读查看已开启跳过审核的专家的聊天和任务。在主会话单独发送“把「剪辑」改名为「后期」”或“给自己重写说明”，可修改专家或主 Bot 本身。</p>
+    <p class="field-help">其他会话会自动列在这里，使用各自的账号和工作目录。派发开启新一轮，立即插话加入当前回复，排队会在用户任务结束后逐条发送。要停止独立回复，请在主会话单独发送“停止「剪辑」当前的回复”。发送“把「剪辑」改名为「后期」”或“给自己重写说明”，可修改专家或主 Bot 本身。</p>
     <div data-roles></div>`);
   const list = dialog.querySelector('[data-roles]'), error = dialog.querySelector('[role=alert]');
   const rows = new Map();
@@ -95,51 +95,74 @@ function openExperts(profile, sessionId, title, initial, openSession) {
     const running = expertTaskActive(job?.status);
     const caps = role.capabilities;
     const client = caps.simulation ? '模拟测试' : providers[caps.client]?.name || caps.cli;
-    const steering = !caps.connected ? '连接后确认插话能力' : caps.steer ? '支持主 Bot 插话' : '不支持主 Bot 插话';
-    row.querySelector('[data-cli]').textContent = client + ' · ' + steering;
+    const steering = caps.queueOnly ? '此模型忙时仅可排队' : !caps.connected ? '连接后确认插话能力' : caps.steer ? '支持主 Bot 插话' : '不支持主 Bot 插话';
+    row.querySelector('[data-cli]').textContent = [client, steering, caps.model, caps.effort].filter(Boolean).join(' · ');
     row.querySelector('strong').textContent = role.name + ' · ' + role.account + ' · ' + role.sessionId.slice(-6);
     row.querySelector('strong').title = role.id;
     row.querySelector('small').textContent = role.description;
     row.querySelector('output').textContent = !role.available ? '未开启跳过审核，无法派发' :
+      !running && !role.canStart ? (role.canSteer ? '独立回复中，可立即插话或排队' : role.blocked) :
       job ? [labels[job.status], job.text, job.error || job.progress || job.output].filter(Boolean).join(' · ') : '';
     row.querySelector('[data-stop]').hidden = !job?.canCancel;
-    const send = row.querySelector('[data-send]');
-    row.querySelector('input').maxLength = running ? expertLimits.steer : expertLimits.task;
-    send.textContent = running ? '插话' : '主 Bot 派发';
-    send.disabled = !role.available || row.pending || (running && !job.canSteer);
+    row.querySelector('[data-stop]').disabled = !!row.pending;
+    row.querySelector('[data-send]').disabled = row.pending || !role.canStart || running;
+    row.querySelector('[data-steer]').disabled = row.pending || !role.canSteer;
+    const queue = row.querySelector('[data-queue]');
+    queue.disabled = row.pending || !role.canQueue;
+    queue.textContent = role.queuePaused ? '排队（已暂停）' : '排队';
+    const pending = row.querySelector('[data-pending]');
+    const ids = JSON.stringify(role.queued?.map(item => item.jobId));
+    if (pending.dataset.ids !== ids) {
+      pending.dataset.ids = ids;
+      pending.replaceChildren();
+      for (const item of role.queued || []) {
+        const line = document.createElement('div'), button = document.createElement('button');
+        button.textContent = '撤回';
+        button.className = 'secondary-button small';
+        button.dataset.job = item.jobId;
+        line.append('排队中 · ' + item.text + ' ', button);
+        pending.append(line);
+      }
+    }
   }
   function add(role) {
     const row = document.createElement('section');
     row.className = 'expert-role';
     row.innerHTML = `<div><strong></strong><button class="secondary-button small" data-open>打开会话</button></div>
-      <small></small><small data-cli></small><output></output>
-      <div><input aria-label="任务或插话" placeholder="输入任务或中途补充要求" maxlength="${expertLimits.task}"><button class="secondary-button small" data-stop>停止</button><button class="secondary-button small" data-send>主 Bot 派发</button></div>`;
+      <small></small><small data-cli></small><output></output><small data-pending></small>
+      <input aria-label="任务或插话" placeholder="输入任务或中途补充要求" maxlength="${expertLimits.task}">
+      <div data-actions><button class="secondary-button small" data-stop>停止</button><button class="secondary-button small" data-queue>排队</button><button class="secondary-button small" data-steer>立即插话</button><button class="secondary-button small" data-send>主 Bot 派发</button></div>`;
     const text = row.querySelector('input');
     row.querySelector('[data-open]').onclick = () => { close(); openSession(role.profileId, role.sessionId); };
-    async function command(stop) {
+    async function command(action, jobId, queuedOnly) {
       if (row.pending) return;
       revision++;
       row.pending = true;
       error.textContent = '';
-      const current = row.roleData;
-      const action = stop ? 'cancel' : current.lastJob?.status === 'running' ? 'steer' : 'start';
       const value = text.value;
-      update(row, current);
+      update(row, row.roleData);
       try {
-        const lastJob = await api(endpoint(profile), 'POST', { sessionId, action, expertId: role.id, jobId: current.lastJob?.jobId, text: value });
+        await api(endpoint(profile), 'POST', { sessionId, action, expertId: role.id, jobId, queuedOnly, text: value });
         if (signal.aborted || !row.isConnected) return;
-        if (!stop && text.value === value) text.value = '';
-        current.lastJob = lastJob;
-        current.capabilities = lastJob.capabilities;
+        if (action !== 'cancel' && text.value === value) text.value = '';
+        const state = await read(profile, sessionId, signal);
+        if (signal.aborted || !row.isConnected) return;
+        row.pending = false;
+        render(state);
       } catch (e) { if (!signal.aborted) error.textContent = e.message; }
       finally {
         revision++;
         row.pending = false;
-        if (!signal.aborted && row.isConnected) update(row, current);
+        if (!signal.aborted && row.isConnected) update(row, row.roleData);
       }
     }
-    row.querySelector('[data-send]').onclick = () => command(false);
-    row.querySelector('[data-stop]').onclick = () => command(true);
+    row.querySelector('[data-send]').onclick = () => command('start');
+    row.querySelector('[data-steer]').onclick = () => command('steer', row.roleData.steerJobId);
+    row.querySelector('[data-queue]').onclick = () => command('queue');
+    row.querySelector('[data-stop]').onclick = () => command('cancel', row.roleData.lastJob?.jobId);
+    row.querySelector('[data-pending]').onclick = event => {
+      if (event.target.dataset.job) command('cancel', event.target.dataset.job, true);
+    };
     list.append(row);
     rows.set(role.id, row);
     return row;

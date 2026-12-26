@@ -38,7 +38,8 @@ export async function registerSessionComponents(options) {
         import('../application/profiles/account-usage.mjs'), import('../transport/account-usage.mjs'),
         import('../infrastructure/providers/usage-protocol.mjs'),
       ]);
-      return createAccountUsageRoutes({ execute: createAccountUsageQuery({ readUsage: createProviderUsageProtocol(options) }) });
+      const execute = createAccountUsageQuery({ readUsage: createProviderUsageProtocol(options) });
+      return { execute, route: createAccountUsageRoutes({ execute }) };
     }),
   ]);
   return {
@@ -53,7 +54,8 @@ export async function registerSessionComponents(options) {
       };
     },
     routes: prices ? [prices] : [],
-    profileRoutes: [live?.route, usage].filter(Boolean),
+    readUsage: usage?.execute,
+    profileRoutes: [live?.route, usage?.route].filter(Boolean),
     onRemoved: live?.remove,
     dispose: live?.dispose,
   };

@@ -55,3 +55,28 @@ export function uniqueEditTarget(directory, target) {
     target === self ? worker.mainBot : worker.title === target || (!worker.mainBot && expertIdOf(profile, worker) === target));
   return matches.length === 1 ? matches[0] : undefined;
 }
+
+// Only an imperative naming one session can refer to an independent reply.
+// Names containing punctuation or spaces can always be quoted.
+export function independentStopTarget(message, directory) {
+  if (!message) return;
+  const line = message.trim().replace(/^(?:请|麻烦)?[ \t]*(?:帮我|替我)?[ \t]*/, '').replace(/[。！!]$/, '');
+  const subject = line.match(/^(?:停止|停掉|中止|取消|打断)[ \t]*(.+)$/)?.[1]
+    ?? line.match(/^(?:把|将)[ \t]*(.+?)[ \t]*(?:停下|停止|停掉|中止|取消|打断)$/)?.[1];
+  if (!subject) return;
+  const match = subject.replace(/^(?:会话|专家)[ \t]*(?=[「“"『])/, '')
+    .match(/^(「[^」\r\n]+」|“[^”\r\n]+”|"[^"\r\n]+"|『[^』\r\n]+』|[^\s，,。；;？！!?「」“”"『』]{1,512}?)[ \t]*(?:的[ \t]*)?(?:(?:当前|本轮|正在进行|正在执行|正在运行)[ \t]*(?:的[ \t]*)?)?(?:独立)?(?:回复|回答|任务)$/);
+  if (!match) return;
+  const target = literal(match[1]);
+  if (!target || /^(?:全部|所有|其他|其它|你|自己|本会话|当前会话|主bot)$/i.test(match[1])) return;
+  const item = uniqueEditTarget(directory, target);
+  if (!item || item.worker.mainBot) return;
+  return { ...item, target, title: item.worker.title, expertId: expertIdOf(item.profile, item.worker) };
+}
+
+export function backgroundStopTarget(message, directory) {
+  const match = message?.trim().match(/^(?:请)?(?:停止|结束)「([^」\r\n]+)」的后台任务「([^」\r\n]+)」[。！!]?$/);
+  if (!match) return;
+  const item = uniqueEditTarget(directory, match[1]);
+  if (item) return { ...item, target: match[1], title: item.worker.title, taskId: match[2] };
+}

@@ -1,6 +1,7 @@
 import { createTurnTiming } from '../application/tasks/turn-timing.mjs';
 import { createExpertBridge } from '../application/tasks/expert-bridge.mjs';
 import { createExpertSessions } from '../application/sessions/expert-sessions.mjs';
+import { createExpertSettings } from '../application/sessions/expert-settings.mjs';
 import { createExpertJobs } from '../application/tasks/expert-jobs.mjs';
 import { createTaskMcpEndpoint } from '../infrastructure/durable-tasks/mcp.mjs';
 import { createKiroUpdateNormalizer } from '../infrastructure/providers/kiro-update.mjs';
@@ -271,19 +272,31 @@ const expertSessions = createExpertSessions({
   publishProfile: id => instances.has(id) && publish(id, 'conversations', sanitize(instances.get(id))),
   publishMain: value => publishEvent(SESSION_REPLY_STREAM, 'expert-session', value),
 });
+const expertSettings = createExpertSettings({
+  sessions: expertSessions, instances, conversations, acpProcesses, durableTasks, mountContexts,
+  startAcp, cliThreshold, videoEnabled: () => appSettings.videoTools === true, listTools: toolsService.list,
+  readUsage: sessionComponents.readUsage, actions: () => actions,
+  notifyWork(id, sid, modelChanged) {
+    queueService.notifyWork(id, sid, modelChanged);
+    publish(id, 'composer-settings', { sessionId: sid });
+  },
+});
 const expertJobs = createExpertJobs({
-  sessions: expertSessions, conversations, lifecycle, runner, startAcp, saveConversations, cancelTask,
+  expertSettings,
+  requestIdle: (id, sid) => queueService.requestIdle(id, sid),
+  sessions: expertSessions, conversations, lifecycle, runner, startAcp, saveConversations, cancelTask, cancellingPrompts, promptKey,
   acpProcesses, durableTasks, readTranscriptPage: conversationPersistence.readTranscriptPage,
   activePrompt: entry => promptService.activePrompt(entry),
   prompt: (...args) => promptService.start(...args), steer: (...args) => steer(...args),
 });
 const expertBridge = createExpertBridge({
+  expertSettings,
   sessions: expertSessions, jobs: expertJobs, cancellingPrompts, promptKey,
   createEndpoint: process.platform === 'linux' ? createTaskLaunchEndpoint : undefined,
 });
 const promptService = createPromptService({ expertBridge, checkWorkspace, durableLaunch, transferReferences, runner, promptBlocks, conversations, lifecycle, initializations, acpProcesses, reconnectSession, rpc, saveConversations, checkpointConversations, cancellingPrompts, publish, listTools: toolsService.listForPrompt, turnTiming, mountContexts });
 const steer = createSteerAction({ expertBridge, runner, promptBlocks, conversations, providerTasks: createProviderTaskProtocol({ rpc, notify }), initializations, acpProcesses, hasActivePrompt, promptKey, cancellingPrompts });
-queueService = createQueueService({ cliThreshold, steer, runner, instances, conversations, lifecycle, modelService, compactService, promptService, sessionService, modeService, operation, saveConversations, publish, reconnectSession, startAcp });
+queueService = createQueueService({ onIdle: expertJobs.dispatchQueued, cliThreshold, steer, runner, instances, conversations, lifecycle, modelService, compactService, promptService, sessionService, modeService, operation, saveConversations, publish, reconnectSession, startAcp });
 const maintenance = createMaintenance({ collectAttachments, DATA, conversations, saveConversations, lifecycle, runtimes, appSettings });
 const cleanupAttachments = maintenance.cleanupAttachments;
 const runtimeResources = createRuntimeResources({

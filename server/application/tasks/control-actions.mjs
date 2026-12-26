@@ -1,3 +1,4 @@
+import { expertModel } from '../../domain/expert-directory.mjs';
 import { hasPendingAttachments } from '../../../shared/contracts/pending-attachment.js';
 import { resolveAgentCapabilities } from '../../../shared/policies/agent-features.js';
 import { actionResult } from '../result.mjs';
@@ -7,7 +8,7 @@ import { randomUUID } from 'node:crypto';
 const CANCEL_FALLBACK_MS = 5000;
 
 export function createSteerAction({ expertBridge, runner, promptBlocks, conversations, providerTasks, initializations, acpProcesses, hasActivePrompt, promptKey, cancellingPrompts }) {
-  return async (item, data, canSend = () => true, fromBot = false) => {
+  return async (item, data, canSend = () => true, fromBot = false, queueCommand) => {
     // Only a definite rejection permits enqueueing. Transport failures leave
     // acceptance unknown and must not cause a second delivery.
     const rejected = (error, retryable = false) => actionResult(409, { error, code: 'steer_rejected', retryable });
@@ -17,13 +18,15 @@ export function createSteerAction({ expertBridge, runner, promptBlocks, conversa
     const init = sessionInitialization({ initializations, acpProcesses }, id, sessionId);
     const capabilities = resolveAgentCapabilities(init, item.provider, entry?.session);
     const method = capabilities.operations.steer;
-    if (fromBot && !capabilities.expertSteer) return rejected('当前 CLI 不支持主 Bot 插话，请等待任务结束后再派发补充要求');
+    if (fromBot && !capabilities.expertSteer) return rejected('当前 CLI 不支持主 Bot 插话，请使用排队');
+    if (fromBot && expertModel(entry).queueOnly) return rejected('当前模型忙时只接受主 Bot 排队');
     if (!method) return rejected('当前 CLI 未声明支持中途插话');
     if (cancellingPrompts.has(key)) return rejected('回复正在停止');
     if (!hasActivePrompt(id, sessionId)) return rejected('当前没有可插话的运行任务', true);
     if (hasPendingAttachments(message)) return actionResult(409, { error: '附件尚未就绪，请重新上传后发送', code: 'attachment_not_ready' });
     if (!message || message.startsWith('/')) return rejected('插话仅支持普通消息');
     const taskId = runner?.list(id).find(task => task.sessionId === sessionId)?.taskId;
+    const acceptPermissions = fromBot ? undefined : expertBridge?.beginUserSteer(id, sessionId, taskId, message, queueCommand);
     let prompt;
     try { prompt = fromBot ? [{ type: 'text', text: message }] : await promptBlocks(message, entry, capabilities.prompt); }
     catch (error) { return rejected(error.message); }
@@ -32,13 +35,12 @@ export function createSteerAction({ expertBridge, runner, promptBlocks, conversa
     // Attachment resolution is asynchronous: do not steer a different or finished turn.
     if (!hasActivePrompt(id, sessionId) || cancellingPrompts.has(key) || (taskId && runner.list(id).find(task => task.sessionId === sessionId)?.taskId !== taskId)) return rejected('当前回复已结束');
     if (!canSend()) return rejected('队列已暂停或回复已切换');
-    const acceptEdit = fromBot ? undefined : expertBridge?.beginUserSteer(id, sessionId, taskId, message);
     let result;
     try { result = await providerTasks.steer(id, method, { ...payload, messageId: randomUUID(), ...(fromBot ? { foxMainBot: true } : {}) }); }
     catch (error) { if (error.rpcRejected) return rejected(error.message); throw error; }
     if (result?.queued === false || result?.dropped) return rejected(result?.dropped || '插话未被接收', result.retryable === true);
     if (result?.queued !== true) return actionResult(409, { error: '插话接收结果尚未确认，输入已保留，请检查对话后再试', code: 'steer_unconfirmed' });
-    acceptEdit?.();
+    acceptPermissions?.();
     return actionResult(200, { result });
   };
 }

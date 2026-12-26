@@ -243,6 +243,19 @@ try {
   const select = page.locator('#cli-templates .theme-select').nth(1);
   await select.waitFor();
   await checkTopFade('.settings-panels');
+  const lower = await page.locator('.settings-panels').evaluate(async box => {
+    const pad = box.appendChild(document.createElement('div')), values = [];
+    pad.style.height = '1800px';
+    for (const distance of [180, 14, 0]) {
+      box.scrollTop = box.scrollHeight - box.clientHeight - distance;
+      await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+      values.push(parseFloat(getComputedStyle(box).getPropertyValue('--bottom-fade')));
+    }
+    pad.remove();
+    box.scrollTop = 0;
+    return values;
+  });
+  assert.deepEqual(lower.map(Math.round), [28, 14, 0]);
   await select.hover();
   const looks = [];
   // Sample settled styles only; a fixed delay catches the colour transition midway on a loaded machine.

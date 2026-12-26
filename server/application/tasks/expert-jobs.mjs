@@ -1,12 +1,10 @@
+import { createIndependentStop } from './expert-stop.mjs';
 import { expertHistory, expertTasks, promptProgress } from './expert-queries.mjs';
-import { randomUUID } from 'node:crypto';
+import { createExpertDispatch } from './expert-dispatch.mjs';
 import { ApplicationError } from '../../../shared/contracts/errors.js';
-import { previewMessages } from '../../../shared/policies/history-preview.js';
 import { sessionTrustAllTools } from '../../../shared/policies/settings.js';
-import { expertLimits, expertTaskActive } from '../../../shared/contracts/expert.js';
+import { expertLimits } from '../../../shared/contracts/expert.js';
 import { expertKey, expertMessage, resolveExpert } from '../../domain/expert-directory.mjs';
-
-const warn = error => console.error('专家任务处理失败', error.message);
 
 // A timed-out wait must detach even if the expert keeps working for hours.
 function waitForJob(job) {
@@ -21,87 +19,63 @@ function waitForJob(job) {
   });
 }
 
-// This map owns only delegation handles. SessionRunner owns execution and terminal status.
 export function createExpertJobs(deps) {
-  const { sessions, conversations, lifecycle, runner, startAcp, prompt, steer, cancelTask, saveConversations } = deps;
-  const jobs = new Map();
-  let closing = false, cleanup;
+  const { sessions, lifecycle, steer } = deps;
+  const dispatch = createExpertDispatch(deps);
+  const { active, handles, snapshot, current } = dispatch;
+  const independent = createIndependentStop(deps, active);
   const { visible, directory } = sessions;
-  function ensureIdle(id, worker) {
-    const work = worker.workState;
-    // A queue reservation owns the slot before the runner gets the prompt.
-    if (lifecycle.sessionBusy(id, worker.sessionId) || work?.queue?.length || work?.queueRunning || work?.queueSteering) {
-      throw new ApplicationError('专家会话正在工作或有待发队列，请稍后再试');
+  function summary(item) {
+    const role = sessions.summary(item);
+    const { capabilities, available } = role;
+    const { worker, profile } = item;
+    let steerJobId;
+    if (available && !worker.mainBot && capabilities.steer && !capabilities.queueOnly &&
+        !lifecycle.isLocked(profile.id, worker.sessionId)) {
+      const job = active.get(worker);
+      if (!job) steerJobId = independent.running(item)?.jobId;
+      else if (snapshot(worker, capabilities).canSteer) steerJobId = job.record.jobId;
     }
-  }
-  function current(job) {
-    const { entry, id, worker, target } = job;
-    return jobs.get(worker) === job && entry.mainBot && visible(id, entry) && visible(target.id, worker) &&
-      sessionTrustAllTools(entry) && sessionTrustAllTools(worker) && !worker.mainBot;
-  }
-  function snapshot(worker, capabilities) {
-    const job = jobs.get(worker);
-    const result = { role: worker.title, ...worker.expertTask, capabilities };
-    if (job?.task) {
-      result.status = job.stopped && job.task.status === 'running' ? 'stopping' : job.task.status;
-      result.progress = promptProgress(worker, job.offset);
+    if (steerJobId) {
+      role.startBlocked = role.blocked;
+      delete role.blocked;
     }
-    result.canCancel = !!job && !job.stopped && current(job) && ['starting', 'running'].includes(result.status);
-    result.canSteer = result.canCancel && result.status === 'running' && capabilities?.steer === true && !!deps.activePrompt(worker);
-    return result;
+    return { ...role, canSteer: !!steerJobId, canDispatch: role.canStart || !!steerJobId,
+      ...(steerJobId && { steerJobId }), ...(available && worker.workState?.queueEnabled === false && { queuePaused: true }) };
   }
-  function assertLive(job) {
-    if (closing || job.stopped || !current(job)) throw new ApplicationError('任务已撤销');
-  }
-  async function run(job, text) {
-    const { worker, record, target } = job;
-    try {
-      await saveConversations();
-      assertLive(job);
-      await lifecycle.exclusive(target.id, () => {
-        assertLive(job);
-        ensureIdle(target.id, worker);
-        return startAcp(target);
-      }, { sessionId: worker.sessionId });
-      assertLive(job);
-      ensureIdle(target.id, worker);
-      job.offset = worker.events.length;
-      job.task = prompt(target, worker.sessionId, { text, requestId: record.jobId }, true);
-      record.status = job.task.status;
-      await job.task.promise;
-      const messages = previewMessages(worker.events.slice(job.offset), { includeToolDetails: false });
-      const output = messages.filter(m => m.role === 'assistant').map(m => m.text).join('\n');
-      record.output = output.slice(-16000);
-      if (output.length > 16000) record.truncated = true;
-    } catch (error) {
-      if (!job.task) record.status = job.stopped ? 'cancelled' : 'failed';
-      record.error = error.message;
-    } finally {
-      if (job.task) record.status = job.task.status;
-      record.finishedAt = job.task?.finishedAt ?? Date.now();
-      jobs.delete(worker);
-      for (const finish of job.waiters) finish();
-      await saveConversations().catch(warn);
+  async function insert(item, input, valid) {
+    const state = summary(item);
+    if (!state.canSteer || state.steerJobId !== input.jobId) {
+      if (state.capabilities.queueOnly) throw new ApplicationError('当前模型忙时只接受主 Bot 排队');
+      if (state.capabilities.steer === false) throw new ApplicationError('当前 CLI 不支持主 Bot 插话，请使用排队');
+      throw new ApplicationError('当前回复已变化或尚未就绪，请通过 tasks 重新核对');
     }
-  }
-  async function stop(job) {
-    job.stopped = true;
-    if (!job.task) job.record.status = 'stopping';
-    if (job.task?.status === 'running' && !job.cancelling) {
-      job.cancelling = true;
-      try { await cancelTask(job.target.id, job.worker.sessionId, job.record.jobId); }
-      finally { job.cancelling = false; }
-    }
+    const result = await steer(item.profile, { sessionId: item.worker.sessionId, text: expertMessage(input.text, expertLimits.steer) },
+      () => valid() && summary(item).steerJobId === input.jobId, true);
+    if (result.status >= 400) throw new ApplicationError(result.value.error);
   }
   async function command(id, entry, input, turn, checkTurn) {
-    if (closing) throw new ApplicationError('服务正在关闭');
+    if (dispatch.closing()) throw new ApplicationError('服务正在关闭');
     sessions.check(id, entry, turn);
     const { action, jobId } = input || {};
     const owner = expertKey(id, entry.sessionId);
-    if (action === 'list') return Array.from(directory(entry), sessions.summary);
+    if (action === 'list') return Array.from(directory(entry), summary);
     const rows = [...directory(entry)];
-    if (action === 'tasks') return expertTasks(deps, rows, input, jobs);
-    if (['start', 'describe', 'history', 'edit'].includes(action)) {
+    if (action === 'settings' || action === 'set') {
+      if (action === 'set' && !turn) throw new ApplicationError('仅主 Bot 当前轮可修改输入栏设置');
+      const item = input.expertId === 'self' ? sessions.self(id, entry) : resolveExpert(rows, input);
+      return deps.expertSettings.execute(item, input, () => {
+        checkTurn?.();
+        sessions.check(id, entry, turn);
+      }, turn);
+    }
+    if (action === 'tasks') return expertTasks(deps, rows, input, active, {
+      snapshot, summary, canStop: (worker, taskId) => independent.allowed(turn?.stop, worker, taskId),
+    });
+    if (action === 'status' && turn?.stopReceipt && turn.stopReceipt.jobId === jobId &&
+        (input.expertId === undefined || turn.stopReceipt.expertId === input.expertId)) return independent.status(turn.stopReceipt);
+    if (action === 'cancel' && turn?.stop && !handles.has(jobId)) return independent.request(turn, input, checkTurn);
+    if (['start', 'queue', 'describe', 'history', 'edit'].includes(action)) {
       // The manager can inspect and edit its identity, never delegate to itself.
       const self = input.expertId === 'self' && (action === 'describe' || action === 'edit');
       const item = self ? sessions.self(id, entry) : resolveExpert(rows, input);
@@ -114,70 +88,37 @@ export function createExpertJobs(deps) {
         if (!visible(target.id, worker) || !sessionTrustAllTools(worker)) throw new ApplicationError('专家会话已变化');
         return page;
       }
-      if (action === 'describe') return { ...sessions.summary(item), description: worker.description || '', workspace: worker.cwd };
-      const text = expertMessage(input.text, expertLimits.task);
-      if (jobs.has(worker) || lifecycle.isLocked(id, entry.sessionId) || lifecycle.isLocked(target.id, worker.sessionId)) {
-        throw new ApplicationError('专家或会话正在处理');
-      }
-      ensureIdle(target.id, worker);
-      const record = worker.expertTask = { owner, jobId: randomUUID(), status: 'starting', startedAt: Date.now(), text: text.slice(0, 300) };
-      const job = { id, entry, target, worker, record, turn, waiters: new Set() };
-      jobs.set(worker, job);
-      job.done = run(job, text);
-      return snapshot(worker, sessions.capabilities(item));
+      if (action === 'describe') return { ...summary(item), description: worker.description || '', workspace: worker.cwd };
+      return dispatch.submit(id, entry, item, input, turn, checkTurn);
     }
-    const match = jobId && rows.find(row => row.worker.expertTask?.jobId === jobId && row.worker.expertTask.owner === owner);
-    if (!match) throw new ApplicationError('任务不属于当前主 Bot 或已被后续任务替代');
+    // A steer joins an existing independent turn. It never grants ownership
+    // or an implicit stop, and cannot fall back to a new prompt or queue.
+    if (action === 'steer' && input.expertId && jobId && !handles.has(jobId)) {
+      const item = resolveExpert(rows, input);
+      const reply = independent.running(item);
+      if (!reply || reply.jobId !== jobId) throw new ApplicationError('任务不属于该会话当前独立回复');
+      await insert(item, input, () => independent.running(item)?.prompt === reply.prompt);
+      checkTurn?.();
+      sessions.check(id, entry, turn);
+      return { expertId: input.expertId, jobId, source: 'independent', status: 'accepted', canCancel: false };
+    }
+    const match = typeof jobId === 'string' && jobId && rows.find(row => dispatch.find(row.worker, jobId, owner));
+    if (!match || (input.expertId !== undefined && input.expertId !== expertKey(match.profile.id, match.worker.sessionId))) throw new ApplicationError('任务不属于当前主 Bot 或已过期');
     const { profile, worker } = match;
     if (!sessionTrustAllTools(worker)) throw new ApplicationError('专家会话未开启跳过审核');
-    const job = jobs.get(worker);
+    const job = handles.get(jobId), record = dispatch.find(worker, jobId, owner);
+    if (action === 'cancel' && input.queuedOnly && record.status !== 'queued') throw new ApplicationError('任务已出队，请先核对进度');
     if (action === 'wait' && job) await waitForJob(job);
-    else if (action === 'cancel' && job) await stop(job);
+    else if (action === 'cancel' && job && snapshot(worker, sessions.capabilities(match), record).canCancel) await dispatch.stop(job);
     else if (action === 'steer') {
       if (job?.task?.status !== 'running' || job.stopped) throw new ApplicationError('专家当前未在回复');
-      const state = snapshot(worker, sessions.capabilities(match));
-      if (!state.canSteer) throw new ApplicationError(state.capabilities.steer === false
-        ? '当前 CLI 不支持主 Bot 插话，请等待任务结束后再派发补充要求'
-        : '专家尚未就绪，请先通过 status 查看 canSteer');
-      const result = await steer(job.target, { sessionId: worker.sessionId, text: expertMessage(input.text, expertLimits.steer) },
-        () => current(job) && !job.stopped && job.task.status === 'running', true);
-      if (result.status >= 400) throw new ApplicationError(result.value.error);
+      await insert(match, input, () => current(job) && !job.stopped);
     } else if (!['status', 'wait', 'cancel'].includes(action)) throw new ApplicationError('未知专家操作');
     checkTurn?.();
     sessions.check(id, entry, turn);
-    if (!visible(profile.id, worker) || !sessionTrustAllTools(worker) || worker.expertTask?.jobId !== jobId) throw new ApplicationError('任务已变化');
-    return snapshot(worker, sessions.capabilities(match));
+    if (!visible(profile.id, worker) || !sessionTrustAllTools(worker)) throw new ApplicationError('任务已变化');
+    return snapshot(worker, sessions.capabilities(match), record);
   }
-  function endTurn(turn) {
-    for (const job of jobs.values()) if (job.turn === turn) void stop(job).catch(warn);
-  }
-  async function sweep() {
-    for (const job of jobs.values()) {
-      const turnLost = job.turn && runner.get(job.id, job.entry.sessionId, job.turn.taskId)?.status !== 'running';
-      if (job.stopped || !current(job) || turnLost) await stop(job).catch(warn);
-    }
-    let dirty = false;
-    for (const rows of conversations.values()) for (const entry of rows.values()) {
-      if (expertTaskActive(entry.expertTask?.status) && !jobs.has(entry)) {
-        Object.assign(entry.expertTask, { status: 'unconfirmed', finishedAt: Date.now(), error: '服务中断，未自动重发' });
-        dirty = true;
-      }
-    }
-    if (dirty) await saveConversations();
-  }
-  function retire(id, sid) {
-    for (const job of jobs.values()) if ((job.id === id && job.entry.sessionId === sid) ||
-      (job.target.id === id && job.worker.sessionId === sid)) void stop(job).catch(warn);
-  }
-  function shutdown() {
-    closing = true;
-    clearInterval(cleanup);
-    for (const job of jobs.values()) void stop(job).catch(warn);
-  }
-  async function settle() { await Promise.allSettled(Array.from(jobs.values(), job => job.done)); }
-  async function start() {
-    await sweep();
-    cleanup = setInterval(() => sweep().catch(warn), 30000).unref();
-  }
-  return { start, command, endTurn, snapshot, has: worker => jobs.has(worker), retire, shutdown, settle };
+  const { start, endTurn, has, retire, shutdown, settle, dispatchQueued } = dispatch;
+  return { captureStop: independent.capture, start, command, endTurn, snapshot, summary, has, retire, shutdown, settle, dispatchQueued };
 }

@@ -29,14 +29,25 @@
 }
 
 @property --top-fade { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --bottom-fade { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@keyframes scroll-bottom-fade { from { --bottom-fade: 28px; } to { --bottom-fade: 0px; } }
 @keyframes scroll-top-fade { to { --top-fade: 28px; } }
 @layer structure {
-/* Text scrolling out at the top fades instead of being cut; nothing fades at the very start. */
+/* Fade the content itself so the underlying panel and glass stay continuous. */
 .chat-transcript .messages,
 .settings-panels {
-  mask-image: linear-gradient(to bottom, transparent, var(--mask-opaque) var(--top-fade));
+  mask-image: linear-gradient(to bottom, transparent, var(--mask-opaque) var(--top-fade),
+    var(--mask-opaque) calc(100% - var(--bottom-fade)), transparent calc(100% - var(--fade-inset, 0px)));
   animation: scroll-top-fade linear both;
   animation-timeline: scroll(self);
   animation-range: 0 28px;
+}
+.settings-panels {
+  animation-name: scroll-top-fade, scroll-bottom-fade;
+  animation-range: 0 28px, calc(100% - 28px) 100%;
+}
+.chat-body:has(.scroll-to-bottom.is-visible) .chat-transcript .messages {
+  --bottom-fade: 40px;
+  --fade-inset: 12px;
 }
 }

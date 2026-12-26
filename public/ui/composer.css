@@ -70,7 +70,6 @@
 [data-tone="dark"] .composer-input .prompt-placeholder { color: var(--palette-amber-20); }
 .chat-body .composer { background: color-mix(in srgb,var(--green) var(--composer-tint),transparent); }
 .scroll-to-bottom {
-  --scroll-fade-bg: var(--tier-card, var(--panel));
   position: absolute;
   bottom: calc(100% + 1px);
   left: -1px;
@@ -84,7 +83,7 @@
   padding: 0 0 6px;
   border: 0;
   border-radius: 0;
-  background: linear-gradient(to bottom, transparent 0%, color-mix(in srgb, var(--scroll-fade-bg) 76%, transparent) 48%, var(--scroll-fade-bg) 100%);
+  background: transparent;
   color: var(--muted);
   font: var(--font-size-11)/1 var(--sans);
   letter-spacing: 0.02em;
@@ -94,10 +93,7 @@
   visibility: hidden;
   pointer-events: none;
   transform: translateY(4px);
-  transition: opacity var(--motion-fast) ease, transform var(--motion-fast) ease, visibility var(--motion-fast) ease, color var(--motion-fast) ease, background var(--motion-fast) ease;
-}
-html[data-glass="on"] .scroll-to-bottom {
-  --scroll-fade-bg: color-mix(in srgb, var(--tier-card, var(--panel)) var(--desktop-bg-opacity, 85%), transparent);
+  transition: opacity var(--motion-fast) ease, transform var(--motion-fast) ease, visibility var(--motion-fast) ease, color var(--motion-fast) ease;
 }
 .scroll-to-bottom.is-visible {
   opacity: 1;
@@ -107,7 +103,6 @@ html[data-glass="on"] .scroll-to-bottom {
 }
 .scroll-to-bottom.is-visible:hover {
   color: var(--text);
-  background: linear-gradient(to bottom, transparent 0%, color-mix(in srgb, var(--scroll-fade-bg) 82%, var(--green) 6%) 46%, color-mix(in srgb, var(--scroll-fade-bg) 90%, var(--green) 10%) 100%);
 }
 .scroll-to-bottom.is-visible:hover .lucide {
   transform: translateY(1.5px);

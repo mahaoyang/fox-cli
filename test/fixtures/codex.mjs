@@ -34,10 +34,28 @@ createInterface({input:process.stdin}).on('line',line=>{
     timer = setTimeout(complete, Number(process.env.FOX_FIXTURE_COMPACT_MS));
     return;
   }
+  const composer=p.input?.find(part=>part.text?.startsWith('test composer '));
+  if(composer) {
+    const ns=threads[threadId].dynamicTools.find(tool=>tool.name==='fox_experts');
+    const args=JSON.parse(composer.text.slice('test composer '.length));
+    const id=crypto.randomUUID();
+    toolReply={id,respond:result=>{event('item/completed',{threadId,item:{id:crypto.randomUUID(),type:'agentMessage',text:result.contentItems[0].text}});finish();}};
+    send({id,method:'item/tool/call',params:{threadId,turnId:turn.id,namespace:ns.name,tool:ns.tools[0].name,arguments:args}});
+    return;
+  }
   if(p.input?.some(part=>part.text==='read manager identity')) {
     const identity=p.input.find(part=>part.text?.startsWith('[Fox 主 Bot · 当前身份]'));
     event('item/completed',{threadId,item:{id:crypto.randomUUID(),type:'agentMessage',text:identity?.text.split('\n')[1] || 'missing identity'}});
     return finish();
+  }
+  const stop=p.input?.find(part=>part.text?.startsWith('[Fox 主 Bot]') && part.text.includes('本次可请求停止独立回复 '));
+  if(stop) {
+    const ns=threads[threadId].dynamicTools.find(tool=>tool.name==='fox_experts');
+    const {expertId,jobId}=JSON.parse(stop.text.split('本次可请求停止独立回复 ')[1].split('\n')[0]);
+    const id=crypto.randomUUID();
+    toolReply={id,respond:result=>{event('item/completed',{threadId,item:{id:crypto.randomUUID(),type:'agentMessage',text:result.contentItems[0].text}});finish();}};
+    send({id,method:'item/tool/call',params:{threadId,turnId:turn.id,namespace:ns.name,tool:ns.tools[0].name,arguments:{action:'cancel',expertId,jobId}}});
+    return;
   }
   const edit=p.input?.find(part=>part.text?.startsWith('[Fox 主 Bot]') && part.text.includes('本次可调用 edit '));
   if(edit) {

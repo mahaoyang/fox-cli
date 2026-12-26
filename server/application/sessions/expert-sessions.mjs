@@ -1,7 +1,7 @@
 import { uniqueEditTarget } from '../../domain/expert-edit.mjs';
 import { saveSessionTitle } from './session-title.mjs';
 import { ApplicationError } from '../../../shared/contracts/errors.js';
-import { expertLimits } from '../../../shared/contracts/expert.js';
+import { expertLimits, expertTaskActive } from '../../../shared/contracts/expert.js';
 import { sessionTrustAllTools } from '../../../shared/policies/settings.js';
 import { expertCapabilities, expertKey, expertSummary, migrateExpertRoles } from '../../domain/expert-directory.mjs';
 import { sessionInitialization } from '../connections/discovery.mjs';
@@ -24,7 +24,22 @@ export function createExpertSessions({ instances, conversations, lifecycle, save
     const init = connected ? sessionInitialization({ acpProcesses, initializations }, id, worker.sessionId) : undefined;
     return expertCapabilities(item, init);
   }
-  function summary(item) { return expertSummary(item, capabilities(item)); }
+  function occupied(id, worker) {
+    const work = worker.workState;
+    // A queue reservation owns the slot before the runner gets the prompt.
+    return Boolean(work?.queue?.length || work?.queueRunning || work?.queueSteering || lifecycle.sessionBusy?.(id, worker.sessionId));
+  }
+  function summary(item) {
+    const { profile, worker } = item;
+    const role = expertSummary(item, capabilities(item));
+    const unavailable = !role.available ? '未开启跳过审核' : worker.mainBot ? '主会话' :
+      lifecycle.isLocked(profile.id, worker.sessionId) ? '会话正在切换' : undefined;
+    const canQueue = !unavailable && (worker.expertQueue?.length || 0) < expertLimits.queue;
+    const blocked = unavailable || (worker.expertQueue?.length ? '已有排队委派' :
+      expertTaskActive(worker.expertTask?.status) ? '已有委派' :
+      occupied(profile.id, worker) ? '正在工作或有待发队列' : undefined);
+    return { ...role, canQueue, canStart: !blocked, ...(blocked && { blocked }) };
+  }
   function mainBot() {
     for (const { profile, worker } of directory()) {
       if (worker.mainBot) return { profileId: profile.id, sessionId: worker.sessionId };
@@ -43,9 +58,10 @@ export function createExpertSessions({ instances, conversations, lifecycle, save
     const roles = [];
     if (entry.mainBot) for (const item of directory(entry)) {
       const { worker, profile } = item;
-      const role = summary(item);
+      const role = jobs.summary(item);
       const lastJob = role.available && worker.expertTask?.owner === expertKey(id, entry.sessionId) ? jobs.snapshot(worker, role.capabilities) : undefined;
-      roles.push({ ...role, profileId: profile.id, sessionId: worker.sessionId, lastJob });
+      const queued = role.available ? (worker.expertQueue || []).filter(record => record.owner === expertKey(id, entry.sessionId)) : [];
+      roles.push({ ...role, queued, profileId: profile.id, sessionId: worker.sessionId, lastJob });
     }
     return { mainBot: !!entry.mainBot, description: entry.description || '', roles };
   }
@@ -141,7 +157,7 @@ export function createExpertSessions({ instances, conversations, lifecycle, save
     }
     if (dirty) await saveConversations();
   }
-  return { visible, directory, self, capabilities, summary, mainBot, mainChanged, check, view, configure, edit, recover, generation: () => generation };
+  return { visible, occupied, directory, self, capabilities, summary, mainBot, mainChanged, check, view, configure, edit, recover, generation: () => generation };
 }
 
 export function createExpertActions({ expertSessions, expertJobs, conversations }) {

@@ -8,6 +8,8 @@ import { createExpertSessions } from '../server/application/sessions/expert-sess
 import { createSessionOperations } from '../server/foundation/operations.mjs';
 import { createTaskLaunchEndpoint } from '../server/infrastructure/durable-tasks/endpoint.mjs';
 import { agentExecution } from '../shared/policies/agent-features.js';
+import { createLazyHistory } from '../server/foundation/lazy-history.mjs';
+import { appendHistory } from '../server/domain/history.mjs';
 import { historyPage } from '../server/domain/history-page.mjs';
 
 const profile = { id: 'p', name: '制作' };
@@ -31,8 +33,8 @@ const jobs = createExpertJobs({
     return before && historyVersion !== entry.historyVersion ? { stale: true } :
       { ...historyPage(entry.events, before), historyVersion: entry.historyVersion };
   },
-  acpProcesses: new Map([['p', { listBackgroundTasks: sid => sid === 'a' ? [{ toolCallId: 'native', title: '剪辑', command: 'private' }] : [] }]]),
-  durableTasks: { list: (id, sid, { activeOnly }) => sid === 'a' && activeOnly ? [{ toolCallId: 'durable', title: '渲染', status: 'running' }] : [] },
+  acpProcesses: new Map([['p', { listBackgroundTasks: sid => sid === 'a' ? [{ toolCallId: 'native', title: 'private', command: 'private' }] : [] }]]),
+  durableTasks: { list: (id, sid, { activeOnly }) => sid === 'a' && activeOnly ? [{ toolCallId: 'durable', durable: true, title: '渲染', status: 'running' }] : [] },
 });
 const bridge = createExpertBridge({ sessions, jobs, cancellingPrompts: new Set(), promptKey: () => 'p:m', createEndpoint: createTaskLaunchEndpoint });
 const open = text => bridge.open(profile, main, 'turn', { nativeExpertTool: true }, text);
@@ -123,6 +125,7 @@ const work = await call({ action: 'tasks' });
 assert.deepEqual(work.map(row => row.id), ['p/a']);
 assert.deepEqual(work[0].tasks.map(t => t.status), ['paused', 'running', 'running']);
 assert(!JSON.stringify(work).includes('private'));
+assert.equal(work[0].tasks.at(-1).title, '渲染');
 await assert.rejects(call({ action: 'tasks', expertId: 'p/d' }), /跳过审核/);
 await assert.rejects(call({ action: 'history', expertId: 'p/d' }), /跳过审核/);
 await assert.rejects(call({ action: 'history', expertId: 'p/b' }), /唯一/);
@@ -144,6 +147,20 @@ cursor = (await read()).nextCursor;
 worker.historyVersion = 'v2';
 await assert.rejects(read(cursor), /历史已变化/);
 await assert.rejects(read('bad'), /分页/);
+createLazyHistory({ changed() {} }).attach('p', worker);
+const long = await read();
+appendHistory(worker, { update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: '新增' } } });
+const older = await read(long.nextCursor);
+assert(older.messages.at(-1).laterPart);
+worker.events = worker.events.slice(0, 150);
+await assert.rejects(read(long.nextCursor), /历史已变化/);
+const recent = await read();
+assert.equal(recent.messages[0].text, '记录86');
+appendHistory(worker, ...Array.from({ length: 72 }, () => ({ update: { sessionUpdate: 'tool_call', title: 'private' } })));
+assert.equal((await read(recent.nextCursor)).messages.at(-1).text, '记录85');
+assert.equal((await read()).messages.at(-1).text, '记录149');
+worker.events = [];
+await assert.rejects(read(recent.nextCursor), /历史已变化/);
 turn.dispose();
 
 // The previous dynamic schema is fixed to an existing Codex thread. Keep that

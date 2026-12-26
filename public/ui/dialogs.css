@@ -361,6 +361,7 @@ html[data-glass-under] .chat-panel,
 .expert-dialog [data-roles], .expert-role { display: grid; gap: 10px; min-width: 0; }
 .expert-role { padding: 12px 0; border-top: 1px solid var(--line); }
 .expert-role > div { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.expert-role > [data-actions] { flex-wrap: wrap; justify-content: flex-end; }
 .expert-role input { min-width: 0; }
 .expert-role button { flex: none; }
 .expert-dialog .expert-role [hidden], .expert-role :is(output, small):empty { display: none; }

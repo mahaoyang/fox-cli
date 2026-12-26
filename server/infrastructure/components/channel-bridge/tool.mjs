@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { normalizeChannelMount } from '../../../../shared/contracts/channel-mount.js';
+import { normalizeChannelMount, CHANNEL_TOOLS, MAX_CHANNEL_PLAYLISTS } from '../../../../shared/contracts/channel-mount.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { writeAtomic } from '../../persistence/atomic-file.mjs';
@@ -157,9 +157,41 @@ export function describeChannelMount(DATA, channel, previousSignature = '', opti
   return lines.join('\n');
 }
 
-export function createChannelMountAdapter(DATA, options) {
+// Project only public identifiers and labels. Never forward the channel
+// service status, which also contains proxy and authorization information.
+export function createChannelMountAdapter(DATA, options, service) {
+  async function choices(field, current) {
+    if (field === 'channel') {
+      const { channels, installError } = await service.getStatus();
+      if (installError) throw new Error('频道工具未就绪');
+      return channels.filter(ch => !['archived', 'disconnected'].includes(ch.status))
+        .map(ch => ({ id: ch.id || ch.channel_id, name: ch.name || ch.channel_id }));
+    }
+    if (!current) throw new Error('请先关联频道');
+    const { playlists } = await service.listPlaylists(current.channelId);
+    return playlists.map(pl => ({ id: pl.id, title: pl.title || pl.id }));
+  }
+  async function select(field, text, current, tools, selected) {
+    if (field === 'channel') {
+      if (text === current?.channelId) return current;
+      const channel = text && (await choices(field)).find(ch => ch.id === text);
+      if (text && !channel) throw new Error('请选择可用频道');
+      if (!!channel !== !!current) for (const tool of tools) {
+        if (!CHANNEL_TOOLS.includes(tool.id) && !CHANNEL_TOOLS.includes(tool.name)) continue;
+        if (!channel) selected.delete(tool.id);
+        else if (tool.exists !== false) selected.add(tool.id);
+      }
+      return channel ? { channelId: channel.id, channelName: channel.name, playlists: [] } : null;
+    }
+    if (!current) throw new Error('请先关联频道');
+    const ids = new Set(text ? text.split(',').map(id => id.trim()) : []);
+    const playlists = ids.size ? (await choices(field, current)).filter(pl => ids.has(pl.id)) : [];
+    if (ids.size > MAX_CHANNEL_PLAYLISTS || playlists.length !== ids.size) throw new Error('播放列表无效或过多');
+    return { ...current, playlists };
+  }
   return {
     normalize: normalizeChannelMount,
+    composer: { fields: ['channel', 'playlists'], choices, select },
     signature: (context, previous = '') => {
       const channel = normalizeChannelMount(context);
       if (channel) return `${channel.channelId}|${playlistKey(channel.playlists)}`;

@@ -8,7 +8,7 @@ import { copySettings } from '../../domain/creation-settings.mjs';
 import { normalizeMountsPatch } from '../../domain/session-mounts.mjs';
 import { applyComposerDraft, linkedSessionMembers } from '../../domain/conversation-draft.mjs';
 
-export function createSessionEditActions({ mountContexts, save, lifecycle, conversations, instances, saveConversations, sanitize, publish, publishTitle, queueService }) {
+export function createSessionEditActions({ expertBridge, mountContexts, save, lifecycle, conversations, instances, saveConversations, sanitize, publish, publishTitle, queueService }) {
   return async ({ operation: command, input = {}, id, item }) => {
       if (command === 'session-title') {
         const data = input, entry = conversations.get(id)?.get(data.sessionId);
@@ -59,6 +59,7 @@ export function createSessionEditActions({ mountContexts, save, lifecycle, conve
         if (value.mounts && typeof value.mounts === 'object' && !Array.isArray(value.mounts)) {
           clean.mounts = normalizeMountsPatch(value.mounts, target.workState?.mounts, mountContexts);
         }
+        if (target.mainBot && clean.queue) expertBridge?.stageQueue(id, target, clean.queue);
         target.workState = { ...target.workState, ...clean, revision: (target.workState?.revision || 0) + 1 };
         const changedProfiles = new Set();
         if (target.handoffGroup && ('draft' in clean || 'annotations' in clean)) {

@@ -23,3 +23,7 @@ export function normalizeChannelMount(value) {
   }
   return { channelId, channelName: text(value.channelName) || channelId, playlists: [...playlists.values()] };
 }
+
+// The production tools a channel session needs. Picking a channel switches them on and
+// clearing it switches them off; their own switches stay free in between.
+export const CHANNEL_TOOLS = ['builtin:compshare-cli', 'builtin:xiangongyun', 'builtin:fish-audio', 'builtin:elevenlabs', 'builtin:media-postprocess', 'video-studio', 'assets-downloader', 'demo-recorder', 'local:github-radar'];

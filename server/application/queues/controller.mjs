@@ -11,7 +11,7 @@ const STEER_RETRY_MS = 700, STEER_RETRY_LIMIT = 8;
 
 // Queue execution has one owner on the server. No browser callback consumes entries.
 export function createQueueService({
-  editLeaseMs = 180_000, cliThreshold = () => 80, steer, runner, instances, conversations, lifecycle,
+  onIdle, editLeaseMs = 180_000, cliThreshold = () => 80, steer, runner, instances, conversations, lifecycle,
   modelService, compactService, promptService, sessionService, rpc, operation = () => undefined,
   saveConversations, publish, reconnectSession, startAcp,
   modeService = createModeService({ runner, conversations, lifecycle, reconnectSession, rpc }),
@@ -208,6 +208,27 @@ export function createQueueService({
     const control = controllers.get(keyFor(id, sid));
     if (control?.pendingAutoCompact?.waitingFor === 'usage') scheduleCompaction(control.pendingAutoCompact.task, control);
   }
+  // Explicit bot queues never enter the user batch or automatic steer path.
+  // Offer a slot only after normal work, including reservations, has drained.
+  function notifyWork(id, sid, modelChanged) {
+    const control = state(id, sid);
+    if (modelChanged) control.modelRequest = control.entry.workState?.pendingModelOptions;
+    emit(id, sid);
+    if (modelChanged) requestIdle(id, sid);
+  }
+  function requestIdle(id, sid) {
+    if (!onIdle) return;
+    const entry = get(id, sid);
+    if (!entry || entry.archivedAt || (!entry.expertQueue?.length && !controllers.get(keyFor(id, sid))?.modelRequest)) return;
+    const control = state(id, sid);
+    const work = entry.workState;
+    if (!control.enabled || control.draining || control.steering || runner.busy(id, sid) ||
+        work?.queue?.length || work?.queueRunning || work?.queueSteering) return;
+    if (lifecycle.isLocked(id, sid)) return waitForLifecycle(id, sid, control);
+    if (work?.pendingModelOptions && (control.modelRequest === work.pendingModelOptions || entry.expertQueue?.length)) {
+      void drain(id, sid, control);
+    } else if (entry.expertQueue?.length) onIdle(entry);
+  }
   function taskChanged(task) {
     if (task.status === 'running') return;
     const entry = get(task.profileId, task.sessionId);
@@ -222,7 +243,8 @@ export function createQueueService({
     if (!control || scheduleCompaction(task, control)) return;
     // A CLI terminal result is not a user stop. Only the explicit stop action
     // records that intent; all other results hand off to the next pending item.
-    if (!control.enabled || control.draining || !get(task.profileId, task.sessionId)?.workState?.queue?.length) return;
+    if (!control.enabled || control.draining) return;
+    if (!entry.workState?.queue?.length) return requestIdle(task.profileId, task.sessionId);
     queueMicrotask(() => { void drain(task.profileId, task.sessionId, control); });
   }
   async function steerPending(item, sid, entry, control) {
@@ -249,7 +271,7 @@ export function createQueueService({
       if (!canSend()) return;
       let response;
       try {
-        response = await steer(item, { sessionId: sid, text: command.text }, canSend);
+        response = await steer(item, { sessionId: sid, text: command.text }, canSend, false, command);
       } catch (error) {
         response = { value: { error: error.message } };
       }
@@ -301,6 +323,7 @@ export function createQueueService({
       if (owns(id, sid, control)) {
         emit(id, sid);
         if (control.enabled && entry.workState.queue?.length) void drain(id, sid, control);
+        else requestIdle(id, sid);
       }
     }
   }
@@ -326,6 +349,22 @@ export function createQueueService({
         }
         const first = entry.workState?.queue?.[0];
         if (!first) {
+          const choice = entry.workState?.pendingModelOptions;
+          if (choice && (control.modelRequest === choice || entry.expertQueue?.length)) {
+            control.modelRequest = null;
+            try {
+              if (entry.disconnected) {
+                await startAcp(item);
+                if (!owns(id, sid, control) || !control.enabled) break;
+                await reconnectSession(id, entry);
+              }
+              if (!owns(id, sid, control) || !control.enabled || lifecycle.isLocked(id, sid)) break;
+              await applyPending(item, sid, entry);
+            } catch (error) {
+              if (entry.workState.pendingModelOptions === choice) entry.workState.pendingModelOptions = null;
+              publish(id, 'queue-attention', { sessionId: sid, message: '切换设置失败：' + error.message });
+            }
+          }
           if (control.pauseReason === 'attachment') control.pauseReason = null;
           break;
         }
@@ -407,6 +446,7 @@ export function createQueueService({
         emit(id, sid);
         // Keep the controller through persistence so a concurrent resume can reuse it.
         const next = entry.workState?.queue?.[0];
+        if (!next) requestIdle(id, sid);
         const waitingForAttachment = control.pauseReason === 'attachment' && hasPendingAttachments(next?.text);
         if (item && control.enabled && next && !entry.archivedAt && !editingNext(control, entry) && !waitingForAttachment && !runner.busy(id, sid)) {
           if (unavailable || lifecycle.isLocked(id, sid)) waitForLifecycle(id, sid, control);
@@ -446,5 +486,5 @@ export function createQueueService({
     }
     return queues;
   }
-  return { start, requireSession, workChanged, saveControl: persist, resume, pause, pauseProfile, finishEditing, renewEditing, snapshot, taskChanged, contextChanged, busy, forget, list, getTask };
+  return { start, requireSession, notifyWork, requestIdle, workChanged, saveControl: persist, resume, pause, pauseProfile, finishEditing, renewEditing, snapshot, taskChanged, contextChanged, busy, forget, list, getTask };
 }

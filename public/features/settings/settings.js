@@ -248,11 +248,32 @@ export function initSettings({ onProfilesImported = () => {} } = {}) {
     if (!on) $('#session-tools-modal')?.classList.add('hidden');
     window.dispatchEvent(new CustomEvent('fox:video-tools-changed', { detail: { enabled: on } }));
   }
-  applyVideoTools(browserPreference('video-tools', '0') === '1');
-  videoToolsToggle?.addEventListener('change', () => {
-    const on = Boolean(videoToolsToggle.checked);
-    rememberBrowserPreference('video-tools', on ? '1' : '0');
-    applyVideoTools(on);
+  // Migrate the browser-only preference once. The backend owns this switch
+  // so it also bounds what the manager can discover and change.
+  const localVideo = browserPreference('video-tools', '0') === '1';
+  function showVideoSetting(enabled) {
+    rememberBrowserPreference('video-tools', enabled ? '1' : '0');
+    applyVideoTools(enabled);
+  }
+  applyVideoTools(localVideo);
+  let changed = false;
+  void api('/api/settings').then(async ({ settings }) => {
+    if (changed) return;
+    if (typeof settings.videoTools === 'boolean') showVideoSetting(settings.videoTools);
+    else await api('/api/settings', 'PATCH', { videoTools: localVideo });
+  }).catch(error => toast(error));
+  window.addEventListener('storage', event => {
+    if (event.key === 'fox:ui:video-tools') applyVideoTools(event.newValue === '1');
+  });
+  videoToolsToggle?.addEventListener('change', async () => {
+    changed = true;
+    videoToolsToggle.disabled = true;
+    const on = videoToolsToggle.checked;
+    try {
+      await api('/api/settings', 'PATCH', { videoTools: on });
+      showVideoSetting(on);
+    } catch (error) { videoToolsToggle.checked = !on; toast(error); }
+    finally { videoToolsToggle.disabled = false; }
   });
 
   async function renderTemplates(preloadedSettings) {

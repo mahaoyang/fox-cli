@@ -1,12 +1,8 @@
 import { esc } from '../../ui/dom.js';
-import { channelPlaylistId, MAX_CHANNEL_PLAYLISTS, normalizeChannelMount } from '../../../shared/contracts/channel-mount.js';
+import { CHANNEL_TOOLS, channelPlaylistId, MAX_CHANNEL_PLAYLISTS, normalizeChannelMount } from '../../../shared/contracts/channel-mount.js';
 import { api } from '../../core/api.js';
 import { channelAvatar } from './channel-avatar.js';
 import { mountChannelControls } from './channel-view.js';
-
-// The production tools a channel session needs. Picking a channel switches them on and
-// clearing it switches them off; their own switches stay free in between.
-const CHANNEL_TOOLS = ['builtin:compshare-cli', 'builtin:xiangongyun', 'builtin:fish-audio', 'builtin:elevenlabs', 'builtin:media-postprocess', 'video-studio', 'assets-downloader', 'demo-recorder', 'local:github-radar'];
 
 export function bindChannelMount({ $, toast, currentKey, persistCurrentMounts, linkTools, captureView, isBusy }) {
   mountChannelControls();

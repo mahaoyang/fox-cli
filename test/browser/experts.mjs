@@ -59,9 +59,27 @@ try {
   await menu(sessionId, '专家调度');
   await dialog.getByText('Antigravity · 不支持主 Bot 插话').waitFor();
   assert(await dialog.getByRole('button', { name: '插话' }).isDisabled());
+  assert(await dialog.getByRole('button', { name: '排队' }).isEnabled());
   assert(await dialog.getByRole('button', { name: '停止' }).isVisible());
+  await page.route('**/experts?*', async route => {
+    const response = await route.fetch(), json = await response.json();
+    Object.assign(json.roles[0], { canStart: false, blocked: '正在工作或有待发队列' });
+    await route.fulfill({ response, json });
+  }, { times: 1 });
+  await dialog.getByText('正在工作或有待发队列').waitFor();
+  assert(await dialog.getByRole('button', { name: '主 Bot 派发' }).isDisabled());
+  assert(await dialog.getByRole('button', { name: '停止' }).isHidden());
   await dialog.getByText('模拟测试 · 支持主 Bot 插话').waitFor();
+  await dialog.locator('[data-send]:enabled').waitFor();
   await dialog.getByText('负责视频剪辑', { exact: false }).waitFor();
+  const queue = action => api('instances/' + expert.id + '/queue', { sessionId: worker.sessionId, action });
+  await queue('pause');
+  await dialog.getByLabel('任务或插话').fill('稍后再检查');
+  await dialog.locator('[data-queue]').click();
+  await dialog.getByText('排队中 · 稍后再检查', { exact: false }).first().waitFor();
+  await dialog.getByRole('button', { name: '撤回' }).click();
+  await dialog.locator('[data-pending] button').waitFor({ state: 'detached' });
+  await queue('resume');
   await dialog.getByLabel('任务或插话').fill('检查分镜');
   await dialog.getByText('主 Bot 派发').click();
   await dialog.getByText('打开会话').waitFor();

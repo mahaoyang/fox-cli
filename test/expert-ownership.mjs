@@ -22,7 +22,7 @@ const sessions = createExpertSessions({
 });
 const started = Promise.withResolvers(), turn = Promise.withResolvers();
 const jobs = createExpertJobs({
-  sessions, conversations, lifecycle, runner, startAcp() {}, saveConversations,
+  sessions, conversations, lifecycle, runner, startAcp() {}, saveConversations, requestIdle() {},
   prompt(target, sid, { requestId }) {
     return runner.start(target.id, sid, 'prompt', () => {
       started.resolve();
@@ -51,7 +51,16 @@ await jobs.command('p', main, { action: 'cancel', jobId });
 await jobs.settle();
 assert.equal(jobs.snapshot(worker).status, 'unconfirmed');
 assert.equal(jobs.has(worker), false);
+const enqueue = (text, owner) => jobs.command('p', main, { action: 'queue', role: 'c', text }, owner);
+const first = await enqueue('本轮委派', grant);
+const second = await enqueue('面板委派');
+jobs.endTurn(grant);
+assert.equal((await jobs.command('p', main, { action: 'wait', jobId: first.jobId })).status, 'cancelled');
+assert.deepEqual(worker.expertQueue.map(row => row.jobId), [second.jobId]);
+assert.equal((await jobs.command('p', main, { action: 'status', jobId: second.jobId })).position, 1);
 await assign(replacement);
+assert.equal(worker.expertQueue, undefined);
+assert.equal(jobs.has(worker), false);
 await assign(main);
 await assert.rejects(jobs.command('p', main, { action: 'list' }, grant), /失效/);
 assert.deepEqual(published.map(value => value.sessionId), ['a', 'b', 'a']);
