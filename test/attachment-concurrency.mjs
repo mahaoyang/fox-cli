@@ -1,3 +1,5 @@
+import { clipboardImage } from './fixtures/clipboard-image.mjs';
+import { readAttachmentToken } from '../shared/contracts/attachment.js';
 import { listAttachments } from '../server/infrastructure/files/attachment-library.mjs';
 import { readJson, writeJson } from '../server/infrastructure/persistence/json.mjs';
 import assert from 'node:assert/strict';
@@ -50,7 +52,11 @@ try {
   const a = await api(route + '/sessions', {}), b = await api(route + '/sessions', {});
   await api(route + '/prompt', { sessionId: a.sessionId, text: 'background turn', queued: true, async: true, requestId: 'attachment-background' });
   const endpoint = sid => route + '/files?sessionId=' + encodeURIComponent(sid);
-  const payload = { name: 'note.txt', data: Buffer.from('attachment content').toString('base64') };
+  await assert.rejects(api(endpoint(b.sessionId), { name:'note.txt', data:'YWJj' }), /原件路径/);
+  const payload = clipboardImage('same.png');
+  await assert.rejects(api(endpoint(b.sessionId), { ...payload, hash:'0'.repeat(64) }), /哈希校验/);
+  await assert.rejects(api(endpoint(b.sessionId), { ...payload, hash:undefined }), /内容哈希/);
+  await assert.rejects(api(endpoint(b.sessionId), { ...payload, name:'text.txt' }), /有效格式/);
   const [first, second, own] = await Promise.all([
     api(endpoint(b.sessionId), payload), api(endpoint(b.sessionId), payload), api(endpoint(a.sessionId), payload),
   ]);
@@ -60,6 +66,17 @@ try {
   assert.ok(state.activeSessionIds.includes(a.sessionId), 'uploads complete before background turn finishes');
   assert.equal(state.sessionId, b.sessionId, 'upload never changes selection');
   await api(route + '/cancel', { sessionId: a.sessionId });
+  const probe = { ...payload, name:'renamed.png', data:undefined };
+  assert.equal((await api(endpoint(b.sessionId),probe)).token,first.token);
+  const original = readAttachmentToken(first.token).path;
+  const edited = Buffer.from(payload.data,'base64');
+  edited[edited.length - 1] ^= 1;
+  await fs.writeFile(original,edited);
+  assert.equal((await api(endpoint(b.sessionId),probe)).missing,true);
+  const fresh = await api(endpoint(b.sessionId),payload);
+  assert.notEqual(fresh.token,first.token);
+  assert.deepEqual(await fs.readFile(original),edited);
+  assert.deepEqual(await fs.readFile(readAttachmentToken(fresh.token).path),Buffer.from(payload.data,'base64'));
   console.log('PASS: per-session attachment storage, structural barriers, concurrent deduplication and uploads during replies');
 } finally {
   server.kill(); await once(server, 'exit'); await fs.rm(directory, { recursive: true, force: true });

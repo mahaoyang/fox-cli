@@ -4,7 +4,6 @@ export default Object.freeze({
   inlineTextBytes: 64 * 1024,
   inlineImageBytes: 10 * 1024 * 1024,
   maxImages: Infinity,
-  preferLocalImagePath: false,
   pathFallbackUploadBytes: 64 * 1024,
   uploadBytes: 10 * 1024 * 1024,
   maxMappedFiles: 20,

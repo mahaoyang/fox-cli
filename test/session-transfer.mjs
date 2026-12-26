@@ -1,3 +1,4 @@
+import { clipboardImage } from './fixtures/clipboard-image.mjs';
 import { readCompactedRollout } from '../server/infrastructure/providers/codex-rollout-transfer.mjs';
 import { referencePathExists } from '../server/infrastructure/files/paths.mjs';
 import { createTransferReferenceResolver } from '../server/application/sessions/transfer-references.mjs';
@@ -97,7 +98,7 @@ try {
   await fs.writeFile(path.join(session.entry.cwd, 'project.txt'), 'project data');
   await api(`/api/instances/${a.id}/queue`, { sessionId: session.sessionId, action: 'pause' });
   await api(`/api/instances/${a.id}/work-state`, { sessionId: session.sessionId, value: { draft: 'draft', queue: [{ id: 'q', text: 'next' }] } }, 'PATCH');
-  const historyFile=await api(`/api/instances/${a.id}/files?sessionId=${encodeURIComponent(session.sessionId)}`,{name:'history.txt',data:Buffer.from('OLD ATTACHMENT BODY').toString('base64')});
+  const historyFile=await api(`/api/instances/${a.id}/files?sessionId=${encodeURIComponent(session.sessionId)}`,clipboardImage('history.png'));
   await api(`/api/instances/${a.id}/prompt`, { sessionId: session.sessionId, text: '迁移测试，请记住项目文件 '+historyFile.token });
   const transferred = await api(`/api/instances/${a.id}/transfer`, { sessionId: session.sessionId, targetId: b.id });
   const state = await api('/api/state', null, 'GET');
@@ -109,7 +110,7 @@ try {
   const loaded = await api(`/api/instances/${b.id}/select-session`, { sessionId: transferred.sessionId, connect: true });
   assert.equal(loaded.sessionId, transferred.sessionId);
   assert.ok(loaded.continuation.includes(result.files[historyFile.token].path));
-  assert.doesNotMatch(loaded.continuation,/OLD ATTACHMENT BODY/);
+  assert.ok(!loaded.continuation.includes(clipboardImage('history.png').data));
   const historicUser=loaded.events.find(packet=>(packet.update||packet).sessionUpdate==='user_message_chunk');
   assert.ok(historicUser.historyText.includes(result.files[historyFile.token].path));
   assert.doesNotMatch(historicUser.historyText,/⟦/);

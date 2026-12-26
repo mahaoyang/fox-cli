@@ -1,3 +1,4 @@
+import { clipboardImage } from './fixtures/clipboard-image.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -86,7 +87,7 @@ try {
   const profile = (await api('/api/instances', { name: 'Attachments', provider: 'kiro', simulation: true })).instance;
   const base = `/api/instances/${profile.id}`;
   const session = await api(base + '/sessions', {});
-  const image = await api(`${base}/files?sessionId=${session.sessionId}`, { name: 'sample.png', data: Buffer.from([137,80,78,71,13,10,26,10]).toString('base64') });
+  const image = await api(`${base}/files?sessionId=${session.sessionId}`, clipboardImage('sample.png'));
   const imagePath = readAttachmentToken(image.token).path;
   const next = await api(base + '/clear', { sessionId: session.sessionId });
   await fs.stat(imagePath);

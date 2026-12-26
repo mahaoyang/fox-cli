@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { acquireBrowser } from './fox-fixture.mjs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -90,10 +91,25 @@ try {
  const input=page.locator('#prompt-input');await input.fill('before  after');await input.evaluate(el=>el.setSelectionRange(7,7));
  assert.equal(await page.locator('.prompt-attach').count(),0);
  const uploadedFile = name => page.waitForResponse(response => response.url().includes('/files?') && response.request().method() === 'POST' && response.request().postDataJSON()?.name === name && response.request().postDataJSON()?.data).then(response => response.json());
- const noteUpload = uploadedFile('note.md');
+ const originals = path.join(dir,'Downloads with spaces 原件');
+ await fs.mkdir(originals);
+ const source = name => path.join(originals, name);
+ const originalToken = name => `⟦路径:${encodeURIComponent(source(name))}⟧`;
+ await fs.writeFile(source('note.md'),'file contents');
+ await fs.writeFile(source('drop.txt'),'dropped body');
+ const uploads = [];
+ const trackOriginals = request => { if(request.method()==='POST' && request.url().includes('/files?')) uploads.push(request.postDataJSON()); };
+ page.on('request',trackOriginals);
+ await input.evaluate(el=>{
+   const data=new DataTransfer();
+   data.items.add(new File(['no original'],'missing.txt',{type:'text/plain'}));
+   el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));
+ });
+ await page.locator('#toast').filter({hasText:'无法获取原件路径'}).waitFor();
+ assert.equal(await input.evaluate(el=>el.value),'before  after');
+ await page.evaluate(dir=>{window.foxDesktop={pathForFile:file=>dir+'/'+file.name};},originals);
+ const noteToken = originalToken('note.md');
  await input.evaluate(el=>{const data=new DataTransfer();data.items.add(new File(['file contents'],'note.md',{type:'text/markdown'}));el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));});
- const { token: noteToken } = await noteUpload;
- assert.ok(noteToken);
  await page.waitForFunction(token=>document.querySelector('#prompt-input').value===`before ${token} after`, noteToken);
  assert.equal(await input.evaluate(el=>el.selectionStart),7+noteToken.length);
  for(const text of ['@exam','mail@example.com','line\n@exam']) {await input.evaluate((el,text)=>{el.value='';el.focus();el.setSelectionRange(0,0);const data=new DataTransfer();data.setData('text/plain',text);el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));},text);await page.waitForTimeout(200);assert.equal(await page.locator('.file-search').evaluate(el=>el.classList.contains('hidden')),true);assert.equal(await input.evaluate(el=>el.value),text);}
@@ -102,11 +118,19 @@ try {
  await page.waitForFunction(token=>document.querySelector('#prompt-input').value==='read '+token,workspaceToken);
  assert.equal(await page.locator('.file-search').evaluate(el=>el.classList.contains('hidden')),true);
  await input.fill('drop ');
- const dropUpload = uploadedFile('drop.txt');
+ const dropToken = originalToken('drop.txt');
  await input.evaluate(el=>{const data=new DataTransfer();data.items.add(new File(['dropped body'],'drop.txt',{type:'text/plain'}));el.dispatchEvent(new DragEvent('drop',{dataTransfer:data,bubbles:true,cancelable:true}));});
- const { token: dropToken } = await dropUpload;
- assert.ok(dropToken);
+
  await page.waitForFunction(token=>document.querySelector('#prompt-input').value===`drop ${token}`, dropToken);
+ await input.fill('');
+ await input.evaluate(el=>{
+   const data=new DataTransfer();
+   data.items.add(new File(['image bytes'],'drop.png',{type:'image/png'}));
+   el.dispatchEvent(new DragEvent('drop',{dataTransfer:data,bubbles:true,cancelable:true}));
+ });
+ assert.equal(await input.evaluate(el=>el.value), originalToken('drop.png'));
+ assert.deepEqual(uploads,[{path:'nested/example.txt'}]);
+ page.off('request',trackOriginals);
  // Directories are path-only chips and never call the upload endpoint.
  const directoryRequests=[];const track=request=>{if(request.method()==='POST' && request.url().includes('/files?'))directoryRequests.push(request.url());};page.on('request',track);
  await input.fill('目录 ');
@@ -146,7 +170,7 @@ try {
    el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));
  },path.join(session.session.cwd,'nested','example.txt'));
  await page.waitForFunction(token=>document.querySelector('#prompt-input').value===token,workspaceToken);
- assert.deepEqual(workspaceUploads,[{nativePath:path.join(session.session.cwd,'nested','example.txt')}]);
+ assert.deepEqual(workspaceUploads,[]);
  page.off('request',workspaceTrack);
  await page.evaluate(()=>delete window.foxDesktop);
  await input.fill(`drop ${dropToken}`);
@@ -156,7 +180,12 @@ try {
  assert.equal(await page.locator('.prompt-file').count(),1);
  await page.locator('.prompt-file svg').hover();await page.locator('.file-preview:not(.hidden)').waitFor();
  assert.match(await page.locator('.file-preview pre').textContent(),/dropped body/);
- assert.match(await page.locator('.file-preview-path').textContent(),/attachments/);
+ assert.equal(await page.locator('.file-preview-path').textContent(),source('drop.txt'));
+ await page.mouse.move(0,0);
+ await fs.writeFile(source('drop.txt'),'changed body');
+ await page.locator('.prompt-file svg').hover();
+ await page.locator('.file-preview:not(.hidden) pre').filter({hasText:'changed body'}).waitFor();
+ assert.ok((await page.locator('.file-preview small').textContent()).includes(createHash('sha256').update('changed body').digest('hex').slice(0,12)));
  assert.equal(await page.locator('.file-preview-path').evaluate(el=>el.classList.contains('is-overflowing') && getComputedStyle(el).whiteSpace==='nowrap' && el.firstElementChild.getBoundingClientRect().right<=el.getBoundingClientRect().right+1),true);
  const previewBox=await page.locator('.file-preview').boundingBox();assert.ok(previewBox.width<=240 && previewBox.height<280);
  await input.evaluate(el=>el.setSelectionRange(el.value.length,el.value.length));await input.press('Backspace');
@@ -204,8 +233,8 @@ try {
  await input.fill(`⟦路径:${encodeURIComponent(path.join(session.session.cwd,'missing.png'))}⟧`);
  await page.locator('.prompt-file svg').hover();await page.waitForTimeout(500);
  assert.equal(await page.locator('.file-preview').evaluate(el=>el.classList.contains('hidden')),true);
- const unknown=await api(route+'/files?sessionId='+encodeURIComponent(session.sessionId),{name:'special.xyz',data:btoa('fallback')});
- await input.fill(unknown.token);assert.equal(await page.locator('.prompt-file').getAttribute('data-kind'),'file');
+ await fs.writeFile(source('special.xyz'),'fallback');
+ await input.fill(originalToken('special.xyz'));assert.equal(await page.locator('.prompt-file').getAttribute('data-kind'),'file');
  await page.locator('.prompt-file').hover();await page.waitForTimeout(500);assert.equal(await page.locator('.file-preview').evaluate(el=>el.classList.contains('hidden')),true);
  await input.fill(`请查看 ${noteToken} 和 ${image.token}，还有 ⟦very-long-file-name-for-overflow-verification.ts⟧ 的变更。`);
  await page.screenshot({path:'/tmp/fox-file-chips.png'});

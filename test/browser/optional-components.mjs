@@ -418,13 +418,14 @@ try {
   await input.fill('组件关闭后走队列发送');
   await input.evaluate(element => {
     const transfer = new DataTransfer();
-    transfer.items.add(new File(['core upload'], 'core-note.txt', { type: 'text/plain' }));
+    const png = document.createElement('canvas').toDataURL().split(',')[1];
+    transfer.items.add(new File([Uint8Array.from(atob(png), c => c.charCodeAt(0))], 'core-note.png', { type: 'image/png' }));
     element.dispatchEvent(new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true, cancelable: true }));
   });
   const wake = page.waitForResponse(response => response.url().endsWith('/queue') && response.request().postDataJSON()?.action === 'wake');
   await input.press('Enter');
   await wake;
-  await page.locator('#messages .message.user').filter({ hasText: '组件关闭后走队列发送' }).getByText('core-note.txt').waitFor();
+  await page.locator('#messages .message.user').filter({ hasText: '组件关闭后走队列发送' }).locator('.prompt-file[data-kind="image"][title="core-note.png"]').waitFor();
   const saved = await request(`${profile}/work-state`, 'PATCH', { sessionId, value: { mounts: { selectedTools: [] } } });
   assert.deepEqual(saved.workState.mounts.contexts['channel-bridge'], savedChannel);
   await page.goto('about:blank');

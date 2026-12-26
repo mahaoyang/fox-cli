@@ -28,6 +28,11 @@ export function initPromptFilePreview({ input, selected }) {
         const pathText = document.createElement('span'); pathText.textContent = data.path || chip.dataset.path || data.name;
         path.title = pathText.textContent; path.append(pathText);
         preview.replaceChildren(header, path);
+        if (data.sha256) {
+          const hash = document.createElement('small');
+          hash.textContent = 'SHA-256 · ' + data.sha256.slice(0, 12);
+          preview.append(hash);
+        }
         if (data.kind === 'image') {
           const img = document.createElement('img'); img.alt = data.name; img.src = `data:${data.mime};base64,${data.data}`;
           img.onerror = hidePreview; preview.append(img);

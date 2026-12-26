@@ -9,6 +9,9 @@ export function createSessionFileActions({ mountedPathResolver, openInFileManage
         if (command === 'preview-file') return actionResult(200,await previewFile(entry, query.get('preview')));
         if (command === 'search-files') return actionResult(200,await searchFiles(entry.cwd, (query.get('q') || '').slice(0,200)));
         const data = input;
+        if (data.path == null && data.nativePath == null && data.source !== 'clipboard-image') {
+          return actionResult(400, { error: '仅剪贴板图片可入库，请直接引用原件路径' });
+        }
         return await lifecycle.writeSession(id, entry.sessionId, async () => {
           if (conversations.get(id)?.get(entry.sessionId) !== entry || entry.archivedAt) {
             return actionResult(409, { error: '会话已更改，请重试' });

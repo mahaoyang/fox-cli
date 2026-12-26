@@ -72,10 +72,11 @@ try {
   });
   const beforeSelectionRequests = selectionRequests;
   await page.locator('#prompt-input').fill('附件草稿');
-  await page.evaluate(() => {
+  await page.locator('#prompt-input').evaluate(el => {
     const transfer = new DataTransfer();
-    transfer.items.add(new File(['dropped while another session runs'], 'concurrent.txt', { type: 'text/plain' }));
-    document.querySelector('.composer-input').dispatchEvent(new DragEvent('drop', { dataTransfer: transfer, bubbles: true, cancelable: true }));
+    const png = document.createElement('canvas').toDataURL().split(',')[1];
+    transfer.items.add(new File([Uint8Array.from(atob(png), c => c.charCodeAt(0))], 'concurrent.png', { type: 'image/png' }));
+    el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true, cancelable: true }));
   });
   await started;
   assert.equal(selectionRequests, beforeSelectionRequests, 'attachments do not reconnect or select an existing session');
@@ -84,11 +85,11 @@ try {
   releaseUpload();
   await waitForAsync(page, async ({ id, sid }) => {
     const { instances } = await (await fetch('/api/state')).json();
-    return instances.find(i => i.id === id).conversations.find(s => s.sessionId === sid).workState?.draft?.includes('concurrent.txt');
+    return instances.find(i => i.id === id).conversations.find(s => s.sessionId === sid).workState?.draft?.includes('concurrent.png');
   }, { id: instance.id, sid: second });
-  assert.ok(!(await page.locator('#prompt-input').evaluate(input => input.value)).includes('concurrent.txt'));
+  assert.ok(!(await page.locator('#prompt-input').evaluate(input => input.value)).includes('concurrent.png'));
   await page.locator(`[data-tab-session="${second}"]`).click();
-  await page.waitForFunction(() => document.querySelector('#prompt-input').value.includes('concurrent.txt'));
+  await page.waitForFunction(() => document.querySelector('#prompt-input').value.includes('concurrent.png'));
   assert.ok((await api('state')).instances[0].activeSessionIds.includes(first.sessionId), 'background reply survives attachment completion');
   await page.unroute('**/files?*');
   await page.locator('#prompt-input').fill('第二个会话独立执行');
@@ -185,7 +186,7 @@ try {
   const editUploadGate = new Promise(resolve => { releaseEditUpload = resolve; });
   const editUploadStarted = new Promise(resolve => { startEditUpload = resolve; });
   await page.route('**/files?*', async intercepted => {
-    if (intercepted.request().postDataJSON()?.name === 'queue-edit.txt' && intercepted.request().postDataJSON()?.data) {
+    if (intercepted.request().postDataJSON()?.name === 'queue-edit.png' && intercepted.request().postDataJSON()?.data) {
       startEditUpload();
       await editUploadGate;
     }
@@ -197,7 +198,8 @@ try {
   }
   await queueEditor.evaluate(el => {
     const transfer = new DataTransfer();
-    transfer.items.add(new File(['queue edit upload'], 'queue-edit.txt', { type: 'text/plain' }));
+    const png = document.createElement('canvas').toDataURL().split(',')[1];
+    transfer.items.add(new File([Uint8Array.from(atob(png), c => c.charCodeAt(0))], 'queue-edit.png', { type: 'image/png' }));
     el.setSelectionRange(el.value.length, el.value.length);
     el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true, cancelable: true }));
   });
@@ -212,13 +214,13 @@ try {
     releaseEditUpload();
   }
   await row.locator('.queue-edit').filter({ hasText: '队列编辑草稿' }).waitFor();
-  assert.match(await readQueuedText(), /队列编辑草稿.*queue-edit\.txt/);
+  assert.match(await readQueuedText(), /队列编辑草稿.*queue-edit\.png/);
   assert.doesNotMatch(await readQueuedText(), /上传中/);
   console.log('PASS browser: queue editor holds the prior command until its shared attachment upload completes');
   const committedText = await readQueuedText();
   await page.unroute('**/files?*');
   await page.route('**/files?*', async intercepted => {
-    if (intercepted.request().postDataJSON()?.name === 'failed-edit.txt') {
+    if (intercepted.request().postDataJSON()?.name === 'failed-edit.png') {
       await intercepted.fulfill({ status: 400, json: { error: '测试上传失败' } });
     } else await intercepted.continue();
   });
@@ -226,7 +228,8 @@ try {
   await queueEditor.fill('不能覆盖原任务');
   await queueEditor.evaluate(el => {
     const transfer = new DataTransfer();
-    transfer.items.add(new File(['upload failure'], 'failed-edit.txt', { type: 'text/plain' }));
+    const png = document.createElement('canvas').toDataURL().split(',')[1];
+    transfer.items.add(new File([Uint8Array.from(atob(png), c => c.charCodeAt(0))], 'failed-edit.png', { type: 'image/png' }));
     el.setSelectionRange(el.value.length, el.value.length);
     el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true, cancelable: true }));
   });

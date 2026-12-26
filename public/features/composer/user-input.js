@@ -3,7 +3,7 @@ import { agentExecution, currentAgentSession } from '../../../shared/policies/ag
 import { hasPendingAttachments, hasFailedAttachments, registerPendingUpload, resolvePendingAttachments } from './pending-attachments.js';
 import { toast } from '../../ui/dom.js';
 import { api } from '../../core/api.js';
-import { attachmentMode, PATH_FALLBACK_UPLOAD_BYTES } from '../../../shared/policies/attachment-adapters/index.js';
+import { attachmentAdapter } from '../../../shared/policies/attachment-adapters/index.js';
 
 function nativeFilePath(file) {
   try { return window.foxDesktop?.pathForFile(file) || file?.path || ''; }
@@ -19,23 +19,20 @@ function readBase64(file) {
   });
 }
 
-async function uploadFile(endpoint, { file, nativePath }, provider) {
-  const mode = attachmentMode(provider, { name: file.name, size: file.size, native: !!nativePath });
-  if (nativePath && mode === 'path') return `⟦路径:${encodeURIComponent(nativePath)}⟧`;
-  if (nativePath) {
-    const reference = await api(endpoint, 'POST', { nativePath });
-    if (reference.token) return reference.token;
-  }
-  if (mode === 'path' && file.size > PATH_FALLBACK_UPLOAD_BYTES) {
-    throw new Error('无法获取原始本机路径；请在桌面版粘贴或拖入此文件，不会上传或复制');
-  }
+const clipboardExtensions = new Map([
+  ['image/png', 'png'], ['image/jpeg', 'jpg'], ['image/webp', 'webp'], ['image/gif', 'gif'],
+]);
+
+async function uploadClipboardImage(endpoint, file, name) {
+  // Hash and encode one snapshot, even if the source changes during the request.
   const bytes = await file.arrayBuffer();
   const digest = await crypto.subtle.digest('SHA-256', bytes);
   const hash = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
-  const cached = await api(endpoint, 'POST', { name: file.name, hash });
+  const image = { source: 'clipboard-image', name, hash };
+  const cached = await api(endpoint, 'POST', image);
   if (cached.token) return cached.token;
-  const data = await readBase64(file);
-  const result = await api(endpoint, 'POST', { name: file.name, data, hash });
+  const data = await readBase64(new Blob([bytes]));
+  const result = await api(endpoint, 'POST', { ...image, data });
   return result.token;
 }
 
@@ -77,25 +74,34 @@ export function bindUserInputFiles({ input, wrap, selected, ensureSession, repla
     input.dispatchEvent(new Event('input', { bubbles: true }));
     return true;
   }
-  async function upload(files) {
+  async function attach(files, pasted) {
     const start = input.selectionStart, stop = input.selectionEnd, item = selected();
     if (!item || !files.length) return;
-    const capturedFiles = files.map(file => ({ file, nativePath: nativeFilePath(file) }));
     const { attachmentProvider } = agentExecution(item.provider, currentAgentSession(item));
     const initialTokens = [];
     const pendingJobs = [];
-    for (const captured of capturedFiles) {
-      const { file, nativePath } = captured;
-      const mode = attachmentMode(attachmentProvider, { name: file.name, size: file.size, native: !!nativePath });
-      if (nativePath && mode === 'path') {
-        initialTokens.push(`⟦路径:${encodeURIComponent(nativePath)}⟧`);
+    for (const { file, directory } of files) {
+      const path = nativeFilePath(file);
+      if (path) {
+        initialTokens.push(`⟦${directory ? '目录' : '路径'}:${encodeURIComponent(path)}⟧`);
         continue;
       }
+      const ext = pasted && !directory && clipboardExtensions.get(file?.type);
+      if (!ext) {
+        toast('无法获取原件路径，请在桌面版拖入文件或粘贴完整路径');
+        continue;
+      }
+      if (file.size > attachmentAdapter(attachmentProvider).inlineImageBytes) {
+        toast('剪贴板图片过大，请保存后拖入原件');
+        continue;
+      }
+      const name = file.name.toLowerCase().endsWith('.' + ext) || (ext === 'jpg' && /\.jpeg$/i.test(file.name))
+        ? file.name : `image.${ext}`;
       let resolve, reject;
       const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
-      const { token } = registerPendingUpload(file.name, promise);
+      const { token } = registerPendingUpload(name, promise);
       initialTokens.push(token);
-      pendingJobs.push({ captured, placeholder: token, resolve, reject });
+      pendingJobs.push({ file, name, placeholder: token, resolve, reject });
     }
     if (initialTokens.length) insert(initialTokens.join(' '), start, stop);
     if (!pendingJobs.length) return;
@@ -116,7 +122,7 @@ export function bindUserInputFiles({ input, wrap, selected, ensureSession, repla
     const endpoint = `/api/instances/${item.id}/files?sessionId=${encodeURIComponent(sid)}`;
     await Promise.all(pendingJobs.map(async job => {
       try {
-        const token = await uploadFile(endpoint, job.captured, attachmentProvider);
+        const token = await uploadClipboardImage(endpoint, job.file, job.name);
         if (!token) throw new Error('附件上传未返回文件引用');
         job.resolve(token);
         replaceToken(job.placeholder, token);
@@ -127,24 +133,18 @@ export function bindUserInputFiles({ input, wrap, selected, ensureSession, repla
       }
     }));
   }
-  input.addEventListener('paste',e => { const files=[...e.clipboardData.files]; if(files.length) {e.preventDefault(); void upload(files);} });
+  function capture(event, transfer, pasted) {
+    // Electron can resolve the original paths only while the transfer is readable.
+    const items = [...transfer.items].filter(item => item.kind === 'file');
+    const files = items.length
+      ? items.map(item => ({ file: item.getAsFile(), directory: item.webkitGetAsEntry?.()?.isDirectory }))
+      : [...transfer.files].map(file => ({ file }));
+    if (!files.length) return;
+    event.preventDefault();
+    if (!pasted) event.stopPropagation();
+    void attach(files, pasted);
+  }
+  input.addEventListener('paste', event => capture(event, event.clipboardData, true));
   wrap.addEventListener('dragover',e => {if(e.dataTransfer.types.includes('Files')) {e.preventDefault(); e.dataTransfer.dropEffect='copy';}});
-  wrap.addEventListener('drop',e => {
-    const transfer=e.dataTransfer;
-    if (!transfer.files.length && ![...transfer.items].some(item=>item.kind==='file')) return;
-    e.preventDefault(); e.stopPropagation();
-    // Capture entries and native paths synchronously while the drag store is readable.
-    const files=[], directories=[];
-    for(const item of transfer.items) {
-      if(item.kind!=='file') continue;
-      const entry=item.webkitGetAsEntry?.(), file=item.getAsFile();
-      if(entry?.isDirectory) {
-        const path = nativeFilePath(file);
-        if(path) directories.push(`⟦目录:${encodeURIComponent(path)}⟧`);
-        else toast('浏览器无法获取目录完整路径，请在桌面版中拖入目录');
-      } else if(file) files.push(file);
-    }
-    if(directories.length) insert(directories.join(' '));
-    if(files.length) void upload(files);
-  });
+  wrap.addEventListener('drop', event => capture(event, event.dataTransfer, false));
 }

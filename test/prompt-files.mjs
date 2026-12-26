@@ -25,8 +25,13 @@ try {
    assert.equal((await previewFile(entry,reference.token)).path,path.join(cwd,'hello world.txt'));
  }
  await fs.writeFile(path.join(home,'external.txt'),'external');
- assert.deepEqual(await addFile(entry,home,{nativePath:path.join(home,'external.txt')}),{missing:true});
- assert.deepEqual(await addFile(entry,home,{nativePath:path.join(cwd,'missing-file')}),{missing:true});
+ for (const nativePath of [path.join(home,'external.txt'), path.join(cwd,'missing-file')]) {
+   const original = await addFile(entry,home,{nativePath});
+   assert.equal(original.token,`⟦路径:${encodeURIComponent(nativePath)}⟧`);
+   assert.ok((await promptBlocks(original.token,entry))[0].text.includes(nativePath));
+   assert.equal(entry.files,undefined);
+ }
+ await assert.rejects(addFile(entry,home,{nativePath:'relative.txt'}),/完整路径/);
  const legacy = {cwd,files:{'⟦old-local.txt⟧':{path:path.join(cwd,'hello world.txt'),name:'hello world.txt',local:true}}};
  assert.match((await promptBlocks('⟦old-local.txt⟧',legacy,{provider:'kiro'}))[0].text,/未附带文件内容/);
  assert.equal((await previewFile(legacy,'⟦old-local.txt⟧')).text,'本地文件内容');
@@ -41,6 +46,20 @@ try {
  assert.equal((await addFile(entry,home,{name:'different.txt',hash:uploadHash})).missing,true);
  assert.equal((await addFile({sessionId:'other',cwd},home,{name:'note.md',hash:uploadHash})).missing,true);
  await assert.rejects(addFile(entry,home,{name:'note.md',hash:'0'.repeat(64),data:Buffer.from('mismatch').toString('base64')}),/哈希校验/);
+ // Same name and size do not identify a version. Check the bytes at reuse
+ // even if a library copy has since been changed through a local file tool.
+ const revision = text => ({name:'draft.txt',data:Buffer.from(text).toString('base64')});
+ const firstDraft = await addFile(entry,home,revision('draft A'));
+ const secondDraft = await addFile(entry,home,revision('draft B'));
+ assert.notEqual(firstDraft.token,secondDraft.token);
+ const firstRef = entry.files[firstDraft.token];
+ await fs.writeFile(firstRef.path,'draft C');
+ assert.equal((await addFile(entry,home,{name:'draft.txt',hash:firstRef.hash})).missing,true);
+ const fresh = await addFile(entry,home,revision('draft A'));
+ assert.notEqual(fresh.token,firstDraft.token);
+ assert.match((await promptBlocks(fresh.token,entry))[0].text,/draft A/);
+ assert.match((await promptBlocks(secondDraft.token,entry))[0].text,/draft B/);
+ assert.equal((await previewFile(entry,firstDraft.token)).sha256, createHash('sha256').update('draft C').digest('hex'));
  const deleted=await addFile(entry,home,{name:'deleted.md',data:Buffer.from('deleted upload').toString('base64')});
  await fs.rm(entry.files[deleted.token].path);
  assert.equal((await addFile(entry,home,{name:'deleted.md',hash:entry.files[deleted.token].hash})).missing,true);
@@ -75,7 +94,7 @@ try {
  assert.equal(attachmentMode('codex',{name:'note.txt',size:65536}),'text');
  assert.equal(attachmentMode('codex',{name:'note.txt',size:65537}),'path');
  assert.equal(attachmentMode('kiro',{name:'image.png',size:100,native:true}),'path');
- assert.equal(attachmentMode('codex',{name:'image.png',size:100,native:true}),'image');
+ assert.equal(attachmentMode('codex',{name:'image.png',size:100,native:true}),'path');
  for(const provider of ['kiro','codex']) assert.equal(attachmentMode(provider,{name:'clip.mp4',size:1}),'path');
  await assert.rejects(addFile(entry,home,{name:'too-large.txt',data:Buffer.alloc(300000,65).toString('base64')},'kiro'),/不上传或复制/);
  const kiroImages=await promptBlocks(Array(12).fill(png.token).join(' '),entry,{provider:'kiro',image:true});
