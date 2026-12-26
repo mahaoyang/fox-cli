@@ -1099,21 +1099,3 @@
   width: 100%;
   resize: vertical;
 }
-
-.channel-languages .modal-card { width: min(540px, 100%); }
-.channel-languages .modal-content { overflow-y: auto; }
-.channel-languages .modal-footer { flex-wrap: wrap; }
-.channel-languages strong { overflow-wrap: anywhere; }
-.channel-languages section { border-top: 1px solid var(--line); padding-top: 12px; }
-.channel-languages .language-line:not([hidden]) { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.channel-languages .language-line b { flex: 1 0 110px; font-size: 13px; }
-.channel-languages .language-line .theme-select { width: 145px; }
-.channel-languages .language-line label { display: inline-flex; align-items: center; white-space: nowrap; }
-.channel-languages .language-line input[type=checkbox]:not([role]) { accent-color: var(--green); width: 15px; min-height: 15px; }
-.channel-languages .language-line input[type=text] { min-width: 155px; flex: 1; }
-.channel-languages [data-targets] { margin-top: 9px; }
-.channel-languages .modal-footer .outline-button { margin-inline-end: auto; }
-
-.channel-languages .language-history { font-size: 12px; overflow-wrap: anywhere; }
-.channel-languages .language-history summary { cursor: pointer; }
-.channel-languages .language-history span { display: block; white-space: pre-wrap; color: var(--muted); }

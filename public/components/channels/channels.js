@@ -8,7 +8,6 @@ import { createTabSwitcher } from '../../ui/selection-slide.js';
 import { createAssetPanel } from './asset-panel.js';
 import { cleanupFiles, cleanupSummary, runCleanupAction } from './cleanup.js';
 import { createPlatformKeys } from './platform-keys.js';
-import { bindChannelLanguages } from './channel-languages.js';
 import { channelCard } from './channel-card.js';
 import { createChannelProxy } from './channel-proxy.js';
 import { createChannelVoice } from './channel-voice.js';
@@ -22,7 +21,6 @@ export function setupChannels({ $, toast, fishAudio = false, elevenLabs = false 
   if (!modal || !openBtn) return;
   const comments = bindChannelComments($('#channel-comments-modal'), modal);
 
-  const languages = bindChannelLanguages(modal);
   const statusNote = $('#channels-status-note');
   const credsBadges = $('#channels-creds-badges');
   const gotoKeysBtn = $('#channels-goto-keys');
@@ -79,8 +77,9 @@ export function setupChannels({ $, toast, fishAudio = false, elevenLabs = false 
     statusRevision++;
     assets.invalidate();
     bundleUi.closeAll();
-    languages.close();
     comments.close();
+    playlistPanel.reset();
+    expandedEpisodes.clear();
     voicePanel.stopPreview();
     assets.closeDialog();
     modal.classList.add('hidden');
@@ -188,6 +187,7 @@ export function setupChannels({ $, toast, fishAudio = false, elevenLabs = false 
   }
 
   connectBtn?.addEventListener('click', async () => {
+    const view = channelDialogRevision;
     const name = await confirmAction({
       title: '新建频道',
       confirmLabel: '创建并配置代理',
@@ -199,8 +199,10 @@ export function setupChannels({ $, toast, fishAudio = false, elevenLabs = false 
     connectBtn.disabled = true;
     try {
       const { id: channelId } = await api('/api/channels', 'POST', { name });
+      if (view !== channelDialogRevision) return;
       proxyPanel.open(channelId);
       await refreshStatus();
+      if (view !== channelDialogRevision) return;
       listEl.querySelector(`textarea[data-proxy-uri="${CSS.escape(channelId)}"]`)?.focus();
     } catch (error) {
       toast(error);
@@ -212,14 +214,9 @@ export function setupChannels({ $, toast, fishAudio = false, elevenLabs = false 
   listEl?.addEventListener('click', async (event) => {
     const btn = event.target.closest('button[data-action]');
     if (!btn) return;
+    const view = channelDialogRevision;
     const action = btn.dataset.action;
     const id = btn.dataset.id;
-
-    if (action === 'languages') {
-      const channel = currentStatus?.channels?.find(ch => (ch.channel_id || ch.id) === id);
-      const episode = expandedEpisodes.get(id)?.rows.find(ep => String(ep.id) === btn.dataset.episode);
-      return languages.open(btn, episode?.title || channel?.name || id);
-    }
 
     if (action === 'video-comments') {
       const videoId = btn.dataset.videoId;
@@ -282,6 +279,7 @@ export function setupChannels({ $, toast, fishAudio = false, elevenLabs = false 
       btn.disabled = true;
       try {
         await api(`/api/channels/${encodeURIComponent(id)}/auth`, 'POST');
+        if (view !== channelDialogRevision) return;
         startAuthPoll(id);
         await refreshStatus();
       } catch (error) {
@@ -310,6 +308,7 @@ export function setupChannels({ $, toast, fishAudio = false, elevenLabs = false 
       btn.textContent = '同步中…';
       try {
         const res = await api(`/api/channels/${encodeURIComponent(id)}/sync`, 'POST', { maxResults: 50 });
+        if (view !== channelDialogRevision) return;
         const count = Array.isArray(res) ? res.length : null;
         toast(count === 0 ? '未获取到公开视频'
           : count ? `同步完成，共获取 ${count} 条视频记忆` : '频道往期视频同步完成');
@@ -386,7 +385,7 @@ export function setupChannels({ $, toast, fishAudio = false, elevenLabs = false 
       btn.disabled = true;
       try {
         const page = await loadEpisodePage(id, previous);
-        if (expandedEpisodes.get(id) !== previous) return;
+        if (view !== channelDialogRevision || expandedEpisodes.get(id) !== previous) return;
         expandedEpisodes.set(id, page);
         render();
       } catch (error) {
@@ -419,7 +418,7 @@ export function setupChannels({ $, toast, fishAudio = false, elevenLabs = false 
   modal.querySelector('.modal-backdrop').onclick = closeModal;
   document.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape' || event.defaultPrevented || event.repeat || modal.classList.contains('hidden')) return;
-    if (languages.dismiss() || comments.close() || bundleUi.dismissTopSubDialog()) return;
+    if (comments.close() || bundleUi.dismissTopSubDialog()) return;
     if (!assets.closeDialog()) closeModal();
   });
 }

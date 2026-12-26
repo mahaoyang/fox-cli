@@ -48,6 +48,14 @@ const backend = path.join(root, 'backend');
 for (const file of ['server.mjs', 'files.pack.json', 'node-linux', 'package.json', 'server', 'shared', 'public']) {
   await fs.access(path.join(backend, file));
 }
+// Verify the same wheel exercised by the release preflight made it into the Windows payload.
+const wheelDir = path.join('vendor', 'channel-bridge');
+const wheels = async dir => (await fs.readdir(dir)).filter(name => name.endsWith('.whl'));
+const [wheel] = await wheels(wheelDir);
+assert.ok(wheel, '缺少频道工具安装包');
+assert.deepEqual(await wheels(path.join(backend, wheelDir)), [wheel], '安装包内频道工具版本不一致');
+const wheelPath = path.join(wheelDir, wheel);
+assert.ok((await fs.readFile(wheelPath)).equals(await fs.readFile(path.join(backend, wheelPath))), '频道工具文件不一致');
 const header = Buffer.alloc(4);
 const binary = await fs.open(path.join(backend, 'node-linux'));
 try { await binary.read(header); } finally { await binary.close(); }

@@ -2,7 +2,21 @@
 // a video never schedule a sweep. Interactive catalog reads use the CLI cache.
 const DAY = 86400;
 const HOUR = 3600;
+const HISTORY_LIMIT = 50;
+const METRICS_START = '2020-01-01';
+const METRICS_LIMIT = 200;
 const due = stamp => !Date.parse(stamp) || Date.now() - Date.parse(stamp) >= DAY * 1000;
+
+// A recent one-video query or a historical window cannot stand in for the daily sweep.
+function metricsStamp(channel) {
+  const query = channel.last_metrics_query;
+  const today = new Date();
+  const localDate = new Date(today.getTime() - today.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  if (query?.start_date !== METRICS_START || query.end_date !== localDate ||
+      query.video_ids?.length !== 0 || !(query.max_results >= METRICS_LIMIT) ||
+      query.youtube_channel_id !== channel.youtube_channel_id || query.connection_revision !== channel.connection_revision) return '';
+  return channel.last_metrics_at;
+}
 
 export function createChannelSync({ runBridge, installed, avatarUrl, background }) {
   const active = new Map(), avatarAttempts = new Map();
@@ -60,14 +74,14 @@ export function createChannelSync({ runBridge, installed, avatarUrl, background 
   async function runDue(channel) {
     if (channel.status !== 'active') return;
     const id = channel.id;
-    if (channel.youtube_channel_id && due(channel.last_synced_at)) {
-      await history(id, 50, false).catch(warn(id, '往期同步'));
+    if (channel.youtube_channel_id && (due(channel.last_synced_at) || !(channel.last_sync_limit >= HISTORY_LIMIT))) {
+      await history(id, HISTORY_LIMIT, false).catch(warn(id, '往期同步'));
     }
     if (!channel.oauth_token_path) return;
     await refreshAvatar(id);
     for (const [action, stamp, args, timeout] of [
-      ['sync', channel.last_metrics_at, ['--start-date', '2020-01-01'], 120000],
-      ['sync-reach', channel.last_reach_at, [], 300000],
+      ['sync', metricsStamp(channel), ['--start-date', METRICS_START, '--max-results', String(METRICS_LIMIT)], 120000],
+      ['sync-reach', channel.last_reach_at, ['--no-create'], 300000],
     ]) {
       if (!due(stamp)) continue;
       await once(id, action, () => runBridge(['analytics', action, ...args, '--max-age', String(DAY), '--', id],

@@ -30,7 +30,6 @@ export function channelCard(ch, { id, episodePage, playlists, proxyOpen, voiceOp
           ${ch.authorized ? `<button class="compact-action" data-action="sync" data-id="${esc(id)}" title="立即拉取最近 50 条公开视频，只更新本地记忆">同步往期</button>` : ''}
           <button class="compact-action" data-action="episodes" data-id="${esc(id)}" title="查看已同步的往期视频记忆">${episodes ? '收起' : '记忆'}</button>
           ${ch.authorized ? `<button class="compact-action" data-action="playlists" data-id="${esc(id)}" title="管理频道播放列表">${playlists ? '收起列表' : '播放列表'}</button>` : ''}
-          <button type="button" class="compact-action" data-action="languages" data-id="${esc(id)}">字幕与翻译</button>
           <button class="compact-action" data-action="goto-assets" data-id="${esc(id)}" title="查看该频道 IP 素材">素材</button>
           ${(fishAudio || elevenLabs) ? `<button class="compact-action" data-action="voice-toggle" data-id="${esc(id)}" title="配置频道配音音色">音色</button>` : ''}
           <button class="compact-action" data-action="proxy-toggle" data-id="${esc(id)}" title="配置频道代理">${needsProxy ? '先配置代理' : '代理'}</button>
@@ -48,7 +47,7 @@ export function channelCard(ch, { id, episodePage, playlists, proxyOpen, voiceOp
             <select data-playlist-privacy="${esc(id)}" class="channel-inline-select">
               <option value="public">公开</option>
               <option value="unlisted">不公开列出</option>
-              <option value="private">私享</option>
+              <option value="private" selected>私享</option>
             </select>
             <button class="compact-action" data-action="playlist-create" data-id="${esc(id)}">新建</button>
             <button class="compact-action" data-action="playlist-refresh" data-id="${esc(id)}" title="从 YouTube 重新拉取播放列表并更新缓存">刷新</button>
@@ -103,7 +102,6 @@ export function channelCard(ch, { id, episodePage, playlists, proxyOpen, voiceOp
                     ${tags.length ? `<div class="channel-episode-tags">${tags.slice(0, 6).map(t => `<span class="status-badge">${esc(t)}</span>`).join('')}</div>` : ''}
                   </div>
                   <span class="channel-episode-meta">${esc(metaParts.join(' · '))}</span>
-                  ${ep.id ? `<button type="button" class="compact-action" data-action="languages" data-id="${esc(id)}" data-episode="${esc(ep.id)}" title="仅为本期设置字幕与翻译">字幕与翻译</button>` : ''}
                   ${ch.authorized && ep.youtube_video_id ? `<button type="button" class="compact-action" data-action="video-comments" data-id="${esc(id)}" data-video-id="${esc(ep.youtube_video_id)}">评论</button>` : ''}
                 </div>
               `;

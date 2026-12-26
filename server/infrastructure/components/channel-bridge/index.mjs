@@ -1,11 +1,12 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { execFile, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { normalizeDirectory } from '../../files/paths.mjs';
 import { createChannelAssets } from './assets.mjs';
 import { createChannelAuth } from './auth.mjs';
 import { createChannelBundleService } from './bundle.mjs';
+import { createBridgeCommands } from './commands.mjs';
+import { createChannelComments } from './comments.mjs';
 import { createChannelCredentials } from './credentials.mjs';
 import { ensureHostEntry } from './entry.mjs';
 import { createWheelRuntime } from '../shared/python-venv.mjs';
@@ -27,91 +28,15 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null, backgr
   const { getChannelProxy, ensureChannelProxyUrl, saveChannelProxy, stopChannelProxy } = createChannelProxies({ homeDir, runtimes, readChannelMeta, updateChannelMeta });
   const credentials = createChannelCredentials({ keysDir, tokensDir, ensureDirs });
   const { hasChannelToken } = credentials;
+  const { runCli, runBridge, bridgeEnv } = createBridgeCommands({
+    homeDir, dataDir, installed, ensureInstalled, getChannelProxy, ensureChannelProxyUrl,
+  });
   const auth = createChannelAuth({ onAuthorized: id => channelSync.authorized(id), ensureInstalled, getChannelProxy, ensureChannelProxyUrl, bridgeEnv, hasChannelToken });
   const assets = createChannelAssets({ dataDir, runBridge });
 
   async function ensureDirs() {
     await fs.mkdir(keysDir, { recursive: true });
     await fs.mkdir(tokensDir, { recursive: true });
-  }
-
-  function bridgeEnv(localProxyUrl = null, channelId = '') {
-    const env = {
-      ...process.env,
-      CHANNEL_BRIDGE_HOME: homeDir,
-      CHANNEL_BRIDGE_DATA_DIR: dataDir,
-      CHANNEL_BRIDGE_ENVELOPE: '1',
-      PYTHONIOENCODING: 'utf-8',
-      // Tells the bridge which channel's network route was applied.
-      CHANNEL_BRIDGE_VIA_HOST: channelId || 'none',
-    };
-    // The channel's route to YouTube is separate from whatever proxy the caller
-    // (an agent, a shell) uses for itself: never inherit that one, or the channel
-    // would show YouTube a different IP depending on who ran the command.
-    for (const key of Object.keys(env)) {
-      if (/^(https?|all|no)_proxy$/i.test(key)) delete env[key];
-    }
-    // Only Fox's own UI actions count as confirmed by a person.
-    delete env.CHANNEL_BRIDGE_USER_CONFIRMED;
-    if (localProxyUrl) {
-      env.NO_PROXY = env.no_proxy = 'localhost,127.0.0.1,::1,[::1]';
-      env.HTTP_PROXY = env.HTTPS_PROXY = env.ALL_PROXY = localProxyUrl;
-      env.http_proxy = env.https_proxy = env.all_proxy = localProxyUrl;
-    }
-    return env;
-  }
-
-  // Pass-through for agents: long uploads, so no timeout or output buffering.
-  async function runCli(args) {
-    if (!(await installed())) {
-      throw new Error('频道工具尚未初始化，请先在 Fox 打开「频道管理」');
-    }
-    const bin = await ensureInstalled();
-    const route = await runBridge(['--describe-host-route', ...args], { confirmed: false });
-    const channelId = route?.online ? route.channel_id : '';
-    const url = channelId ? await ensureChannelProxyUrl(channelId, await getChannelProxy(channelId)) : null;
-    return new Promise((resolve, reject) => {
-      const child = spawn(bin, ['--envelope', ...args], { env: bridgeEnv(url, channelId), stdio: 'inherit' });
-      child.once('error', reject);
-      child.once('exit', code => resolve(code ?? 1));
-    });
-  }
-
-  async function runBridge(args, { timeout = 60000, channelId = '', confirmed = true, replyWrite = false } = {}) {
-    const bin = await ensureInstalled();
-    const proxy = channelId ? await getChannelProxy(channelId) : null;
-    const localProxyUrl = channelId ? await ensureChannelProxyUrl(channelId, proxy) : null;
-    const env = bridgeEnv(localProxyUrl, channelId);
-    if (confirmed) env.CHANNEL_BRIDGE_USER_CONFIRMED = '1';
-    return new Promise((resolve, reject) => {
-      execFile(bin, ['--envelope', ...args], { env, timeout, maxBuffer: 10 * 1024 * 1024 }, (err, stdout, stderr) => {
-        const raw = (stdout || '').trim();
-        if (raw) {
-          try {
-            const parsed = JSON.parse(raw);
-            if (parsed && typeof parsed === 'object' && 'ok' in parsed) {
-              if (parsed.ok) return resolve(parsed.data);
-              const e = new Error(parsed.error?.message || 'channel-bridge 执行失败');
-              e.code = parsed.error?.code || 'INTERNAL_ERROR';
-              if (['REPLY_UNCONFIRMED', 'EDIT_CONFLICT', 'EDIT_UNCONFIRMED'].includes(e.code)) e.status = 409;
-              else e.status = ['AUTH_REQUIRED', 'CREDENTIALS_MISSING', 'INVALID_ARGS'].includes(e.code) ? 400 : 500;
-              return reject(e);
-            }
-          } catch {
-            // fall through
-          }
-        }
-        if (replyWrite) {
-          return reject(Object.assign(new Error('回复发送结果待核实，请先查看该评论的回复'), { code: 'REPLY_UNCONFIRMED', status: 409 }));
-        }
-        if (err) {
-          const e = new Error((stderr || err.message || 'channel-bridge 执行失败').trim());
-          e.status = 500;
-          return reject(e);
-        }
-        resolve(null);
-      });
-    });
   }
 
   const { exportChannelBundle, importChannelBundle } = createChannelBundleService({
@@ -204,7 +129,7 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null, backgr
     };
   }
 
-  async function addChannel({ channelId = randomUUID(), name, ytChannelId = '', language = 'zh', tone = '' }) {
+  async function addChannel({ channelId = randomUUID(), name, ytChannelId = '', language = '', tone = '' }) {
     const id = String(channelId || '').trim();
     const displayName = String(name || '').trim();
     if (!id) throw Object.assign(new Error('频道标识 (channel_id) 不能为空'), { status: 400 });
@@ -212,9 +137,11 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null, backgr
       throw Object.assign(new Error('频道标识仅支持字母、数字、下划线和连字符'), { status: 400 });
     }
     if (!displayName) throw Object.assign(new Error('频道名称不能为空'), { status: 400 });
-    const args = ['channel', 'add', id, '--name', displayName, '--language', language || 'zh'];
-    if (ytChannelId.trim()) args.push('--yt-channel-id', ytChannelId.trim());
-    if (tone.trim()) args.push('--tone', tone.trim());
+    const args = ['channel', 'add', `--name=${displayName}`];
+    if (language) args.push(`--language=${language}`);
+    if (ytChannelId.trim()) args.push(`--yt-channel-id=${ytChannelId.trim()}`);
+    if (tone.trim()) args.push(`--tone=${tone.trim()}`);
+    args.push('--', id);
     const data = await runBridge(args);
     return {
       ...data,
@@ -285,32 +212,6 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null, backgr
     installed,
   });
 
-  function listVideoComments(channelId, targetId, { replies = false, pageToken = '' } = {}) {
-    return runBridge(['comments', replies ? 'replies' : 'list', `--page-token=${pageToken}`, '--', channelId, targetId], { channelId });
-  }
-
-  function replyToVideoComment(channelId, parentId, text) {
-    return runBridge(['comments', 'reply', `--text=${text}`, '--', channelId, parentId], { channelId, replyWrite: true });
-  }
-
-  function channelLanguages(id, episode, update) {
-    const args = ['channel', 'languages'];
-    if (episode !== null) {
-      if (!/^[1-9]\d*$/.test(episode) || !Number.isSafeInteger(Number(episode))) throw Object.assign(new Error('单期标识无效'), { status: 400 });
-      args.push(`--episode-id=${episode}`);
-    }
-    if (update !== undefined) {
-      const { revision, policy } = update || {};
-      const validPolicy = policy === 'inherit' ? episode !== null
-        : policy && typeof policy === 'object' && !Array.isArray(policy);
-      if (typeof revision !== 'string' || !/^[a-f0-9]{24}$/.test(revision) || !validPolicy) {
-        throw Object.assign(new Error('缺少设置或设置版本'), { status: 400 });
-      }
-      args.push(`--revision=${revision}`, `--set=${policy === 'inherit' ? 'inherit' : JSON.stringify(policy)}`);
-    }
-    return runBridge([...args, '--', id]);
-  }
-
   async function listEpisodes(channelId, { limit = 30, offset = 0 } = {}) {
     const id = String(channelId || '').trim();
     if (!id) throw Object.assign(new Error('缺少频道标识'), { status: 400 });
@@ -322,28 +223,30 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null, backgr
   async function listPlaylists(channelId, { refresh = false } = {}) {
     const cid = String(channelId || '').trim();
     if (!cid) throw Object.assign(new Error('缺少频道标识'), { status: 400 });
-    const args = ['playlist', 'list', cid];
+    const args = ['playlist', 'list', '--max-results', '0'];
     if (refresh) args.push('--refresh');
-    return runBridge(args, { channelId: cid, timeout: 60000 });
+    return runBridge([...args, '--', cid], { channelId: cid });
   }
 
   // Queue time is unbounded. The bridge applies its own HTTP timeouts after admission.
-  async function createPlaylist(channelId, { title, description = '', privacy = 'public' } = {}) {
+  async function createPlaylist(channelId, { title, description = '', privacy } = {}) {
     const cid = String(channelId || '').trim();
     const t = String(title || '').trim();
     if (!cid || !t) throw Object.assign(new Error('请填写播放列表标题'), { status: 400 });
-    const args = ['playlist', 'create', cid, '--title', t, '--privacy', String(privacy || 'public')];
-    if (String(description || '').trim()) args.push('--description', String(description).trim());
-    const res = await runBridge(args, { channelId: cid, timeout: 0 });
-    return res;
+    if (privacy !== undefined && !['private', 'public', 'unlisted'].includes(privacy)) {
+      throw Object.assign(new Error('播放列表可见性无效'), { status: 400 });
+    }
+    const args = ['playlist', 'create', `--title=${t}`];
+    if (privacy) args.push(`--privacy=${privacy}`);
+    if (String(description || '').trim()) args.push(`--description=${String(description).trim()}`);
+    return runBridge([...args, '--', cid], { channelId: cid, timeout: 0 });
   }
 
   async function deletePlaylist(channelId, playlistId) {
     const cid = String(channelId || '').trim();
     const pid = String(playlistId || '').trim();
     if (!cid || !pid) throw Object.assign(new Error('缺少播放列表 ID'), { status: 400 });
-    const res = await runBridge(['playlist', 'delete', cid, pid], { channelId: cid, timeout: 0 });
-    return res;
+    return runBridge(['playlist', 'delete', '--', cid, pid], { channelId: cid, timeout: 0, confirmed: true });
   }
 
   return {
@@ -364,9 +267,7 @@ export function createChannelBridgeService({ ROOT, DATA, runtimes = null, backgr
     deleteChannel,
     syncChannel: channelSync.syncChannel,
     listEpisodes,
-    channelLanguages,
-    listVideoComments,
-    replyToVideoComment,
+    ...createChannelComments({ runBridge }),
     startAuth: auth.startAuth,
     getAuthStatus: auth.getAuthStatus,
     cancelAuth: auth.cancelAuth,

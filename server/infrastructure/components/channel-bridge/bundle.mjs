@@ -323,7 +323,7 @@ export function createChannelBundleService({
         await addChannel({
           channelId: targetId,
           name: action === 'rename' ? `${name} (导入)` : name,
-          language: String(ch.language || 'zh'),
+          language: String(ch.language || ''),
           ytChannelId: String(ch.youtube_channel_id || ''),
           tone: String(ch.tone || ''),
         });

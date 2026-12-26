@@ -35,7 +35,7 @@ def get(url, *, params, headers, **kwargs):
     assert headers["Authorization"] == "Bearer offline-test-token"
     resource = url.rsplit("/", 1)[-1]
     if resource == "videos":
-        return response(url, 200, {"items": [{"snippet": {"channelId": "UCowner"}}]})
+        return response(url, 200, {"items": [{"id": params["id"], "snippet": {"channelId": "UCowner"}}]})
     if resource == "commentThreads" and params["videoId"] == "closed":
         return response(url, 403, {"error": {"errors": [{"reason": "commentsDisabled"}]}})
     if resource == "commentThreads":
@@ -81,8 +81,13 @@ try {
   const recent = await (await fetch(base + '/episodes?limit=2')).json();
   const older = await (await fetch(base + '/episodes?limit=2&offset=2')).json();
   assert.deepEqual([...recent, ...older].map(item => item.youtube_video_id), ['video2', 'video1', 'video0']);
-  const page = await (await fetch(base + '/videos/video/comments')).json();
+  const page = await (await fetch(base + '/videos/video/comments?pageSize=12&order=relevance')).json();
+  assert.ok(page.comments, JSON.stringify(page));
   assert.equal(page.comments[0].id, 'parent');
+  assert.equal(page.page_size, 12);
+  assert.equal(page.order, 'relevance');
+  assert.equal((await fetch(thread + '?order=time')).status, 400);
+  assert.equal((await fetch(thread + '?pageSize=0')).status, 400);
   const closed = await (await fetch(base + '/videos/closed/comments')).json();
   assert.match(closed.error, /关闭评论/);
   const permissions = await reply('permissions');

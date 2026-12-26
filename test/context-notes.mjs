@@ -83,10 +83,12 @@ assert.equal(entry.workState.mounts.contexts['channel-bridge'].channelId, 'b');
     const contract = readFileSync(join(data, 'channel-bridge', 'CONTRACT.md'), 'utf8');
     const workflows = readFileSync(join(data, 'channel-bridge', 'WORKFLOWS.md'), 'utf8');
     assert.match(contract, /用户指定优先[\s\S]*--user-confirmed[\s\S]*按任务读取/);
+    assert.match(contract, /manifest --defaults/);
+    assert.doesNotMatch(contract, /channel languages|请用户在频道管理调整/);
     assert.doesNotMatch(contract, /memory start|video publish|analytics report/);
     for (const [file, command] of [
       ['episodes.md', /memory start/],
-      ['publishing.md', /video publish/],
+      ['publishing.md', /language_plan\.decisions[\s\S]*video publish/],
       ['assets.md', /asset list/],
       ['analytics.md', /analytics report/],
     ]) {

@@ -2,6 +2,13 @@
 // across mutations. A write is never cancelled when the panel closes.
 export function createPlaylistPanel({ api, listEl, render, toast, confirmAction, updated }) {
   const rows = new Map(), reads = new Map();
+  let revision = 0;
+  function reset() {
+    revision++;
+    for (const controller of reads.values()) controller.abort();
+    reads.clear();
+    rows.clear();
+  }
   const url = id => `/api/channels/${encodeURIComponent(id)}/playlists`;
   function close(id) {
     reads.get(id)?.abort();
@@ -16,7 +23,7 @@ export function createPlaylistPanel({ api, listEl, render, toast, confirmAction,
       const result = await api(url(id) + (refresh ? '?refresh=1' : ''), 'GET', undefined, { signal: controller.signal });
       if (controller.signal.aborted) return;
       rows.set(id, Array.isArray(result?.playlists) ? result.playlists : []);
-      if (refresh) { updated(); toast('播放列表已刷新'); }
+      if (refresh) updated();
       render();
     } catch (error) {
       if (!controller.signal.aborted) throw error;
@@ -25,6 +32,7 @@ export function createPlaylistPanel({ api, listEl, render, toast, confirmAction,
     }
   }
   async function handle(btn, id, action) {
+    const view = revision;
     btn.disabled = true;
     try {
       if (action === 'playlists') {
@@ -41,21 +49,20 @@ export function createPlaylistPanel({ api, listEl, render, toast, confirmAction,
       if (action === 'playlist-create') {
         const title = listEl.querySelector(`[data-playlist-title="${CSS.escape(id)}"]`)?.value.trim();
         if (!title) return toast('请输入播放列表标题');
-        const privacy = listEl.querySelector(`[data-playlist-privacy="${CSS.escape(id)}"]`)?.value || 'public';
+        const privacy = listEl.querySelector(`[data-playlist-privacy="${CSS.escape(id)}"]`)?.value || 'private';
         await api(url(id), 'POST', { title, privacy });
-        toast(`已创建播放列表：${title}`);
       } else if (action === 'playlist-delete') {
         if (!pid || !await confirmAction({ title: '删除播放列表', body: '<p>确定要删除该 YouTube 播放列表吗？</p>', confirmLabel: '删除', danger: true })) return;
         await api(url(id) + '/' + encodeURIComponent(pid), 'DELETE');
-        toast('播放列表已删除');
       } else return;
       updated();
+      if (view !== revision) return;
       if (rows.has(id) || reads.has(id)) {
         try { await load(id); }
         catch { close(id); render(); toast('操作已成功，列表刷新失败，请重新展开查看'); }
       }
-    } catch (error) { toast(error); }
+    } catch (error) { if (view === revision) toast(error); }
     finally { btn.disabled = false; }
   }
-  return { get: id => rows.get(id), close, handle };
+  return { get: id => rows.get(id), close, reset, handle };
 }
