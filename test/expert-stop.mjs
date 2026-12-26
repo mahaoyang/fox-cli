@@ -45,6 +45,14 @@ for (const text of ['停止所有回复', '是否停止剪辑的回复', '请停
   await assert.rejects(call(stop), /不属于/);
   turn.dispose();
 }
+for (const text of ['停止 剪辑', '把剪辑停掉', '请帮我停止「剪辑」', '请取消剪辑的回复']) {
+  const turn = await open(text);
+  assert.equal((await tasks())[0].cancelPolicy, 'authorized');
+  turn.dispose();
+}
+worker.title = 'fox cli';
+assert.equal(bridge.permissions(main, '停止 fox cli').stop?.worker, worker);
+worker.title = '剪辑';
 for (const grants of [empty, bridge.permissions(main, request, true)]) {
   const turn = await open(request, grants);
   await assert.rejects(call(stop), /不属于/);

@@ -84,7 +84,7 @@ function editDescription(profile, sessionId, title, description) {
 
 function openExperts(profile, sessionId, title, initial, openSession) {
   const { dialog, close, signal } = panel('专家调度 · ' + title, `
-    <p class="field-help">其他会话会自动列在这里，使用各自的账号和工作目录。派发开启新一轮，立即插话加入当前回复，排队会在用户任务结束后逐条发送。要停止独立回复，请在主会话单独发送“停止「剪辑」当前的回复”。发送“把「剪辑」改名为「后期」”或“给自己重写说明”，可修改专家或主 Bot 本身。</p>
+    <p class="field-help">其他会话会自动列在这里，使用各自的账号和工作目录。派发开启新一轮，立即插话加入当前回复，排队会在用户任务结束后逐条发送。主 Bot 正常答完后，委派继续执行。可在主会话单独发送“停止剪辑”、“暂停剪辑的队列”、“恢复剪辑的队列”或“清空剪辑的队列”。清空只移除待发项。发送“把「剪辑」改名为「后期」”或“给自己重写说明”，可修改专家或主 Bot 本身。</p>
     <div data-roles></div>`);
   const list = dialog.querySelector('[data-roles]'), error = dialog.querySelector('[role=alert]');
   const rows = new Map();
@@ -101,15 +101,15 @@ function openExperts(profile, sessionId, title, initial, openSession) {
     row.querySelector('strong').title = role.id;
     row.querySelector('small').textContent = role.description;
     row.querySelector('output').textContent = !role.available ? '未开启跳过审核，无法派发' :
-      !running && !role.canStart ? (role.canSteer ? '独立回复中，可立即插话或排队' : role.blocked) :
+      !running && !role.canStart ? (role.canSteer ? (role.canQueue ? '独立回复中，可立即插话或排队' : '独立回复中，可立即插话') : role.blocked) :
       job ? [labels[job.status], job.text, job.error || job.progress || job.output].filter(Boolean).join(' · ') : '';
     row.querySelector('[data-stop]').hidden = !job?.canCancel;
     row.querySelector('[data-stop]').disabled = !!row.pending;
     row.querySelector('[data-send]').disabled = row.pending || !role.canStart || running;
     row.querySelector('[data-steer]').disabled = row.pending || !role.canSteer;
     const queue = row.querySelector('[data-queue]');
-    queue.disabled = row.pending || !role.canQueue;
-    queue.textContent = role.queuePaused ? '排队（已暂停）' : '排队';
+    queue.disabled = row.pending || !(role.canQueue || role.canHold);
+    queue.textContent = role.queuePaused ? '暂存（队列已暂停）' : '排队';
     const pending = row.querySelector('[data-pending]');
     const ids = JSON.stringify(role.queued?.map(item => item.jobId));
     if (pending.dataset.ids !== ids) {
@@ -142,7 +142,8 @@ function openExperts(profile, sessionId, title, initial, openSession) {
       const value = text.value;
       update(row, row.roleData);
       try {
-        await api(endpoint(profile), 'POST', { sessionId, action, expertId: role.id, jobId, queuedOnly, text: value });
+        const hold = action === 'queue' && row.roleData.queuePaused;
+        await api(endpoint(profile), 'POST', { sessionId, action, expertId: role.id, jobId, queuedOnly, hold, text: value });
         if (signal.aborted || !row.isConnected) return;
         if (action !== 'cancel' && text.value === value) text.value = '';
         const state = await read(profile, sessionId, signal);

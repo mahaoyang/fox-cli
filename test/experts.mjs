@@ -129,9 +129,10 @@ try {
   assert.equal(joinUserRuns([...messages, { role: 'user', text: '插话' }]).followers.has(3), false);
   await api(a + '/select-session', { sessionId });
   await api(a + '/prompt', { sessionId, text: 'delegate and finish' });
-  const abandoned = (await view()).lastJob;
-  assert.notEqual(abandoned.jobId, jobId);
-  assert.equal((await command('wait', { jobId: abandoned.jobId })).status, 'cancelled');
+  const continued = (await view()).lastJob;
+  assert.notEqual(continued.jobId, jobId);
+  assert.equal((await command('wait', { jobId: continued.jobId })).status, 'succeeded');
+  assert.equal((await command('describe', { expertId: expert.id })).recentJobs[0].jobId, continued.jobId);
   assert.equal((await view()).sessionId, expert.sessionId);
   const history = await command('history', { expertId: expert.id });
   assert(history.messages.some(m => m.role === 'mainBot' && m.text === '复核片段'));
@@ -145,6 +146,7 @@ try {
   }
   assert.equal(busy.source, 'independent');
   assert.equal(busy.canCancel, false);
+  assert.equal(busy.cancelPolicy, 'requiresUser');
   assert.equal((await view()).canStart, false);
   assert.equal(busy.canSteer, true);
   const live = await view();
@@ -162,7 +164,7 @@ try {
   assert.equal((await command('steer', direct)).status, 'accepted');
   assert.equal((await command('history', to)).messages.at(-1).role, 'mainBot');
   await assert.rejects(command('cancel', direct), /不属于/);
-  await api(a + '/prompt', { sessionId, text: '停止「剪辑」当前的回复' });
+  await api(a + '/prompt', { sessionId, text: '停止 剪辑' });
   const afterStop = await api(a + '/select-session', { sessionId });
   const receipt = JSON.parse(previewMessages(afterStop.events).findLast(m => m.role === 'assistant').text);
   assert.equal(receipt.source, 'independent');
@@ -171,8 +173,11 @@ try {
   for (let i = 0; i < 40 && !(await view()).canStart; i++) await delay(25);
   assert.equal((await view()).canStart, true);
   assert.equal((await api(b + '/tasks?sessionId=' + other + '&taskId=' + busy.taskId)).status, 'cancelled');
-  await api(b + '/queue', { sessionId: other, action: 'pause' });
-  const enqueue = text => command('queue', { ...to, text });
+  await api(a + '/prompt', { sessionId, text: '暂停剪辑的队列' });
+  assert.equal((await view()).canQueue, false);
+  await assert.rejects(command('resumeQueue', to), /点名/);
+  await assert.rejects(command('queue', { ...to, text: '不应发送' }), /暂停/);
+  const enqueue = text => command('queue', { ...to, text, hold: true });
   const withdrawn = await enqueue('不要发送');
   assert(withdrawn.paused && withdrawn.canCancel && !withdrawn.canSteer);
   assert.equal((await command('cancel', withdrawn)).status, 'cancelled');
@@ -182,11 +187,11 @@ try {
   assert.equal((await view()).queued.length, 2);
   await assert.rejects(command('start', { ...to, text: '不能抢先' }), /正在处理/);
   await api(b + '/work-state', { sessionId: other, value: { queue: [{ id: 'priority', text: '用户优先' }] } }, 'PATCH');
-  await api(b + '/queue', { sessionId: other, action: 'resume' });
+  await api(a + '/prompt', { sessionId, text: '恢复「剪辑」的队列' });
   const pending = (await command('tasks', to))[0].tasks.filter(t => t.type === 'queue' && t.source === 'mainBot');
   assert.deepEqual(pending.map(t => t.jobId), [first.jobId, second.jobId]);
   assert.equal((await command('wait', first)).status, 'succeeded');
-  const third = await enqueue('第三项');
+  const third = await command('queue', { ...to, text: '第三项' });
   assert.equal((await command('wait', third)).status, 'succeeded');
   assert.equal((await command('status', second)).status, 'succeeded');
   assert.equal((await command('status', first)).status, 'succeeded');

@@ -34,11 +34,14 @@ export function createExpertSessions({ instances, conversations, lifecycle, save
     const role = expertSummary(item, capabilities(item));
     const unavailable = !role.available ? '未开启跳过审核' : worker.mainBot ? '主会话' :
       lifecycle.isLocked(profile.id, worker.sessionId) ? '会话正在切换' : undefined;
-    const canQueue = !unavailable && (worker.expertQueue?.length || 0) < expertLimits.queue;
+    const queuePaused = role.available && worker.workState?.queueEnabled === false;
+    const hasRoom = !unavailable && (worker.expertQueue?.length || 0) < expertLimits.queue;
     const blocked = unavailable || (worker.expertQueue?.length ? '已有排队委派' :
       expertTaskActive(worker.expertTask?.status) ? '已有委派' :
       occupied(profile.id, worker) ? '正在工作或有待发队列' : undefined);
-    return { ...role, canQueue, canStart: !blocked, ...(blocked && { blocked }) };
+    return { ...role, canQueue: hasRoom && !queuePaused,
+      ...(queuePaused && { queuePaused, queuePauseReason: worker.workState.queuePauseReason || 'paused', canHold: hasRoom }),
+      canStart: !blocked, ...(blocked && { blocked }) };
   }
   function mainBot() {
     for (const { profile, worker } of directory()) {
@@ -58,7 +61,7 @@ export function createExpertSessions({ instances, conversations, lifecycle, save
     const roles = [];
     if (entry.mainBot) for (const item of directory(entry)) {
       const { worker, profile } = item;
-      const role = jobs.summary(item);
+      const role = jobs.summary(item, { panel: true });
       const lastJob = role.available && worker.expertTask?.owner === expertKey(id, entry.sessionId) ? jobs.snapshot(worker, role.capabilities) : undefined;
       const queued = role.available ? (worker.expertQueue || []).filter(record => record.owner === expertKey(id, entry.sessionId)) : [];
       roles.push({ ...role, queued, profileId: profile.id, sessionId: worker.sessionId, lastJob });

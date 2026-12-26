@@ -56,22 +56,42 @@ export function uniqueEditTarget(directory, target) {
   return matches.length === 1 ? matches[0] : undefined;
 }
 
-// Only an imperative naming one session can refer to an independent reply.
-// Names containing punctuation or spaces can always be quoted.
-export function independentStopTarget(message, directory) {
-  if (!message) return;
-  const line = message.trim().replace(/^(?:请|麻烦)?[ \t]*(?:帮我|替我)?[ \t]*/, '').replace(/[。！!]$/, '');
-  const subject = line.match(/^(?:停止|停掉|中止|取消|打断)[ \t]*(.+)$/)?.[1]
-    ?? line.match(/^(?:把|将)[ \t]*(.+?)[ \t]*(?:停下|停止|停掉|中止|取消|打断)$/)?.[1];
-  if (!subject) return;
-  const match = subject.replace(/^(?:会话|专家)[ \t]*(?=[「“"『])/, '')
-    .match(/^(「[^」\r\n]+」|“[^”\r\n]+”|"[^"\r\n]+"|『[^』\r\n]+』|[^\s，,。；;？！!?「」“”"『』]{1,512}?)[ \t]*(?:的[ \t]*)?(?:(?:当前|本轮|正在进行|正在执行|正在运行)[ \t]*(?:的[ \t]*)?)?(?:独立)?(?:回复|回答|任务)$/);
-  if (!match) return;
-  const target = literal(match[1]);
-  if (!target || /^(?:全部|所有|其他|其它|你|自己|本会话|当前会话|主bot)$/i.test(match[1])) return;
-  const item = uniqueEditTarget(directory, target);
+// Resolve one complete imperative, never an example embedded in other text.
+// A bare name and a name with a reply suffix can denote different sessions.
+function namedExpert(raw, directory) {
+  const name = raw.trim().replace(/^(?:会话|专家)[ \t]*(?=[「“"『])/, '');
+  if (!/^(?:「[^」\r\n]+」|“[^”\r\n]+”|"[^"\r\n]+"|『[^』\r\n]+』|[^，,。；;？！!?「」“”"『』\r\n]{1,512})$/.test(name) ||
+      /^(?:全部|所有|其他|其它|你|自己|本会话|当前会话|主\s*bot)$/i.test(name)) return;
+  const target = literal(name);
+  const item = target && uniqueEditTarget(directory, target);
   if (!item || item.worker.mainBot) return;
   return { ...item, target, title: item.worker.title, expertId: expertIdOf(item.profile, item.worker) };
+}
+
+function imperative(message) {
+  const line = message?.trim();
+  if (!line || line.length > 1024 || /[\r\n]/.test(line)) return;
+  return line.replace(/^(?:请|麻烦)?[ \t]*(?:帮我|替我)?[ \t]*/, '').replace(/[。！!]$/, '');
+}
+
+export function independentStopTarget(message, directory) {
+  const line = imperative(message);
+  const subject = line?.match(/^(?:停止|停掉|停下|中止|取消|打断)[ \t]*(.+)$/)?.[1]
+    ?? line?.match(/^(?:把|将)[ \t]*(.+?)[ \t]*(?:停下|停止|停掉|中止|取消|打断)$/)?.[1];
+  if (!subject || /后台任务$/.test(subject)) return;
+  const rows = [...directory];
+  const suffix = subject.match(/^(.+?)[ \t]*(?:的[ \t]*)?(?:(?:当前|本轮|正在进行|正在执行|正在运行)[ \t]*(?:的[ \t]*)?)?(?:独立)?(?:回复|回答|任务)$/);
+  const bare = namedExpert(subject, rows);
+  if (!suffix) return bare;
+  if (bare) return;
+  return namedExpert(suffix[1], rows);
+}
+
+export function expertQueueTarget(message, directory) {
+  const match = imperative(message)?.match(/^(暂停|恢复|继续|清空)[ \t]*(.+?)[ \t]*(?:的[ \t]*)?(?:待发)?队列$/);
+  if (!match) return;
+  const item = namedExpert(match[2], directory);
+  if (item) return { ...item, action: { 暂停: 'pauseQueue', 恢复: 'resumeQueue', 继续: 'resumeQueue', 清空: 'clearQueue' }[match[1]] };
 }
 
 export function backgroundStopTarget(message, directory) {

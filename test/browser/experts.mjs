@@ -74,6 +74,7 @@ try {
   await dialog.getByText('负责视频剪辑', { exact: false }).waitFor();
   const queue = action => api('instances/' + expert.id + '/queue', { sessionId: worker.sessionId, action });
   await queue('pause');
+  await dialog.getByText('暂存（队列已暂停）').waitFor();
   await dialog.getByLabel('任务或插话').fill('稍后再检查');
   await dialog.locator('[data-queue]').click();
   await dialog.getByText('排队中 · 稍后再检查', { exact: false }).first().waitFor();

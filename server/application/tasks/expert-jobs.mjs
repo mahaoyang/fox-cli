@@ -1,3 +1,4 @@
+import { createExpertQueue } from './expert-queue.mjs';
 import { createIndependentStop } from './expert-stop.mjs';
 import { expertHistory, expertTasks, promptProgress } from './expert-queries.mjs';
 import { createExpertDispatch } from './expert-dispatch.mjs';
@@ -23,10 +24,12 @@ export function createExpertJobs(deps) {
   const { sessions, lifecycle, steer } = deps;
   const dispatch = createExpertDispatch(deps);
   const { active, handles, snapshot, current } = dispatch;
+  const queue = createExpertQueue(deps, dispatch);
   const independent = createIndependentStop(deps, active);
   const { visible, directory } = sessions;
-  function summary(item) {
+  function summary(item, { panel = false } = {}) {
     const role = sessions.summary(item);
+    if (!panel) delete role.canHold;
     const { capabilities, available } = role;
     const { worker, profile } = item;
     let steerJobId;
@@ -41,7 +44,7 @@ export function createExpertJobs(deps) {
       delete role.blocked;
     }
     return { ...role, canSteer: !!steerJobId, canDispatch: role.canStart || !!steerJobId,
-      ...(steerJobId && { steerJobId }), ...(available && worker.workState?.queueEnabled === false && { queuePaused: true }) };
+      ...(steerJobId && { steerJobId }) };
   }
   async function insert(item, input, valid) {
     const state = summary(item);
@@ -59,8 +62,16 @@ export function createExpertJobs(deps) {
     sessions.check(id, entry, turn);
     const { action, jobId } = input || {};
     const owner = expertKey(id, entry.sessionId);
-    if (action === 'list') return Array.from(directory(entry), summary);
+    const describe = item => {
+      const role = summary(item);
+      const queueAction = queue.permitted(turn?.queueControl, item);
+      return queueAction ? { ...role, queueAction } : role;
+    };
+    if (action === 'list') return Array.from(directory(entry), describe);
     const rows = [...directory(entry)];
+    if (['pauseQueue', 'resumeQueue', 'clearQueue'].includes(action)) {
+      return queue.execute(turn, resolveExpert(rows, input), action, checkTurn);
+    }
     if (action === 'settings' || action === 'set') {
       if (action === 'set' && !turn) throw new ApplicationError('仅主 Bot 当前轮可修改输入栏设置');
       const item = input.expertId === 'self' ? sessions.self(id, entry) : resolveExpert(rows, input);
@@ -70,7 +81,7 @@ export function createExpertJobs(deps) {
       }, turn);
     }
     if (action === 'tasks') return expertTasks(deps, rows, input, active, {
-      snapshot, summary, canStop: (worker, taskId) => independent.allowed(turn?.stop, worker, taskId),
+      snapshot, summary: describe, stopControls: (item, task) => independent.controls(turn?.stop, item, task),
     });
     if (action === 'status' && turn?.stopReceipt && turn.stopReceipt.jobId === jobId &&
         (input.expertId === undefined || turn.stopReceipt.expertId === input.expertId)) return independent.status(turn.stopReceipt);
@@ -88,7 +99,7 @@ export function createExpertJobs(deps) {
         if (!visible(target.id, worker) || !sessionTrustAllTools(worker)) throw new ApplicationError('专家会话已变化');
         return page;
       }
-      if (action === 'describe') return { ...summary(item), description: worker.description || '', workspace: worker.cwd };
+      if (action === 'describe') return { ...describe(item), recentJobs: dispatch.receipts(worker, owner), description: worker.description || '', workspace: worker.cwd };
       return dispatch.submit(id, entry, item, input, turn, checkTurn);
     }
     // A steer joins an existing independent turn. It never grants ownership
@@ -108,8 +119,9 @@ export function createExpertJobs(deps) {
     if (!sessionTrustAllTools(worker)) throw new ApplicationError('专家会话未开启跳过审核');
     const job = handles.get(jobId), record = dispatch.find(worker, jobId, owner);
     if (action === 'cancel' && input.queuedOnly && record.status !== 'queued') throw new ApplicationError('任务已出队，请先核对进度');
-    if (action === 'wait' && job) await waitForJob(job);
-    else if (action === 'cancel' && job && snapshot(worker, sessions.capabilities(match), record).canCancel) await dispatch.stop(job);
+    if (action === 'wait' && job) {
+      if (record.status !== 'queued' || worker.workState?.queueEnabled !== false) await waitForJob(job);
+    } else if (action === 'cancel' && job && snapshot(worker, sessions.capabilities(match), record).canCancel) await dispatch.stop(job);
     else if (action === 'steer') {
       if (job?.task?.status !== 'running' || job.stopped) throw new ApplicationError('专家当前未在回复');
       await insert(match, input, () => current(job) && !job.stopped);
@@ -120,5 +132,5 @@ export function createExpertJobs(deps) {
     return snapshot(worker, sessions.capabilities(match), record);
   }
   const { start, endTurn, has, retire, shutdown, settle, dispatchQueued } = dispatch;
-  return { captureStop: independent.capture, start, command, endTurn, snapshot, summary, has, retire, shutdown, settle, dispatchQueued };
+  return { captureQueue: queue.capture, captureStop: independent.capture, start, command, endTurn, snapshot, summary, has, retire, shutdown, settle, dispatchQueued };
 }

@@ -63,7 +63,7 @@ export function createExpertSettings(deps) {
     const mounts = videoEnabled() && readMounts(work?.mounts);
     const pending = work?.pendingModelOptions;
     return {
-      account: { id: profile.id, name: profile.name }, capabilities, fields: fields(worker),
+      account: { id: profile.id, name: profile.name }, capabilities, fields: fields(worker), queuePaused: work?.queueEnabled === false,
       options: Object.fromEntries(Object.entries(optionsFor(worker)).filter(([, opt]) => opt).map(([key, opt]) =>
         [key, { value: opt.currentValue, choices: optionChoices(opt).map(({ value, name }) => ({ value, name })) }])),
       ...(pending && { pending: { model: pending.model, effort: pending.effort, speed: pending.speed } }),
@@ -145,6 +145,7 @@ export function createExpertSettings(deps) {
       const pending = worker.workState?.pendingModelOptions;
       if (pending?.model && field !== 'model') fail('请等模型切换后重新查询选项');
       if (busy() || pending) {
+        if (worker.workState?.queueEnabled === false) fail('队列已暂停，未添加待生效模型设置');
         const patch = field === 'model' ? { model: text } : { ...pending, [field]: text, ...(field === 'effort' && { effortId: option.id }) };
         await work({ pendingModelOptions: patch });
         status = 'pending';
@@ -169,6 +170,7 @@ export function createExpertSettings(deps) {
       if (busy()) {
         const command = { id: randomUUID(), kind: 'compact', text: '压缩' };
         const state = worker.workState;
+        if (state?.queueEnabled === false) fail('队列已暂停，压缩未入队');
         if ([state?.queueRunning, ...state?.queue || []].some(row => row?.kind === 'compact' || row?.text === '/compact')) fail('已有压缩任务');
         await work({ queueDelta: { base: [], order: [command.id], changes: [command] } });
         return { field, status: 'queued', taskId: command.id };

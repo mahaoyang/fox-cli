@@ -25,6 +25,12 @@ export function createIndependentStop(deps, jobs) {
     const live = running(grant);
     return live?.prompt === grant.prompt && live.jobId === taskId;
   }
+  function controls(grant, item, task) {
+    const canCancel = allowed(grant, item.worker, task.taskId);
+    const cancelPolicy = canCancel ? 'authorized' : task.kind !== 'prompt' ? 'unsupported' :
+      running(item)?.jobId === task.taskId ? 'requiresUser' : 'unavailable';
+    return { canCancel, cancelPolicy };
+  }
   async function request(turn, input, checkTurn) {
     const grant = turn.stop;
     const { profile, worker, jobId, expertId } = grant;
@@ -48,5 +54,5 @@ export function createIndependentStop(deps, jobs) {
     return { expertId, jobId, source: 'independent', canSteer: false, canCancel: false,
       status: result ?? 'unconfirmed', capabilities };
   }
-  return { running, capture, allowed, request, status };
+  return { running, capture, controls, request, status };
 }

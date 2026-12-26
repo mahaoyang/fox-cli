@@ -282,7 +282,7 @@ const expertSettings = createExpertSettings({
   },
 });
 const expertJobs = createExpertJobs({
-  expertSettings,
+  expertSettings, queueService: () => queueService,
   requestIdle: (id, sid) => queueService.requestIdle(id, sid),
   sessions: expertSessions, conversations, lifecycle, runner, startAcp, saveConversations, cancelTask, cancellingPrompts, promptKey,
   acpProcesses, durableTasks, readTranscriptPage: conversationPersistence.readTranscriptPage,

@@ -82,4 +82,12 @@ const cancel = params => api.execute({ profile, worker }, params, () => {}, turn
 await assert.rejects(cancel({ ...bg, text: 'task-2' }), /点名/);
 assert.equal((await cancel(bg)).requested, true);
 await assert.rejects(cancel(bg), /点名/);
+worker.workState.queue = [{ id: 'first', text: '第一条' }];
+worker.workState.queueEnabled = false;
+worker.expertQueue = [{ jobId: 'paused' }];
+assert.equal((await read()).queuePaused, true);
+await assert.rejects(set('compact', 'now'), /暂停/);
+await assert.rejects(set('effort', 'low'), /暂停/);
+assert.equal(worker.workState.queue.length, 1);
+assert.equal(worker.workState.pendingModelOptions, undefined);
 console.log('PASS: manager composer settings, live video boundary, scoped mounts, speed, effort and option validation');

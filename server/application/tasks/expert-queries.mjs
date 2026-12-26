@@ -70,7 +70,7 @@ export function promptProgress(worker, offset) {
   return String(last.content?.text || '').slice(-300);
 }
 
-export function expertTasks(deps, rows, input, jobs, { snapshot, summary, canStop }) {
+export function expertTasks(deps, rows, input, jobs, { snapshot, summary, stopControls }) {
   const specific = input.expertId !== undefined || input.role !== undefined;
   const targets = specific ? [resolveExpert(rows, input)] : rows.filter(row => sessionTrustAllTools(row.worker));
   const active = new Map(deps.runner.list().map(task => [expertKey(task.profileId, task.sessionId), task]));
@@ -80,9 +80,9 @@ export function expertTasks(deps, rows, input, jobs, { snapshot, summary, canSto
     const id = expertKey(profile.id, worker.sessionId);
     const task = active.get(id), job = jobs.get(worker), work = worker.workState || {};
     const tasks = [];
-    const { capabilities, canStart, canQueue, canSteer, canDispatch, steerJobId, queuePaused } = summary({ profile, worker });
+    const { capabilities, canStart, canQueue, canSteer, canDispatch, steerJobId, queuePaused, queuePauseReason, queueAction } = summary({ profile, worker });
     const delegation = job && snapshot(worker, capabilities);
-    const controls = delegation && { jobId: delegation.jobId, canCancel: delegation.canCancel, canSteer: delegation.canSteer };
+    const controls = delegation && { jobId: delegation.jobId, cancelPolicy: 'delegated', canCancel: delegation.canCancel, canSteer: delegation.canSteer };
     if (task) {
       const prompt = task.kind === 'prompt' && deps.activePrompt?.(worker);
       const delegated = job?.task && task.taskId === delegation.jobId;
@@ -90,7 +90,7 @@ export function expertTasks(deps, rows, input, jobs, { snapshot, summary, canSto
       tasks.push({ type: 'foreground', kind: task.kind, taskId: task.taskId, startedAt: task.startedAt,
         status: stopping ? 'stopping' : task.status,
         source: delegated ? 'mainBot' : 'independent',
-        ...(delegated ? controls : { canCancel: canStop(worker, task.taskId), canSteer: task.taskId === steerJobId }),
+        ...(delegated ? controls : { ...stopControls({ profile, worker }, task), canSteer: task.taskId === steerJobId }),
         ...(prompt && { text: prompt.text, progress: promptProgress(worker, prompt.offset) }) });
     }
     if (job && !job.task) {
@@ -113,7 +113,7 @@ export function expertTasks(deps, rows, input, jobs, { snapshot, summary, canSto
         status: status || 'running', kind, canCancel: false });
     }
     if (specific || tasks.length) result.push({ id, name: worker.title, account: profile.name,
-      capabilities, canStart, canQueue, canSteer, canDispatch, steerJobId, queuePaused, tasks });
+      capabilities, canStart, canQueue, canSteer, canDispatch, steerJobId, queuePaused, queuePauseReason, queueAction, tasks });
   }
   return result;
 }

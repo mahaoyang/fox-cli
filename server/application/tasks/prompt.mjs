@@ -153,7 +153,7 @@ export function createPromptService({ checkWorkspace, turnTiming, transferRefere
     // Capture the named reply before reconnecting or resolving attachments.
     const grants = !fromBot && expertBridge?.permissions?.(entry, content, data.queued);
     return runner.start(id, sessionId, 'prompt', async task => {
-      let bridge, launch, outcome = 'error';
+      let bridge, launch, completed = false, outcome = 'error';
       const timing = turnTiming?.start(id, sessionId, item.provider);
       try {
         checkWorkspace?.(entry.cwd);
@@ -219,11 +219,12 @@ export function createPromptService({ checkWorkspace, turnTiming, transferRefere
         // The provider adapter reports foreground completion here. The queue
         // records failures separately and does not automatically repeat them.
         data.onAccepted?.();
+        completed = result?.stopReason === 'end_turn' && !['failed', 'cancelled', 'unconfirmed'].includes(result.status);
         return result;
       } finally {
         timing?.finish(cancellingPrompts.has(`${id}:${sessionId}`) ? 'cancelled' : outcome);
         activePrompts.delete(entry);
-        bridge?.dispose();
+        bridge?.dispose(completed && !cancellingPrompts.has(`${id}:${sessionId}`));
         launch?.dispose();
         cancellingPrompts.delete(`${id}:${sessionId}`);
         checkpointConversations();

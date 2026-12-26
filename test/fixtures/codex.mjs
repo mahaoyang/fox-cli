@@ -35,9 +35,10 @@ createInterface({input:process.stdin}).on('line',line=>{
     return;
   }
   const composer=p.input?.find(part=>part.text?.startsWith('test composer '));
-  if(composer) {
+  const queueAction=p.input?.find(part=>part.text?.startsWith('[Fox 主 Bot]') && part.text.includes('本次队列操作 '));
+  if(composer || queueAction) {
     const ns=threads[threadId].dynamicTools.find(tool=>tool.name==='fox_experts');
-    const args=JSON.parse(composer.text.slice('test composer '.length));
+    const args=JSON.parse(composer ? composer.text.slice('test composer '.length) : queueAction.text.split('本次队列操作 ')[1].split('\n')[0]);
     const id=crypto.randomUUID();
     toolReply={id,respond:result=>{event('item/completed',{threadId,item:{id:crypto.randomUUID(),type:'agentMessage',text:result.contentItems[0].text}});finish();}};
     send({id,method:'item/tool/call',params:{threadId,turnId:turn.id,namespace:ns.name,tool:ns.tools[0].name,arguments:args}});

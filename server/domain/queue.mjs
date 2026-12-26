@@ -67,13 +67,32 @@ export function nextBatch(queue, editingId) {
   return { entries, ids, command, pending: queue.filter(value => !seen.has(value.id)) };
 }
 
-export function recordResult(work, command, status, error, task) {
-  const result = { kind: commandKind(command), status, error, startedAt: task?.startedAt, finishedAt: task?.finishedAt ?? Date.now() };
+function recordResults(work, commands, status, error, task) {
+  const finishedAt = task?.finishedAt ?? Date.now();
   const previous = work.lastQueueResult;
   const history = work.queueResults || (previous ? [{ id: previous.id, kind: commandKind(previous), status: previous.status, error: previous.error }] : []);
-  const ids = new Set(queueCommandIds(command));
-  work.queueResults = [...history.filter(value => !ids.has(value.id)), ...Array.from(ids, id => ({ ...result, id }))].slice(-HISTORY_LIMIT);
-  work.lastQueueResult = { ...command, status, error };
+  const updates = new Map();
+  for (const command of commands) {
+    const kind = commandKind(command);
+    for (const id of queueCommandIds(command)) updates.set(id, { id, kind, status, error, startedAt: task?.startedAt, finishedAt });
+  }
+  work.queueResults = [...history.filter(value => !updates.has(value.id)), ...updates.values()].slice(-HISTORY_LIMIT);
+  work.lastQueueResult = { ...commands.at(-1), status, error };
+}
+
+export function recordResult(work, command, status, error, task) {
+  recordResults(work, [command], status, error, task);
+}
+
+// Retire the whole pending batch in one history update. A late editor save
+// cannot restore consumed IDs. Reservations still belong to the executor.
+export function cancelPending(work) {
+  const pending = work?.queue || [];
+  if (!pending.length) return 0;
+  recordResults(work, pending, 'cancelled');
+  consume(work, pending.flatMap(queueCommandIds));
+  work.queue = [];
+  return pending.length;
 }
 
 export function consume(work, ids) {

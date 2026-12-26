@@ -4,7 +4,7 @@ import { appendHistory } from '../../domain/history.mjs';
 import { randomUUID } from 'node:crypto';
 import { ApplicationError, RESULT_UNCONFIRMED } from '../../../shared/contracts/errors.js';
 import { latestContext } from '../../../shared/policies/context-usage/index.js';
-import { consume, isCompaction, joinable, nextBatch, queueTask, recordResult, recoverReservations } from '../../domain/queue.mjs';
+import { cancelPending, consume, isCompaction, joinable, nextBatch, queueTask, recordResult, recoverReservations } from '../../domain/queue.mjs';
 import { createQueueExecutor } from './executor.mjs';
 
 const STEER_RETRY_MS = 700, STEER_RETRY_LIMIT = 8;
@@ -141,9 +141,20 @@ export function createQueueService({
   function pauseProfile(id) {
     for (const [sid, entry] of conversations.get(id) || []) {
       if (entry.archivedAt) continue;
-      const control = profiles.get(id)?.get(sid);
-      if (control?.enabled || control?.draining || control?.steering || (!control && entry.workState?.queue?.length && entry.workState.queueEnabled !== false)) pause(id, sid);
+      const work = entry.workState;
+      // Visiting a session creates a controller. That alone must never turn a
+      // disconnect into a persistent pause for its future work.
+      if (work?.queueEnabled !== false && (work?.queue?.length || work?.queueRunning || work?.queueSteering ||
+          work?.pendingModelOptions || entry.expertQueue?.length || busy(id, sid))) pause(id, sid);
     }
+  }
+  function clearPending(id, sid, clearDelegations) {
+    const entry = requireSession(id, sid);
+    if (state(id, sid).editing) throw new ApplicationError('正在编辑待发消息，请结束编辑后再清空');
+    // Keep the two pending lists together. A failed delegation check must
+    // leave user work intact, and no newly freed item may start in between.
+    const bot = clearDelegations(entry);
+    return { bot, user: cancelPending(entry.workState) };
   }
   function resume(id, sid) {
     const entry = requireSession(id, sid);
@@ -327,6 +338,34 @@ export function createQueueService({
       }
     }
   }
+  // Both ordinary and delegated sends must pass the same connection and
+  // model checks. Recheck ownership after every asynchronous boundary.
+  async function prepare(item, sid, control) {
+    const { id } = item, { entry } = control;
+    const ready = () => owns(id, sid, control) && control.enabled && !lifecycle.isLocked(id, sid);
+    if (!ready()) return false;
+    if (entry.disconnected) {
+      await startAcp(item);
+      if (!ready()) return false;
+      await reconnectSession(id, entry);
+      if (!ready()) return false;
+    }
+    const choice = entry.workState?.pendingModelOptions;
+    await applyPending(item, sid, entry);
+    if (control.modelRequest === choice) control.modelRequest = null;
+    return ready() && !entry.workState?.pendingModelOptions;
+  }
+  function preflightFailed(id, entry, error) {
+    const sid = entry.sessionId;
+    if (get(id, sid) !== entry || entry.archivedAt || lifecycle.isLocked(id, sid)) return;
+    const control = state(id, sid);
+    if (!control.enabled) return;
+    const work = entry.workState ||= {};
+    control.enabled = work.queueEnabled = false;
+    control.pauseReason = work.queuePauseReason = 'preflight';
+    emit(id, sid);
+    publish(id, 'queue-attention', { sessionId: sid, message: `队列已暂停，待发内容已保留：${error.message}` });
+  }
   async function drain(id, sid, control) {
     if (!owns(id, sid, control) || !control.enabled || control.steering) return;
     const item = instances.get(id), entry = control.entry;
@@ -351,18 +390,14 @@ export function createQueueService({
         if (!first) {
           const choice = entry.workState?.pendingModelOptions;
           if (choice && (control.modelRequest === choice || entry.expertQueue?.length)) {
-            control.modelRequest = null;
-            try {
-              if (entry.disconnected) {
-                await startAcp(item);
-                if (!owns(id, sid, control) || !control.enabled) break;
-                await reconnectSession(id, entry);
+            try { await prepare(item, sid, control); }
+            catch (error) {
+              if (!owns(id, sid, control) || !control.enabled || entry.workState.pendingModelOptions !== choice) break;
+              if (entry.expertQueue?.length || entry.workState.queue?.length) preflightFailed(id, entry, error);
+              else {
+                control.modelRequest = entry.workState.pendingModelOptions = null;
+                publish(id, 'queue-attention', { sessionId: sid, message: '切换设置失败：' + error.message });
               }
-              if (!owns(id, sid, control) || !control.enabled || lifecycle.isLocked(id, sid)) break;
-              await applyPending(item, sid, entry);
-            } catch (error) {
-              if (entry.workState.pendingModelOptions === choice) entry.workState.pendingModelOptions = null;
-              publish(id, 'queue-attention', { sessionId: sid, message: '切换设置失败：' + error.message });
             }
           }
           if (control.pauseReason === 'attachment') control.pauseReason = null;
@@ -394,15 +429,7 @@ export function createQueueService({
             publish(id, 'queue-attention', { sessionId: sid, message: `队列保存失败，等待重试：${error.message}` });
             break; // No dispatch: finally restores this item without consuming it.
           }
-          if (!owns(id, sid, control) || !control.enabled || lifecycle.isLocked(id, sid)) break;
-          if (entry.disconnected) {
-            await startAcp(item);
-            if (!owns(id, sid, control) || !control.enabled) break;
-            await reconnectSession(id, entry);
-            if (!owns(id, sid, control) || !control.enabled) break;
-          }
-          await applyPending(item, sid, entry);
-          if (!owns(id, sid, control) || !control.enabled || lifecycle.isLocked(id, sid)) break;
+          if (!await prepare(item, sid, control) || !owns(id, sid, control) || !control.enabled || lifecycle.isLocked(id, sid)) break;
           dispatching = true;
           const completed = await execute(item, sid, entry, command, accepted, control);
           accepted();
@@ -412,11 +439,7 @@ export function createQueueService({
         } catch (error) {
           if (!owns(id, sid, control) || (!consumed && lifecycle.isLocked(id, sid))) break;
           if (!dispatching) {
-            if (control.enabled) {
-              control.enabled = entry.workState.queueEnabled = false;
-              control.pauseReason = entry.workState.queuePauseReason = 'preflight';
-              publish(id, 'queue-attention', { sessionId: sid, message: `队列已暂停，待发内容已保留：${error.message}` });
-            }
+            preflightFailed(id, entry, error);
             break;
           }
           // This item gets one attempt. Keep its failure visible, consume it,
@@ -486,5 +509,5 @@ export function createQueueService({
     }
     return queues;
   }
-  return { start, requireSession, notifyWork, requestIdle, workChanged, saveControl: persist, resume, pause, pauseProfile, finishEditing, renewEditing, snapshot, taskChanged, contextChanged, busy, forget, list, getTask };
+  return { start, requireSession, notifyWork, requestIdle, workChanged, saveControl: persist, preflightFailed, clearPending, resume, pause, pauseProfile, finishEditing, renewEditing, snapshot, taskChanged, contextChanged, busy, forget, list, getTask };
 }

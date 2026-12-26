@@ -111,4 +111,46 @@ for (const failure of ['reconnect', 'model']) {
   assert.equal(queries.compact('p', 's', 'b').error, 'failure 2');
   assert.equal(calls, 2);
 }
+{
+  const { service, entry } = setup({});
+  service.notifyWork('p', 's', false);
+  service.pauseProfile('p');
+  assert.equal(service.snapshot('p', 's').enabled, true, 'an idle session must stay enabled');
+  entry.expertQueue = [{ jobId: 'pending' }];
+  service.pauseProfile('p');
+  assert.equal(service.snapshot('p', 's').enabled, false);
+}
+// A model failure with only a delegated item must not launch it on the old model.
+{
+  let broken = true, launches = 0;
+  const choice = { model: 'next' };
+  const { service, entry } = setup({ pendingModelOptions: choice }, {
+    modelService: { change() { if (broken) throw new Error('model offline'); } },
+    onIdle() { launches++; },
+  });
+  entry.expertQueue = [{ jobId: 'later' }];
+  service.requestIdle('p', 's');
+  await delay(0);
+  assert.equal(launches, 0);
+  assert.equal(entry.workState.queuePauseReason, 'preflight');
+  assert.equal(entry.workState.pendingModelOptions, choice);
+  broken = false;
+  service.resume('p', 's');
+  await delay(0);
+  assert.equal(launches, 1);
+  assert.equal(entry.workState.pendingModelOptions, null);
+}
+{
+  const { service, entry, deps } = setup({ queue: [{ id: 'a', text: '/help' }, { id: 'b', text: '/compact' }] });
+  const act = createSessionEditActions(deps);
+  const before = entry.workState.queue;
+  const result = service.clearPending('p', 's', () => 0);
+  assert.deepEqual(result, { user: 2, bot: 0 });
+  assert.equal(service.getTask('p', 's', 'a').kind, 'help');
+  assert.equal(service.getTask('p', 's', 'b').kind, 'compact');
+  assert.equal(service.getTask('p', 's', 'b').status, 'cancelled');
+  assert.deepEqual(entry.workState.queueConsumed, ['a', 'b']);
+  await act({ operation: 'work-state', id: 'p', input: { sessionId: 's', value: { queue: before } } });
+  assert.deepEqual(entry.workState.queue, []);
+}
 console.log('PASS: stale leases, preflight pause, explicit startup recovery, atomic work limits and retained compaction jobs');
