@@ -15,7 +15,7 @@ uv --no-config venv --quiet "$envdir"
 uv --no-config pip install --quiet --python "$envdir/bin/python" "${wheels[0]}"
 printf '%s:sha256:%s' "$(basename "${wheels[0]}")" "$(sha256sum "${wheels[0]}" | cut -d' ' -f1)" > "$envdir/.installed-wheel"
 echo fox-channel > "$CHANNEL_BRIDGE_HOME/host-managed"
-"$envdir/bin/python" -I - "$sandbox" <<'PY'
+"$envdir/bin/python" -I - "$sandbox" "${1:-node}" <<'PY'
 import json, subprocess, sys
 from pathlib import Path
 from unittest.mock import patch
@@ -51,7 +51,7 @@ with patch.object(youtube_api, "get_access_token", return_value="mock"), patch.o
 clip = root / "clip.mp4"
 clip.touch()
 output = subprocess.check_output([
-    "node", "server/infrastructure/components/channel-bridge/launcher.mjs", Path.cwd(), root,
+    sys.argv[2], "server/infrastructure/components/channel-bridge/launcher.mjs", Path.cwd(), root,
     "video", "upload", "demo", "--file", clip, "--title", "test", "--dry-run", "--no-default-lang", "--no-notify"
 ], timeout=20)
 plan = json.loads(output)["data"]["payload"]["language_plan"]

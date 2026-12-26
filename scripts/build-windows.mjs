@@ -28,7 +28,7 @@ const quote = value => `'${value.replaceAll("'", "'\\''")}'`;
 
 // The app runs its backend inside WSL, so prepare its Linux Node runtime and
 // Windows icon in WSL, then let native Windows Node build the Electron installer.
-const prepareInWsl = `cd ${quote(wslProject)} && linux_node="$HOME/.local/share/fnm/aliases/default/bin/node"; if [ ! -x "$linux_node" ]; then linux_node="$(command -v node)" || exit 1; fi; bash scripts/check-channel-wheel.sh && "$linux_node" scripts/prepare-desktop.mjs && "$linux_node" scripts/prepare-windows-icon.mjs`;
+const prepareInWsl = `cd ${quote(wslProject)} && linux_node="$HOME/.local/share/fnm/aliases/default/bin/node"; if [ ! -x "$linux_node" ]; then linux_node="$(command -v node)" || exit 1; fi; bash scripts/check-channel-wheel.sh "$linux_node" && "$linux_node" scripts/prepare-desktop.mjs && "$linux_node" scripts/prepare-windows-icon.mjs`;
 execFileSync('wsl.exe', ['--exec', 'bash', '-lc', prepareInWsl], {stdio:'inherit', timeout:300000});
 const windowsIcon = path.resolve('build/fox-win.ico');
 const version = require('electron/package.json').version;
