@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { mock } from 'node:test';
 import { once } from 'node:events';
 import { createExpertBridge } from '../server/application/tasks/expert-bridge.mjs';
 import { promptProgress } from '../server/application/tasks/expert-queries.mjs';
@@ -22,10 +23,13 @@ const hidden = { ...make('d', '未授权'), trustAllTools: false };
 const rows = new Map([main, worker, linked, other, hidden].map(entry => [entry.sessionId, entry]));
 const conversations = new Map([['p', rows]]);
 const lifecycle = createSessionOperations({ validate() {} });
-let failSave = false;
+let failSave = false, afterSave;
 const sessions = createExpertSessions({
   instances: new Map([['p', profile]]), conversations, lifecycle, publishProfile() {},
-  async saveConversations() { if (failSave) throw new Error('save failed'); },
+  async saveConversations() {
+    if (failSave) throw new Error('save failed');
+    afterSave?.();
+  },
 });
 const jobs = createExpertJobs({
   sessions, conversations, lifecycle, runner: { list: () => [] },
@@ -37,82 +41,83 @@ const jobs = createExpertJobs({
   durableTasks: { list: (id, sid, { activeOnly }) => sid === 'a' && activeOnly ? [{ toolCallId: 'durable', durable: true, title: '渲染', status: 'running' }] : [] },
 });
 const bridge = createExpertBridge({ sessions, jobs, cancellingPrompts: new Set(), promptKey: () => 'p:m', createEndpoint: createTaskLaunchEndpoint });
-const open = text => bridge.open(profile, main, 'turn', { nativeExpertTool: true }, text);
+const open = () => bridge.open(profile, main, 'turn', { nativeExpertTool: true });
 const call = input => bridge.call('p', 'm', input, new AbortController().signal);
 const edit = (field, text, expertId = 'p/a') => call({ action: 'edit', expertId, field, text });
-const rename = '请把「剪辑」改名为「后期」';
-for (const request of ['看看剪辑', '不要把剪辑改名为后期', '把剪辑改名为后期吗？', '把剪辑改名为后期会有什么影响', '给剪辑写一份说明', '举例：把剪辑改名为后期', '把剪辑改名为后期，先不要改', '把剪辑改名为「后期」只是个示例', undefined]) {
-  const turn = await open(request);
-  await assert.rejects(edit('title', '后期'), /明确指定/);
-  turn.dispose();
-}
-let turn = await open('你叫什么？');
-await assert.rejects(edit('title', '自动改名', 'self'), /明确指定/);
+const batch = edits => call({ action: 'edit', edits });
+const description = (expertId, text) => ({ expertId, field: 'description', text });
+const title = (expertId, text) => ({ expertId, field: 'title', text });
+let turn = await open();
 assert.equal((await call({ action: 'describe', expertId: 'self' })).name, '管家');
-turn.dispose();
-turn = await open('给自己重写说明');
-await assert.rejects(edit('description', '错误目标'), /明确指定/);
-await edit('description', '协调视频制作', 'self');
-assert.equal(main.description, '协调视频制作');
-turn.dispose();
-turn = await open('把主 Bot 的名字改成「总管」');
-await edit('title', undefined, 'self');
+assert(!turn.text.includes('单独发送'));
+assert.equal((await call({ action: 'help', topic: 'edit' })).example.edits.length, 2);
+assert.equal((await call({ action: 'help' })).topics.video, undefined);
+await assert.rejects(edit('description'), /完整 text/);
+await assert.rejects(edit('mainBot', 'true'), /字段/);
+await assert.rejects(edit('description', 'x'.repeat(32001)), /32000/);
+await assert.rejects(edit('title', ''), /名称/);
+await assert.rejects(edit('title', '名'.repeat(81)), /名称/);
+await assert.rejects(batch([]), /非空/);
+await assert.rejects(jobs.command('p', main, { action: 'edit', edits: [title('self', '冒充')] }), /当前轮/);
+other.title = '剪辑';
+await call({ action: 'describe', expertId: 'p/c' });
+const mixed = await batch([title('self', '总管'), description('self', '统筹'), title('p/a', '后期'),
+  description('p/d', '禁止'), description('p/a', '核对字幕。\n再调色。'), title('p/c', ''), description('p/c', '文案')]);
+assert.deepEqual(mixed.results.map(r => r.ok), [true, true, true, false, true, false, true]);
+assert.equal(mixed.updated, 5);
 assert.equal(main.title, '总管');
-assert.equal((await call({ action: 'describe', expertId: 'self' })).name, '总管');
-turn.dispose();
-other.title = '剪辑';
-turn = await open(rename);
-await assert.rejects(edit('title'), /明确指定/);
-turn.dispose();
-other.title = '文案';
-turn = await open(rename);
-other.title = '剪辑';
-await assert.rejects(edit('title'), /变化/);
-turn.dispose();
-other.title = '文案';
-turn = await open(rename);
-await assert.rejects(edit('description', '新说明'), /明确指定/);
-await assert.rejects(edit('title', undefined, 'p/c'), /明确指定/);
-await assert.rejects(edit('title', '恶意名称'), /不符/);
-await edit('title');
+assert.equal(main.description, '统筹');
 assert.equal(worker.title, '后期');
 assert.equal(linked.title, '后期');
-await assert.rejects(edit('title'), /明确指定/);
-turn.dispose();
-turn = await open('把「后期」的说明改为「先核对字幕。\n再调色。」');
-await edit('description');
-assert.equal(worker.description, '先核对字幕。\n再调色。');
-turn.dispose();
-turn = await open('给「后期」重写说明');
+assert.equal(worker.description, '核对字幕。\n再调色。');
+assert.equal(other.title, '剪辑');
+assert.equal(other.description, '文案');
+assert.equal(hidden.description, undefined);
 worker.description = '用户刚刚编辑';
 await assert.rejects(edit('description', '过期修改'), /变化/);
-const previous = bridge.beginUserSteer('p', 'm', 'turn', '清空「后期」的说明');
-const latest = bridge.beginUserSteer('p', 'm', 'turn', '先别改');
-latest();
-previous();
-await assert.rejects(edit('description'), /明确指定/);
-bridge.beginUserSteer('p', 'm', 'turn', '清空「后期」的说明')();
-await edit('description');
+await call({ action: 'list' });
+await assert.rejects(edit('description', '过期修改'), /变化/);
+await call({ action: 'describe', expertId: 'p/a' });
+await edit('description', '');
 assert.equal(worker.description, '');
-turn.dispose();
-turn = await open('把后期改名为剪辑');
+worker.title = '新名字';
+await assert.rejects(edit('title', '过期修改'), /变化/);
+worker.title = '后期';
 failSave = true;
-await assert.rejects(edit('title'), /save failed/);
+await assert.rejects(edit('title', '剪辑'), /save failed/);
 assert.equal(worker.title, '后期');
 assert.equal(linked.title, '后期');
 failSave = false;
-turn.dispose();
-turn = await open('把后期改名为剪辑');
+// One user turn can update 18 descriptions and rename three of those sessions.
+const group = Array.from({ length: 18 }, (_, i) => make('extra-' + i, '专家 ' + i));
+for (const row of group) rows.set(row.sessionId, row);
+await call({ action: 'list' });
+const changes = group.map(row => description('p/' + row.sessionId, '负责 ' + row.sessionId));
+changes.push(...group.slice(0, 3).map(row => title('p/' + row.sessionId, '新名称 ' + row.sessionId)));
+const saved = await batch(changes);
+assert.equal(saved.updated, 21);
+for (const change of changes) assert.equal(rows.get(change.expertId.slice(2))[change.field], change.text);
+// A disconnected caller can lose the receipt for the first write. Never start the rest.
+const disconnected = new AbortController();
+afterSave = () => disconnected.abort();
+await assert.rejects(bridge.call('p', 'm', { action: 'edit', edits: [
+  title('p/extra-0', '已保存'), title('p/extra-1', '不应执行'),
+] }, disconnected.signal), /失效/);
+afterSave = undefined;
+assert.equal(group[0].title, '已保存');
+assert.equal(group[1].title, changes.at(-2).text);
+for (const row of group) rows.delete(row.sessionId);
+
 const hold = Promise.withResolvers();
 const pending = lifecycle.writeSession('p', 'a', () => hold.promise);
-const stale = edit('title');
+const stale = edit('title', '剪辑');
 turn.dispose();
 hold.resolve();
 await pending;
 await assert.rejects(stale, /失效/);
 assert.equal(worker.title, '后期');
 
-turn = await open('看看任务和历史');
+turn = await open();
 worker.workState = { queue: [{ id: 'q', text: '打包视频' }], queueEnabled: false, draft: 'private' };
 hidden.workState = worker.workState;
 hidden.description = 'private';
@@ -165,19 +170,30 @@ turn.dispose();
 
 // The previous dynamic schema is fixed to an existing Codex thread. Keep that
 // thread and use the authenticated command channel without discarding context.
-const legacy = agentExecution('codex', { foxExpertTool: true });
+const legacy = agentExecution('codex', { foxExpertTool: 4 });
 assert.equal(legacy.nativeExpertTool, false);
 if (process.platform === 'linux') {
-  turn = await bridge.open(profile, main, 'legacy', legacy, '给「后期」重写说明');
-  const child = spawn('bash', ['-c', turn.text.split('\n').at(-1)]);
+  turn = await bridge.open(profile, main, 'legacy', legacy);
+  const command = turn.text.split('\n').at(-1);
+  // Long-running foreground work can outlast the background launcher's TTL.
+  mock.timers.enable({ apis: ['Date'], now: Date.now() + 7200000 });
+  const child = spawn('bash', ['-c', command]);
   let output = '';
   child.stdout.setEncoding('utf8').on('data', data => { output += data; });
   const text = '制作视频'.repeat(8000);
-  child.stdin.end(JSON.stringify({ action: 'edit', field: 'description', text, expertId: 'p/a' }));
+  child.stdin.end(JSON.stringify({ action: 'edit', edits: [description('p/a', text), title('p/a', '新名称')] }));
   assert.equal((await once(child, 'close'))[0], 0);
-  assert.equal(JSON.parse(output).updated, 'description');
+  mock.timers.reset();
+  assert.equal(JSON.parse(output).updated, 2);
+  assert.equal(worker.title, '新名称');
   assert.equal(worker.description, text);
   turn.dispose();
+  const stale = spawn('bash', ['-c', command]);
+  let error = '';
+  stale.stderr.setEncoding('utf8').on('data', chunk => { error += chunk; });
+  stale.stdin.end(JSON.stringify({ action: 'list' }));
+  assert.equal((await once(stale, 'close'))[0], 1);
+  assert.match(error, /专家调用已失效/);
 }
 await bridge.close();
-console.log('PASS: explicit one-shot expert edits, read-only tasks, paged history and legacy thread support');
+console.log('PASS: batch expert edits, read-only tasks, paged history and legacy thread support');

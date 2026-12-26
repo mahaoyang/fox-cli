@@ -40,9 +40,10 @@ const actions = {
     return { status: 200 };
   },
 };
+const active = [{ toolCallId: 'task-1', title: '不应泄漏' }];
 const api = createExpertSettings({ instances, conversations, mountContexts, actions: () => actions, cliThreshold: () => 60,
   listTools: () => tools, videoEnabled: () => video, notifyWork() { changed++; },
-  acpProcesses: new Map([['one', { listBackgroundTasks: () => [{ toolCallId: 'task-1', title: '不应泄漏' }] }]]),
+  acpProcesses: new Map([['one', { listBackgroundTasks: () => active }]]),
   sessions: { directory: () => [{ profile, worker }], visible: () => true, capabilities: () => ({ client: 'codex' }), occupied: () => false },
 });
 const invoke = (action, field, text) => api.execute({ profile, worker }, { action, field, text }, () => {});
@@ -75,13 +76,15 @@ video = true;
 assert.deepEqual((await set('channel', '')).selectedTools, ['other']);
 assert.equal(changed, 4);
 assert.equal(normalizeMountsPatch({}, worker.workState.mounts).contexts['channel-bridge'], undefined);
-const bg = { action: 'set', field: 'stopBackground', text: 'task-1' };
-const turn = { backgroundStop: api.captureBackground('停止「剪辑」的后台任务「task-1」') };
-assert.equal(api.captureBackground('停止全部后台任务'), undefined);
-const cancel = params => api.execute({ profile, worker }, params, () => {}, turn);
-await assert.rejects(cancel({ ...bg, text: 'task-2' }), /点名/);
-assert.equal((await cancel(bg)).requested, true);
-await assert.rejects(cancel(bg), /点名/);
+assert((await read()).fields.includes('stopBackground'));
+await assert.rejects(set('stopBackground', 'absent'), /后台任务/);
+assert.equal((await set('stopBackground', 'task-1')).requested, true);
+active.push({ toolCallId: 'task-1' });
+assert(!(await read()).fields.includes('stopBackground'));
+await assert.rejects(set('stopBackground', 'task-1'), /重复/);
+active.pop();
+active[0].status = 'stopping';
+await assert.rejects(set('stopBackground', 'task-1'), /正在停止/);
 worker.workState.queue = [{ id: 'first', text: '第一条' }];
 worker.workState.queueEnabled = false;
 worker.expertQueue = [{ jobId: 'paused' }];

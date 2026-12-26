@@ -135,9 +135,9 @@ Luna、Haiku、Mini、Nano 和 Flash Lite 按型号或解析出的别名识别�
 
 ### 让主 Bot 控制队列
 
-在主会话单独发送“暂停 ndsm 的队列”、“恢复 ndsm 的队列”或“清空 ndsm 的队列”。也可使用引号和完整专家编号。恢复后按原顺序执行，用户消息优先。清空只撤销用户和主 Bot 尚未出队的项目，保留草稿、已预留的发送和插话、正在执行的回复和后台任务。清空不会改变暂停状态。正在编辑待发消息时请先完成编辑。
+主 Bot 可以暂停、恢复或清空专家队列。恢复后按原顺序执行，用户消息优先。清空只撤销用户和主 Bot 尚未出队的项目，保留草稿、已预留的发送和插话、正在执行的回复和后台任务。清空不会改变暂停状态。正在编辑待发消息时请先完成编辑。
 
-操作仅限当前用户消息或已确认送达的插话，执行一次后失效。会话改名、队列版本或待发项变化后，旧指令不能继续操作。队列预检失败会保留待发内容并暂停。确认连接和模型可用后再恢复。没有明确原因的暂停记录无法判断由谁暂停。
+队列版本或待发项变化后，主 Bot 通过 tasks 重新核对。队列预检失败会保留待发内容并暂停。确认连接和模型可用后再恢复。没有明确原因的暂停记录无法判断由谁暂停。
 
 ### 输入框下方的设置
 
@@ -149,63 +149,54 @@ Luna、Haiku、Mini、Nano 和 Flash Lite 按型号或解析出的别名识别�
 | account | 用 settings 的 account 字段查可切换账号与 CLI，传目标账号 ID 跨切空闲专家。后续使用返回的新 expertId。主 Bot 保留原有身份限制 |
 | usage | 只读查询账号额度，具体指标由 CLI 提供 |
 | autoCompact、threshold、compact | true 或 false 开关本会话自动压缩。阈值为 1 到 100，适用于同一 CLI 的所有会话。now 请求手动压缩，忙时排队 |
-| stopBackground | 用户单独发送“停止「剪辑」的后台任务「任务编号」”。settings 返回 authorizedTaskId 才能按该编号请求停止一次，随后查询状态 |
+| stopBackground | 用 tasks 或 settings 找到 canCancel 为真的后台任务，传任务编号，随后查询状态 |
 | tools、toolOn、toolOff | 用 settings 查询 tools 目录，用工具 ID 挂载或卸载单项 |
 | channel、playlists | 先用 settings 查询选项，再传频道 ID 或逗号分隔的播放列表 ID，空串清除。关联频道按界面规则联动工具，只保存本会话选择，不更改线上内容 |
 
-「设置 → 工具与扩展 → 视频工具」关闭时，主 Bot 无法列出或更改会话工具、频道和播放列表。已有选择保留。关闭组件时相应选项也不会列出。后台任务操作和独立回复的停止授权各自校验，不能互相替代。
+「设置 → 工具与扩展 → 视频工具」关闭时，主 Bot 无法列出或更改会话工具、频道和播放列表。已有选择保留。关闭组件时相应选项也不会列出。后台任务和独立回复各自校验任务编号。
 
 ### 查看进度和聊天
 
-主 Bot 可以直接查看开启「跳过审核」的可见专家。询问“其他会话现在都在做什么”会用到前台回复、压缩、排队和后台任务。询问“剪辑上次确认的时长是多少”可逐页查看 Fox 保存的对话。读取不启动专家，不切换会话，不改变草稿、队列或历史。允许插话的独立回复可接受主 Bot 补充要求，停止仍需用户明确点名。未登记在 Fox 或 CLI 的外部进程无法列出。
+主 Bot 可以直接查看开启「跳过审核」的可见专家。询问“其他会话现在都在做什么”会用到前台回复、压缩、排队和后台任务。询问“剪辑上次确认的时长是多少”可逐页查看 Fox 保存的对话。读取不启动专家，不切换会话，不改变草稿、队列或历史。允许插话的独立回复可接受主 Bot 补充要求。未登记在 Fox 或 CLI 的外部进程无法列出。
 
-### 点名停止独立回复
+### 停止独立回复
 
-在主会话单独发送“停止 ndsm”、“把剪辑停掉”或“停止「剪辑」当前的回复”。重名时用完整专家编号替换引号中的名称。只允许停止点名时已经在运行的那一条独立回复。此授权不能停止后台任务、打断压缩或改动待发队列。原会话按原有设置继续处理后续队列。
-
-授权只在本轮有效且只能使用一次。用户插话须由客户端确认接收，排队后作为新一轮执行的旧指令不会重新授权。改名、换人、权限变化或回复已切换时会拒绝请求。专家调度面板仍只提供停止委派的按钮。
+主 Bot 可以根据对话安排停止当前独立回复。停止前核对任务编号，回复已切换时重新查询。停止单条回复不会打断压缩、停止后台任务或改动待发队列。原会话按原有设置继续处理后续队列。专家调度面板仍只提供停止委派的按钮。
 
 ### 让主 Bot 改名或改说明
 
-在主会话中单独发送一条明确的修改要求。以下示例各自独立。
+可以直接说“按刚才的分工表更新专家说明，顺便把三个默认名也改了”。主 Bot 能一次修改多个会话的名称和说明，也能修改自己的资料。名称为 1–80 个字符，说明可用空字符串清空。重名会话通过唯一编号区分。
 
-| 用户消息 | 授权范围 |
-| --- | --- |
-| 把你的名字改为「总管」 | 修改主 Bot 自己的名称 |
-| 把自己的说明改为「统筹分工，检查结果。」 | 用用户原文替换主 Bot 自己的说明 |
-| 给自己重写说明 | 允许主 Bot 拟写并保存自己的说明 |
-| 把「剪辑」改名为「视频后期」 | 只改为指定名称，最多 80 个字符 |
-| 把「剪辑」的说明改为「负责剪辑和调色，交付前检查字幕。」 | 用引号中的原文替换说明，可包含换行 |
-| 给「剪辑」重写说明 | 允许主 Bot 拟写并保存本次说明 |
-| 清空「剪辑」的说明 | 只清空说明，保留原会话和聊天记录 |
-
-“你”“自己”“主 Bot”指当前管家。要修改名称恰好为这些词的专家，请给名称加上「」引号。重名时将引号中的会话名换成 `list` 返回的完整专家编号。一次只允许修改一个会话的一个字段。仅当前用户消息或已被接收的用户插话能授权。授权用过、收到新的插话或本轮结束后失效。专家返回的文字、历史消息、会话说明和工具参数均不能授权。目标已改名、原值发生变化或主 Bot 换人时，写入会被拒绝。无法匹配的表达需要按示例重发。
+批量操作按顺序逐项保存，每项单独返回结果。失败项不会撤销其他已保存的修改。名称或待改说明已被别人修改时，主 Bot 可通过 describe 重读，再决定如何处理冲突。
 
 ### 桥接接口
 
-支持动态工具的新 Codex 会话使用 `fox_experts.fox_expert`。Linux / WSL 后端为其他客户端和保留旧工具定义的 Codex 会话提供本轮专用命令，需要能使用本机 Bash 和 Fox 本地套接字。无需重建原有会话。
+主 Bot 根据对话意图决定何时操作。服务端不再按关键词或逐条点名校验用户消息。每轮收到当前能力和功能入口，用 `help` 查目录，再用 `help(topic)` 查参数、示例及相关主题。可直接用操作名或字段名查找。比如从 settings 进入 video，或从 dispatch 进入 tasks 和 queues。
 
-`/api/instances/{profileId}/experts` 的 GET 以 sessionId 查询说明、主 Bot 身份和调度面板数据。PATCH 携带 sessionId 及 mainBot 或 description，编辑说明可带 previous 防止覆盖他人修改。POST 携带 sessionId 及下列操作参数。工具不能更换主 Bot。直接 POST 不能授权停止独立回复。主 Bot 可用 `expertId="self"` 读取和修改自己的名称和说明。该编号适用于 `describe`、`edit`、`settings` 和 `set`，不能向自己派发。`edit` 仅限有本轮用户授权的工具调用，直接 POST 不能授权。
+支持动态工具的新 Codex 会话使用 `fox_experts.fox_expert`。Linux / WSL 后端为其他客户端和保留旧工具定义的 Codex 会话提供本轮专用命令，需要能使用本机 Bash 和 Fox 本地套接字。无需重建原有会话。本轮专用命令可持续到该轮结束，单次请求最多 256 KiB。批量修改若超时或中断，先查询已保存的结果，避免重复提交。
 
-`list` 和 `describe` 的 `available` 表示已开启跳过审核，`canDispatch` 表示可以立即投递。根据 `canStart` 和 `canSteer` 分别选择新开一轮或立即插话。`canQueue` 表示可排队，`queuePaused=true` 时 `canQueue=false`。仅调度面板可在 `canHold=true` 时明确传 `hold=true` 暂存。主 Bot 收到点名授权后，`list` 返回本次可用的 `queueAction`。
+`/api/instances/{profileId}/experts` 的 GET 以 sessionId 查询说明、主 Bot 身份和调度面板数据。PATCH 携带 sessionId 及 mainBot 或 description，编辑说明可带 previous 防止覆盖他人修改。POST 携带 sessionId 及下列操作参数。工具不能更换主 Bot。主 Bot 可用 `expertId="self"` 读取和修改自己的名称和说明。该编号适用于 `describe`、`edit`、`settings` 和 `set`，不能向自己派发。停止独立回复、控制队列和修改资料限当前主 Bot 工具调用，直接 POST 不具备这些权限。
+
+`list` 和 `describe` 的 `available` 表示已开启跳过审核，`canDispatch` 表示可以立即投递。根据 `canStart` 和 `canSteer` 分别选择新开一轮或立即插话。`canQueue` 表示可排队，`queuePaused=true` 时 `canQueue=false`。仅调度面板可在 `canHold=true` 时明确传 `hold=true` 暂存。
 
 `list`、`describe`、`tasks` 和委派回执中的 `capabilities` 包含提供商、实际客户端和 CLI。未连接时 `connected=false`、`steer=null`，请在派发后查状态。已连接时 `steer` 表示主 Bot 插话能力，`userSteer` 表示用户插话能力。原会话还会报告手动压缩、上下文查询、图片、音频和后台执行方式。委派和插话只传文本。任务回执的 `canSteer` 和 `canCancel` 表示当前委派能否接受插话和停止请求。
 
 | 操作 | 参数 | 结果 |
 | --- | --- | --- |
+| help | 可选 topic | 返回目录或指定主题，next 指向相关主题 |
 | list | 无 | 全部专家编号、名称和可用性，仅可用专家返回说明摘要 |
 | describe | expertId | 完整说明、工作目录，以及当前主会话近期委派的编号和状态 recentJobs |
 | history | expertId、可选 cursor | 返回用户、主 Bot 和助手的聊天文本，页内按时间正序。从最新一页开始，传回 nextCursor 向前翻页，直到其为 null。新增消息时仍可向前翻页。历史被替换或正在分段读取的内容发生变化时需重新读取。工具原始输入输出、思考记录和附件内容不在结果内 |
 | tasks | 可选 expertId | 默认列出有在办任务的可用会话。指定编号可查单个会话。区分独立和委派的前台任务，包含进度摘要、队列和后台任务 |
-| edit | expertId、field、可选 text | field 为 title 或 description。指定原文时由服务端使用用户原文，委托拟写时提供 text |
+| edit | expertId、field、text 或 edits 数组 | field 为 title 或 description，text 为完整新值。批量返回成功数 updated 和逐项 results |
 | settings / set | expertId、field、text | 查询和修改输入框下方的设置。查询可省略 field 和 text，直接 POST 不能代主 Bot 修改 |
 | queue | expertId、text | 单独排队，按返回的 jobId 查询、等待或撤回 |
-| pauseQueue / resumeQueue / clearQueue | expertId | 按用户点名暂停、恢复或清空待发项。直接 POST 不能获得授权 |
+| pauseQueue / resumeQueue / clearQueue | expertId | 暂停、恢复或清空待发项 |
 | start | expertId、text | jobId 和初始状态，也支持用唯一名称 role 寻址 |
 | status / wait | jobId | 进度或结果，wait 最多等 8 秒，待发项已暂停时立即返回 paused，等待恢复后再查询 |
 | steer | expertId、jobId、text | 用 tasks 确认 canSteer 为 true，传 steerJobId。独立回复返回 accepted 只表示已接收，继续用 tasks 和 history 跟进 |
 | cancel | jobId，停止独立回复还需 expertId | 委派按 jobId 停止。独立回复必须先查 tasks，确认 canCancel 为 true，再用该行的 taskId 作为 jobId。返回 stopping 时可在本轮用 status 查询原任务，只有 cancelled 代表已确认停止 |
 
-前台任务的 `cancelPolicy` 区分委派（delegated）、用户点名可停（requiresUser）、已获本轮授权（authorized）、当前不可操作（unavailable）和主 Bot 无法停止的操作（unsupported，如压缩）。是否可立即停止仍以 `canCancel` 为准。
+前台任务的 `cancelPolicy` 区分委派（delegated）、独立回复（independent）、当前不可操作（unavailable）和主 Bot 无法停止的操作（unsupported，如压缩）。是否可立即停止仍以 `canCancel` 为准。
 
 每位专家在运行期间保留最近 32 项结果，最近一次派发的状态快照跨重启保留。结果超过 16000 字符时返回末尾并标记截断，完整对话可在原会话查看。

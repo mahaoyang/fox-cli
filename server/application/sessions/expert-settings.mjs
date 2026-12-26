@@ -8,9 +8,8 @@ import { latestContext } from '../../../shared/policies/context-usage/index.js';
 import { sessionTrustAllTools } from '../../../shared/policies/settings.js';
 import { accountRateLimits, creditAllowance, creditRemaining } from '../../../shared/policies/account-quota.js';
 import { readMounts } from '../../domain/session-mounts.mjs';
-import { backgroundStopTarget, uniqueEditTarget } from '../../domain/expert-edit.mjs';
 import { expertKey } from '../../domain/expert-directory.mjs';
-import { listBackgroundTasks } from '../tasks/background-activity.mjs';
+import { listBackgroundTasks, stoppableBackground } from '../tasks/background-activity.mjs';
 
 const fail = message => { throw new ApplicationError(message); };
 function optionsFor(worker) {
@@ -46,15 +45,10 @@ export function createExpertSettings(deps) {
   }
   const tasks = item => listBackgroundTasks(deps, item.profile.id, item.worker.sessionId, { activeOnly: true });
   function background(item) {
-    return tasks(item).map(({ toolCallId, status, kind }) => ({ taskId: toolCallId, status, kind }));
-  }
-  function namedTask(grant) {
-    const matches = tasks(grant).filter(t => t.toolCallId === grant.taskId && t.status !== 'stopping');
-    return matches.length === 1 && matches[0];
-  }
-  function captureBackground(message) {
-    const grant = backgroundStopTarget(message, sessions.directory());
-    if (grant && sessionTrustAllTools(grant.worker) && namedTask(grant)) return grant;
+    const active = tasks(item), stoppable = stoppableBackground(active);
+    return active.map(({ toolCallId, status, kind }) => ({
+      taskId: toolCallId, status, kind, canCancel: !!stoppable.get(toolCallId),
+    }));
   }
   function current(item) {
     const { worker, profile } = item, { workState: work } = worker;
@@ -62,18 +56,20 @@ export function createExpertSettings(deps) {
     const context = latestContext(worker.events, { provider: profile.provider, model: capabilities.model });
     const mounts = videoEnabled() && readMounts(work?.mounts);
     const pending = work?.pendingModelOptions;
+    const active = background(item), available = fields(worker);
+    if (active.some(task => task.canCancel)) available.push('stopBackground');
     return {
-      account: { id: profile.id, name: profile.name }, capabilities, fields: fields(worker), queuePaused: work?.queueEnabled === false,
+      account: { id: profile.id, name: profile.name }, capabilities, fields: available, queuePaused: work?.queueEnabled === false,
       options: Object.fromEntries(Object.entries(optionsFor(worker)).filter(([, opt]) => opt).map(([key, opt]) =>
         [key, { value: opt.currentValue, choices: optionChoices(opt).map(({ value, name }) => ({ value, name })) }])),
       ...(pending && { pending: { model: pending.model, effort: pending.effort, speed: pending.speed } }),
       contextPercent: context?.percentage ?? null, autoCompact: work?.autoCompact ?? worker.settings?.autoCompact ?? false,
-      threshold: cliThreshold(profile.provider), thresholdScope: 'cli', background: background(item),
+      threshold: cliThreshold(profile.provider), thresholdScope: 'cli', background: active,
       ...(mounts && { selectedTools: mounts.selectedTools, contexts: Object.fromEntries(adapters().map(([id, a]) =>
         [id, a.normalize(mounts.contexts[id])])) }),
     };
   }
-  async function execute(item, input, check, turn) {
+  async function execute(item, input, check) {
     const { worker, profile } = item, id = profile.id, sessionId = worker.sessionId;
     const { field, action, text } = input;
     const video = videoEnabled();
@@ -84,14 +80,7 @@ export function createExpertSettings(deps) {
     };
     validate();
     if (action === 'settings') {
-      if (!field) {
-        const state = current(item);
-        if (turn?.backgroundStop?.worker === worker) {
-          state.fields.push('stopBackground');
-          state.authorizedTaskId = turn.backgroundStop.taskId;
-        }
-        return state;
-      }
+      if (!field) return current(item);
       if (field === 'account') return accounts(item);
       if (field === 'usage') {
         const response = await readUsage?.(id, profile);
@@ -116,12 +105,8 @@ export function createExpertSettings(deps) {
       return result.value;
     };
     if (field === 'stopBackground') {
-      const grant = turn?.backgroundStop;
-      if (!grant || grant.worker !== worker || grant.taskId !== text || grant.title !== worker.title ||
-          uniqueEditTarget(sessions.directory(), grant.target)?.worker !== worker) fail('需要用户本轮明确点名会话和后台任务编号');
-      const task = namedTask(grant);
-      if (!task) fail('后台任务已变化');
-      delete turn.backgroundStop;
+      const task = stoppableBackground(tasks(item)).get(text);
+      if (!task) fail('后台任务不存在、编号重复或正在停止，请重新核对');
       const result = await invoke('tasks', 'background-task', { action: 'stop', toolCallId: text, taskOwner: task.owner });
       return { field, taskId: text, requested: result?.requested !== false };
     }
@@ -204,5 +189,5 @@ export function createExpertSettings(deps) {
     validate();
     return { status, field, ...current(item) };
   }
-  return { execute, fields, captureBackground };
+  return { execute, fields };
 }

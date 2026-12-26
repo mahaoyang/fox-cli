@@ -1,6 +1,6 @@
 import { ApplicationError } from '../../../shared/contracts/errors.js';
 import { sessionTrustAllTools } from '../../../shared/policies/settings.js';
-import { independentStopTarget, uniqueEditTarget } from '../../domain/expert-edit.mjs';
+import { expertIdOf } from '../../domain/expert-directory.mjs';
 
 // An independent reply never becomes a delegation. Bind a one-shot cancellation
 // to both the running task and its live prompt, not just the reusable session.
@@ -14,36 +14,37 @@ export function createIndependentStop(deps, jobs) {
     const task = runner.list(profile.id).find(t => t.sessionId === worker.sessionId);
     if (task?.kind === 'prompt' && task.status === 'running') return { prompt, jobId: task.taskId };
   }
-  function capture(message) {
-    const target = independentStopTarget(message, sessions.directory());
-    const reply = target && running(target);
-    if (reply) return { ...target, ...reply };
+  function observe(turn, item) {
+    const live = running(item);
+    if (turn) {
+      if (live) turn.replies.set(item.worker, live);
+      else turn.replies.delete(item.worker);
+    }
+    return live;
   }
-  function allowed(grant, worker, taskId) {
-    if (!grant || grant.worker !== worker || grant.jobId !== taskId || worker.title !== grant.title ||
-        uniqueEditTarget(sessions.directory(), grant.target)?.worker !== worker) return false;
-    const live = running(grant);
-    return live?.prompt === grant.prompt && live.jobId === taskId;
+  function controls(turn, item, task) {
+    const canCancel = task.kind === 'prompt' && observe(turn, item)?.jobId === task.taskId;
+    return { canCancel, cancelPolicy: canCancel ? 'independent' : task.kind === 'prompt' ? 'unavailable' : 'unsupported' };
   }
-  function controls(grant, item, task) {
-    const canCancel = allowed(grant, item.worker, task.taskId);
-    const cancelPolicy = canCancel ? 'authorized' : task.kind !== 'prompt' ? 'unsupported' :
-      running(item)?.jobId === task.taskId ? 'requiresUser' : 'unavailable';
-    return { canCancel, cancelPolicy };
-  }
-  async function request(turn, input, checkTurn) {
-    const grant = turn.stop;
-    const { profile, worker, jobId, expertId } = grant;
-    if (input.expertId !== expertId || !allowed(grant, worker, input.jobId)) {
-      throw new ApplicationError('独立回复或授权已变化，请用户重新点名');
+  async function request(turn, item, { expertId, jobId }, checkTurn) {
+    const { profile, worker } = item;
+    const seen = turn.replies.get(worker), live = running(item);
+    if (!seen || !live || expertId !== expertIdOf(profile, worker) || seen.jobId !== jobId || seen.prompt !== live.prompt || live.jobId !== jobId) {
+      throw new ApplicationError('独立回复已变化，请用 tasks 重新核对');
     }
     checkTurn();
-    delete turn.stop;
+    turn.replies.delete(worker);
     await cancelTask(profile.id, worker.sessionId, jobId);
     checkTurn();
     sessions.check(turn.id, turn.entry, turn);
-    turn.stopReceipt = grant;
-    return status(grant);
+    const receipt = { ...item, ...live, expertId };
+    turn.stopReceipts.set(JSON.stringify([expertId, jobId]), receipt);
+    return status(receipt);
+  }
+  function lookup(turn, { expertId, jobId }) {
+    const matches = [...turn.stopReceipts.values()].filter(r => r.jobId === jobId && (!expertId || r.expertId === expertId));
+    if (matches.length > 1) throw new ApplicationError('任务编号重复，请提供 expertId');
+    if (matches.length) return status(matches[0]);
   }
   function status({ profile, worker, jobId, expertId, prompt }) {
     if (!sessions.visible(profile.id, worker) || !sessionTrustAllTools(worker)) throw new ApplicationError('专家会话已变化');
@@ -54,5 +55,5 @@ export function createIndependentStop(deps, jobs) {
     return { expertId, jobId, source: 'independent', canSteer: false, canCancel: false,
       status: result ?? 'unconfirmed', capabilities };
   }
-  return { running, capture, controls, request, status };
+  return { running, observe, controls, request, lookup };
 }

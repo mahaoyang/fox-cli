@@ -1,5 +1,6 @@
 import { $, toast } from '../../ui/dom.js';
 import { api } from '../../core/api.js';
+import { expertLimits } from '../../../shared/contracts/expert.js';
 
 export function initSessionRename({ state, renderSessions, conversationScope }) {
   $('#session-tabs').ondblclick = event => {
@@ -14,7 +15,7 @@ export function initSessionRename({ state, renderSessions, conversationScope }) 
     const entry = item?.conversations?.find(c => c.sessionId === tab.dataset.tabSession);
     if (!entry || title.querySelector('input')) return;
     const input = document.createElement('input'); input.className = 'session-title-input tab-label-input';
-    input.dataset.sessionId = entry.sessionId; input.value = entry.title; input.maxLength = 80; input.autocomplete = 'off'; input.setAttribute('aria-label', '会话名称');
+    input.dataset.sessionId = entry.sessionId; input.value = entry.title; input.maxLength = expertLimits.title; input.autocomplete = 'off'; input.setAttribute('aria-label', '会话名称');
     title.replaceChildren(input); input.focus(); input.select();
     const current = conversationScope.capture(), previous = entry.title;
     let finished = false;

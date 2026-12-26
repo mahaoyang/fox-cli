@@ -29,6 +29,17 @@ export function listBackgroundTasks({ conversations, acpProcesses, durableTasks 
   ]);
 }
 
+// Handoffs can expose the same CLI task id from multiple original sessions.
+export function stoppableBackground(tasks) {
+  const unique = new Map();
+  for (const task of tasks) {
+    const id = task.toolCallId;
+    if (typeof id !== 'string' || !id) continue;
+    unique.set(id, unique.has(id) || task.status === 'stopping' ? undefined : task);
+  }
+  return unique;
+}
+
 // Which conversations have background work in progress, for every session tab at once.
 export function createBackgroundActivity({ conversations, acpProcesses, durableTasks, subscribed, publish, intervalMs = 1500 }) {
   function list() {

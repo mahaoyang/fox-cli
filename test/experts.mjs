@@ -55,8 +55,11 @@ try {
     return JSON.parse(previewMessages(snapshot.events).findLast(m => m.role === 'assistant').text);
   }
   assert.deepEqual(await identity(), { name: entry.title, description: '' });
-  await api(a + '/prompt', { sessionId, text: '把你的名字改为「总管」' });
-  await api(a + '/prompt', { sessionId, text: '把自己的说明改为「统筹分工，检查结果。」' });
+  const invokeTool = args => api(a + '/prompt', { sessionId, text: 'test composer ' + JSON.stringify(args) });
+  await invokeTool({ action: 'edit', edits: [
+    { expertId: 'self', field: 'title', text: '总管' },
+    { expertId: 'self', field: 'description', text: '统筹分工，检查结果。' },
+  ] });
   assert.deepEqual(await identity(), { name: '总管', description: '统筹分工，检查结果。' });
   assert.equal((await command('describe', { expertId: 'self' })).name, '总管');
   await assert.rejects(command('start', { expertId: 'self', text: '循环' }), /唯一/);
@@ -67,7 +70,7 @@ try {
   assert.equal((await command('describe', { expertId: (await view()).id })).description, description);
   const settingsTarget = (await view()).id;
   async function set(field, text, expertId = settingsTarget) {
-    await api(a + '/prompt', { sessionId, text: 'test composer ' + JSON.stringify({ action: 'set', expertId, field, text }) });
+    await invokeTool({ action: 'set', expertId, field, text });
     const snapshot = await api(a + '/select-session', { sessionId });
     return JSON.parse(previewMessages(snapshot.events).findLast(m => m.role === 'assistant').text);
   }
@@ -85,6 +88,7 @@ try {
   assert.equal((await set('threshold', '47')).threshold, 47);
   assert.equal((await options(undefined, 'self')).threshold, 47);
   await api('settings', { videoTools: true }, 'PATCH');
+  assert.equal((await command('help', { topic: 'channel' })).topic, 'video');
   const catalog = await options('tools');
   assert(!catalog.some(tool => tool.path || tool.contractPath));
   const tool = catalog.find(tool => tool.available);
@@ -94,6 +98,7 @@ try {
   }
   await api('settings', { videoTools: false }, 'PATCH');
   assert.equal((await options()).selectedTools, undefined);
+  assert.equal((await command('help')).topics.video, undefined);
   const role = { name: '剪辑' };
   await api(a + '/prompt', { sessionId, text: 'delegate test' });
   const parent = await api(a + '/select-session', { sessionId });
@@ -145,8 +150,8 @@ try {
     await delay(10);
   }
   assert.equal(busy.source, 'independent');
-  assert.equal(busy.canCancel, false);
-  assert.equal(busy.cancelPolicy, 'requiresUser');
+  assert.equal(busy.canCancel, true);
+  assert.equal(busy.cancelPolicy, 'independent');
   assert.equal((await view()).canStart, false);
   assert.equal(busy.canSteer, true);
   const live = await view();
@@ -157,14 +162,14 @@ try {
   assert.equal(busy.taskId, independent.task.taskId);
   await assert.rejects(command('cancel', { jobId: busy.taskId }), /不属于/);
   assert((await command('history', { expertId: expert.id })).messages.some(m => m.role === 'user' && m.text === '独立检查字幕'));
-  await assert.rejects(command('edit', { expertId: expert.id, field: 'title', text: '冒充', authorized: true }), /明确指定/);
+  await assert.rejects(command('edit', { expertId: expert.id, field: 'title', text: '冒充', authorized: true }), /当前轮/);
   const to = { expertId: expert.id };
   const direct = { ...to, jobId: live.steerJobId, text: '立即核对' };
   await assert.rejects(command('steer', { ...direct, jobId: 'stale' }), /当前独立回复/);
   assert.equal((await command('steer', direct)).status, 'accepted');
   assert.equal((await command('history', to)).messages.at(-1).role, 'mainBot');
   await assert.rejects(command('cancel', direct), /不属于/);
-  await api(a + '/prompt', { sessionId, text: '停止 剪辑' });
+  await invokeTool({ ...to, action: 'cancel', jobId: busy.taskId });
   const afterStop = await api(a + '/select-session', { sessionId });
   const receipt = JSON.parse(previewMessages(afterStop.events).findLast(m => m.role === 'assistant').text);
   assert.equal(receipt.source, 'independent');
@@ -173,9 +178,9 @@ try {
   for (let i = 0; i < 40 && !(await view()).canStart; i++) await delay(25);
   assert.equal((await view()).canStart, true);
   assert.equal((await api(b + '/tasks?sessionId=' + other + '&taskId=' + busy.taskId)).status, 'cancelled');
-  await api(a + '/prompt', { sessionId, text: '暂停剪辑的队列' });
+  await invokeTool({ ...to, action: 'pauseQueue' });
   assert.equal((await view()).canQueue, false);
-  await assert.rejects(command('resumeQueue', to), /点名/);
+  await assert.rejects(command('resumeQueue', to), /当前轮/);
   await assert.rejects(command('queue', { ...to, text: '不应发送' }), /暂停/);
   const enqueue = text => command('queue', { ...to, text, hold: true });
   const withdrawn = await enqueue('不要发送');
@@ -187,7 +192,7 @@ try {
   assert.equal((await view()).queued.length, 2);
   await assert.rejects(command('start', { ...to, text: '不能抢先' }), /正在处理/);
   await api(b + '/work-state', { sessionId: other, value: { queue: [{ id: 'priority', text: '用户优先' }] } }, 'PATCH');
-  await api(a + '/prompt', { sessionId, text: '恢复「剪辑」的队列' });
+  await invokeTool({ ...to, action: 'resumeQueue' });
   const pending = (await command('tasks', to))[0].tasks.filter(t => t.type === 'queue' && t.source === 'mainBot');
   assert.deepEqual(pending.map(t => t.jobId), [first.jobId, second.jobId]);
   assert.equal((await command('wait', first)).status, 'succeeded');
@@ -200,9 +205,9 @@ try {
   assert.deepEqual(lastMessages.filter(m => m.role !== 'assistant').map(m => m.text), ['用户优先', '第一项', '第二项', '第三项']);
   assert.equal((await view()).queued.length, 0);
   await assert.rejects(command('steer', direct), /当前独立回复/);
-  await api(a + '/prompt', { sessionId, text: '把「剪辑」改名为「后期」' });
+  await invokeTool({ ...to, action: 'edit', field: 'title', text: '后期' });
   assert.equal((await view()).name, '后期');
-  await api(a + '/prompt', { sessionId, text: '给「后期」重写说明' });
+  await invokeTool({ ...to, action: 'edit', field: 'description', text: '负责剪辑和调色' });
   assert.equal((await view()).description, '负责剪辑和调色');
   await configure(b, other, { description });
   await api(b + '/session-title', { sessionId: other, title: '剪辑' }, 'PATCH');

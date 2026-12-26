@@ -7,8 +7,8 @@ import { backgroundTaskOwners, listBackgroundTasks } from './background-activity
 import { randomUUID } from 'node:crypto';
 const CANCEL_FALLBACK_MS = 5000;
 
-export function createSteerAction({ expertBridge, runner, promptBlocks, conversations, providerTasks, initializations, acpProcesses, hasActivePrompt, promptKey, cancellingPrompts }) {
-  return async (item, data, canSend = () => true, fromBot = false, queueCommand) => {
+export function createSteerAction({ runner, promptBlocks, conversations, providerTasks, initializations, acpProcesses, hasActivePrompt, promptKey, cancellingPrompts }) {
+  return async (item, data, canSend = () => true, fromBot = false) => {
     // Only a definite rejection permits enqueueing. Transport failures leave
     // acceptance unknown and must not cause a second delivery.
     const rejected = (error, retryable = false) => actionResult(409, { error, code: 'steer_rejected', retryable });
@@ -26,7 +26,6 @@ export function createSteerAction({ expertBridge, runner, promptBlocks, conversa
     if (hasPendingAttachments(message)) return actionResult(409, { error: '附件尚未就绪，请重新上传后发送', code: 'attachment_not_ready' });
     if (!message || message.startsWith('/')) return rejected('插话仅支持普通消息');
     const taskId = runner?.list(id).find(task => task.sessionId === sessionId)?.taskId;
-    const acceptPermissions = fromBot ? undefined : expertBridge?.beginUserSteer(id, sessionId, taskId, message, queueCommand);
     let prompt;
     try { prompt = fromBot ? [{ type: 'text', text: message }] : await promptBlocks(message, entry, capabilities.prompt); }
     catch (error) { return rejected(error.message); }
@@ -40,7 +39,6 @@ export function createSteerAction({ expertBridge, runner, promptBlocks, conversa
     catch (error) { if (error.rpcRejected) return rejected(error.message); throw error; }
     if (result?.queued === false || result?.dropped) return rejected(result?.dropped || '插话未被接收', result.retryable === true);
     if (result?.queued !== true) return actionResult(409, { error: '插话接收结果尚未确认，输入已保留，请检查对话后再试', code: 'steer_unconfirmed' });
-    acceptPermissions?.();
     return actionResult(200, { result });
   };
 }

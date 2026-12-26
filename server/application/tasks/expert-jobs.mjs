@@ -1,3 +1,4 @@
+import { expertHelp } from '../../domain/expert-guide.mjs';
 import { createExpertQueue } from './expert-queue.mjs';
 import { createIndependentStop } from './expert-stop.mjs';
 import { expertHistory, expertTasks, promptProgress } from './expert-queries.mjs';
@@ -57,17 +58,30 @@ export function createExpertJobs(deps) {
       () => valid() && summary(item).steerJobId === input.jobId, true);
     if (result.status >= 400) throw new ApplicationError(result.value.error);
   }
+  function observe(turn, item) {
+    sessions.rememberMetadata(turn, item);
+    queue.observe(turn, item);
+    independent.observe(turn, item);
+  }
   async function command(id, entry, input, turn, checkTurn) {
     if (dispatch.closing()) throw new ApplicationError('服务正在关闭');
     sessions.check(id, entry, turn);
     const { action, jobId } = input || {};
+    if (['status', 'wait', 'cancel', 'steer'].includes(action) && (typeof jobId !== 'string' || !jobId)) {
+      throw new ApplicationError('请提供 jobId，可用 tasks 查询当前任务编号');
+    }
+    if (action === 'help') return expertHelp(input.topic, deps.expertSettings?.fields(entry));
     const owner = expertKey(id, entry.sessionId);
     const describe = item => {
       const role = summary(item);
-      const queueAction = queue.permitted(turn?.queueControl, item);
-      return queueAction ? { ...role, queueAction } : role;
+      if (turn && role.available) {
+        queue.observe(turn, item);
+        if (action === 'describe' || !turn.metadata.has(item.worker)) sessions.rememberMetadata(turn, item);
+      }
+      return role;
     };
     if (action === 'list') return Array.from(directory(entry), describe);
+    if (action === 'edit') return sessions.edit(input, turn, checkTurn);
     const rows = [...directory(entry)];
     if (['pauseQueue', 'resumeQueue', 'clearQueue'].includes(action)) {
       return queue.execute(turn, resolveExpert(rows, input), action, checkTurn);
@@ -78,20 +92,23 @@ export function createExpertJobs(deps) {
       return deps.expertSettings.execute(item, input, () => {
         checkTurn?.();
         sessions.check(id, entry, turn);
-      }, turn);
+      });
     }
     if (action === 'tasks') return expertTasks(deps, rows, input, active, {
-      snapshot, summary: describe, stopControls: (item, task) => independent.controls(turn?.stop, item, task),
+      snapshot, summary: describe, stopControls: (item, task) => independent.controls(turn, item, task),
     });
-    if (action === 'status' && turn?.stopReceipt && turn.stopReceipt.jobId === jobId &&
-        (input.expertId === undefined || turn.stopReceipt.expertId === input.expertId)) return independent.status(turn.stopReceipt);
-    if (action === 'cancel' && turn?.stop && !handles.has(jobId)) return independent.request(turn, input, checkTurn);
-    if (['start', 'queue', 'describe', 'history', 'edit'].includes(action)) {
-      // The manager can inspect and edit its identity, never delegate to itself.
-      const self = input.expertId === 'self' && (action === 'describe' || action === 'edit');
+    if (action === 'status' && turn) {
+      const receipt = independent.lookup(turn, input);
+      if (receipt) return receipt;
+    }
+    if (action === 'cancel' && turn && input.expertId && !input.queuedOnly) {
+      const item = resolveExpert(rows, input);
+      if (!dispatch.find(item.worker, jobId, owner)) return independent.request(turn, item, input, checkTurn);
+    }
+    if (['start', 'queue', 'describe', 'history'].includes(action)) {
+      const self = input.expertId === 'self' && action === 'describe';
       const item = self ? sessions.self(id, entry) : resolveExpert(rows, input);
       const { worker, profile: target } = item;
-      if (action === 'edit') return sessions.edit(item, input, turn, checkTurn);
       if (action === 'history') {
         const page = await expertHistory(deps.readTranscriptPage, item, input.cursor);
         checkTurn?.();
@@ -102,16 +119,16 @@ export function createExpertJobs(deps) {
       if (action === 'describe') return { ...describe(item), recentJobs: dispatch.receipts(worker, owner), description: worker.description || '', workspace: worker.cwd };
       return dispatch.submit(id, entry, item, input, turn, checkTurn);
     }
-    // A steer joins an existing independent turn. It never grants ownership
-    // or an implicit stop, and cannot fall back to a new prompt or queue.
-    if (action === 'steer' && input.expertId && jobId && !handles.has(jobId)) {
+    // A steer cannot fall back to a new prompt or queue.
+    if (action === 'steer' && input.expertId && handles.get(jobId)?.record.expertId !== input.expertId) {
       const item = resolveExpert(rows, input);
       const reply = independent.running(item);
       if (!reply || reply.jobId !== jobId) throw new ApplicationError('任务不属于该会话当前独立回复');
       await insert(item, input, () => independent.running(item)?.prompt === reply.prompt);
       checkTurn?.();
       sessions.check(id, entry, turn);
-      return { expertId: input.expertId, jobId, source: 'independent', status: 'accepted', canCancel: false };
+      const live = independent.observe(turn, item);
+      return { expertId: input.expertId, jobId, source: 'independent', status: 'accepted', canCancel: live?.prompt === reply.prompt };
     }
     const match = typeof jobId === 'string' && jobId && rows.find(row => dispatch.find(row.worker, jobId, owner));
     if (!match || (input.expertId !== undefined && input.expertId !== expertKey(match.profile.id, match.worker.sessionId))) throw new ApplicationError('任务不属于当前主 Bot 或已过期');
@@ -132,5 +149,5 @@ export function createExpertJobs(deps) {
     return snapshot(worker, sessions.capabilities(match), record);
   }
   const { start, endTurn, has, retire, shutdown, settle, dispatchQueued } = dispatch;
-  return { captureQueue: queue.capture, captureStop: independent.capture, start, command, endTurn, snapshot, summary, has, retire, shutdown, settle, dispatchQueued };
+  return { observe, start, command, endTurn, snapshot, summary, has, retire, shutdown, settle, dispatchQueued };
 }

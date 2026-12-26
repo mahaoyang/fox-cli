@@ -35,10 +35,9 @@ createInterface({input:process.stdin}).on('line',line=>{
     return;
   }
   const composer=p.input?.find(part=>part.text?.startsWith('test composer '));
-  const queueAction=p.input?.find(part=>part.text?.startsWith('[Fox 主 Bot]') && part.text.includes('本次队列操作 '));
-  if(composer || queueAction) {
+  if(composer) {
     const ns=threads[threadId].dynamicTools.find(tool=>tool.name==='fox_experts');
-    const args=JSON.parse(composer ? composer.text.slice('test composer '.length) : queueAction.text.split('本次队列操作 ')[1].split('\n')[0]);
+    const args=JSON.parse(composer.text.slice('test composer '.length));
     const id=crypto.randomUUID();
     toolReply={id,respond:result=>{event('item/completed',{threadId,item:{id:crypto.randomUUID(),type:'agentMessage',text:result.contentItems[0].text}});finish();}};
     send({id,method:'item/tool/call',params:{threadId,turnId:turn.id,namespace:ns.name,tool:ns.tools[0].name,arguments:args}});
@@ -48,25 +47,6 @@ createInterface({input:process.stdin}).on('line',line=>{
     const identity=p.input.find(part=>part.text?.startsWith('[Fox 主 Bot · 当前身份]'));
     event('item/completed',{threadId,item:{id:crypto.randomUUID(),type:'agentMessage',text:identity?.text.split('\n')[1] || 'missing identity'}});
     return finish();
-  }
-  const stop=p.input?.find(part=>part.text?.startsWith('[Fox 主 Bot]') && part.text.includes('本次可请求停止独立回复 '));
-  if(stop) {
-    const ns=threads[threadId].dynamicTools.find(tool=>tool.name==='fox_experts');
-    const {expertId,jobId}=JSON.parse(stop.text.split('本次可请求停止独立回复 ')[1].split('\n')[0]);
-    const id=crypto.randomUUID();
-    toolReply={id,respond:result=>{event('item/completed',{threadId,item:{id:crypto.randomUUID(),type:'agentMessage',text:result.contentItems[0].text}});finish();}};
-    send({id,method:'item/tool/call',params:{threadId,turnId:turn.id,namespace:ns.name,tool:ns.tools[0].name,arguments:{action:'cancel',expertId,jobId}}});
-    return;
-  }
-  const edit=p.input?.find(part=>part.text?.startsWith('[Fox 主 Bot]') && part.text.includes('本次可调用 edit '));
-  if(edit) {
-    const ns=threads[threadId].dynamicTools.find(tool=>tool.name==='fox_experts');
-    const {expertId,field,needsText}=JSON.parse(edit.text.split('本次可调用 edit ')[1].split('\n')[0]);
-    const args={action:'edit',expertId,field,...(needsText && {text:'负责剪辑和调色'})};
-    const id=crypto.randomUUID();
-    toolReply={id,respond:result=>{event('item/completed',{threadId,item:{id:crypto.randomUUID(),type:'agentMessage',text:result.contentItems[0].text}});finish();}};
-    send({id,method:'item/tool/call',params:{threadId,turnId:turn.id,namespace:ns.name,tool:ns.tools[0].name,arguments:args}});
-    return;
   }
   const releaseEarly=p.input?.some(part=>part.text==='delegate and finish');
   if(releaseEarly || p.input?.some(part=>part.text==='delegate test')) {

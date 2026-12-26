@@ -1,9 +1,8 @@
-import { uniqueEditTarget } from '../../domain/expert-edit.mjs';
 import { saveSessionTitle } from './session-title.mjs';
 import { ApplicationError } from '../../../shared/contracts/errors.js';
 import { expertLimits, expertTaskActive } from '../../../shared/contracts/expert.js';
 import { sessionTrustAllTools } from '../../../shared/policies/settings.js';
-import { expertCapabilities, expertKey, expertSummary, migrateExpertRoles } from '../../domain/expert-directory.mjs';
+import { expertCapabilities, expertIdOf, expertKey, expertSummary, migrateExpertRoles } from '../../domain/expert-directory.mjs';
 import { sessionInitialization } from '../connections/discovery.mjs';
 import { actionResult } from '../result.mjs';
 
@@ -82,33 +81,63 @@ export function createExpertSessions({ instances, conversations, lifecycle, save
       catch (error) { entry.description = before; throw error; }
     });
   }
-  async function edit({ profile, worker }, input, turn, checkTurn) {
-    const grant = turn?.edit;
-    if (!grant || grant.worker !== worker || grant.expertId !== input.expertId || input.field !== grant.field) {
-      throw new ApplicationError('需要用户在主会话明确指定目标和字段，例如“把「剪辑」改名为「后期」”或“给「剪辑」重写说明”');
+  function rememberMetadata(turn, { worker }) {
+    turn.metadata.set(worker, { title: worker.title, description: worker.description || '' });
+  }
+  async function editOne(item, { expertId, field, text }, turn, checkTurn) {
+    const { profile, worker } = item;
+    if (expertId !== expertIdOf(profile, worker) || !['title', 'description'].includes(field) || typeof text !== 'string') {
+      throw new ApplicationError('请提供 expertId、title 或 description 字段和完整 text');
     }
-    const value = grant.value ?? input.text;
-    if (typeof value !== 'string' || (grant.value === undefined && !value.trim()) ||
-        (input.text !== undefined && input.text !== value)) throw new ApplicationError('修改内容与用户要求不符');
+    const previous = turn.metadata.get(worker);
+    const title = previous?.title, description = previous?.description;
     const checkWrite = () => {
       checkTurn();
       check(turn.id, turn.entry, turn);
-      if (turn.edit !== grant || uniqueEditTarget(directory(), grant.target)?.worker !== worker ||
-          !visible(profile.id, worker) || !sessionTrustAllTools(worker) ||
-          worker.title !== grant.title || (worker[grant.field] || '') !== grant.previous) {
-        throw new ApplicationError('授权或会话已变化，请用户重新指定');
+      if (!previous || !visible(profile.id, worker) || !sessionTrustAllTools(worker) ||
+          worker.title !== title || (field === 'description' && (worker.description || '') !== description)) {
+        throw new ApplicationError('会话或原值已变化，请用 describe 重新核对');
       }
-      delete turn.edit;
     };
-    if (grant.field === 'title') {
-      await lifecycle.writeSession(profile.id, worker.sessionId, () => {
+    if (field === 'title') {
+      await lifecycle.writeSession(profile.id, worker.sessionId, async () => {
         checkWrite();
-        return saveSessionTitle({ conversations, saveConversations, publishProfile, publishTitle }, profile.id, worker, value);
+        await saveSessionTitle({ conversations, saveConversations, publishProfile, publishTitle }, profile.id, worker, text);
+        previous.title = worker.title;
       });
     } else {
-      await saveDescription(profile.id, worker, { description: value, previous: grant.previous }, checkWrite);
+      await saveDescription(profile.id, worker, { description: text }, checkWrite);
+      previous.description = text;
     }
-    return { ...summary({ profile, worker }), updated: grant.field };
+    return { ...summary(item), updated: field };
+  }
+  async function edit(input, turn, checkTurn) {
+    if (!turn) throw new ApplicationError('仅主 Bot 当前轮可修改会话资料');
+    const targets = new Map();
+    for (const item of directory()) targets.set(expertIdOf(item.profile, item.worker), item);
+    const write = async change => {
+      const item = targets.get(change?.expertId);
+      if (!item || !sessionTrustAllTools(item.worker)) throw new ApplicationError('会话不可用，请通过 list 核对 expertId');
+      return editOne(item, change, turn, checkTurn);
+    };
+    if (input.edits === undefined) return write(input);
+    if (!Array.isArray(input.edits) || !input.edits.length) throw new ApplicationError('请提供非空 edits 数组');
+    // Keep edits ordered so a rename and a description can share a stable id.
+    const results = [];
+    for (const change of input.edits) {
+      checkTurn();
+      check(turn.id, turn.entry, turn);
+      const { expertId, field } = change || {};
+      try {
+        await write(change);
+        results.push({ expertId, field, ok: true });
+      } catch (error) {
+        checkTurn();
+        check(turn.id, turn.entry, turn);
+        results.push({ expertId, field, ok: false, error: error instanceof ApplicationError ? error.message : '保存失败，请核对会话' });
+      }
+    }
+    return { updated: results.filter(row => row.ok).length, results };
   }
   async function setMain(id, entry, enabled, jobs) {
     if (typeof enabled !== 'boolean') throw new ApplicationError('请选择主 Bot 或编辑说明');
@@ -160,7 +189,7 @@ export function createExpertSessions({ instances, conversations, lifecycle, save
     }
     if (dirty) await saveConversations();
   }
-  return { visible, occupied, directory, self, capabilities, summary, mainBot, mainChanged, check, view, configure, edit, recover, generation: () => generation };
+  return { visible, occupied, directory, self, capabilities, summary, mainBot, mainChanged, check, view, configure, rememberMetadata, edit, recover, generation: () => generation };
 }
 
 export function createExpertActions({ expertSessions, expertJobs, conversations }) {

@@ -156,7 +156,7 @@ export function createExpertDispatch(deps) {
         (!queued && (active.has(worker) || worker.expertQueue?.length))) throw new ApplicationError('专家或会话正在处理');
     const hold = !turn && input.hold === true;
     if (queued && hold && !role.queuePaused) throw new ApplicationError('队列已恢复，未暂存，请重新确认');
-    if (queued && !hold && role.queuePaused) throw new ApplicationError('队列已暂停，未入队。用户点名恢复队列后再派发');
+    if (queued && !hold && role.queuePaused) throw new ApplicationError('队列已暂停，未入队。恢复队列后再派发');
     if (queued && !(hold ? role.canHold : role.canQueue)) throw new ApplicationError('专家队列已满或会话不可用');
     if (!queued && !role.canStart) throw new ApplicationError('专家会话正在工作或有待发队列，请稍后再试');
     const record = { owner: expertKey(id, entry.sessionId), expertId: role.id, jobId: randomUUID(), text: text.slice(0, 300) };

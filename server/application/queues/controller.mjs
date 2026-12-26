@@ -282,7 +282,7 @@ export function createQueueService({
       if (!canSend()) return;
       let response;
       try {
-        response = await steer(item, { sessionId: sid, text: command.text }, canSend, false, command);
+        response = await steer(item, { sessionId: sid, text: command.text }, canSend);
       } catch (error) {
         response = { value: { error: error.message } };
       }

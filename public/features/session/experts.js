@@ -84,7 +84,7 @@ function editDescription(profile, sessionId, title, description) {
 
 function openExperts(profile, sessionId, title, initial, openSession) {
   const { dialog, close, signal } = panel('专家调度 · ' + title, `
-    <p class="field-help">其他会话会自动列在这里，使用各自的账号和工作目录。派发开启新一轮，立即插话加入当前回复，排队会在用户任务结束后逐条发送。主 Bot 正常答完后，委派继续执行。可在主会话单独发送“停止剪辑”、“暂停剪辑的队列”、“恢复剪辑的队列”或“清空剪辑的队列”。清空只移除待发项。发送“把「剪辑」改名为「后期」”或“给自己重写说明”，可修改专家或主 Bot 本身。</p>
+    <p class="field-help">其他会话会自动列在这里，使用各自的账号和工作目录。派发开启新一轮，立即插话加入当前回复，排队会在用户任务结束后逐条发送。主 Bot 正常答完后，委派继续执行。可让主 Bot 批量修改名称和说明、停止独立回复或后台任务，以及暂停、恢复或清空队列。清空只移除待发项。</p>
     <div data-roles></div>`);
   const list = dialog.querySelector('[data-roles]'), error = dialog.querySelector('[role=alert]');
   const rows = new Map();

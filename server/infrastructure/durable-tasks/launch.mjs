@@ -1,6 +1,11 @@
 // Invoke with a Fox-issued socket and capability, passing the task declaration on stdin.
 import http from 'node:http';
 
+const expert = process.argv[4] === '--expert';
+if (expert && process.argv.at(-1) === '--help') {
+  console.log('从 stdin 传 JSON。用 {"action":"help"} 查目录，传 topic 查参数、示例和相关操作。');
+  process.exit(0);
+}
 if (process.argv.at(-1) === '--help') {
   console.log(`用于 Fox 托管后台任务，退出 Fox 时一并停止。
 在 Bash 前台运行启动命令，去掉 --help，保留原有参数。
@@ -17,7 +22,7 @@ try {
   let length = 0;
   for await (const chunk of process.stdin) {
     length += chunk.length;
-    if (length > 256 * 1024) throw new Error('任务声明过长');
+    if (length > 256 * 1024) throw new Error(expert ? '专家请求超过 256 KiB，请分批发送' : '任务声明过长');
     chunks.push(chunk);
   }
   const result = await new Promise((resolve, reject) => {
@@ -32,7 +37,9 @@ try {
       } catch (error) { reject(error); }
     });
     req.on('error', reject);
-    req.setTimeout(15000, () => req.destroy(new Error('Fox 确认超时，请使用相同 requestId 核对登记')));
+    req.setTimeout(expert ? 60000 : 15000, () => req.destroy(new Error(expert
+      ? '专家操作结果未确认，请先查询当前状态，勿重复提交'
+      : 'Fox 确认超时，请使用相同 requestId 核对登记')));
     req.end(Buffer.concat(chunks));
   });
   console.log(JSON.stringify(result));

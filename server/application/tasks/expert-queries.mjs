@@ -3,7 +3,7 @@ import { ApplicationError } from '../../../shared/contracts/errors.js';
 import { previewMessages } from '../../../shared/policies/history-preview.js';
 import { sessionTrustAllTools } from '../../../shared/policies/settings.js';
 import { expertKey, resolveExpert } from '../../domain/expert-directory.mjs';
-import { backgroundGroups, listBackgroundTasks } from './background-activity.mjs';
+import { backgroundGroups, listBackgroundTasks, stoppableBackground } from './background-activity.mjs';
 
 const pageBudget = 16000;
 
@@ -80,7 +80,7 @@ export function expertTasks(deps, rows, input, jobs, { snapshot, summary, stopCo
     const id = expertKey(profile.id, worker.sessionId);
     const task = active.get(id), job = jobs.get(worker), work = worker.workState || {};
     const tasks = [];
-    const { capabilities, canStart, canQueue, canSteer, canDispatch, steerJobId, queuePaused, queuePauseReason, queueAction } = summary({ profile, worker });
+    const { capabilities, canStart, canQueue, canSteer, canDispatch, steerJobId, queuePaused, queuePauseReason } = summary({ profile, worker });
     const delegation = job && snapshot(worker, capabilities);
     const controls = delegation && { jobId: delegation.jobId, cancelPolicy: 'delegated', canCancel: delegation.canCancel, canSteer: delegation.canSteer };
     if (task) {
@@ -106,14 +106,16 @@ export function expertTasks(deps, rows, input, jobs, { snapshot, summary, stopCo
       tasks.push({ type: 'queue', source: 'mainBot', taskId: jobId, jobId, text, position,
         status: paused ? 'paused' : 'queued', canCancel, canSteer: false });
     }
-    for (const { toolCallId, title, status, kind, durable } of listBackgroundTasks(deps, profile.id, worker.sessionId, { activeOnly: true, groups })) {
+    const background = listBackgroundTasks(deps, profile.id, worker.sessionId, { activeOnly: true, groups });
+    const stoppable = stoppableBackground(background);
+    for (const { toolCallId, title, status, kind, durable } of background) {
       // Native terminal and tool titles can be literal shell commands.
       const safeTitle = durable === true && typeof title === 'string';
       tasks.push({ type: 'background', taskId: toolCallId, title: safeTitle ? title.slice(0, 300) : '后台任务',
-        status: status || 'running', kind, canCancel: false });
+        status: status || 'running', kind, canCancel: !!stoppable.get(toolCallId) });
     }
     if (specific || tasks.length) result.push({ id, name: worker.title, account: profile.name,
-      capabilities, canStart, canQueue, canSteer, canDispatch, steerJobId, queuePaused, queuePauseReason, queueAction, tasks });
+      capabilities, canStart, canQueue, canSteer, canDispatch, steerJobId, queuePaused, queuePauseReason, tasks });
   }
   return result;
 }

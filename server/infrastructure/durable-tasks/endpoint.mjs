@@ -5,19 +5,20 @@ import { fileURLToPath } from 'node:url';
 const launcher = fileURLToPath(new URL('./launch.mjs', import.meta.url));
 const shellQuote = value => "'" + value.replaceAll("'", "'\\''") + "'";
 
-export function createTaskLaunchEndpoint(launch, { maxBytes = 32768 } = {}) {
+export function createTaskLaunchEndpoint(launch, { maxBytes = 32768, expert = false } = {}) {
   const grants = new Map();
   let pending, server, closed = false;
+  const expired = grant => !grant || (grant.expires !== undefined && grant.expires < Date.now());
 
   async function receive(req, res) {
     let status = 400, value;
     try {
       const grant = grants.get(req.headers.authorization);
-      if (!grant || grant.expires < Date.now() || req.method !== 'POST' || req.url !== '/') {
+      if (expired(grant) || req.method !== 'POST' || req.url !== '/') {
         status = 403;
-        throw new Error('后台任务启动权限已过期，请从当前会话发起');
+        throw new Error(expert ? '专家调用已失效，请使用当前轮命令' : '后台任务启动权限已过期，请从当前会话发起');
       }
-      const authorized = () => grants.get(req.headers.authorization) === grant && grant.expires >= Date.now();
+      const authorized = () => grants.get(req.headers.authorization) === grant && !expired(grant) && (!expert || !res.destroyed);
       let length = 0;
       const chunks = [];
       for await (const chunk of req) {
@@ -53,10 +54,12 @@ export function createTaskLaunchEndpoint(launch, { maxBytes = 32768 } = {}) {
       const socket = await pending;
       if (closed) return;
       const token = randomBytes(24).toString('hex');
-      for (const [key, grant] of grants) if (grant.expires < Date.now()) grants.delete(key);
-      grants.set(token, { scope, expires: Date.now() + 3600000 });
+      // Expert calls are tied to the live foreground turn, including long
+      // waits. The bridge revokes the grant in the prompt's finally block.
+      for (const [key, grant] of grants) if (expired(grant)) grants.delete(key);
+      grants.set(token, { scope, expires: expert ? undefined : Date.now() + 3600000 });
       return {
-        command: 'ELECTRON_RUN_AS_NODE=1 ' + [process.execPath, launcher, socket, token].map(shellQuote).join(' '),
+        command: 'ELECTRON_RUN_AS_NODE=1 ' + [process.execPath, launcher, socket, token].map(shellQuote).join(' ') + (expert ? ' --expert' : ''),
         dispose: () => grants.delete(token),
       };
     },
