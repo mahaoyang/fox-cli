@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 const launcher = fileURLToPath(new URL('./launch.mjs', import.meta.url));
 const shellQuote = value => "'" + value.replaceAll("'", "'\\''") + "'";
 
-export function createTaskLaunchEndpoint(launch) {
+export function createTaskLaunchEndpoint(launch, { maxBytes = 32768 } = {}) {
   const grants = new Map();
   let pending, server, closed = false;
 
@@ -22,7 +22,7 @@ export function createTaskLaunchEndpoint(launch) {
       const chunks = [];
       for await (const chunk of req) {
         length += chunk.length;
-        if (length > 32768) throw new Error('任务声明过长');
+        if (length > maxBytes) throw new Error('任务声明过长');
         chunks.push(chunk);
       }
       value = await launch(grant.scope, JSON.parse(Buffer.concat(chunks).toString('utf8')), authorized);

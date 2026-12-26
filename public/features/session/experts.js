@@ -1,4 +1,5 @@
 import { expertLimits, expertTaskActive } from '../../../shared/contracts/expert.js';
+import { providers } from '../../../shared/policies/providers.js';
 import { captureNotificationScope, notificationIsCurrent } from '../../core/notifications.js';
 import { dismissModal } from '../../ui/dom.js';
 import { api } from '../../core/api.js';
@@ -83,7 +84,7 @@ function editDescription(profile, sessionId, title, description) {
 
 function openExperts(profile, sessionId, title, initial, openSession) {
   const { dialog, close, signal } = panel('专家调度 · ' + title, `
-    <p class="field-help">其他会话会自动列在这里，使用各自的账号和工作目录。可直接在主会话中按名称委派，也可以在这里派发和插话。</p>
+    <p class="field-help">其他会话会自动列在这里，使用各自的账号和工作目录。主 Bot 可只读查看已开启跳过审核的专家的聊天和任务。在主会话单独发送“把「剪辑」改名为「后期」”或“给自己重写说明”，可修改专家或主 Bot 本身。</p>
     <div data-roles></div>`);
   const list = dialog.querySelector('[data-roles]'), error = dialog.querySelector('[role=alert]');
   const rows = new Map();
@@ -92,22 +93,26 @@ function openExperts(profile, sessionId, title, initial, openSession) {
     row.roleData = role;
     const job = role.lastJob;
     const running = expertTaskActive(job?.status);
+    const caps = role.capabilities;
+    const client = caps.simulation ? '模拟测试' : providers[caps.client]?.name || caps.cli;
+    const steering = !caps.connected ? '连接后确认插话能力' : caps.steer ? '支持主 Bot 插话' : '不支持主 Bot 插话';
+    row.querySelector('[data-cli]').textContent = client + ' · ' + steering;
     row.querySelector('strong').textContent = role.name + ' · ' + role.account + ' · ' + role.sessionId.slice(-6);
     row.querySelector('strong').title = role.id;
     row.querySelector('small').textContent = role.description;
     row.querySelector('output').textContent = !role.available ? '未开启跳过审核，无法派发' :
       job ? [labels[job.status], job.text, job.error || job.progress || job.output].filter(Boolean).join(' · ') : '';
-    row.querySelector('[data-stop]').hidden = !running;
+    row.querySelector('[data-stop]').hidden = !job?.canCancel;
     const send = row.querySelector('[data-send]');
     row.querySelector('input').maxLength = running ? expertLimits.steer : expertLimits.task;
     send.textContent = running ? '插话' : '主 Bot 派发';
-    send.disabled = !role.available || row.pending || (running && job.status !== 'running');
+    send.disabled = !role.available || row.pending || (running && !job.canSteer);
   }
   function add(role) {
     const row = document.createElement('section');
     row.className = 'expert-role';
     row.innerHTML = `<div><strong></strong><button class="secondary-button small" data-open>打开会话</button></div>
-      <small></small><output></output>
+      <small></small><small data-cli></small><output></output>
       <div><input aria-label="任务或插话" placeholder="输入任务或中途补充要求" maxlength="${expertLimits.task}"><button class="secondary-button small" data-stop>停止</button><button class="secondary-button small" data-send>主 Bot 派发</button></div>`;
     const text = row.querySelector('input');
     row.querySelector('[data-open]').onclick = () => { close(); openSession(role.profileId, role.sessionId); };
@@ -125,6 +130,7 @@ function openExperts(profile, sessionId, title, initial, openSession) {
         if (signal.aborted || !row.isConnected) return;
         if (!stop && text.value === value) text.value = '';
         current.lastJob = lastJob;
+        current.capabilities = lastJob.capabilities;
       } catch (e) { if (!signal.aborted) error.textContent = e.message; }
       finally {
         revision++;

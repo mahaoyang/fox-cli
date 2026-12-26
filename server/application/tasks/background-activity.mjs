@@ -1,22 +1,38 @@
 // A handed-off conversation still answers for the background work its earlier branches started.
-function originsOf(rows) {
-  return rows.flatMap(row => row?.backgroundTaskOrigins || []);
+// Build once per snapshot. A long-lived index would go stale on handoff or clear.
+export function backgroundGroups(conversations) {
+  const groups = new Map();
+  for (const rows of conversations.values()) for (const row of rows.values()) {
+    if (!row.handoffGroup || !row.backgroundTaskOrigins?.length) continue;
+    if (!groups.has(row.handoffGroup)) groups.set(row.handoffGroup, []);
+    groups.get(row.handoffGroup).push(...row.backgroundTaskOrigins);
+  }
+  return groups;
 }
 
-export function backgroundTaskOwners(conversations, profileId, sessionId) {
+export function backgroundTaskOwners(conversations, profileId, sessionId, groups) {
   const entry = conversations.get(profileId)?.get(sessionId);
-  const branches = entry?.handoffGroup
-    ? [...conversations.values()].flatMap(rows => [...rows.values()].filter(row => row.handoffGroup === entry.handoffGroup))
-    : [entry];
+  const origins = entry?.handoffGroup
+    ? (groups ?? backgroundGroups(conversations)).get(entry.handoffGroup)
+    : entry?.backgroundTaskOrigins;
   const owners = new Map();
-  for (const owner of [{ profileId, sessionId }, ...originsOf(branches)]) owners.set(`${owner.profileId}:${owner.sessionId}`, owner);
+  for (const owner of [{ profileId, sessionId }, ...(origins || [])]) owners.set(`${owner.profileId}:${owner.sessionId}`, owner);
   return owners;
+}
+
+export function listBackgroundTasks({ conversations, acpProcesses, durableTasks }, id, sessionId, { activeOnly = false, groups } = {}) {
+  const owners = backgroundTaskOwners(conversations, id, sessionId, groups);
+  return Array.from(owners.values()).flatMap(owner => [
+    ...(acpProcesses?.get(owner.profileId)?.listBackgroundTasks?.(owner.sessionId) || [])
+      .map(task => owner.profileId === id && owner.sessionId === sessionId ? task : { ...task, owner }),
+    ...(durableTasks?.list(owner.profileId, owner.sessionId, { activeOnly }) || []),
+  ]);
 }
 
 // Which conversations have background work in progress, for every session tab at once.
 export function createBackgroundActivity({ conversations, acpProcesses, durableTasks, subscribed, publish, intervalMs = 1500 }) {
   function list() {
-    const known = new Map(), groups = new Map(), active = [];
+    const known = new Map(), groups = backgroundGroups(conversations), active = [];
     const working = ({ profileId, sessionId }) => {
       const key = `${profileId}:${sessionId}`;
       if (!known.has(key)) {
@@ -25,13 +41,11 @@ export function createBackgroundActivity({ conversations, acpProcesses, durableT
       }
       return known.get(key);
     };
-    for (const rows of conversations.values()) for (const row of rows.values()) {
-      if (row.handoffGroup) groups.set(row.handoffGroup, [...(groups.get(row.handoffGroup) || []), ...originsOf([row])]);
-    }
     for (const [profileId, rows] of conversations) for (const [sessionId, row] of rows) {
       if (row.archivedAt) continue;
-      const origins = row.handoffGroup ? groups.get(row.handoffGroup) : originsOf([row]);
-      if ([{ profileId, sessionId }, ...origins].some(working)) active.push({ profileId, sessionId });
+      if ([...backgroundTaskOwners(conversations, profileId, sessionId, groups).values()].some(working)) {
+        active.push({ profileId, sessionId });
+      }
     }
     return active;
   }

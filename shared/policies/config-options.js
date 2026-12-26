@@ -20,5 +20,6 @@ export function applySessionOptions(session, result) {
   if (result.nativeSessionId) session.nativeSessionId = result.nativeSessionId;
   if (result.ccrThreads) session.ccrThreads = result.ccrThreads;
   if (result.executionClient) session.executionClient = result.executionClient;
+  if (result.foxExpertTool !== undefined) session.foxExpertTool = result.foxExpertTool;
   if (result.foxBackgroundTool !== undefined) session.foxBackgroundTool = result.foxBackgroundTool;
 }

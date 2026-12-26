@@ -225,6 +225,7 @@ try {
     },
   });
   const agy = await pool.call('session/load', { sessionId: 'agy-test', cwd, skipHistory: true });
+  assert.equal(pool.sessionInitialization('agy-test').agentCapabilities.mcpCapabilities.http, true);
   assert(agy.foxBackgroundTool);
   const server = agy.toolServer;
   const request = async (method, params = {}, options = {}) => {
@@ -246,6 +247,7 @@ try {
   assert.equal((await request('tools/list', {}, { headers: { Origin: 'https://example.test' } })).status, 403);
   assert.equal((await pool.call('session/prompt', { sessionId: 'agy-test', prompt: [] })).compacted, true);
   await pool.call('session/close', { sessionId: 'agy-test' });
+  assert.equal(pool.sessionInitialization('agy-test'), undefined);
   assert.equal((await request('tools/list')).status, 403);
   console.log('PASS: Codex deferred task persists on resume and reports cache usage; ACP resume, compaction and scoped MCP admission');
 } finally {

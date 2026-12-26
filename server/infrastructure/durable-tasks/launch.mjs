@@ -17,12 +17,13 @@ try {
   let length = 0;
   for await (const chunk of process.stdin) {
     length += chunk.length;
-    if (length > 32768) throw new Error('任务声明过长');
+    if (length > 256 * 1024) throw new Error('任务声明过长');
     chunks.push(chunk);
   }
   const result = await new Promise((resolve, reject) => {
     const req = http.request({ socketPath: '\0' + socketPath, method: 'POST', headers: { authorization: capability } }, async response => {
       try {
+        response.setEncoding('utf8');
         let raw = '';
         for await (const chunk of response) raw += chunk;
         const data = JSON.parse(raw);

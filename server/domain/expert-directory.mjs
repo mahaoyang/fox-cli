@@ -1,12 +1,31 @@
 import { ApplicationError } from '../../shared/contracts/errors.js';
+import { resolveAgentCapabilities } from '../../shared/policies/agent-features.js';
+import { providers } from '../../shared/policies/providers.js';
 import { sessionTrustAllTools } from '../../shared/policies/settings.js';
 
 export const expertKey = (id, sid) => encodeURIComponent(id) + '/' + encodeURIComponent(sid);
 
-export function expertSummary({ profile, worker }) {
+export const expertIdOf = (profile, worker) => worker.mainBot ? 'self' : expertKey(profile.id, worker.sessionId);
+
+// Expose only normalized features, never raw initialization or model metadata.
+export function expertCapabilities({ profile, worker }, init) {
+  const provider = profile.provider || 'kiro';
+  const { client, operations, expertSteer, prompt, backgroundLaunch } = resolveAgentCapabilities(init, provider, worker.session);
+  const cli = providers[client]?.binary || client;
+  const identity = { provider, client, cli, ...(profile.simulation && { simulation: true }) };
+  if (!init?.agentCapabilities) return { ...identity, connected: false, steer: null };
   return {
-    id: expertKey(profile.id, worker.sessionId), name: worker.title, account: profile.name,
-    description: (worker.description || '').slice(0, 160), available: sessionTrustAllTools(worker),
+    ...identity, connected: true, steer: expertSteer, userSteer: !!operations.steer,
+    compact: !!operations.compact, context: !!operations.context, image: prompt.image, audio: prompt.audio,
+    background: profile.simulation ? false : backgroundLaunch ?? 'native',
+  };
+}
+
+export function expertSummary({ profile, worker }, capabilities) {
+  const available = sessionTrustAllTools(worker);
+  return {
+    id: expertIdOf(profile, worker), name: worker.title, account: profile.name,
+    description: available ? (worker.description || '').slice(0, 160) : '', available, capabilities,
   };
 }
 

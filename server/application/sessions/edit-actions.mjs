@@ -1,3 +1,4 @@
+import { saveSessionTitle } from './session-title.mjs';
 import { normalizeAnnotations } from '../../../shared/contracts/annotation-drafts.js';
 import { workLimitError } from '../../../shared/contracts/work-state.js';
 import { editedQueue, applyQueueDelta } from '../../domain/queue.mjs';
@@ -7,24 +8,18 @@ import { copySettings } from '../../domain/creation-settings.mjs';
 import { normalizeMountsPatch } from '../../domain/session-mounts.mjs';
 import { applyComposerDraft, linkedSessionMembers } from '../../domain/conversation-draft.mjs';
 
-export function createSessionEditActions({ mountContexts, save, lifecycle, conversations, instances, saveConversations, sanitize, publish, queueService }) {
+export function createSessionEditActions({ mountContexts, save, lifecycle, conversations, instances, saveConversations, sanitize, publish, publishTitle, queueService }) {
   return async ({ operation: command, input = {}, id, item }) => {
       if (command === 'session-title') {
         const data = input, entry = conversations.get(id)?.get(data.sessionId);
         if (!entry) return actionResult(404, { error: '会话不存在' });
-        const title = typeof data.title === 'string' ? data.title.trim() : '';
-        if (!title || title.length > 80) return actionResult(400, { error: '名称需为 1–80 个字符' });
-        const changedProfiles = new Set([id]);
-        entry.title = title;
-        for (const [profileId, member] of linkedSessionMembers(conversations, entry.handoffGroup)) {
-          member.title = title;
-          changedProfiles.add(profileId);
-        }
-        await saveConversations();
-        for (const profileId of changedProfiles) {
-          const profile = instances.get(profileId);
-          if (profile) publish(profileId, 'conversations', sanitize(profile));
-        }
+        const title = await lifecycle.writeSession(id, entry.sessionId, () => saveSessionTitle({
+          conversations, saveConversations, publishTitle,
+          publishProfile(profileId) {
+            const profile = instances.get(profileId);
+            if (profile) publish(profileId, 'conversations', sanitize(profile));
+          },
+        }, id, entry, data.title));
         return actionResult(200, { title });
       }
 

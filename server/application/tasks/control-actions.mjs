@@ -1,11 +1,12 @@
 import { hasPendingAttachments } from '../../../shared/contracts/pending-attachment.js';
 import { resolveAgentCapabilities } from '../../../shared/policies/agent-features.js';
 import { actionResult } from '../result.mjs';
-import { backgroundTaskOwners } from './background-activity.mjs';
+import { sessionInitialization } from '../connections/discovery.mjs';
+import { backgroundTaskOwners, listBackgroundTasks } from './background-activity.mjs';
 import { randomUUID } from 'node:crypto';
 const CANCEL_FALLBACK_MS = 5000;
 
-export function createSteerAction({ runner, promptBlocks, conversations, providerTasks, initializations, hasActivePrompt, promptKey, cancellingPrompts }) {
+export function createSteerAction({ expertBridge, runner, promptBlocks, conversations, providerTasks, initializations, acpProcesses, hasActivePrompt, promptKey, cancellingPrompts }) {
   return async (item, data, canSend = () => true, fromBot = false) => {
     // Only a definite rejection permits enqueueing. Transport failures leave
     // acceptance unknown and must not cause a second delivery.
@@ -13,9 +14,10 @@ export function createSteerAction({ runner, promptBlocks, conversations, provide
     const id = item.id;
     const sessionId = data.sessionId, key = promptKey(id, sessionId), message = String(data.text || '').trim();
     const entry = conversations.get(id)?.get(sessionId);
-    const capabilities = resolveAgentCapabilities(initializations.get(id), item.provider, entry?.session);
+    const init = sessionInitialization({ initializations, acpProcesses }, id, sessionId);
+    const capabilities = resolveAgentCapabilities(init, item.provider, entry?.session);
     const method = capabilities.operations.steer;
-    if (fromBot && !item.simulation && !capabilities.expertSteer) return rejected('当前 CLI 不支持主 Bot 插话');
+    if (fromBot && !capabilities.expertSteer) return rejected('当前 CLI 不支持主 Bot 插话，请等待任务结束后再派发补充要求');
     if (!method) return rejected('当前 CLI 未声明支持中途插话');
     if (cancellingPrompts.has(key)) return rejected('回复正在停止');
     if (!hasActivePrompt(id, sessionId)) return rejected('当前没有可插话的运行任务', true);
@@ -30,11 +32,13 @@ export function createSteerAction({ runner, promptBlocks, conversations, provide
     // Attachment resolution is asynchronous: do not steer a different or finished turn.
     if (!hasActivePrompt(id, sessionId) || cancellingPrompts.has(key) || (taskId && runner.list(id).find(task => task.sessionId === sessionId)?.taskId !== taskId)) return rejected('当前回复已结束');
     if (!canSend()) return rejected('队列已暂停或回复已切换');
+    const acceptEdit = fromBot ? undefined : expertBridge?.beginUserSteer(id, sessionId, taskId, message);
     let result;
     try { result = await providerTasks.steer(id, method, { ...payload, messageId: randomUUID(), ...(fromBot ? { foxMainBot: true } : {}) }); }
     catch (error) { if (error.rpcRejected) return rejected(error.message); throw error; }
     if (result?.queued === false || result?.dropped) return rejected(result?.dropped || '插话未被接收', result.retryable === true);
     if (result?.queued !== true) return actionResult(409, { error: '插话接收结果尚未确认，输入已保留，请检查对话后再试', code: 'steer_unconfirmed' });
+    acceptEdit?.();
     return actionResult(200, { result });
   };
 }
@@ -49,7 +53,7 @@ export function createTaskControlActions(deps) {
         const key = promptKey(id, sessionId);
         const session = conversations?.get(id)?.get(sessionId)?.session;
         const cancelPermissions = () => {
-          if (initializations?.get(id)?.protocolVersion === 2) return;
+          if (sessionInitialization({ acpProcesses, initializations }, id, sessionId)?.protocolVersion === 2) return;
           for (const request of permissionRequests.values()) {
             if (request.instanceId === id && request.sessionId === sessionId) answerPermission(id, request.requestId, { outcome: 'cancelled' });
           }
@@ -106,12 +110,9 @@ export function createTaskControlActions(deps) {
 
       if (command === 'background-task') {
         const { action, sessionId, toolCallId, taskOwner } = input;
+        if (action === 'list') return actionResult(200, { tasks: listBackgroundTasks(deps, id, sessionId) });
         const owners = backgroundTaskOwners(conversations, id, sessionId);
         const origins = [...owners.values()];
-        if (action === 'list') return actionResult(200, { tasks: origins.flatMap(owner => [
-          ...(acpProcesses.get(owner.profileId)?.listBackgroundTasks?.(owner.sessionId) || []).map(task => owner.profileId === id && owner.sessionId === sessionId ? task : { ...task, owner }),
-          ...(durableTasks?.list(owner.profileId, owner.sessionId) || []),
-        ]) });
         if (!['output', 'stop'].includes(action) || typeof toolCallId !== 'string' || !toolCallId) {
           return actionResult(400, { error: '无效的后台任务操作' });
         }

@@ -1,3 +1,4 @@
+import { expertToolVersion } from '../../../shared/contracts/expert.js';
 import { expertTool } from '../../domain/expert-tool.mjs';
 import { speedOptions, speedOption, STANDARD_SPEED } from '../../../shared/policies/speed.js';
 import { createOutputProgress, estimateOutputTokens } from '../../../shared/policies/output-progress.js';
@@ -286,7 +287,8 @@ export function createCodexAdapter(child, { emit, permission, trustSession = () 
     if (method === 'session/new' || method === 'session/load') {
       const trusted = params._meta?.kiro?.policyPreset?.includes('allow-all') || false;
       let foxBackgroundTool = Boolean(startBackgroundTask && trusted && (method === 'session/new' || params.foxBackgroundTool));
-      let foxExpertTool = Boolean(callExpert && trusted && (method === 'session/new' || params.foxExpertTool));
+      // A resumed thread retains the schema registered at creation (true in 1.1.0).
+      let foxExpertTool = callExpert && trusted && (method === 'session/new' ? expertToolVersion : params.foxExpertTool);
       params = { ...params, model: modelOptions(params.model || defaultModel)[0].currentValue || undefined };
       const threadOptions = {
         cwd: params.cwd, ...(params.model ? { model: params.model } : {}),
@@ -311,7 +313,7 @@ export function createCodexAdapter(child, { emit, permission, trustSession = () 
           r = await wire.request('thread/resume', { ...threadOptions, threadId: params.nativeSessionId || physical(id), excludeTurns: params.skipHistory === true });
         } catch (error) {
           if (!params.allowEmpty || !/no rollout found/i.test(error.message)) throw error;
-          foxExpertTool = Boolean(callExpert && trusted);
+          foxExpertTool = callExpert && trusted && expertToolVersion;
           foxBackgroundTool = Boolean(startBackgroundTask && trusted);
           r = await startThread();
         }

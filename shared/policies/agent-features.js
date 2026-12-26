@@ -1,3 +1,4 @@
+import { expertToolVersion } from '../contracts/expert.js';
 import { optionChoices } from './config-options.js';
 import { ccrClientFamily, extensions } from './providers.js';
 
@@ -42,8 +43,7 @@ export function agentExecution(provider = 'kiro', session) {
     client,
     attachmentProvider: client,
     awaitCancellation: client === 'codex',
-    nativeExpertTool: client === 'codex' && session?.foxExpertTool === true,
-    expertSteer: checkedClients.has(client),
+    nativeExpertTool: client === 'codex' && session?.foxExpertTool === expertToolVersion,
     steerInput: client === 'codex' || client === 'claude' ? 'blocks' : 'text',
     nativeCompaction: nativeCompactionClients.has(client),
     backgroundLaunch: client === 'claude' ? undefined // Claude Code runs its own background tasks.
@@ -68,8 +68,13 @@ export function resolveAgentCapabilities(init, provider, session) {
     operations[feature] = execution.client === 'kiro' && legacy && advertised.includes(legacy)
       ? legacy : [standard, legacy].find(method => method && advertised.includes(method));
   }
+  // Fox's steer extension carries foxMainBot through to the transcript. A
+  // legacy user-only extension does not promise to preserve the sender.
+  const fox = capabilities?._meta?.fox;
+  const foxSteer = Array.isArray(fox?.extensionMethods) && fox.extensionMethods.includes(operations.steer);
+  const expertSteer = !!operations.steer && (fox?.expertSteer ?? foxSteer) === true;
   return {
-    ...execution, account: agentAccountCapabilities(provider), prompt, operations,
+    ...execution, account: agentAccountCapabilities(provider), prompt, operations, expertSteer,
     sessions: { ...capabilities?.sessionCapabilities, load: capabilities?.loadSession === true },
   };
 }

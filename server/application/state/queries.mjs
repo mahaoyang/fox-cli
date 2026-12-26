@@ -10,6 +10,17 @@ export function createBackendQueries({ thresholdRevision = () => 0, cliThreshold
   return {
     state: () => ({ instances: [...instances.values()].filter(item => !item.archived).map(sanitize), formDefaults, dataDir: DATA, defaultImportPath, machineId }),
     profile: id => instances.get(id),
+    sessionTitles() {
+      const titles = [];
+      for (const [profileId, entries] of conversations) {
+        const profile = instances.get(profileId);
+        if (!profile || profile.archived) continue;
+        for (const { sessionId, title, archivedAt } of entries.values()) {
+          if (!archivedAt) titles.push({ profileId, sessionId, title });
+        }
+      }
+      return titles;
+    },
     sessionReplies() {
       const latest = new Map();
       for (const task of runner.recent('prompt')) {

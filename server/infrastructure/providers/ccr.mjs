@@ -131,6 +131,12 @@ export function createCcrClientAdapter({ models, clients = {}, defaultModel, cla
     || claude.settleCancelledPrompt?.(sessionId)
     || codex?.settleCancelledPrompt?.(sessionId),
   );
+  // Both tools are registered at Codex thread creation. Keep that thread's
+  // declarations through Claude switches, including a reconnect on Claude.
+  const codexTools = source => ({
+    foxBackgroundTool: source.foxBackgroundTool,
+    foxExpertTool: source.foxExpertTool ?? false,
+  });
   const optionsFor = (model, result) => [modelOption(model), ...(result.configOptions || []).filter(option => option.id !== 'model')];
   adapter.call = async (method, params = {}) => {
     if (closed) throw new Error('CCR 已断开');
@@ -157,8 +163,9 @@ export function createCcrClientAdapter({ models, clients = {}, defaultModel, cla
       const result = await client.call(method, { ...params, nativeSessionId, model: preferred });
       if (closed) throw new Error('CCR 已断开');
       const ccrThreads = { ...params.ccrThreads, [kind]: result.nativeSessionId };
-      sessions.set(result.sessionId, { model: preferred, client, cwd: result.cwd || params.cwd, ccrThreads, foxBackgroundTool: result.foxBackgroundTool ?? params.foxBackgroundTool, linked: new Map([[kind, client]]) });
-      return { ...result, executionClient: kind, ccrThreads, foxBackgroundTool: sessions.get(result.sessionId).foxBackgroundTool, configOptions: optionsFor(preferred, result) };
+      const tools = codexTools(kind === 'codex' ? result : params);
+      sessions.set(result.sessionId, { model: preferred, client, cwd: result.cwd || params.cwd, ccrThreads, tools, linked: new Map([[kind, client]]) });
+      return { ...result, executionClient: kind, ccrThreads, ...tools, configOptions: optionsFor(preferred, result) };
     }
     const state = sessions.get(sessionId);
     if (method === 'session/delete') {
@@ -194,10 +201,10 @@ export function createCcrClientAdapter({ models, clients = {}, defaultModel, cla
           ? await client.call(method, params)
           : await client.call(nativeSessionId ? 'session/load' : 'session/new', {
             sessionId, nativeSessionId, cwd: state.cwd, model: params.value,
-            skipHistory: true, allowEmpty: true, foxBackgroundTool: state.foxBackgroundTool, _meta: params._meta,
+            skipHistory: true, allowEmpty: true, ...state.tools, _meta: params._meta,
           });
         if (closed) throw new Error('CCR 已断开');
-        if (result.foxBackgroundTool !== undefined) state.foxBackgroundTool = result.foxBackgroundTool;
+        if (kind === 'codex' && !linked) state.tools = codexTools(result);
         state.linked.set(kind, client);
         state.client = client;
         state.model = params.value;
@@ -205,7 +212,7 @@ export function createCcrClientAdapter({ models, clients = {}, defaultModel, cla
         emit({ sessionId, update: {
           sessionUpdate: 'session_info_update', _meta: { fox: { contextUsageInvalidated: true } },
         } });
-        return { configOptions: optionsFor(state.model, result), nativeSessionId: state.ccrThreads[kind], ccrThreads: state.ccrThreads, executionClient: kind, foxBackgroundTool: state.foxBackgroundTool };
+        return { configOptions: optionsFor(state.model, result), nativeSessionId: state.ccrThreads[kind], ccrThreads: state.ccrThreads, executionClient: kind, ...state.tools };
       }
     }
     const result = await state.client.call(method, params);

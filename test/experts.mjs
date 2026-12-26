@@ -47,6 +47,19 @@ try {
   await assert.rejects(command('list'), /主 Bot/);
   await configure(a, sessionId, { mainBot: true });
   assert.equal((await view()).name, '剪辑');
+  assert.equal((await view()).capabilities.steer, true);
+  assert.equal((await command('describe', { expertId: 'self' })).capabilities.client, 'codex');
+  async function identity() {
+    await api(a + '/prompt', { sessionId, text: 'read manager identity' });
+    const snapshot = await api(a + '/select-session', { sessionId });
+    return JSON.parse(previewMessages(snapshot.events).findLast(m => m.role === 'assistant').text);
+  }
+  assert.deepEqual(await identity(), { name: entry.title, description: '' });
+  await api(a + '/prompt', { sessionId, text: '把你的名字改为「总管」' });
+  await api(a + '/prompt', { sessionId, text: '把自己的说明改为「统筹分工，检查结果。」' });
+  assert.deepEqual(await identity(), { name: '总管', description: '统筹分工，检查结果。' });
+  assert.equal((await command('describe', { expertId: 'self' })).name, '总管');
+  await assert.rejects(command('start', { expertId: 'self', text: '循环' }), /唯一/);
   const description = '剪辑说明\n' + '视频流程'.repeat(4500);
   await configure(b, other, { description });
   await assert.rejects(configure(b, other, { description: '过期覆盖', previous: '' }), /更新/);
@@ -64,13 +77,20 @@ try {
 
   await shutdown();
   await boot();
+  assert.equal((await command('describe', { expertId: 'self' })).description, '统筹分工，检查结果。');
+  assert.equal((await view()).capabilities.steer, null);
   const { jobId } = await command('start', { role: role.name, text: '继续' });
   await assert.rejects(command('start', { role: role.name, text: '并发重复' }), /正在处理/);
   await assert.rejects(command('cancel', { jobId: 'foreign' }), /不属于/);
   for (let i = 0; i < 30 && (await view()).lastJob.status === 'starting'; i++) await delay(30);
   await delay(100);
+  const status = await command('status', { jobId });
+  assert.equal(status.capabilities.steer, true);
+  assert(status.canSteer && status.canCancel);
   await command('steer', { jobId, text: '插话' });
-  assert.equal((await command('wait', { jobId })).status, 'succeeded');
+  const finished = await command('wait', { jobId });
+  assert.equal(finished.status, 'succeeded');
+  assert(!finished.canSteer && !finished.canCancel);
   assert.equal((await view()).sessionId, expert.sessionId);
   const worker = await api(b + '/select-session', { sessionId: expert.sessionId });
   assert.equal(worker.description, description);
@@ -84,6 +104,30 @@ try {
   assert.notEqual(abandoned.jobId, jobId);
   assert.equal((await command('wait', { jobId: abandoned.jobId })).status, 'cancelled');
   assert.equal((await view()).sessionId, expert.sessionId);
+  const history = await command('history', { expertId: expert.id });
+  assert(history.messages.some(m => m.role === 'mainBot' && m.text === '复核片段'));
+  assert(history.messages.some(m => m.role === 'assistant' && m.text.includes('stream')));
+  const independent = await api(b + '/prompt', { sessionId: other, text: '独立检查字幕', async: true });
+  let busy;
+  for (let i = 0; i < 30; i++) {
+    busy = (await command('tasks')).find(row => row.id === expert.id)?.tasks[0];
+    if (busy?.text) break;
+    await delay(10);
+  }
+  assert.equal(busy.source, 'independent');
+  assert.equal(busy.text, '独立检查字幕');
+  assert.equal(busy.taskId, independent.task.taskId);
+  await assert.rejects(command('cancel', { jobId: busy.taskId }), /不属于/);
+  assert((await command('history', { expertId: expert.id })).messages.some(m => m.role === 'user' && m.text === '独立检查字幕'));
+  await assert.rejects(command('edit', { expertId: expert.id, field: 'title', text: '冒充', authorized: true }), /明确指定/);
+  await api(a + '/prompt', { sessionId, text: '把「剪辑」改名为「后期」' });
+  assert.equal((await view()).name, '后期');
+  await api(a + '/prompt', { sessionId, text: '给「后期」重写说明' });
+  assert.equal((await view()).description, '负责剪辑和调色');
+  await configure(b, other, { description });
+  await api(b + '/session-title', { sessionId: other, title: '剪辑' }, 'PATCH');
+  for (let i = 0; i < 80 && (await command('tasks')).length; i++) await delay(25);
+  assert.deepEqual(await command('tasks'), []);
   const same = await api(b + '/sessions', {});
   await api(b + '/session-title', { sessionId: same.sessionId, title: '剪辑' }, 'PATCH');
   await assert.rejects(command('start', { role: '剪辑', text: '测试' }), /重名/);

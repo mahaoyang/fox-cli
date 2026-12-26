@@ -1,3 +1,4 @@
+import { expertToolVersion } from '../shared/contracts/expert.js';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -71,6 +72,7 @@ try {
   assert(init.agentCapabilities._meta.fox.extensionMethods.includes('session/compact'));
   assert(init.agentCapabilities._meta.fox.extensionMethods.includes('_session/steer'));
   assert.equal(codex.session.executionClient, 'codex');
+  assert.equal(codex.session.foxExpertTool, expertToolVersion);
   assert.equal(claude.session.executionClient, 'claude');
   assert.equal(catalog.configOptions[0].options.find(option => option.value === 'team-review')._meta.fox.executionClient, 'claude');
   assert.equal((await api(`${profile}/compact`, { sessionId: claude.sessionId })).status, 'failed');
@@ -137,6 +139,7 @@ try {
   await switchModel(codex.sessionId, 'claude-sonnet-4-6');
   const reverse = await switchModel(claude.sessionId, 'gpt-test');
   assert.equal(reverse.ccrThreads.claude, claude.session.nativeSessionId);
+  assert.equal(reverse.foxExpertTool, expertToolVersion, 'first switch to a new Codex thread');
   await api(`${profile}/prompt`, { sessionId: claude.sessionId, text: 'After switching to Codex' });
   await api(`${profile}/stop`, {});
   await api(`${profile}/select-session`, { sessionId: codex.sessionId, connect: true });
@@ -145,6 +148,7 @@ try {
   const restored = await switchModel(codex.sessionId, 'gpt-test');
   assert.equal(restored.nativeSessionId, codex.session.nativeSessionId);
   assert.equal(restored.executionClient, 'codex');
+  assert.equal(restored.foxExpertTool, expertToolVersion, 'reconnected through Claude back to Codex');
   await api(`${profile}/prompt`, { sessionId: codex.sessionId, text: 'Resume Codex' });
   const backToClaude = await switchModel(codex.sessionId, 'claude-sonnet-4-6');
   assert.equal(backToClaude.nativeSessionId, switched.ccrThreads.claude);

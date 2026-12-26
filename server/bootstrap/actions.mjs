@@ -57,7 +57,7 @@ export function createBackendActions(deps) {
     publish: deps.publish,
   });
   const sessions = createSessionActions({
-    expertSessions: deps.expertSessions, expertJobs: deps.expertJobs,
+    publishTitle: deps.publishTitle, expertSessions: deps.expertSessions, expertJobs: deps.expertJobs,
     mountContexts: deps.mountContexts,
     transferReferences: deps.transferReferences,
     transferContextPlan: deps.transferContextPlan,
@@ -86,6 +86,7 @@ export function createBackendActions(deps) {
     initializations: deps.initializations,
   });
   const tasks = createTaskActions({
+    expertBridge: deps.expertBridge,
     durableTasks: deps.durableTasks,
     profileState: deps.profileState,
     conversationState: deps.conversationState,

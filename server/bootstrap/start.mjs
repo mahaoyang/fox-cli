@@ -151,7 +151,7 @@ function checkWorkspace(cwd) {
 const turnTiming = createTurnTiming(logRuntime);
 const { rpc, notify, answerPermission, handleAcpLine, rejectPending, settleCancelledPrompt } = createAcpTransport({ turnTiming, acpProcesses, permissionRequests, cancellingPrompts, compactWaiters, conversations, publish, logRuntime, normalizeUpdate: createKiroUpdateNormalizer(conversations), contextChanged: (id, sid) => queueService?.contextChanged(id, sid) });
 const { stopChild, stopAndWait: stopAcpAndWait } = createProcessControl({ defaultGroup: acpProcesses, onStop: (group, id) => { if (group === acpProcesses) rejectPending(id, new Error('Kiro ACP 已断开')); } });
-const { operation, requireSessionCapability, listSavedSessions } = createSessionDiscovery({ instances, initializations, conversations, rpc });
+const { operation, requireSessionCapability, listSavedSessions } = createSessionDiscovery({ instances, initializations, acpProcesses, conversations, rpc });
 const providerSessions = createProviderSessionProtocol({ rpc, acpProcesses, kiroModels, kiroModelRefreshes, refreshKiroModels: (...args) => refreshKiroModels(...args) });
 const compaction = createCompactionManager({
   waiters: compactWaiters, rpc, operation, notify, settleCancelledPrompt, logRuntime,
@@ -264,21 +264,25 @@ function cleanDurableOutput() {
   catch (error) { logRuntime({ source: 'background-work', event: 'cleanup-error', reason: error.message }); }
 }
 const durableCleanup = durableTasks && setInterval(cleanDurableOutput, 3600000).unref();
+const publishTitle = rows => publishEvent(SESSION_REPLY_STREAM, 'session-titles', rows);
 const expertSessions = createExpertSessions({
+  publishTitle, acpProcesses, initializations, starts,
   instances, conversations, lifecycle, saveConversations,
-  publishProfile: id => publish(id, 'conversations', sanitize(instances.get(id))),
+  publishProfile: id => instances.has(id) && publish(id, 'conversations', sanitize(instances.get(id))),
   publishMain: value => publishEvent(SESSION_REPLY_STREAM, 'expert-session', value),
 });
 const expertJobs = createExpertJobs({
   sessions: expertSessions, conversations, lifecycle, runner, startAcp, saveConversations, cancelTask,
+  acpProcesses, durableTasks, readTranscriptPage: conversationPersistence.readTranscriptPage,
+  activePrompt: entry => promptService.activePrompt(entry),
   prompt: (...args) => promptService.start(...args), steer: (...args) => steer(...args),
 });
 const expertBridge = createExpertBridge({
   sessions: expertSessions, jobs: expertJobs, cancellingPrompts, promptKey,
   createEndpoint: process.platform === 'linux' ? createTaskLaunchEndpoint : undefined,
 });
-const promptService = createPromptService({ expertBridge, checkWorkspace, durableLaunch, transferReferences, runner, promptBlocks, conversations, lifecycle, initializations, reconnectSession, rpc, saveConversations, checkpointConversations, cancellingPrompts, publish, listTools: toolsService.listForPrompt, turnTiming, mountContexts });
-const steer = createSteerAction({ runner, promptBlocks, conversations, providerTasks: createProviderTaskProtocol({ rpc, notify }), initializations, hasActivePrompt, promptKey, cancellingPrompts });
+const promptService = createPromptService({ expertBridge, checkWorkspace, durableLaunch, transferReferences, runner, promptBlocks, conversations, lifecycle, initializations, acpProcesses, reconnectSession, rpc, saveConversations, checkpointConversations, cancellingPrompts, publish, listTools: toolsService.listForPrompt, turnTiming, mountContexts });
+const steer = createSteerAction({ expertBridge, runner, promptBlocks, conversations, providerTasks: createProviderTaskProtocol({ rpc, notify }), initializations, acpProcesses, hasActivePrompt, promptKey, cancellingPrompts });
 queueService = createQueueService({ cliThreshold, steer, runner, instances, conversations, lifecycle, modelService, compactService, promptService, sessionService, modeService, operation, saveConversations, publish, reconnectSession, startAcp });
 const maintenance = createMaintenance({ collectAttachments, DATA, conversations, saveConversations, lifecycle, runtimes, appSettings });
 const cleanupAttachments = maintenance.cleanupAttachments;
@@ -303,7 +307,7 @@ const backendDependencies = {
   ROOT, DATA, profileFiles, transferReferences, transferContextPlan, sharedWorkspace, newWorkspace, instances, streams, loginProcesses, proxyProcesses, acpProcesses, activeSessionIds, formDefaults, importingProfiles, instanceHome, ensureProfile, save, appSettings, SETTINGS_STORE, lifecycle, runtimeResources, runtimes, prepareKiro, applyProxy, cleanupAttachments, importProfile, conversations, sessions, saveConversations, sanitize, startAcp, abortStart, kiroModelRefreshes, kiroModels, rpc, rejectPending, hasActivePrompt, markDisconnected, publish, rememberSession, sessionRegistry, saveSessionRegistry, stopAcpAndWait, compactWaiters, starts, codexLogin, checkProxyConfig, startLogin, stopChild, initializations, reconnectSession, operation, promptKey, cancellingPrompts, notify, settleCancelledPrompt, permissionRequests, answerPermission, compaction, diagnostics, proxyDefaults, startProxy, managedWorkspace, cleanupWorkspace, runner, promptBlocks, promptService, modelService, modeService, compactService, sessionService, providerSessions, queueService, proxyDiagnostics, forgetProxyDiagnostics
 };
 const eventStreams = createEventStreams({ streams, runtimeResources, eventPackets, exists: id => instances.has(id) });
-const actions = createBackendActions({ ...backendDependencies, expertJobs, expertSessions, mountedPathResolver, readAttachmentReferences: conversationPersistence.readAttachmentReferences, toolSettings, mountContexts, agentEnv, closeStreams: eventStreams.close });
+const actions = createBackendActions({ ...backendDependencies, expertBridge, expertJobs, expertSessions, publishTitle, mountedPathResolver, readAttachmentReferences: conversationPersistence.readAttachmentReferences, toolSettings, mountContexts, agentEnv, closeStreams: eventStreams.close });
 const queries = createBackendQueries({ thresholdRevision, cliThreshold, ...backendDependencies, defaultImportPath: os.homedir(), machineId: machineSeed() });
 const promptHistory = createPromptHistoryActions({ store: promptHistoryStore, instances });
 const httpDrain = createHttpDrain(createHttpHandler({

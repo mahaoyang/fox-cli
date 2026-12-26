@@ -14,6 +14,17 @@ export function createSessionTabs({ handleExpertAction, state, tabLayout, select
     tabKey,
     selectedKey: () => tabKey(state.selected, state.instances.find(profile => profile.id === state.selected)?.sessionId),
     onChange: renderReplyDots,
+    onSessionTitles(rows) {
+      const titles = new Map(rows.map(row => [tabKey(row.profileId, row.sessionId), row.title]));
+      let changed = false;
+      for (const profile of state.instances) for (const entry of profile.conversations || []) {
+        const title = titles.get(tabKey(profile.id, entry.sessionId));
+        if (title === undefined || entry.title === title) continue;
+        entry.title = title;
+        changed = true;
+      }
+      if (changed) renderSessionTabs();
+    },
     onExpertSession(main) {
       for (const profile of state.instances) for (const row of profile.conversations || []) {
         row.mainBot = profile.id === main?.profileId && row.sessionId === main?.sessionId;
@@ -102,6 +113,8 @@ export function createSessionTabs({ handleExpertAction, state, tabLayout, select
         node.dataset.profile = profile.id;
         node.dataset.tabSession = session.sessionId;
         node.title = title;
+        if (session.mainBot) node.setAttribute('aria-label', '主 Bot · ' + name);
+        else node.removeAttribute('aria-label');
         node.classList.toggle('active', active);
         node.setAttribute('aria-selected', String(active));
         node.querySelector('.tab-label').textContent = name;

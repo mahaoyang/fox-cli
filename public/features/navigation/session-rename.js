@@ -16,16 +16,18 @@ export function initSessionRename({ state, renderSessions, conversationScope }) 
     const input = document.createElement('input'); input.className = 'session-title-input tab-label-input';
     input.dataset.sessionId = entry.sessionId; input.value = entry.title; input.maxLength = 80; input.autocomplete = 'off'; input.setAttribute('aria-label', '会话名称');
     title.replaceChildren(input); input.focus(); input.select();
-    const current = conversationScope.capture();
+    const current = conversationScope.capture(), previous = entry.title;
     let finished = false;
     async function finish(cancel = false) {
       if (finished) return; finished = true;
       const value = input.value.trim();
       if (title.contains(input)) title.textContent = entry.title;
-      if (cancel || !value || value === entry.title) { renderSessions(); return; }
+      if (cancel || !value || value === previous || value === entry.title) { renderSessions(); return; }
       try {
         const data = await api(`/api/instances/${item.id}/session-title`, 'PATCH', { sessionId: entry.sessionId, title: value });
-        entry.title = data.title; renderSessions();
+        // A more recent rename may already have arrived on the workspace stream.
+        if (entry.title === previous) entry.title = data.title;
+        renderSessions();
       } catch (e) { if (current()) toast(e); }
     }
     input.onblur = () => void finish();

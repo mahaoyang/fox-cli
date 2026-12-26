@@ -171,11 +171,13 @@ export function createDurableTaskStore(data) {
       } catch (error) { markSpawnFailure(error); }
       return project(record);
     },
-    list(profileId, sessionId) {
+    list(profileId, sessionId, { activeOnly = false } = {}) {
       index();
       const owner = scopeOf(profileId, sessionId);
       return [...(byOwner.get(owner) || [])].sort((a, b) => b.acceptedAt - a.acceptedAt).flatMap(record => {
+        if (activeOnly && finished.has(record.id)) return [];
         const state = status(record);
+        if (activeOnly && (terminal(state.status) || state.status === 'unknown')) return [];
         return !terminal(state.status) || Date.now() - state.updatedAt < RETENTION_MS ? [project(record, state)] : [];
       });
     },

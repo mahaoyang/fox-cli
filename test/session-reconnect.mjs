@@ -66,11 +66,12 @@ for (const nativeCompact of [true, false]) {
     }),
     rpc: (id, method, params) => processes.get(id).call(method, params),
   });
-  await provider.startAcp({ id: 'p', provider: 'antigravity' });
+  const ready = await provider.startAcp({ id: 'p', provider: 'antigravity' });
   assert.equal(typeof processes.get('p').compactionActivity, nativeCompact ? 'undefined' : 'function');
   assert.equal(processes.get('p').compactionActivity?.('s'), undefined, 'shared processes cannot report per-session activity');
   const compact = () => processes.get('p').call('session/compact', { sessionId: 's' });
-  assert.deepEqual(init.agentCapabilities._meta.fox.extensionMethods, ['session/compact']);
+  assert.deepEqual(ready.init.agentCapabilities._meta.fox.extensionMethods, ['session/compact']);
+  assert.deepEqual(init.agentCapabilities._meta.fox.extensionMethods, nativeCompact ? ['session/compact'] : []);
   assert.deepEqual(await compact(), nativeCompact ? { compacted: true, native: true }
     : { confirmationMissing: 'Antigravity未报告结果' });
   assert.equal(requests.at(-1)[0], nativeCompact ? 'session/compact' : 'session/prompt');
@@ -80,4 +81,23 @@ for (const nativeCompact of [true, false]) {
     stopReason = 'max_tokens';
     assert.equal((await compact()).compacted, false);
   }
+}
+
+// Older and newer agy workers can coexist after an upgrade, in either order.
+for (const account of ['old', 'new']) {
+  const init = version => ({ agentCapabilities: { _meta: { fox: {
+    extensionMethods: version === 'new' ? ['session/compact', '_session/steer'] : [],
+  } } } });
+  const calls = [];
+  const adapter = {
+    sessionInitialization: init,
+    async call(method, params) { calls.push([method, params.prompt?.[0]?.text]); return { compacted: true }; },
+  };
+  configureAntigravitySessions(adapter, { init: init(account) });
+  for (const sessionId of ['old', 'new']) {
+    assert.deepEqual(adapter.sessionInitialization(sessionId).agentCapabilities._meta.fox.extensionMethods,
+      sessionId === 'old' ? ['session/compact'] : ['session/compact', '_session/steer']);
+    await adapter.call('session/compact', { sessionId });
+  }
+  assert.deepEqual(calls, [['session/prompt', '/compact'], ['session/compact', undefined]]);
 }

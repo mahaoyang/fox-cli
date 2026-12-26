@@ -1,11 +1,14 @@
+import { uniqueEditTarget } from '../../domain/expert-edit.mjs';
+import { saveSessionTitle } from './session-title.mjs';
 import { ApplicationError } from '../../../shared/contracts/errors.js';
 import { expertLimits } from '../../../shared/contracts/expert.js';
 import { sessionTrustAllTools } from '../../../shared/policies/settings.js';
-import { expertKey, expertSummary, migrateExpertRoles } from '../../domain/expert-directory.mjs';
+import { expertCapabilities, expertKey, expertSummary, migrateExpertRoles } from '../../domain/expert-directory.mjs';
+import { sessionInitialization } from '../connections/discovery.mjs';
 import { actionResult } from '../result.mjs';
 
 // Session metadata is authoritative. The directory never creates, adopts or removes a session.
-export function createExpertSessions({ instances, conversations, lifecycle, saveConversations, publishProfile, publishMain }) {
+export function createExpertSessions({ instances, conversations, lifecycle, saveConversations, publishProfile, publishMain, publishTitle, acpProcesses, initializations, starts }) {
   let switching = false, generation = 0;
   const visible = (id, entry) => entry && !entry.archivedAt && !entry.handoffBackground &&
     instances.has(id) && !instances.get(id).archived && conversations.get(id)?.get(entry.sessionId) === entry;
@@ -14,6 +17,14 @@ export function createExpertSessions({ instances, conversations, lifecycle, save
       if (worker !== exclude && visible(id, worker)) yield { profile: instances.get(id), worker };
     }
   }
+  function self(id, entry) { return { profile: instances.get(id), worker: entry }; }
+  function capabilities(item) {
+    const { profile: { id }, worker } = item;
+    const connected = !worker.disconnected && acpProcesses?.has(id) && !starts?.has(id);
+    const init = connected ? sessionInitialization({ acpProcesses, initializations }, id, worker.sessionId) : undefined;
+    return expertCapabilities(item, init);
+  }
+  function summary(item) { return expertSummary(item, capabilities(item)); }
   function mainBot() {
     for (const { profile, worker } of directory()) {
       if (worker.mainBot) return { profileId: profile.id, sessionId: worker.sessionId };
@@ -32,23 +43,53 @@ export function createExpertSessions({ instances, conversations, lifecycle, save
     const roles = [];
     if (entry.mainBot) for (const item of directory(entry)) {
       const { worker, profile } = item;
-      const lastJob = worker.expertTask?.owner === expertKey(id, entry.sessionId) ? jobs.snapshot(worker) : undefined;
-      roles.push({ ...expertSummary(item), profileId: profile.id, sessionId: worker.sessionId, lastJob });
+      const role = summary(item);
+      const lastJob = role.available && worker.expertTask?.owner === expertKey(id, entry.sessionId) ? jobs.snapshot(worker, role.capabilities) : undefined;
+      roles.push({ ...role, profileId: profile.id, sessionId: worker.sessionId, lastJob });
     }
     return { mainBot: !!entry.mainBot, description: entry.description || '', roles };
   }
-  async function saveDescription(id, entry, { description, previous }) {
+  async function saveDescription(id, entry, { description, previous }, checkWrite = () => {}) {
     if (description.length > expertLimits.description || description.includes('\0')) {
       throw new ApplicationError(`说明最多 ${expertLimits.description} 个字符`);
     }
     await lifecycle.writeSession(id, entry.sessionId, async () => {
       if (!visible(id, entry)) throw new ApplicationError('会话不可用');
+      checkWrite();
       const before = entry.description;
       if (previous !== undefined && previous !== (before || '')) throw new ApplicationError('说明已更新，请重新打开');
       entry.description = description;
       try { await saveConversations(); }
       catch (error) { entry.description = before; throw error; }
     });
+  }
+  async function edit({ profile, worker }, input, turn, checkTurn) {
+    const grant = turn?.edit;
+    if (!grant || grant.worker !== worker || grant.expertId !== input.expertId || input.field !== grant.field) {
+      throw new ApplicationError('需要用户在主会话明确指定目标和字段，例如“把「剪辑」改名为「后期」”或“给「剪辑」重写说明”');
+    }
+    const value = grant.value ?? input.text;
+    if (typeof value !== 'string' || (grant.value === undefined && !value.trim()) ||
+        (input.text !== undefined && input.text !== value)) throw new ApplicationError('修改内容与用户要求不符');
+    const checkWrite = () => {
+      checkTurn();
+      check(turn.id, turn.entry, turn);
+      if (turn.edit !== grant || uniqueEditTarget(directory(), grant.target)?.worker !== worker ||
+          !visible(profile.id, worker) || !sessionTrustAllTools(worker) ||
+          worker.title !== grant.title || (worker[grant.field] || '') !== grant.previous) {
+        throw new ApplicationError('授权或会话已变化，请用户重新指定');
+      }
+      delete turn.edit;
+    };
+    if (grant.field === 'title') {
+      await lifecycle.writeSession(profile.id, worker.sessionId, () => {
+        checkWrite();
+        return saveSessionTitle({ conversations, saveConversations, publishProfile, publishTitle }, profile.id, worker, value);
+      });
+    } else {
+      await saveDescription(profile.id, worker, { description: value, previous: grant.previous }, checkWrite);
+    }
+    return { ...summary({ profile, worker }), updated: grant.field };
   }
   async function setMain(id, entry, enabled, jobs) {
     if (typeof enabled !== 'boolean') throw new ApplicationError('请选择主 Bot 或编辑说明');
@@ -100,7 +141,7 @@ export function createExpertSessions({ instances, conversations, lifecycle, save
     }
     if (dirty) await saveConversations();
   }
-  return { visible, directory, mainBot, mainChanged, check, view, configure, recover, generation: () => generation };
+  return { visible, directory, self, capabilities, summary, mainBot, mainChanged, check, view, configure, edit, recover, generation: () => generation };
 }
 
 export function createExpertActions({ expertSessions, expertJobs, conversations }) {

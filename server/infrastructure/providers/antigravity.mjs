@@ -1,3 +1,4 @@
+import { agentFeatureMethod } from '../../../shared/policies/agent-features.js';
 import { checkpointReader } from './antigravity-checkpoint.mjs';
 import { antigravityActivity } from './antigravity-activity.mjs';
 import { execFile } from 'node:child_process';
@@ -48,9 +49,26 @@ function compactSession(call, home, sessionId) {
 class MissingModelError extends Error {}
 const hasModel = options => options?.some(option => option.id === 'model' && option.currentValue);
 
-export function configureAntigravitySessions(adapter, { home, compact, context, emit }) {
+const nativeCompact = init => agentFeatureMethod(init, 'compact', 'antigravity');
+
+// Advertise the /compact fallback to Fox without overwriting the CLI's handshake.
+function withCompact(init) {
+  if (!init || nativeCompact(init)) return init;
+  const caps = init.agentCapabilities, meta = caps?._meta, fox = meta?.fox;
+  const methods = Array.isArray(fox?.extensionMethods) ? fox.extensionMethods : [];
+  return { ...init, agentCapabilities: { ...caps, _meta: { ...meta, fox: {
+    ...fox, extensionMethods: [...methods, 'session/compact'],
+  } } } };
+}
+
+export function configureAntigravitySessions(adapter, { home, init, context, emit }) {
   const call = adapter.call.bind(adapter);
-  if (!compact) adapter.compactionActivity = sid => antigravityActivity(adapter.isolatedPid?.(sid));
+  const handshake = adapter.sessionInitialization?.bind(adapter);
+  const supportsCompact = sid => nativeCompact(handshake?.(sid) ?? init);
+  if (handshake) adapter.sessionInitialization = sid => withCompact(handshake(sid));
+  if (handshake || !nativeCompact(init)) {
+    adapter.compactionActivity = sid => supportsCompact(sid) ? undefined : antigravityActivity(adapter.isolatedPid?.(sid));
+  }
   // A failed model lookup can still produce a successful ACP resume with only "mode".
   adapter.validateLoad = session => {
     if (!hasModel(session?.configOptions) && !session?.models?.currentModelId) {
@@ -66,7 +84,7 @@ export function configureAntigravitySessions(adapter, { home, compact, context, 
     return last?.update.configOptions ?? saved;
   };
   adapter.call = async (method, params = {}) => {
-    if (method === 'session/compact' && !compact) {
+    if (method === 'session/compact' && !supportsCompact(params.sessionId)) {
       return compactSession(call, home, params.sessionId);
     }
     if (method === 'session/load' && params.skipHistory) {
@@ -93,6 +111,7 @@ export function configureAntigravitySessions(adapter, { home, compact, context, 
     }
     return result;
   };
+  return withCompact(init);
 }
 
 export async function antigravityAcpArgs(binary, { cwd, env, mcp }) {

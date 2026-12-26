@@ -50,7 +50,8 @@ try {
       await new Promise(resolve => setTimeout(resolve, 29_000));
       return { compacted: true };
     } };
-    configureAntigravitySessions(adapter, { compact: native });
+    const init = { agentCapabilities: { _meta: { fox: { extensionMethods: native ? ['session/compact'] : [] } } } };
+    configureAntigravitySessions(adapter, { init });
     const jobs = createCompactionManager({
       waiters, operation: () => 'session/compact', logRuntime: event => events.push(event),
       rpc: (_, method, params) => adapter.call(method, params),

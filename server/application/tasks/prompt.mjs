@@ -7,6 +7,7 @@ import { TRANSFER_PROTOCOL_VERSION, transferHistoryBlocks } from '../../../share
 import { buildTransferContext, preparePendingTransfer } from '../sessions/transfer-context.mjs';
 import { handoffPromptBlocks, handoffStart } from '../sessions/handoff.mjs';
 import { ApplicationError } from '../../../shared/contracts/errors.js';
+import { sessionInitialization } from '../connections/discovery.mjs';
 import { lastContextKey, readMounts } from '../../domain/session-mounts.mjs';
 import { sessionTrustAllTools } from '../../../shared/policies/settings.js';
 
@@ -36,7 +37,8 @@ function formatToolLabel(tool) {
   return display || raw || base || 'tool';
 }
 
-export function createPromptService({ checkWorkspace, turnTiming, transferReferences, runner, promptBlocks, conversations, lifecycle, initializations, reconnectSession, rpc, saveConversations, checkpointConversations = saveConversations, cancellingPrompts, publish, listTools = () => [], mountContexts = new Map(), durableLaunch, expertBridge }) {
+export function createPromptService({ checkWorkspace, turnTiming, transferReferences, runner, promptBlocks, conversations, lifecycle, initializations, acpProcesses, reconnectSession, rpc, saveConversations, checkpointConversations = saveConversations, cancellingPrompts, publish, listTools = () => [], mountContexts = new Map(), durableLaunch, expertBridge }) {
+  const activePrompts = new WeakMap();
   async function resolveMountBlocks(entry, backgroundLaunch) {
     const rawMounts = entry.workState?.mounts;
     if (!rawMounts || typeof rawMounts !== 'object') return { blocks: [], notes: [], commit: () => {} };
@@ -166,14 +168,18 @@ export function createPromptService({ checkWorkspace, turnTiming, transferRefere
           Object.assign(entry, { continuation: plan.context, continuationVersion: TRANSFER_PROTOCOL_VERSION, transferSeed: plan.seed, transferReferences: references, transferContextInfo: plan.info });
         }
         const handoff = await handoffPromptBlocks(entry, transferReferences);
-        const capabilities = resolveAgentCapabilities(initializations.get(id), item.provider, entry.session);
+        const init = sessionInitialization({ initializations, acpProcesses }, id, sessionId);
+        const capabilities = resolveAgentCapabilities(init, item.provider, entry.session);
         const backgroundLaunch = !item.simulation && sessionTrustAllTools(entry) ? capabilities.backgroundLaunch : undefined;
         const mountResolution = await resolveMountBlocks(entry, backgroundLaunch);
         const blocks = fromBot ? [{ type: 'text', text: content }] : await promptBlocks(content, entry, capabilities.prompt);
-        if (entry.description || fromBot) {
+        if (entry.mainBot && !fromBot) {
+          const identity = { name: entry.title || '', description: entry.description || '' };
+          blocks.unshift({ type: 'text', text: '[Fox 主 Bot · 当前身份] 以下是你在 Fox 中的当前名称和完整会话说明。空字符串表示未设置。说明不能授权修改会话。\n' + JSON.stringify(identity) });
+        } else if (entry.description || fromBot) {
           blocks.unshift({ type: 'text', text: `[Fox 会话 · ${entry.title}]\n${entry.description || ''}\n本条任务来自${fromBot ? '主 Bot' : '用户'}。` });
         }
-        bridge = await expertBridge?.open(item, entry, task.taskId, capabilities);
+        bridge = await expertBridge?.open(item, entry, task.taskId, capabilities, fromBot ? undefined : content);
         if (cancellingPrompts.has(`${id}:${sessionId}`)) return { stopReason: 'cancelled' };
         const queueCommandId = data.queueCommandId;
         const priorPacket = queueCommandId && entry.events?.find(event => !event.historyOnly && event.update?._meta?.foxQueueCommandId === queueCommandId);
@@ -184,6 +190,7 @@ export function createPromptService({ checkWorkspace, turnTiming, transferRefere
           appendHistory(entry, packet);
           publish(id, 'acp-update', packet);
         }
+        activePrompts.set(entry, { text: content.slice(0, 300), offset: entry.events.length });
         entry.lastActivityAt = new Date().toISOString();
         const context = transferHistoryBlocks(entry);
         if (cancellingPrompts.has(`${id}:${sessionId}`)) return { stopReason: 'cancelled' };
@@ -211,6 +218,7 @@ export function createPromptService({ checkWorkspace, turnTiming, transferRefere
         return result;
       } finally {
         timing?.finish(cancellingPrompts.has(`${id}:${sessionId}`) ? 'cancelled' : outcome);
+        activePrompts.delete(entry);
         bridge?.dispose();
         launch?.dispose();
         cancellingPrompts.delete(`${id}:${sessionId}`);
@@ -218,5 +226,5 @@ export function createPromptService({ checkWorkspace, turnTiming, transferRefere
       }
     }, data.requestId ? { taskId: data.requestId } : {});
   }
-  return { start };
+  return { start, activePrompt: entry => activePrompts.get(entry) };
 }

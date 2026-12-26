@@ -1,5 +1,5 @@
 // A workspace subscription carries reply status without attaching to any CLI runtime.
-export function createTabReplies({ tabKey, selectedKey, onChange, onExpertSession }) {
+export function createTabReplies({ tabKey, selectedKey, onChange, onExpertSession, onSessionTitles }) {
   let ready = false;
   const running = new Set(), unread = new Set();
   let background = new Set();
@@ -29,6 +29,7 @@ export function createTabReplies({ tabKey, selectedKey, onChange, onExpertSessio
       ready = true;
       onChange();
     });
+    if (onSessionTitles) source.addEventListener('session-titles', event => onSessionTitles(JSON.parse(event.data)));
     if (onExpertSession) source.addEventListener('expert-session', event => onExpertSession(JSON.parse(event.data)));
     source.addEventListener('background', event => {
       background = new Set(JSON.parse(event.data).map(session => tabKey(session.profileId, session.sessionId)));

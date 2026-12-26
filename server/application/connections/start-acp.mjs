@@ -1,6 +1,5 @@
 import path from 'node:path';
 import appInfo from '../../../shared/app-info.cjs';
-import { agentFeatureMethod } from '../../../shared/policies/agent-features.js';
 import { latestContext } from '../../../shared/policies/context-usage/index.js';
 
 // Kiro and Antigravity speak ACP; their session processes share one transport.
@@ -64,21 +63,13 @@ export function createAcpStarter({ createSessionProcesses, readCliLogs, resolveS
     p.modelEnvironment = env; p.spawnfile = binary;
     acpProcesses.set(item.id, p);
     try {
-      const init = await rpc(item.id, 'initialize', initialize);
+      let init = await rpc(item.id, 'initialize', initialize);
       checkAborted();
-      const compact = antigravity && agentFeatureMethod(init, 'compact', item.provider);
-      if (antigravity) configureAntigravitySessions(p, {
-        home: env.HOME, compact,
+      if (antigravity) init = configureAntigravitySessions(p, {
+        home: env.HOME, init,
         context: sessionId => latestContext(conversations.get(item.id)?.get(sessionId)?.events, { provider: item.provider }),
         emit: packet => handleAcpLine(item.id, JSON.stringify({ method: 'session/update', params: packet })),
       });
-      if (antigravity && !compact) {
-        const caps = init.agentCapabilities ||= {};
-        const meta = caps._meta ||= {};
-        const fox = meta.fox ||= {};
-        const methods = Array.isArray(fox.extensionMethods) ? fox.extensionMethods : [];
-        fox.extensionMethods = [...methods, 'session/compact'];
-      }
       const result = ready(item, init);
       if (!antigravity) {
         const refresh = refreshKiroModels(item, env, p);

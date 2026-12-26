@@ -195,6 +195,7 @@ export function createSessionProcesses({ spawn, initialize, dispatch, retired, l
     if (w.v2 && result?.configOptions) result.configOptions = normalizeV2Options(result.configOptions);
     if (method === 'session/new' || method === 'session/load') {
       const sid = result.sessionId || params.sessionId;
+      w.initialization = initialized;
       if (resource) {
         resource.attach(sid);
         w.sessionResources.get(sid)?.();
@@ -223,6 +224,7 @@ export function createSessionProcesses({ spawn, initialize, dispatch, retired, l
     return task;
   };
   pool.isolatedPid = id => isolateSessions ? workers.get(id)?.child.pid : undefined;
+  pool.sessionInitialization = id => workers.get(id)?.initialization;
   pool.listBackgroundTasks = id => workers.get(id)?.v2?.listBackgroundTasks(id) || [];
   pool.settleCancelledPrompt = sessionId => {
     let settled = false;

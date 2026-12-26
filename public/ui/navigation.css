@@ -122,6 +122,8 @@
 .session-tab:focus-visible::before, .tab-add:focus-visible { box-shadow: inset 0 0 0 2px color-mix(in oklch, var(--green) 55%, transparent); }
 .session-tab .tab-label { overflow: hidden; white-space: nowrap; flex: 1 1 auto; min-width: 0; }
 .session-tab .tab-dot { position: absolute; left: var(--tab-pad); top: 50%; transform: translateY(-50%); display: none; box-sizing: border-box; width: var(--tab-dot); min-width: var(--tab-dot); max-width: var(--tab-dot); height: var(--tab-dot); min-height: var(--tab-dot); max-height: var(--tab-dot); aspect-ratio: 1 / 1; padding: 0; border-radius: 50%; background: var(--dot-selected-connected); }
+.session-tab[data-main-bot="true"] .tab-dot { display: block; --dot-selected-connected: var(--bot-accent); }
+.session-tab[data-main-bot="true"] .tab-dot[data-state="unread"] { outline: 1px solid var(--bot-accent); outline-offset: 2px; }
 .session-tab .tab-dot:is([data-state="running"], [data-state="background"]) { display: block; animation: tab-dot-breathe 2.2s ease-in-out infinite; }
 .session-tab .tab-dot[data-state="unread"] { display: block; }
 @keyframes tab-dot-breathe {
@@ -184,5 +186,3 @@
 .tab-menu > button:is([data-action="clear"], [data-action="close"]):is(:hover, :focus-visible) { background: color-mix(in oklch, var(--danger-text) 8%, transparent); }
 .tab-menu > button:is([data-action="clear"], [data-action="close"]):is(:hover, :focus-visible, :active), .tab-menu > button:is([data-action="clear"], [data-action="close"]):is(:hover, :focus-visible) .lucide { color: var(--danger-text); }
 .tab-menu > button:is([data-action="clear"], [data-action="close"]):active { background: color-mix(in oklch, var(--danger-text) 14%, transparent); }
-
-.session-tab[data-main-bot="true"]::after { content: "主 Bot"; flex: none; color: var(--bot-accent); font-size: var(--font-size-11); margin-left: 4px; }
