@@ -100,10 +100,12 @@ try {
   await api(`/api/instances/${a.id}/work-state`, { sessionId: session.sessionId, value: { draft: 'draft', queue: [{ id: 'q', text: 'next' }] } }, 'PATCH');
   const historyFile=await api(`/api/instances/${a.id}/files?sessionId=${encodeURIComponent(session.sessionId)}`,clipboardImage('history.png'));
   await api(`/api/instances/${a.id}/prompt`, { sessionId: session.sessionId, text: '迁移测试，请记住项目文件 '+historyFile.token });
+  const { tagId } = await api('/api/session-tags', { action: 'tagCreate', text: '迁移', profileId: a.id, sessionId: session.sessionId });
   const transferred = await api(`/api/instances/${a.id}/transfer`, { sessionId: session.sessionId, targetId: b.id });
   const state = await api('/api/state', null, 'GET');
   assert.equal(state.instances.find(i => i.id === a.id).conversations.length, 0);
   const result = state.instances.find(i => i.id === b.id).conversations.find(e => e.sessionId === transferred.sessionId);
+  assert.deepEqual(result.tagIds, [tagId]);
   assert.equal(result.cwd, session.entry.cwd, 'switching account keeps the shared session directory');
   assert.equal(result.workState.draft, 'draft'); assert.equal(result.workState.queue[0].text, 'next');
   assert.equal(await fs.readFile(path.join(result.cwd, 'project.txt'), 'utf8'), 'project data');
@@ -153,6 +155,7 @@ try {
   for (let i = 0; i < 3; i++) {
     const cleared = await api(`/api/instances/${a.id}/clear`, { sessionId: currentId });
     assert.notEqual(cleared.sessionId, currentId);
+    assert.deepEqual(cleared.entry.tagIds, [tagId]);
     assert.equal(cleared.entry.title, 'same name');
     assert.equal(cleared.entry.cwd, returned.cwd);
     const active = (await api('/api/state', null, 'GET')).instances.find(item => item.id === a.id).conversations;
@@ -180,6 +183,7 @@ try {
   const bEntry = await getSession(b, review.sessionId);
   await api(`/api/instances/${b.id}/session-title`, { sessionId: review.sessionId, title: 'Shared review' }, 'PATCH');
   assert.equal((await getSession(a, currentId)).title, 'Shared review');
+  assert.deepEqual(bEntry.tagIds, [tagId]);
   assert.equal(bEntry.cwd, returned.cwd);
   assert.equal(bEntry.workState.draft, 'keep A draft');
   assert.equal(bEntry.workState.annotations[0].instruction, 'review this');
@@ -198,6 +202,9 @@ try {
   await once(child, 'exit');
   port = await startServer();
   assert.equal((await getSession(a, currentId)).title, 'Shared review');
+  const restoredTags = await api('/api/session-tags', null, 'GET');
+  assert.deepEqual(restoredTags.tags, [{ id: tagId, name: '迁移', count: 1 }]);
+  assert.deepEqual((await getSession(a, currentId)).tagIds, [tagId]);
   assert.equal((await getSession(a, currentId)).handoffBackground, true, 'background placement survives restart');
   assert.equal((await handoff(a, currentId, b)).sessionId, review.sessionId, 'linked session ID survives restart');
   assert.equal((await getSession(b, review.sessionId)).workState.draft, '', 'cleared draft stays empty after restart and handoff');

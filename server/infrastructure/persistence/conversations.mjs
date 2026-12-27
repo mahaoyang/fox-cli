@@ -29,6 +29,7 @@ export function createConversationPersistence({
   for (const name of [databaseFile, databaseFile + '-wal', databaseFile + '-shm']) {
     try { fs.chmodSync(name, 0o600); } catch (error) { if (error.code !== 'ENOENT') throw error; }
   }
+  const tagCatalog = JSON.parse(db.prepare("SELECT value FROM store_info WHERE key='session_tags'").get()?.value || 'null') ?? { revision: 0, tags: [] };
   const transcriptIndex = createConversationPages(db);
   const initialized = Boolean(db.prepare("SELECT value FROM store_info WHERE key='initialized'").get());
   const history = db.prepare('SELECT events FROM conversations WHERE profile=? AND session=?');
@@ -153,7 +154,7 @@ export function createConversationPersistence({
         rows.push(row);
       }
     }
-    return { version, profiles, rows, saved };
+    return { version, profiles, rows, saved, tagCatalog: JSON.stringify(tagCatalog) };
   }
   let reader, readSequence = 0;
   const reads = new Map();
@@ -221,5 +222,5 @@ export function createConversationPersistence({
     closing = Promise.all([worker?.terminate(), reading?.terminate()]).finally(() => { histories.dispose(); db.close(); });
     return closing;
   }
-  return { readAttachmentReferences, readTranscriptPage, writeStatus: () => writeError, save: scheduler.save, checkpoint: scheduler.checkpoint, schedule, close, databaseFile };
+  return { tagCatalog, readAttachmentReferences, readTranscriptPage, writeStatus: () => writeError, save: scheduler.save, checkpoint: scheduler.checkpoint, schedule, close, databaseFile };
 }

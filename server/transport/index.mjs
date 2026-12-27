@@ -35,6 +35,10 @@ return async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     return sendJson(res, 200, deps.componentAvailability?.() ?? {});
   }
+  if (url.pathname === '/api/session-tags' && ['GET', 'POST'].includes(req.method)) {
+    const input = req.method === 'GET' ? { action: 'tags' } : await body(req);
+    return sendJson(res, 200, await deps.sessionTags.execute(input));
+  }
   if (req.method === 'GET' && url.pathname === '/api/state') {
     const state = queries.state();
     try { state.components = deps.componentAvailability?.(); }
@@ -42,11 +46,14 @@ return async (req, res) => {
     return sendJson(res, 200, state);
   }
   if (req.method === 'GET' && url.pathname === '/api/session-replies/events') {
+    const tags = await deps.sessionTags?.execute({ action: 'tags' });
+    if (res.destroyed) return;
     eventStreams.attach(req, res, SESSION_REPLY_STREAM, queries.sessionReplies(), {
       lease: false,
       initialEvents: [
         ['expert-session', deps.mainBot?.() ?? null],
         ['session-titles', queries.sessionTitles()],
+        ...(tags ? [['session-tags', tags]] : []),
         ['conversation-write-status', deps.conversationWriteStatus?.() ?? null],
         ['background', deps.backgroundActivity?.() ?? []],
       ],

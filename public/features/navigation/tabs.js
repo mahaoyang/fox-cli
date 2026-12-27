@@ -5,12 +5,15 @@ import { bindSortable } from '../../ui/sortable.js';
 import { selectionRect, slideSelection } from '../../ui/selection-slide.js';
 import { tabKey } from './tab-layout.js';
 import { createTabReplies } from './tab-replies.js';
+import { createTabTags } from './tab-tags.js';
 import { searchTabs } from './tab-search.js';
 // Vertical session list left of the splitter: one ordered list across accounts, kept in a browser preference.
 // Closing lives only in the context menu, so a stray click can never archive a session.
 export function createSessionTabs({ handleExpertAction, state, tabLayout, selectInstance, loadSession, archiveSessionTab, clearSession, switchLinkedTab }) {
   const sortable = bindSortable('#session-tabs', '.session-tab', tabLayout.reorder, { onSettled: renderSessionTabs });
+  const tags = createTabTags({ tabLayout, renderSessionTabs, filterTabs });
   const replies = createTabReplies({
+    onSessionTags: tags.receive,
     tabKey,
     selectedKey: () => tabKey(state.selected, state.instances.find(profile => profile.id === state.selected)?.sessionId),
     onChange: renderReplyDots,
@@ -50,7 +53,7 @@ export function createSessionTabs({ handleExpertAction, state, tabLayout, select
     tab.dataset.key = key;
     tab.setAttribute('role', 'tab');
     tab.tabIndex = 0;
-    tab.innerHTML = '<span class="tab-dot"></span><span class="tab-label"></span>';
+    tab.innerHTML = '<span class="tab-dot"></span><span class="tab-label"></span><span class="tab-tags" aria-hidden="true"></span>';
     const open = () => { if (!tab.classList.contains('active')) openSessionTab(tab.dataset.profile, tab.dataset.tabSession); };
     tab.onclick = open;
     tab.onkeydown = event => {
@@ -70,14 +73,14 @@ export function createSessionTabs({ handleExpertAction, state, tabLayout, select
   // Results show best first through CSS order; the DOM keeps the user's own order, so dragging waits until the search ends.
   function filterTabs() {
     const box = $('#session-tabs'), nodes = new Map([...box.children].map(node => [node.dataset.key, node]));
-    const results = searchTabs(search.value, tabLayout.list().filter(tab => nodes.has(tab.key)).map(({ key, profile, session }) => (
-      { key, title: session.title || '会话', hints: [profile.name, session.cwd?.split(/[\\/]/).filter(Boolean).at(-1)] })));
+    const results = searchTabs(search.value, tabLayout.list().filter(tab => nodes.has(tab.key) && tags.matches(tab)).map(({ key, profile, session }) => (
+      { key, title: session.title || '会话', hints: [...tags.names(profile, session), profile.name, session.cwd?.split(/[\\/]/).filter(Boolean).at(-1)] })));
     const ranks = new Map(results.map((item, index) => [item.key, index])), searching = Boolean(search.value.trim());
     for (const [key, node] of nodes) {
       node.classList.toggle('hidden', !ranks.has(key));
       node.style.order = searching && ranks.has(key) ? ranks.get(key) : '';
     }
-    sortable?.option('disabled', searching);
+    sortable?.option('disabled', searching || tags.active());
     updateOverflow(box);
     return nodes.get(results[0]?.key);
   }
@@ -107,7 +110,8 @@ export function createSessionTabs({ handleExpertAction, state, tabLayout, select
     for (const [index, { key, profile, session, active }] of tabs.entries()) {
       const node = nodes.get(key) || createTab(key);
       node.dataset.mainBot = String(!!session.mainBot);
-      const name = session.title || '会话', title = `${session.mainBot ? '主 Bot · ' : ''}${name} · ${profile.name}\n右键可重命名、打开目录、清空、关闭`;
+      const labels = tags.names(profile, session);
+      const name = session.title || '会话', title = `${session.mainBot ? '主 Bot · ' : ''}${name}${labels.length ? ' · ' + labels.join('、') : ''} · ${profile.name}\n右键可重命名、打开目录、清空、关闭`;
       if (node.dataset.profile !== profile.id || node.dataset.tabSession !== session.sessionId ||
           node.title !== title || node.classList.contains('active') !== active) {
         node.dataset.profile = profile.id;
@@ -118,6 +122,7 @@ export function createSessionTabs({ handleExpertAction, state, tabLayout, select
         node.classList.toggle('active', active);
         node.setAttribute('aria-selected', String(active));
         node.querySelector('.tab-label').textContent = name;
+        tags.renderLabel(node, labels);
         changed = true;
       }
       if (box.children[index] !== node) { box.insertBefore(node, box.children[index] || null); changed = true; }
@@ -131,7 +136,11 @@ export function createSessionTabs({ handleExpertAction, state, tabLayout, select
     filterTabs();
     if (activeTab && activeTab.dataset.key !== activeKey) {
       // A session opened from elsewhere, such as a new one, must not stay hidden by an old search.
-      if (activeTab.classList.contains('hidden')) { search.value = ''; filterTabs(); }
+      if (activeTab.classList.contains('hidden')) {
+        if (!tags.matches(tabs.find(tab => tab.active))) tags.clear();
+        filterTabs();
+        if (activeTab.classList.contains('hidden')) { search.value = ''; filterTabs(); }
+      }
       activeTab.scrollIntoView({ block: 'nearest' });
       slideSelection(from, previous, activeTab, box);
     }
@@ -155,7 +164,7 @@ export function createSessionTabs({ handleExpertAction, state, tabLayout, select
   }
   const menu = createContextMenu({
     id: 'session-tab-menu',
-    entries: [['rename', 'pencil', '重命名'], ['description', 'info', '会话说明'], ['main', 'network', '设为主 Bot'], ['experts', 'layers', '专家调度'], ['folder', 'folder', '打开目录'], ['clear', 'eraser', '清空消息'], null, ['close', 'x', '关闭会话']],
+    entries: [['rename', 'pencil', '重命名'], ['tags', 'tag', '会话标签'], ['description', 'info', '会话说明'], ['main', 'network', '设为主 Bot'], ['experts', 'layers', '专家调度'], ['folder', 'folder', '打开目录'], ['clear', 'eraser', '清空消息'], null, ['close', 'x', '关闭会话']],
     beforeOpen(menu, tab) {
       const main = tab.dataset.mainBot === 'true';
       menu.querySelector('[data-action="main"] span').textContent = main ? '取消主 Bot' : '设为主 Bot';
@@ -163,6 +172,7 @@ export function createSessionTabs({ handleExpertAction, state, tabLayout, select
     },
     onAction(action, tab) {
       if (action === 'rename') tab.dispatchEvent(new Event('session-rename', { bubbles: true }));
+      else if (action === 'tags') tags.open(tab);
       else if (['description', 'main', 'experts'].includes(action)) {
         const { profile, tabSession, mainBot } = tab.dataset;
         handleExpertAction(action, {

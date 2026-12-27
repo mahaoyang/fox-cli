@@ -1,3 +1,4 @@
+import { tagActions } from '../../domain/session-tags.mjs';
 import { expertHelp } from '../../domain/expert-guide.mjs';
 import { createExpertQueue } from './expert-queue.mjs';
 import { createIndependentStop } from './expert-stop.mjs';
@@ -81,6 +82,24 @@ export function createExpertJobs(deps) {
       return role;
     };
     if (action === 'list') return Array.from(directory(entry), describe);
+    if (tagActions.includes(action)) {
+      if (!turn) throw new ApplicationError('仅主 Bot 当前轮可管理标签');
+      const resolve = () => {
+        const ids = input.expertIds ?? (input.expertId === undefined ? [] : [input.expertId]);
+        if (!Array.isArray(ids) || (input.expertIds !== undefined && (!ids.length || input.expertId !== undefined)) ||
+            ids.some(value => typeof value !== 'string' || !value)) throw new ApplicationError('请提供 expertId 或非空 expertIds');
+        const rows = [...directory(entry)];
+        return [...new Set(ids)].map(expertId => {
+          const item = expertId === 'self' ? sessions.self(id, entry) : resolveExpert(rows, { expertId });
+          return { profileId: item.profile.id, sessionId: item.worker.sessionId };
+        });
+      };
+      const { tags, revision, tagId } = await deps.sessionTags.execute(input, resolve, () => {
+        checkTurn();
+        sessions.check(id, entry, turn);
+      });
+      return { tags, revision, tagId };
+    }
     if (action === 'edit') return sessions.edit(input, turn, checkTurn);
     const rows = [...directory(entry)];
     if (['pauseQueue', 'resumeQueue', 'clearQueue'].includes(action)) {

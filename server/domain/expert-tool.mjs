@@ -8,6 +8,8 @@ export const expertTool = {
     properties: {
       action: { type: 'string', enum: expertActions },
       topic: { type: 'string' },
+      tagId: { type: 'string' }, targetId: { type: 'string' }, revision: { type: 'integer' },
+      expertIds: { type: 'array', minItems: 1, items: { type: 'string' } },
       edits: { type: 'array', minItems: 1, items: {
         type: 'object', additionalProperties: false, required: ['expertId', 'field', 'text'],
         properties: { expertId: { type: 'string' }, field: { type: 'string', enum: expertEditFields }, text: { type: 'string' } },

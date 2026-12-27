@@ -1,3 +1,4 @@
+import { tagActions } from './session-tags.mjs';
 import { expertLimits } from '../../shared/contracts/expert.js';
 
 // The turn prompt, native tool and command bridge share one discoverable guide.
@@ -7,7 +8,7 @@ const topics = {
     label: '专家、能力和历史',
     actions: ['list', 'describe', 'history'],
     usage: 'list 查全部，id 即 expertId，重名按编号区分。available 表示可用。describe(expertId) 查完整说明、工作目录和 recentJobs。self 代表管家，可查资料和设置，不能给自己派单。history(expertId,cursor?) 从最新页向前翻，传 nextCursor 直到 null。查询无需派单。cli 是实际客户端，model、effort 是模型和思考强度。steer 指主 Bot 插话支持，userSteer 仅指用户。未连接时先不插话，连接后重查。compact、context、image、audio、background 是原会话的压缩、上下文查询、图片、音频和后台执行方式。',
-    example: { action: 'describe', expertId: 'self' }, next: ['dispatch', 'edit', 'settings'],
+    example: { action: 'describe', expertId: 'self' }, next: ['dispatch', 'edit', 'tags', 'settings'],
   },
   dispatch: {
     label: '派单、插话和结果',
@@ -33,6 +34,11 @@ const topics = {
     usage: `按对话意图修改自己或专家的资料，无需用户逐个点名或重发。单项传 expertId、field、text，批量传 edits 数组。title 为 1–${expertLimits.title} 字符单行名称，description 为最多 ${expertLimits.description} 字符的说明。text 传完整新值，空串清空说明。同一编号可改两个字段，按顺序逐项保存，按 results 核对成败。长文分批，超时先核对已写入项。冲突时 describe 重读，只处理剩余项。`,
     example: { action: 'edit', edits: [{ expertId: '编号', field: 'description', text: '负责剪辑' }, { expertId: '编号', field: 'title', text: '后期' }] },
     next: ['directory'],
+  },
+  tags: {
+    label: '会话标签和分类管理', actions: tagActions,
+    usage: 'tags 查全局标签 id、name、count（含归档）和 revision。list、describe 查会话标签名。tagCreate(text=名称，1–32 字符) 可同时打标。tagAdd、tagRemove 传 tagId。打标目标用 expertId 或 expertIds 数组，可含 self，一次改一个标签，保留其他标签。全局操作传最新 revision 和 tagId，tagRename 用 text 改名，tagMerge 将其合入 targetId 并去重，tagDelete 从所有会话移除该标签。冲突后用 tags 重查。改标签不会改会话名称。',
+    example: { action: 'tagCreate', text: '工程', expertIds: ['self', '编号'] }, next: ['directory', 'edit'],
   },
   settings: {
     label: '账号、额度、模型、思考、速度、压缩和后台任务',

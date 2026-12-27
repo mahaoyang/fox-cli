@@ -110,6 +110,7 @@ export function createSessionService({ newWorkspace, normalizeDirectory, ensureW
       }
       if (clear) {
         entry.title = previous.title;
+        if (previous.tagIds) entry.tagIds = previous.tagIds;
         if (previous.description) entry.description = previous.description;
         if (previous.mainBot) entry.mainBot = true;
         entry.handoffGroup = group;

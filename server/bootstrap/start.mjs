@@ -1,5 +1,6 @@
 import { createTurnTiming } from '../application/tasks/turn-timing.mjs';
 import { createExpertBridge } from '../application/tasks/expert-bridge.mjs';
+import { createSessionTags } from '../application/sessions/session-tags.mjs';
 import { createExpertSessions } from '../application/sessions/expert-sessions.mjs';
 import { createExpertSettings } from '../application/sessions/expert-settings.mjs';
 import { createExpertJobs } from '../application/tasks/expert-jobs.mjs';
@@ -266,7 +267,12 @@ function cleanDurableOutput() {
 }
 const durableCleanup = durableTasks && setInterval(cleanDurableOutput, 3600000).unref();
 const publishTitle = rows => publishEvent(SESSION_REPLY_STREAM, 'session-titles', rows);
+const sessionTags = createSessionTags({
+  instances, conversations, lifecycle, saveConversations, catalog: conversationPersistence.tagCatalog,
+  publish: state => publishEvent(SESSION_REPLY_STREAM, 'session-tags', state),
+});
 const expertSessions = createExpertSessions({
+  sessionTags,
   publishTitle, acpProcesses, initializations, starts,
   instances, conversations, lifecycle, saveConversations,
   publishProfile: id => instances.has(id) && publish(id, 'conversations', sanitize(instances.get(id))),
@@ -282,6 +288,7 @@ const expertSettings = createExpertSettings({
   },
 });
 const expertJobs = createExpertJobs({
+  sessionTags,
   expertSettings, queueService: () => queueService,
   requestIdle: (id, sid) => queueService.requestIdle(id, sid),
   sessions: expertSessions, conversations, lifecycle, runner, startAcp, saveConversations, cancelTask, cancellingPrompts, promptKey,
@@ -324,6 +331,7 @@ const actions = createBackendActions({ ...backendDependencies, expertJobs, exper
 const queries = createBackendQueries({ thresholdRevision, cliThreshold, ...backendDependencies, defaultImportPath: os.homedir(), machineId: machineSeed() });
 const promptHistory = createPromptHistoryActions({ store: promptHistoryStore, instances });
 const httpDrain = createHttpDrain(createHttpHandler({
+  sessionTags,
   componentRoutes: [...componentRoutes, ...sessionComponents.routes],
   componentProfileRoutes: sessionComponents.profileRoutes,
   componentAvailability: () => ({ ...availability, ...sessionComponents.availability() }),

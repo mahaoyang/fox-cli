@@ -9,17 +9,19 @@ const upsert = db.prepare(`INSERT INTO conversations(profile, session, metadata,
  ON CONFLICT(profile,session) DO UPDATE SET metadata=excluded.metadata, events=COALESCE(excluded.events,conversations.events)
  WHERE conversations.metadata <> excluded.metadata OR excluded.events IS NOT NULL`);
 const keep = db.prepare('INSERT INTO checkpoint_keys VALUES (?, ?)');
+const saveTags = db.prepare("INSERT OR REPLACE INTO store_info(key,value) VALUES ('session_tags', ?)");
 const initialize = db.prepare("INSERT OR REPLACE INTO store_info(key,value) VALUES ('initialized','1')");
 // Keep only committed metadata. A different SQLite connection writing to
 // the database invalidates the cache, as does restarting this worker.
 const dataVersion = db.prepare('PRAGMA data_version');
 let committed, committedVersion;
-parentPort.on('message', ({ version, profiles, rows }) => {
+parentPort.on('message', ({ version, profiles, rows, tagCatalog }) => {
   try {
     db.exec('BEGIN IMMEDIATE; DELETE FROM checkpoint_keys;');
     const currentVersion = dataVersion.get().data_version;
     const previous = currentVersion === committedVersion ? committed : undefined;
-    const next = { profiles: JSON.stringify(profiles), metadata: new Map() };
+    if (tagCatalog !== previous?.tagCatalog) saveTags.run(tagCatalog);
+    const next = { tagCatalog, profiles: JSON.stringify(profiles), metadata: new Map() };
     if (previous?.profiles !== next.profiles) {
       db.exec('DELETE FROM profiles');
       for (const [id, active] of profiles) profile.run(id, active ?? null);

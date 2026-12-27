@@ -48,7 +48,7 @@ export function createSessionTransferActions({ transferReferences, transferConte
             const formatter = referenceFormatter(references);
             const contextPlan = await transferContextPlan(original, instanceHome(id), item.provider, references);
             entry = rememberSession(target.id, created, { notify: false });
-            Object.assign(entry, { source: original.source === 'imported' ? 'imported' : 'project', title: original.title, description: original.description, settings, trustAllTools: settings.trustAllTools, files,
+            Object.assign(entry, { source: original.source === 'imported' ? 'imported' : 'project', title: original.title, description: original.description, tagIds: original.tagIds, settings, trustAllTools: settings.trustAllTools, files,
               backgroundTaskOrigins: original.backgroundTaskOrigins,
               events: structuredClone(original.events).map(event => ({ ...event, ...((event.update || event).sessionUpdate === 'user_message_chunk' ? { historyText: formatter.format(contentText((event.update || event).content)).text } : {}), historyOnly: true, historyOrigin: event.historyOrigin || `${id}:${original.sessionId}`, historyProvider: event.historyProvider || item.provider, sessionId: created.sessionId })),
               workState: transferredWorkState(original.workState, settings, text => formatter.format(text).text),
@@ -115,7 +115,7 @@ export function createSessionTransferActions({ transferReferences, transferConte
         saveSessionRegistry(registry);
       } else {
         const { events, files, workState, handoffPending, archivedAt, lastActivityAt, handoffBackground } = entry;
-        previous = { description: entry.description, events, files, workState, handoffPending, archivedAt, lastActivityAt, handoffBackground };
+        previous = { tagIds: entry.tagIds, description: entry.description, events, files, workState, handoffPending, archivedAt, lastActivityAt, handoffBackground };
         delete entry.archivedAt;
       }
       const events = original.events;
@@ -123,6 +123,7 @@ export function createSessionTransferActions({ transferReferences, transferConte
       original.handoffGroup = entry.handoffGroup = group;
       applyComposerDraft(entry, composerDraft(original.workState));
       entry.description = original.description;
+      entry.tagIds = original.tagIds;
       original.handoffBackground = true;
       entry.handoffBackground = false;
       if (identified !== events) {

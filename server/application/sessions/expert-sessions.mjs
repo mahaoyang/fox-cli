@@ -1,3 +1,4 @@
+import { withMetadataLocks } from './metadata-locks.mjs';
 import { saveSessionTitle } from './session-title.mjs';
 import { ApplicationError } from '../../../shared/contracts/errors.js';
 import { expertLimits, expertTaskActive } from '../../../shared/contracts/expert.js';
@@ -7,7 +8,7 @@ import { sessionInitialization } from '../connections/discovery.mjs';
 import { actionResult } from '../result.mjs';
 
 // Session metadata is authoritative. The directory never creates, adopts or removes a session.
-export function createExpertSessions({ instances, conversations, lifecycle, saveConversations, publishProfile, publishMain, publishTitle, acpProcesses, initializations, starts }) {
+export function createExpertSessions({ sessionTags, instances, conversations, lifecycle, saveConversations, publishProfile, publishMain, publishTitle, acpProcesses, initializations, starts }) {
   let switching = false, generation = 0;
   const visible = (id, entry) => entry && !entry.archivedAt && !entry.handoffBackground &&
     instances.has(id) && !instances.get(id).archived && conversations.get(id)?.get(entry.sessionId) === entry;
@@ -31,6 +32,7 @@ export function createExpertSessions({ instances, conversations, lifecycle, save
   function summary(item) {
     const { profile, worker } = item;
     const role = expertSummary(item, capabilities(item));
+    if (sessionTags && role.available) role.tags = sessionTags.names(worker);
     const unavailable = !role.available ? '未开启跳过审核' : worker.mainBot ? '主会话' :
       lifecycle.isLocked(profile.id, worker.sessionId) ? '会话正在切换' : undefined;
     const queuePaused = role.available && worker.workState?.queueEnabled === false;
@@ -148,7 +150,6 @@ export function createExpertSessions({ instances, conversations, lifecycle, save
     const previous = old && conversations.get(old.profileId).get(old.sessionId);
     const targets = [{ profileId: id, sessionId: entry.sessionId }];
     if (old && previous !== entry) targets.push(old);
-    targets.sort((a, b) => a.profileId === b.profileId ? a.sessionId.localeCompare(b.sessionId) : a.profileId < b.profileId ? -1 : 1);
     // Use the same lock order as transfers. Both flags land in one checkpoint.
     async function commit() {
       if (!visible(id, entry) || (old && !visible(old.profileId, previous))) throw new ApplicationError('会话已变化，请重试');
@@ -166,13 +167,8 @@ export function createExpertSessions({ instances, conversations, lifecycle, save
       mainChanged();
       for (const profileId of new Set(targets.map(target => target.profileId))) publishProfile(profileId);
     }
-    const locked = targets.reduceRight((next, { profileId, sessionId }) => () => {
-      // A queued profile operation may itself be waiting for the first session.
-      if (lifecycle.isLocked(profileId, sessionId)) throw new ApplicationError('会话正在切换，请稍后重试');
-      return lifecycle.exclusive(profileId, next, { sessionId, allowBusy: true });
-    }, commit);
     switching = true;
-    try { await locked(); } finally { switching = false; }
+    try { await withMetadataLocks(lifecycle, targets, commit, { exclusive: true }); } finally { switching = false; }
   }
   async function configure(id, entry, input, jobs) {
     if (!visible(id, entry)) throw new ApplicationError('会话不可用');
