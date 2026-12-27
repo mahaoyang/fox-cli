@@ -22,6 +22,9 @@ try {
    const e=document.querySelector('#prompt-input');
    host.querySelector('#prompt-input').replaceWith(e);document.body.append(host);
  },(await readPublicAsset('/index.html')).toString());
+ for(const selector of ['.composer-input > .user-marker','#account-select','#model-label','#context-usage','#session-tools-count']){
+   assert.equal(await page.locator(selector).evaluate(el=>getComputedStyle(el).userSelect),'none',selector);
+ }
  const heights=[];
  for(const lines of [0,1,2,3,4,5,6,12,2]) {
    const metrics=await page.evaluate(async lines=>{

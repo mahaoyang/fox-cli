@@ -1,6 +1,8 @@
 /* Composer: shared structure, paper skin, then semantic states. */
 @layer structure {
 .composer { border: 1px solid var(--palette-neutral-61); }
+.composer-input > .user-marker, .composer-bottom, .composer > .scroll-to-bottom { user-select: none; }
+.composer-bottom input { user-select: text; }
 .composer textarea { width: 100%; resize: none; outline: none; background: transparent; border: 0px; max-height: 140px; line-height: 1.6; }
 @media (max-width: 640px) {
 .composer-wrap { padding: 0px var(--space-8) 9px; }
