@@ -87,8 +87,8 @@ assert.equal(entry.workState.mounts.contexts['channel-bridge'].channelId, 'b');
     assert.doesNotMatch(contract, /channel languages|请用户在频道管理调整/);
     assert.doesNotMatch(contract, /memory start|video publish|analytics report/);
     for (const [file, command] of [
-      ['episodes.md', /memory start/],
-      ['publishing.md', /language_plan\.decisions[\s\S]*video publish/],
+      ['episodes.md', /memory start[\s\S]*memory rebind .*--from-video-id .*--video-id .*--apply/],
+      ['publishing.md', /--reupload .*memory rebind[\s\S]*language_plan\.decisions[\s\S]*video publish/],
       ['assets.md', /asset list/],
       ['analytics.md', /analytics report/],
     ]) {

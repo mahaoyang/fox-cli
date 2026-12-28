@@ -1,4 +1,4 @@
-# Channel Bridge 0.1.28 默认行为审计
+# Channel Bridge 0.1.29 默认行为审计
 
 审计覆盖 Fox 挂载入口、桥接器现有 CLI、发布清单、字幕草稿脚本与后台同步。测试使用临时数据库、模拟的 YouTube 响应和实际随包安装的桥接器。未对真实频道做写入测试。
 
@@ -21,6 +21,7 @@
 | 视频编辑 | 未传字段按线上状态保留。可传许可、嵌入和统计可见性。定时支持版本校验，显式修改可见性会清空旧定时，预览列出变更前后的时间。立即公开、改私享、删除等确认规则保留 | --license、--[no-]embeddable、--[no-]public-stats-viewable、--if-revision |
 | 播放列表 | 新建改为默认私享，Fox UI 同步调整。Fox 拉取全部列表。CLI 列表保留原语种与译文 | --privacy、--max-results 0 |
 | 往期和归档 | 扩大同步范围时不沿用较小查询的时间戳。查重默认扫描最近 500 期并保存决策。已开期上传成功默认归档 | --force、--max-age、--history-limit 0、--no-save、--no-archive 或 archive=false |
+| 返工重新登记 | 已绑定的单期重传后保留原登记，暂缓归档。重新登记默认联网核对新视频并预览，执行时排队复核，保留原期号和人工摘要。同步排除已替换 ID | memory rebind、--apply、memory archive |
 | 分析 | 默认 28 天包括结束日。按频道授权版本、日期、视频、收入选项、条数区分同步缓存。同一日期范围未拉取收入时保留已有收入。Fox 后台默认从 2020-01-01 至当天，最多 200 条，单视频查询不会阻止后台刷新。返回命中和保留旧汇总的情况。找指定诊断视频不再限最近 1000 期 | --days、--video-id、--max-age 0、analytics daily、analytics report --no-write |
 | 曝光报表 | 查找任务遍历各页。Fox 后台不创建远端任务。主动 sync-reach 默认复用或创建，回传任务来源 | --job-id、--no-create、--created-after |
 | 评论 | 默认每页 25 条，顶层按时间排序。Fox HTTP 接受 pageSize 和顶层 order。回复只针对本频道顶层评论，保留发送确认 | --page-size、--page-token、--order |

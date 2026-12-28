@@ -29,7 +29,7 @@ ${documentIndex}
 
 function channelDocuments(homeDir) {
   return [
-    { file: 'episodes.md', topic: '往期记忆、查重与开期', content: `# 往期记忆、查重与开期
+    { file: 'episodes.md', topic: '往期记忆、查重、开期与返工重新登记', content: `# 往期记忆、查重与开期
 
 多个窗口可做同一频道的不同期，各自只写单期目录，共享 GPU 也按单期隔离路径。
 
@@ -37,12 +37,18 @@ function channelDocuments(homeDir) {
 2. 制作用 video-studio 在同一目录初始化。
 
 用 \`memory list\`、\`memory add\`、\`memory sync\` 查看、补录或同步往期记忆。完整简介读 description，summary 可能是人工摘要。旧记录缺少简介时用 memory sync <channel_id> --backfill-descriptions 只补简介。
+
+### 返工重新登记
+
+新版已有 ID 时直接用 \`memory rebind <channel_id> --episode-id <原期号> --from-video-id <旧ID> --video-id <新ID>\` 预览。期号和旧 ID 查 \`memory list <channel_id>\`，已标删除的加 --status deleted。核对 before、after 和可选的 merge_episode_id 后，原命令加 --apply 写入，再用 memory list 回读。只更新本地登记，保留期号、工作区、归档和人工摘要。旧视频可已删除，后续同步跳过旧 ID。遇到冲突先核对归属，勿直接改库。
 ` },
     { file: 'publishing.md', topic: '播放列表、发布与归档', content: `# 播放列表、发布与归档
 
 首次授权前在 Fox 中创建频道并配置代理。
 
 发布把成片放在单期目录，用 \`video publish --manifest <manifest.json>\` 或 \`video upload\`，已有视频 ID 时只补做未完成步骤，上传结果待核实时先查线上。加入列表时，上传用 \`--playlists <id1>,<id2>\`，发布清单用 \`playlists\` 数组。
+
+返工重传已绑定的单期时，--reupload 保留旧登记并暂缓归档，继续处理封面、播放列表和字幕。按回执 rebind 或已有新 ID 用 memory rebind 重新登记（见往期记忆），按需再用 memory archive 更新归档。仅追加副本时保留原绑定。
 
 ### 预演与默认值
 

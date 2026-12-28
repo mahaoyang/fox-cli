@@ -38,6 +38,20 @@ assert parser.parse_args("video publish --manifest test.json --if-language-plan 
 assert "video update" in cli._dispatch(parser.parse_args("manifest --defaults video update".split()))["commands"]
 
 memory.add_channel("demo", "demo", "UC", language="fr")
+episode = memory.add_episode("demo", "original", youtube_video_id="old", summary="notes")
+rebind = f"memory rebind demo --episode-id {episode['id']} --from-video-id old --video-id new".split()
+assert cli._host_route(parser.parse_args(rebind))["channel_id"] == "demo"
+replacement = {"id": "new", "snippet": {"channelId": "UC", "title": "revision", "description": "updated"},
+               "status": {"privacyStatus": "private", "uploadStatus": "processed"}}
+with patch.dict("os.environ", {"CHANNEL_BRIDGE_VIA_HOST": "demo"}), \
+        patch.object(youtube_api, "get_access_token", return_value="mock"), \
+        patch.object(youtube_api, "_read_items", return_value=[replacement]):
+    assert cli._dispatch(parser.parse_args(rebind))["preview"]
+    assert memory.list_episodes("demo")[0]["youtube_video_id"] == "old"
+    assert cli._dispatch(parser.parse_args([*rebind, "--apply"]))["changed"]
+    row, = memory.list_episodes("demo")
+    assert (row["id"], row["youtube_video_id"], row["summary"]) == (episode["id"], "new", "notes")
+
 item = {"id": "v", "snippet": {"channelId": "UC", "defaultLanguage": "zh-Hans"},
         "localizations": {"zh-Hant": {"title": "原理", "description": "简介"}}}
 with patch.object(youtube_api, "get_access_token", return_value="mock"), patch.object(
@@ -58,5 +72,5 @@ plan = json.loads(output)["data"]["payload"]["language_plan"]
 assert not plan["actions"] and not plan["blocked"]
 assert plan["decisions"]["default_language"] == {"source": "explicit", "value": None}
 assert plan["decisions"]["notify_subscribers"] == {"source": "explicit", "value": False}
-print("PASS: bundled channel CLI, targeted translation preview and Fox option forwarding")
+print("PASS: bundled channel CLI, episode rebind, targeted translation preview and Fox option forwarding")
 PY
