@@ -5,7 +5,8 @@
 #session-tag-filter .lucide, .tag-panel .lucide { width: 14px; height: 14px; }
 #session-tag-filter:is(:hover, [aria-expanded="true"]) { background: var(--row-hover); color: var(--text); }
 #session-tag-filter.filtered { color: var(--green); background: var(--row-current); }
-#session-tag-filter span:not(:empty) { position: absolute; right: -3px; top: -5px; border-radius: 10px; padding: 0 3px; color: var(--panel); background: var(--green); font-size: var(--font-size-10); line-height: 13px; }
+#session-tag-filter span:empty { display: none; }
+#session-tag-filter span { position: absolute; right: -3px; top: -5px; border-radius: 10px; padding: 0 3px; color: var(--panel); background: var(--green); font-size: var(--font-size-10); line-height: 13px; }
 .session-strip { container: rail / inline-size; }
 .tab-tags { display: flex; gap: 3px; flex: none; max-width: 42%; color: var(--muted); font-size: var(--font-size-11); font-weight: 400; }
 .tab-tags span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }

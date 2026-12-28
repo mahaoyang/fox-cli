@@ -19,6 +19,13 @@ try {
   const tab = i => page.locator('[data-tab-session="' + rows[i].sessionId + '"]');
   const panel = page.locator('.tag-panel');
   const trigger = page.locator('#session-tag-filter');
+  async function checkFilterAlignment() {
+    const button = await trigger.boundingBox();
+    const icon = await trigger.locator('svg').boundingBox();
+    const search = await page.locator('#session-search').boundingBox();
+    assert.equal(icon.x + icon.width / 2, button.x + button.width / 2);
+    assert.equal(icon.y + icon.height / 2, search.y + search.height / 2);
+  }
   const click = name => panel.getByRole('button', { name, exact: true }).click();
   const toggle = name => panel.getByRole('switch', { name, exact: true });
   const visible = page.locator('.session-tab:not(.hidden)');
@@ -43,6 +50,7 @@ try {
   const second = await browser.newPage();
   await second.goto(base);
   await second.locator('.tab-tags').getByText('工程').waitFor();
+  await checkFilterAlignment();
   await trigger.click();
   await trigger.click();
   await panel.waitFor({ state: 'hidden' });
@@ -51,6 +59,7 @@ try {
   assert.equal(await visible.count(), 1);
   await toggle('资讯').check();
   assert.equal(await visible.count(), 2);
+  await checkFilterAlignment();
   await page.locator('#session-search').fill('下载器');
   assert.equal(await visible.count(), 1);
   await page.locator('#session-search').fill('');
