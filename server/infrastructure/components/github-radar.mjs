@@ -72,6 +72,20 @@ node "${fetchScriptPath}" <主题或路径>
 - 回答时注明数据的采集/更新时间。
 - 需要细粒度筛选或统计时，可读取 \`github/index.data.json\` 或 \`youtube/index.data.json\`。
 
+## 抓竞对文案（手动，在本机运行）
+
+用户要抓某频道或视频的字幕、拆解竞对脚本和文风时使用。这项不读云端，可在任意目录执行：
+
+\`\`\`bash
+python3 "${directory}/youtube/transcripts.py" <频道名、@handle 或链接> --list
+python3 -u "${directory}/youtube/transcripts.py" <频道> --top 3 --latest 2
+python3 -u "${directory}/youtube/transcripts.py" <视频链接>
+\`\`\`
+
+先用 \`--list\` 确认，再放后台抓取，不要并行开多个。没有字幕时自动转写。退出码 2 表示 YouTube 要求验证，过一阵再重跑。结果在 \`${directory}/youtube/transcripts/\`，只留本机。
+
+分析前先读 \`${directory}/.agents/skills/competitor-transcripts/SKILL.md\`，按其中的步骤和交付格式做。
+
 ## 更新与维护边界
 
 - **日常选题与调研只读云端数据**，不要在本机跑 \`radar.py\`（避免与云端数据分裂或重复消耗 YouTube/GitHub API 配额）。
